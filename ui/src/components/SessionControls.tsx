@@ -29,6 +29,18 @@ export function SessionControls({ onCommand, working, unavailable = false, model
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ model?: string; effort?: string }>({});
+  // Sent and accepted, but not seen yet: the model comes from the transcript's last reply, and the effort from
+  // the session's meta, so both change only after the next turn. Shown until the session reports a value
+  // different from the one it had when the command was sent (then that one counts).
+  const [applied, setApplied] = useState<{ model?: { value: string; was?: string }; effort?: { value: string; was?: string } }>({});
+  const props = useRef({ model, effort });
+  props.current = { model, effort };
+  useEffect(() => {
+    setApplied((a) => (a.model && (a.model.was !== model || modelAlias(model) === a.model.value) ? { ...a, model: undefined } : a));
+  }, [model]);
+  useEffect(() => {
+    setApplied((a) => (a.effort && (a.effort.was !== effort || effort === a.effort.value) ? { ...a, effort: undefined } : a));
+  }, [effort]);
   const [open, setOpen] = useState(false);
   const [effortOpen, setEffortOpen] = useState(false);
   const sending = useRef(false);
@@ -55,7 +67,11 @@ export function SessionControls({ onCommand, working, unavailable = false, model
     setBusy(true);
     setError(null);
     try {
-      for (const line of lines) await onCommand(line);
+      for (const line of lines) {
+        await onCommand(line);
+        const [cmd, value] = line.slice(1).split(' ');
+        if (cmd === 'model' || cmd === 'effort') setApplied((a) => ({ ...a, [cmd]: { value, was: props.current[cmd] } }));
+      }
     } catch (e) {
       const s = statusOf(e);
       setError(t(s === 409 ? 'ui.composer.commandBusy' : s === 501 ? 'ui.composer.commandWindows' : 'ui.composer.commandFailed'));
@@ -78,9 +94,9 @@ export function SessionControls({ onCommand, working, unavailable = false, model
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [working, pending]);
 
-  const currentModel = pending.model ?? modelAlias(model);
-  const currentEffort = pending.effort ?? effort;
-  const label = [pending.model ?? model ?? t('ui.chat.model'), currentEffort].filter(Boolean).join(' · ');
+  const currentModel = pending.model ?? applied.model?.value ?? modelAlias(model);
+  const currentEffort = pending.effort ?? applied.effort?.value ?? effort;
+  const label = [pending.model ?? applied.model?.value ?? model ?? t('ui.chat.model'), currentEffort].filter(Boolean).join(' · ');
   const waiting = working && (pending.model || pending.effort);
   const chipCls = 'inline-flex h-6 min-w-0 max-w-[14rem] items-center gap-1 rounded-full border px-2 text-[11px]';
   const item = 'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink hover:bg-field aria-checked:bg-field';

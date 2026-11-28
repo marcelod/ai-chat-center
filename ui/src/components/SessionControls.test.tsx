@@ -84,6 +84,34 @@ describe('model and effort controls', () => {
     expect(screen.queryByText('will be applied when the session finishes')).toBeNull();
   });
 
+  // Backlog 2026-11-27: the model comes from the next reply, so the chip used to keep the old one until then.
+  it('once the command is accepted the chip shows the choice; the next value the session reports counts', async () => {
+    const onCommand = vi.fn(async (_line: string) => {});
+    const view = (s: SessionView) => (
+      <LangProvider lang="en">
+        <ChatView session={s} events={[]} pending={[]} loading={false} onSend={async () => {}} onBack={() => {}} onCommand={onCommand} />
+      </LangProvider>
+    );
+    const base = { bgId: '5e1b5e9b', model: 'Opus 5.5', effort: 'high' };
+    const { rerender } = render(view(session(base)));
+    const user = userEvent.setup();
+    const chip = () => screen.getByRole('button', { name: /^Switch model/ });
+    expect(chip()).toHaveTextContent('Opus 5.5 · high');
+    await pick(user, 'sonnet', 'low');
+    await vi.waitFor(() => expect(chip()).toHaveTextContent('sonnet · low'));
+    rerender(view(session({ ...base }))); // nothing new from the session yet: the choice stays
+    expect(chip()).toHaveTextContent('sonnet · low');
+    rerender(view(session({ ...base, model: 'Sonnet 5.5', effort: 'low' }))); // the next reply: the real names
+    expect(chip()).toHaveTextContent('Sonnet 5.5 · low');
+  });
+
+  it('a refused command leaves the chip on the value it had', async () => {
+    chat(session({ bgId: '5e1b5e9b', model: 'Opus 5.5' }), async () => Promise.reject(Object.assign(new Error('502'), { status: 502 })));
+    await pick(userEvent.setup(), 'sonnet');
+    await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: /^Switch model/ })).toHaveTextContent('Opus 5.5');
+  });
+
   it('a busy answer is shown', async () => {
     chat(session({ bgId: '5e1b5e9b' }), async () => Promise.reject(Object.assign(new Error('409'), { status: 409 })));
     await pick(userEvent.setup(), 'opus');
