@@ -164,7 +164,7 @@ describe('auth and host checks', () => {
     expect(Object.keys(r.headers).some((h) => h.startsWith('access-control-'))).toBe(false);
     const h = await req(u, '/');
     expect(h.headers['content-security-policy']).toBe(
-      "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src blob:; frame-ancestors 'none'",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     );
     expect(h.headers['x-content-type-options']).toBe('nosniff');
     const bad = await req(u, '/api/sessions');
@@ -747,6 +747,14 @@ describe('background endpoints', () => {
     const u = await start(fakeProvider(), { staticDir: dir });
     const r = await req(u, '/', { headers: { accept: 'text/html' } });
     expect(r.headers['content-security-policy']).toMatch(/img-src 'self' data: blob:/);
+  });
+  it("the page CSP forbids a <base> tag and form submissions (an injected one cannot redirect them)", async () => {
+    const dir = tmpDir('acc-static-');
+    fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html>');
+    const u = await start(fakeProvider(), { staticDir: dir });
+    const csp = (await req(u, '/', { headers: { accept: 'text/html' } })).headers['content-security-policy'] as string;
+    expect(csp).toContain("base-uri 'none'");
+    expect(csp).toContain("form-action 'none'");
   });
 });
 
