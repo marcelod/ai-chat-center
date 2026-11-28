@@ -140,7 +140,7 @@ async function connect(input: HookInput, resolve: (sid: string) => Promise<numbe
   // A question left by a hook killed without cleanup would keep the session waiting in the app.
   await fs.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
   const { language, openWindow } = await loadConfig();
-  await refreshStatusline(ctx);
+  const statuslineUnsigned = await refreshStatusline(ctx);
   // The token URL is shown to the user only (systemMessage). The model gets the key and a status
   // line: the token must not end up in the model context or be repeated in its reply.
   let status: string;
@@ -168,6 +168,8 @@ async function connect(input: HookInput, resolve: (sid: string) => Promise<numbe
     status = `AI Chat Center: the hub failed to start. See ${log}`;
     shown = t(language, 'hook.hubFailed', { log });
   }
+  // Shown to the user only: the status line they had stopped showing until `usage on` signs its record.
+  if (statuslineUnsigned) shown += `\n${t(language, 'hook.statuslineUnsigned')}`;
   const lines = [status, `AI Chat Center key: ${reg.key}`, ...notices];
   if (pid === null) lines.push(PID_UNKNOWN);
   return output(lines.join('\n'), [shown, ...notices].join('\n'));
@@ -181,6 +183,12 @@ async function usageCommand(on: boolean, ctx: HookContext): Promise<HookResult> 
     if (on) {
       const r = await (ctx.statusline?.install() ?? Promise.resolve<InstallResult>('installed'));
       if (r === 'failed') throw new Error('status line install failed');
+      if (r === 'resigned') {
+        // The user sees the command that the wrapper will run from now on, and can undo with usage off.
+        const cmd = (await readStatuslineState())?.original?.command;
+        const shown = typeof cmd === 'string' && cmd.trim() ? cmd : t(language, 'hook.statuslineNone');
+        return output(USAGE_ON, t(language, 'hook.usageResigned', { cmd: shown }));
+      }
       return output(USAGE_ON, t(language, 'hook.usageOn'));
     }
     const r = await (ctx.statusline?.remove() ?? Promise.resolve<RemoveResult>('restored'));
@@ -193,11 +201,18 @@ async function usageCommand(on: boolean, ctx: HookContext): Promise<HookResult> 
 }
 
 /** While `usage on` is set, every /cc copies the wrapper of this plugin version to its stable path. */
-async function refreshStatusline(ctx: HookContext): Promise<void> {
+async function refreshStatusline(ctx: HookContext): Promise<boolean> {
   try {
-    if (ctx.statusline && (await readStatuslineState())) await ctx.statusline.refresh();
+    const state = await readStatuslineState();
+    if (!ctx.statusline || !state) return false;
+    await ctx.statusline.refresh();
+    // A record from before 0.6.13 has no signature, and the wrapper no longer runs an unsigned one. It is not
+    // signed here: anything that wrote the file would then get it signed by the next /cc. `usage on` signs it,
+    // showing the command, when the user asks.
+    return !state.signed;
   } catch (e) {
     logError(e);
+    return false;
   }
 }
 

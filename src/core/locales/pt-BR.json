@@ -15,7 +15,10 @@
     "usageOn": "AI Chat Center: o app agora mostra o uso do período de 5 horas. Sua status line continua igual (ela passa por um pequeno wrapper do AI Chat Center). Para desfazer: /ai-chat-center:cc usage off",
     "usageOff": "AI Chat Center: sua status line voltou a ser a de antes; o app não recebe mais o uso do período de 5 horas.",
     "usageOffChanged": "AI Chat Center: sua status line foi alterada depois do usage on, então ficou como está; o app não recebe mais o uso do período de 5 horas.",
-    "usageFailed": "AI Chat Center: não foi possível alterar a status line no settings.json. Veja {log}"
+    "usageFailed": "AI Chat Center: não foi possível alterar a status line no settings.json. Veja {log}",
+    "statuslineUnsigned": "AI Chat Center: a sua status line vem de uma versão anterior e não tem assinatura, então não aparece por enquanto. Digite /ai-chat-center:cc usage on para trazê-la de volta (ele mostra o comando que ela roda).",
+    "usageResigned": "AI Chat Center: o app mostra o uso de 5 horas, e a sua status line voltou. Ela roda este comando: {cmd}. Se você não reconhece, digite /ai-chat-center:cc usage off.",
+    "statuslineNone": "(nenhuma)"
   },
   "ui": {
     "panel": {

@@ -8898,7 +8898,7 @@ var WINDOW_FRESH_MS = 15e4;
 var MAX_WINDOWS = 20;
 var WINDOW_ID_RE = /^[0-9a-f]{32}$/;
 var LANGS2 = ["en", "pt-BR"];
-var CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src blob:; frame-ancestors 'none'";
+var CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 var MIME2 = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -9497,6 +9497,8 @@ data: ${JSON.stringify(c)}
         const body2 = await readJsonBody(req);
         const text = body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.text : void 0;
         if (!isValidCommand(text)) throw new HttpError(400, "invalid command");
+        const cc = isCcCommand(text);
+        if (cc !== null && cc !== "on") throw new HttpError(403, "/cc settings change only in the terminal");
         const reg = await getRegistration(sid);
         if (!reg || !isActive(reg)) throw new HttpError(404, "no such session");
         if (bgPlatform === "win32") throw new HttpError(501, "not available on Windows yet");

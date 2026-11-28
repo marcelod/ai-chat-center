@@ -44,6 +44,21 @@ describe('plugin bundle', () => {
     expect(r.stderr).toBe('');
   });
 
+  // Review 2026-11-27: the status line wrapper runs the recorded command only when the record is signed.
+  it('statusline.mjs runs the recorded command only from a signed record', async () => {
+    const home = tmpHome();
+    const marker = path.join(home, 'ran');
+    const command = `${JSON.stringify(process.execPath)} -e "require('fs').writeFileSync(process.argv[1], 'x')" ${JSON.stringify(marker)}`;
+    fs.writeFileSync(path.join(home, 'statusline.json'), JSON.stringify({ original: { type: 'command', command } }));
+    expect(run('statusline.mjs', [], home).status).toBe(0);
+    expect(fs.existsSync(marker)).toBe(false); // unsigned: not run
+    process.env.AI_CHAT_CENTER_HOME = home;
+    const { writeStatuslineState } = await import('../../src/core/statuslineState.js');
+    await writeStatuslineState({ type: 'command', command });
+    expect(run('statusline.mjs', [], home).status).toBe(0);
+    expect(fs.existsSync(marker)).toBe(true);
+  });
+
   it('waiter.mjs exits quickly and silently for an unconnected session', () => {
     const t = Date.now();
     const r = run('waiter.mjs', ['stop'], tmpHome());

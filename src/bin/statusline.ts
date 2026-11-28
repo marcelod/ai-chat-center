@@ -27,7 +27,9 @@ async function main(): Promise<void> {
   }
   let command: unknown = null;
   try {
-    command = (await readStatuslineState())?.original?.command;
+    // Only a record signed with the install secret is run (see core/statuslineState.ts).
+    const state = await readStatuslineState();
+    if (state?.signed) command = state.original?.command;
   } catch {
     /* no original */
   }

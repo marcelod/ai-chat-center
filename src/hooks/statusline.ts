@@ -8,9 +8,10 @@ import { paths } from '../core/paths.js';
 import { readJson, writeJsonAtomic } from '../core/fsAtomic.js';
 import { claudeConfigDir } from '../core/registry.js';
 
-import { readStatuslineState, type StatusLine, type StatuslineState } from '../core/statuslineState.js';
+import { readStatuslineState, writeStatuslineState, type StatusLine } from '../core/statuslineState.js';
 
-export type InstallResult = 'installed' | 'refreshed' | 'failed';
+/** 'resigned': already on, and the record of the user's status line (from before 0.6.13) was signed now. */
+export type InstallResult = 'installed' | 'refreshed' | 'resigned' | 'failed';
 export type RemoveResult = 'restored' | 'not-installed' | 'changed-since';
 
 export interface StatuslineOptions {
@@ -84,10 +85,17 @@ export async function installStatusline(o: StatuslineOptions): Promise<InstallRe
     // Already on: only the node path may have changed.
     const command = wrapperCommand(o);
     if (current!.command !== command) await writeSettings(file, { ...settings, statusLine: { ...current, command } });
+    // A record without a valid signature (written before 0.6.13) is signed only here, on a usage on the user
+    // typed; the hook shows them the command it will run.
+    const state = await readStatuslineState();
+    if (state && !state.signed) {
+      await writeStatuslineState(state.original);
+      return 'resigned';
+    }
     return 'refreshed';
   }
   const original = current && typeof current === 'object' ? current : null;
-  await writeJsonAtomic(paths().statuslineFile, { original } satisfies StatuslineState);
+  await writeStatuslineState(original);
   const statusLine: StatusLine = { type: 'command', command: wrapperCommand(o) };
   if (original && original.padding !== undefined) statusLine.padding = original.padding;
   await writeSettings(file, { ...settings, statusLine });
@@ -105,7 +113,8 @@ export async function removeStatusline(o: Pick<StatuslineOptions, 'settingsFile'
     return state ? 'changed-since' : 'not-installed';
   }
   const { statusLine: _ours, ...rest } = settings!;
-  await writeSettings(file, state?.original ? { ...rest, statusLine: state.original } : rest);
+  // Only a signed record is put back: an unsigned one may name any command, which Claude Code would then run.
+  await writeSettings(file, state?.signed && state.original ? { ...rest, statusLine: state.original } : rest);
   await fs.promises.rm(paths().statuslineFile, { force: true });
   return 'restored';
 }

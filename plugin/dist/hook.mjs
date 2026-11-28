@@ -133,10 +133,10 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/hook.ts
-import fs13 from "node:fs";
+import fs14 from "node:fs";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 import path14 from "node:path";
-import crypto5 from "node:crypto";
+import crypto7 from "node:crypto";
 
 // src/core/fsAtomic.ts
 import fs2 from "node:fs/promises";
@@ -186,13 +186,65 @@ import os2 from "node:os";
 import path6 from "node:path";
 
 // src/core/inbox.ts
-import fs4 from "node:fs/promises";
+import fs5 from "node:fs/promises";
 import path5 from "node:path";
 
-// src/core/lock.ts
+// src/core/secret.ts
 import fs3 from "node:fs/promises";
-import path4 from "node:path";
 import crypto2 from "node:crypto";
+var SECRET_RE = /^[0-9a-f]{64}$/;
+var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function readOnce() {
+  try {
+    const s = (await fs3.readFile(paths().secret, "utf8")).trim();
+    return SECRET_RE.test(s) ? { ok: true, secret: s } : { ok: false, reason: "malformed" };
+  } catch (e) {
+    return { ok: false, reason: e.code === "ENOENT" ? "missing" : "unreadable" };
+  }
+}
+async function loadSecret(opts = {}) {
+  const tries = opts.tries ?? 5;
+  const delayMs = opts.delayMs ?? 250;
+  let r = { ok: false, reason: "unreadable" };
+  for (let i = 0; i < tries; i++) {
+    r = await readOnce();
+    if (r.ok || r.reason === "missing") return r;
+    if (i < tries - 1) await sleep(delayMs);
+  }
+  return r;
+}
+async function installSecret() {
+  const have = await loadSecret({ tries: 5, delayMs: 40 });
+  if (have.ok) return have.secret;
+  if (have.reason === "unreadable") throw new Error("the install secret cannot be read right now");
+  const file = paths().secret;
+  await ensureDir(paths().home);
+  const fresh = crypto2.randomBytes(32).toString("hex");
+  if (have.reason === "missing") {
+    try {
+      await fs3.writeFile(file, fresh, { flag: "wx", mode: FILE_MODE });
+      return fresh;
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+    }
+    for (let i = 0; i < 20; i++) {
+      const s = await readOnce();
+      if (s.ok) return s.secret;
+      if (s.reason === "unreadable") throw new Error("the install secret cannot be read right now");
+      await sleep(10);
+    }
+  }
+  const tmp = `${file}.${crypto2.randomUUID()}.tmp`;
+  await fs3.writeFile(tmp, fresh, { mode: FILE_MODE });
+  await withFsRetry(() => fs3.rename(tmp, file));
+  const after = await readOnce();
+  return after.ok ? after.secret : fresh;
+}
+
+// src/core/lock.ts
+import fs4 from "node:fs/promises";
+import path4 from "node:path";
+import crypto3 from "node:crypto";
 var EMPTY_GRACE_MS = 1e4;
 var LOCK_STALE_MS = 9e4;
 function isAlive(pid) {
@@ -218,30 +270,30 @@ function lockPid(content) {
   return typeof pid === "number" && Number.isInteger(pid) && pid > 0 ? pid : null;
 }
 async function publish(file) {
-  const tmp = `${file}.${crypto2.randomUUID()}.tmp`;
+  const tmp = `${file}.${crypto3.randomUUID()}.tmp`;
   const content = JSON.stringify({ pid: process.pid, ts: (/* @__PURE__ */ new Date()).toISOString() });
   try {
-    await fs3.writeFile(tmp, content, { flag: "wx" });
-    await fs3.link(tmp, file);
+    await fs4.writeFile(tmp, content, { flag: "wx" });
+    await fs4.link(tmp, file);
     return content;
   } catch (e) {
     if (["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "")) return null;
     throw e;
   } finally {
-    await fs3.rm(tmp, { force: true });
+    await fs4.rm(tmp, { force: true });
   }
 }
 async function staleContent(file) {
   let content;
   let mtimeMs;
   try {
-    content = await fs3.readFile(file, "utf8");
+    content = await fs4.readFile(file, "utf8");
   } catch (e) {
     if (code(e) === "ENOENT") return null;
     content = "";
   }
   try {
-    mtimeMs = (await fs3.stat(file)).mtimeMs;
+    mtimeMs = (await fs4.stat(file)).mtimeMs;
   } catch {
     return null;
   }
@@ -256,8 +308,8 @@ async function reclaim(file, seen) {
   const guard = `${file}.reclaim`;
   if (await publish(guard) === null) {
     try {
-      const st = await fs3.stat(guard);
-      if (Date.now() - st.mtimeMs > GUARD_STALE_MS) await fs3.rm(guard, { force: true });
+      const st = await fs4.stat(guard);
+      if (Date.now() - st.mtimeMs > GUARD_STALE_MS) await fs4.rm(guard, { force: true });
     } catch {
     }
     return null;
@@ -265,7 +317,7 @@ async function reclaim(file, seen) {
   try {
     if (await staleContent(file) !== seen) return null;
     try {
-      await fs3.unlink(file);
+      await fs4.unlink(file);
     } catch (e) {
       if (code(e) !== "ENOENT") {
         if (contention(e)) return null;
@@ -275,7 +327,7 @@ async function reclaim(file, seen) {
     return await publish(file);
   } finally {
     try {
-      if (lockPid(await fs3.readFile(guard, "utf8")) === process.pid) await fs3.rm(guard, { force: true });
+      if (lockPid(await fs4.readFile(guard, "utf8")) === process.pid) await fs4.rm(guard, { force: true });
     } catch {
     }
   }
@@ -293,11 +345,11 @@ async function acquireLockContent(file) {
 }
 async function releaseLock(file) {
   try {
-    if (lockPid(await fs3.readFile(file, "utf8")) !== process.pid) return;
+    if (lockPid(await fs4.readFile(file, "utf8")) !== process.pid) return;
   } catch {
     return;
   }
-  await fs3.rm(file, { force: true });
+  await fs4.rm(file, { force: true });
 }
 async function withLock(file, waitMs, fn) {
   const deadline = Date.now() + waitMs;
@@ -325,7 +377,7 @@ async function clearInbox(sid) {
   const dir = paths().inboxDir(sid);
   let names;
   try {
-    names = await fs4.readdir(dir);
+    names = await fs5.readdir(dir);
   } catch (e) {
     if (e.code === "ENOENT") return;
     throw e;
@@ -333,7 +385,7 @@ async function clearInbox(sid) {
   for (const n of names) {
     if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`)) continue;
     try {
-      await withFsRetry(() => fs4.rm(path5.join(dir, n), { force: true }));
+      await withFsRetry(() => fs5.rm(path5.join(dir, n), { force: true }));
     } catch (e) {
       if (!isRace(e)) throw e;
     }
@@ -436,15 +488,31 @@ async function setMode(sid, mode) {
 }
 
 // src/hooks/statusline.ts
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import path7 from "node:path";
 
 // src/core/statuslineState.ts
+import crypto4 from "node:crypto";
+var mac = (secret, original) => crypto4.createHmac("sha256", secret).update(`statusline-v1|${JSON.stringify(original)}`).digest("hex");
+async function writeStatuslineState(original) {
+  const secret = await installSecret();
+  await writeJsonAtomic(paths().statuslineFile, { original, sig: mac(secret, original) });
+}
 async function readStatuslineState() {
   const d = await readJson(paths().statuslineFile);
   if (!d || typeof d !== "object" || !("original" in d)) return null;
   const o = d.original;
-  return { original: o && typeof o === "object" && !Array.isArray(o) ? o : null };
+  const original = o && typeof o === "object" && !Array.isArray(o) ? o : null;
+  let signed = false;
+  if (typeof d.sig === "string") {
+    const s = await loadSecret({ tries: 2, delayMs: 50 });
+    if (s.ok) {
+      const want = Buffer.from(mac(s.secret, d.original));
+      const got = Buffer.from(d.sig);
+      signed = want.length === got.length && crypto4.timingSafeEqual(want, got);
+    }
+  }
+  return { original, signed };
 }
 
 // src/hooks/statusline.ts
@@ -459,7 +527,7 @@ function isOurs(sl) {
 async function readSettings(file) {
   let text;
   try {
-    text = await fs5.promises.readFile(file, "utf8");
+    text = await fs6.promises.readFile(file, "utf8");
   } catch (e) {
     if (e.code === "ENOENT") return {};
     throw e;
@@ -471,22 +539,22 @@ async function readSettings(file) {
 async function writeSettings(file, data) {
   let mode = null;
   try {
-    mode = (await fs5.promises.stat(file)).mode & 511;
+    mode = (await fs6.promises.stat(file)).mode & 511;
   } catch {
   }
   await writeJsonAtomic(file, data);
-  if (mode !== null) await fs5.promises.chmod(file, mode).catch(() => {
+  if (mode !== null) await fs6.promises.chmod(file, mode).catch(() => {
   });
 }
 async function refreshWrapper(o) {
   const dest = paths().statuslineScript;
-  const src = await fs5.promises.readFile(o.source);
-  const cur = await fs5.promises.readFile(dest).catch(() => null);
+  const src = await fs6.promises.readFile(o.source);
+  const cur = await fs6.promises.readFile(dest).catch(() => null);
   if (cur && cur.equals(src)) return;
-  await fs5.promises.mkdir(path7.dirname(dest), { recursive: true, mode: 448 });
+  await fs6.promises.mkdir(path7.dirname(dest), { recursive: true, mode: 448 });
   const tmp = `${dest}.${process.pid}.tmp`;
-  await fs5.promises.writeFile(tmp, src, { mode: 384 });
-  await fs5.promises.rename(tmp, dest);
+  await fs6.promises.writeFile(tmp, src, { mode: 384 });
+  await fs6.promises.rename(tmp, dest);
 }
 async function installStatusline(o) {
   const file = settingsPath(o);
@@ -497,10 +565,15 @@ async function installStatusline(o) {
   if (isOurs(current)) {
     const command = wrapperCommand(o);
     if (current.command !== command) await writeSettings(file, { ...settings, statusLine: { ...current, command } });
+    const state = await readStatuslineState();
+    if (state && !state.signed) {
+      await writeStatuslineState(state.original);
+      return "resigned";
+    }
     return "refreshed";
   }
   const original = current && typeof current === "object" ? current : null;
-  await writeJsonAtomic(paths().statuslineFile, { original });
+  await writeStatuslineState(original);
   const statusLine = { type: "command", command: wrapperCommand(o) };
   if (original && original.padding !== void 0) statusLine.padding = original.padding;
   await writeSettings(file, { ...settings, statusLine });
@@ -512,12 +585,12 @@ async function removeStatusline(o) {
   const state = await readStatuslineState();
   const current = settings?.statusLine;
   if (!isOurs(current)) {
-    await fs5.promises.rm(paths().statuslineFile, { force: true });
+    await fs6.promises.rm(paths().statuslineFile, { force: true });
     return state ? "changed-since" : "not-installed";
   }
   const { statusLine: _ours, ...rest } = settings;
-  await writeSettings(file, state?.original ? { ...rest, statusLine: state.original } : rest);
-  await fs5.promises.rm(paths().statuslineFile, { force: true });
+  await writeSettings(file, state?.signed && state.original ? { ...rest, statusLine: state.original } : rest);
+  await fs6.promises.rm(paths().statuslineFile, { force: true });
   return "restored";
 }
 
@@ -547,8 +620,8 @@ function promptOrigin(prompt, key) {
 }
 
 // src/hooks/ensureHub.ts
-import crypto4 from "node:crypto";
-import fs6 from "node:fs";
+import crypto6 from "node:crypto";
+import fs7 from "node:fs";
 import http from "node:http";
 import os3 from "node:os";
 import path8 from "node:path";
@@ -556,19 +629,19 @@ import { spawn } from "node:child_process";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/core/healthProof.ts
-import crypto3 from "node:crypto";
-var newChallenge = () => crypto3.randomBytes(16).toString("hex");
+import crypto5 from "node:crypto";
+var newChallenge = () => crypto5.randomBytes(16).toString("hex");
 function healthProof(token, challenge, port, pid, version) {
-  return crypto3.createHmac("sha256", token).update(`${challenge}|${port}|${pid}|${version}`).digest("hex");
+  return crypto5.createHmac("sha256", token).update(`${challenge}|${port}|${pid}|${version}`).digest("hex");
 }
 function proofMatches(token, challenge, port, answer) {
   const want = Buffer.from(healthProof(token, challenge, port, answer.pid, answer.version));
   const got = Buffer.from(String(answer.proof));
-  return want.length === got.length && crypto3.timingSafeEqual(want, got);
+  return want.length === got.length && crypto5.timingSafeEqual(want, got);
 }
 
 // src/hooks/ensureHub.ts
-var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+var sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
 function get(port, p, headers = {}) {
   return new Promise((resolve) => {
     const req = http.get({ host: "127.0.0.1", port, path: p, headers, timeout: 500 }, (res) => {
@@ -620,8 +693,8 @@ function defaultSpawnHub() {
 }
 function readHub() {
   try {
-    const { port, pid } = JSON.parse(fs6.readFileSync(paths().hubJson, "utf8"));
-    const token = fs6.readFileSync(paths().token, "utf8").trim();
+    const { port, pid } = JSON.parse(fs7.readFileSync(paths().hubJson, "utf8"));
+    const token = fs7.readFileSync(paths().token, "utf8").trim();
     if (typeof port !== "number" || !token) return null;
     return { port, token, pid: typeof pid === "number" ? pid : null };
   } catch {
@@ -675,14 +748,14 @@ async function ensureHub(opts = {}) {
   const stop = async (pid) => {
     kill(pid);
     const until = Date.now() + 3e3;
-    while (isAlive2(pid) && Date.now() < until) await sleep(50);
+    while (isAlive2(pid) && Date.now() < until) await sleep2(50);
   };
   const hub = readHub();
   if (hub) {
     let r = await check(hub);
     const until = Date.now() + stalledWaitMs;
     while (r === "silent" && hub.pid !== null && isAlive2(hub.pid) && Date.now() < until) {
-      await sleep(Math.max(pollMs, 50));
+      await sleep2(Math.max(pollMs, 50));
       r = await check(hub);
     }
     const unverified = (version) => opts.notice?.(
@@ -697,7 +770,7 @@ async function ensureHub(opts = {}) {
       const id = await identify(hub.port);
       if (id && compareVersions2(id.version, VERSION) < 0) {
         const reported = id.pid ?? challengedPid;
-        const ours = reported !== void 0 && reported === hub.pid && !await tokenAccepted(hub.port, crypto4.randomBytes(32).toString("hex")) && await tokenAccepted(hub.port, hub.token);
+        const ours = reported !== void 0 && reported === hub.pid && !await tokenAccepted(hub.port, crypto6.randomBytes(32).toString("hex")) && await tokenAccepted(hub.port, hub.token);
         if (ours) await stop(hub.pid);
         else unverified(id.version);
       }
@@ -706,7 +779,7 @@ async function ensureHub(opts = {}) {
   (opts.spawnHub ?? defaultSpawnHub)();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    await sleep(pollMs);
+    await sleep2(pollMs);
     const cur = readHub();
     if (!cur) continue;
     const h = await proven(cur);
@@ -762,7 +835,10 @@ var en_default = {
     usageOn: "AI Chat Center: the app now shows the 5-hour usage. Your status line stays the same (it runs through a small AI Chat Center wrapper). To undo: /ai-chat-center:cc usage off",
     usageOff: "AI Chat Center: your status line is back as it was; the app no longer receives the 5-hour usage.",
     usageOffChanged: "AI Chat Center: your status line was changed since usage on, so it was left as it is; the app no longer receives the 5-hour usage.",
-    usageFailed: "AI Chat Center: could not change the status line in settings.json. See {log}"
+    usageFailed: "AI Chat Center: could not change the status line in settings.json. See {log}",
+    statuslineUnsigned: "AI Chat Center: your status line comes from an older version and is not signed, so it is not shown for now. Type /ai-chat-center:cc usage on to bring it back (it then shows the command it runs).",
+    usageResigned: "AI Chat Center: the app shows the 5-hour usage, and your status line is back. It runs this command: {cmd}. If you don't recognize it, type /ai-chat-center:cc usage off.",
+    statuslineNone: "(none)"
   },
   ui: {
     panel: {
@@ -856,14 +932,14 @@ var en_default = {
     settings: "Settings",
     commands: {
       label: "Commands that run from the app",
-      arg: { instructions: "[instructions]", name: "<name>", model: "<opus | sonnet | haiku | fable>", effort: "<low | medium | high | xhigh | max>", cc: "[answers on|off \xB7 usage on|off \xB7 window on|off]" },
+      arg: { instructions: "[instructions]", name: "<name>", model: "<opus | sonnet | haiku | fable>", effort: "<low | medium | high | xhigh | max>" },
       desc: {
         compact: "Summarizes the conversation to free up context",
         rename: "Renames the session",
         model: "Switches the model (also the default for new sessions)",
         effort: "Switches the reasoning effort (also the default for new sessions)",
         reloadPlugins: "Reloads the plugins",
-        cc: "AI Chat Center settings of this session",
+        cc: "Reconnect this session to the app (its settings change only in the terminal)",
         status: "Status of the session",
         cost: "Cost of the session",
         context: "Context in use",
@@ -1140,7 +1216,10 @@ var pt_BR_default = {
     usageOn: "AI Chat Center: o app agora mostra o uso do per\xEDodo de 5 horas. Sua status line continua igual (ela passa por um pequeno wrapper do AI Chat Center). Para desfazer: /ai-chat-center:cc usage off",
     usageOff: "AI Chat Center: sua status line voltou a ser a de antes; o app n\xE3o recebe mais o uso do per\xEDodo de 5 horas.",
     usageOffChanged: "AI Chat Center: sua status line foi alterada depois do usage on, ent\xE3o ficou como est\xE1; o app n\xE3o recebe mais o uso do per\xEDodo de 5 horas.",
-    usageFailed: "AI Chat Center: n\xE3o foi poss\xEDvel alterar a status line no settings.json. Veja {log}"
+    usageFailed: "AI Chat Center: n\xE3o foi poss\xEDvel alterar a status line no settings.json. Veja {log}",
+    statuslineUnsigned: "AI Chat Center: a sua status line vem de uma vers\xE3o anterior e n\xE3o tem assinatura, ent\xE3o n\xE3o aparece por enquanto. Digite /ai-chat-center:cc usage on para traz\xEA-la de volta (ele mostra o comando que ela roda).",
+    usageResigned: "AI Chat Center: o app mostra o uso de 5 horas, e a sua status line voltou. Ela roda este comando: {cmd}. Se voc\xEA n\xE3o reconhece, digite /ai-chat-center:cc usage off.",
+    statuslineNone: "(nenhuma)"
   },
   ui: {
     panel: {
@@ -1234,14 +1313,14 @@ var pt_BR_default = {
     settings: "Configura\xE7\xF5es",
     commands: {
       label: "Comandos que rodam pelo app",
-      arg: { instructions: "[instru\xE7\xF5es]", name: "<nome>", model: "<opus | sonnet | haiku | fable>", effort: "<low | medium | high | xhigh | max>", cc: "[answers on|off \xB7 usage on|off \xB7 window on|off]" },
+      arg: { instructions: "[instru\xE7\xF5es]", name: "<nome>", model: "<opus | sonnet | haiku | fable>", effort: "<low | medium | high | xhigh | max>" },
       desc: {
         compact: "Resume a conversa para liberar contexto",
         rename: "Renomeia a sess\xE3o",
         model: "Troca o modelo (tamb\xE9m vira o padr\xE3o das novas sess\xF5es)",
         effort: "Troca o esfor\xE7o de racioc\xEDnio (tamb\xE9m vira o padr\xE3o das novas sess\xF5es)",
         reloadPlugins: "Recarrega os plugins",
-        cc: "Configura\xE7\xF5es do AI Chat Center nesta sess\xE3o",
+        cc: "Reconectar esta sess\xE3o ao app (as configura\xE7\xF5es dela s\xF3 mudam no terminal)",
         status: "Estado da sess\xE3o",
         cost: "Custo da sess\xE3o",
         context: "Contexto em uso",
@@ -1580,7 +1659,7 @@ async function resolveClaudePid(sessionId, opts = {}) {
 }
 
 // src/hooks/parentClaude.ts
-import fs7 from "node:fs";
+import fs8 from "node:fs";
 import { execFileSync } from "node:child_process";
 function isClaudeArgv(argv) {
   const base = (s) => s.split(/[\\/]/).pop() ?? "";
@@ -1595,7 +1674,7 @@ function parentClaudePid(ppid = process.ppid, platform = process.platform, readA
 function readProcessArgv(pid, platform) {
   try {
     if (platform === "linux") {
-      return fs7.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      return fs8.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
     }
     const out = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
     return out.trim().split(/\s+/).filter(Boolean);
@@ -1605,7 +1684,7 @@ function readProcessArgv(pid, platform) {
 }
 
 // src/hooks/openWindow.ts
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 import path9 from "node:path";
 import { spawn as nodeSpawn } from "node:child_process";
 var LINUX_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable"];
@@ -1620,11 +1699,11 @@ var WIN_EXES = [
 ];
 var WIN_BASES = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
 function isExecutableFile(p, platform = process.platform, checks = {}) {
-  const stat = checks.stat ?? fs8.statSync;
-  const access = checks.access ?? fs8.accessSync;
+  const stat = checks.stat ?? fs9.statSync;
+  const access = checks.access ?? fs9.accessSync;
   try {
     if (!stat(p).isFile()) return false;
-    if (platform !== "win32") access(p, fs8.constants.X_OK);
+    if (platform !== "win32") access(p, fs9.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -1737,28 +1816,28 @@ async function launchAppWindow(hubUrl, deps = {}, sessionId) {
 }
 
 // src/hooks/launcher.ts
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 import os5 from "node:os";
 import path13 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // src/hooks/launcherFiles.ts
-import fs9 from "node:fs";
+import fs10 from "node:fs";
 import path10 from "node:path";
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 function writeIfChanged(file, data, mode = 420) {
   try {
-    if (fs9.readFileSync(file).equals(data)) {
-      if (process.platform !== "win32" && (fs9.statSync(file).mode & 511) !== mode) fs9.chmodSync(file, mode);
+    if (fs10.readFileSync(file).equals(data)) {
+      if (process.platform !== "win32" && (fs10.statSync(file).mode & 511) !== mode) fs10.chmodSync(file, mode);
       return;
     }
   } catch {
   }
-  fs9.mkdirSync(path10.dirname(file), { recursive: true });
+  fs10.mkdirSync(path10.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs9.writeFileSync(tmp, data, { mode });
-  if (process.platform !== "win32") fs9.chmodSync(tmp, mode);
-  fs9.renameSync(tmp, file);
+  fs10.writeFileSync(tmp, data, { mode });
+  if (process.platform !== "win32") fs10.chmodSync(tmp, mode);
+  fs10.renameSync(tmp, file);
 }
 function pngSize(png) {
   if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE) || png.toString("latin1", 12, 16) !== "IHDR") {
@@ -1795,7 +1874,7 @@ function pngToIcns(png) {
 }
 
 // src/hooks/launcherMac.ts
-import fs10 from "node:fs";
+import fs11 from "node:fs";
 import path11 from "node:path";
 var BUNDLE_ID = "com.ai-chat-center.launcher";
 var EXECUTABLE = "ai-chat-center";
@@ -1841,15 +1920,15 @@ var OUR_EXEC = path11.join("Contents", "MacOS", EXECUTABLE);
 var OUR_ICON = path11.join("Contents", "Resources", "icon.icns");
 function onlyOurFiles(app) {
   const walk = (rel) => {
-    for (const e of fs10.readdirSync(path11.join(app, rel), { withFileTypes: true })) {
+    for (const e of fs11.readdirSync(path11.join(app, rel), { withFileTypes: true })) {
       const r = rel ? path11.join(rel, e.name) : e.name;
       if (e.isDirectory()) {
         if (!OUR_DIRS.has(r) || !walk(r)) return false;
       } else if (!e.isFile()) {
         return false;
       } else if (r === OUR_EXEC) {
-        const st = fs10.statSync(path11.join(app, r));
-        if (st.size > 64 * 1024 || !fs10.readFileSync(path11.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
+        const st = fs11.statSync(path11.join(app, r));
+        if (st.size > 64 * 1024 || !fs11.readFileSync(path11.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
       } else if (r !== OUR_ICON) {
         return false;
       }
@@ -1857,16 +1936,16 @@ function onlyOurFiles(app) {
     return true;
   };
   try {
-    return fs10.lstatSync(app).isDirectory() && walk("");
+    return fs11.lstatSync(app).isDirectory() && walk("");
   } catch {
     return false;
   }
 }
 function ownership(p) {
-  if (!fs10.existsSync(p.app)) return "none";
+  if (!fs11.existsSync(p.app)) return "none";
   let plist;
   try {
-    plist = fs10.readFileSync(p.plist, "utf8");
+    plist = fs11.readFileSync(p.plist, "utf8");
   } catch (e) {
     const missing = e.code === "ENOENT" && !lexists(p.plist);
     return missing && onlyOurFiles(p.app) ? "partial" : "foreign";
@@ -1875,7 +1954,7 @@ function ownership(p) {
 }
 function lexists(f) {
   try {
-    fs10.lstatSync(f);
+    fs11.lstatSync(f);
     return true;
   } catch {
     return false;
@@ -1886,18 +1965,18 @@ function installMacLauncher(o) {
   if (ownership(p) === "foreign") throw new Error(`launcher: ${p.app} exists and is not ours; left alone`);
   writeIfChanged(p.plist, Buffer.from(infoPlist(), "utf8"));
   writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path11.join(o.distDir, "open.mjs")), "utf8"), 493);
-  writeIfChanged(p.icon, pngToIcns(fs10.readFileSync(path11.join(o.distDir, "ui", "icons", "icon-512.png"))));
+  writeIfChanged(p.icon, pngToIcns(fs11.readFileSync(path11.join(o.distDir, "ui", "icons", "icon-512.png"))));
   return true;
 }
 function removeMacLauncher(home) {
   const p = macLauncherPaths(home);
   const owner = ownership(p);
-  if (owner === "ours" || owner === "partial") fs10.rmSync(p.app, { recursive: true, force: true });
+  if (owner === "ours" || owner === "partial") fs11.rmSync(p.app, { recursive: true, force: true });
 }
 
 // src/hooks/launcherWin.ts
 import { spawnSync } from "node:child_process";
-import fs11 from "node:fs";
+import fs12 from "node:fs";
 import path12 from "node:path";
 function winLauncherPaths(env, home) {
   const roaming = env.APPDATA && path12.isAbsolute(env.APPDATA) ? env.APPDATA : path12.join(home, "AppData", "Roaming");
@@ -1925,7 +2004,7 @@ var SHORTCUT_SCRIPT = [
 var RETRY_AFTER_FAILURE_MS = 24 * 36e5;
 function lastFailure(file, stamp) {
   try {
-    const f = JSON.parse(fs11.readFileSync(file, "utf8"));
+    const f = JSON.parse(fs12.readFileSync(file, "utf8"));
     return f.stamp === stamp && typeof f.at === "number" ? f.at : null;
   } catch {
     return null;
@@ -1938,12 +2017,12 @@ function powershell(env) {
 }
 function installWinLauncher(o) {
   const p = winLauncherPaths(o.env, o.home);
-  writeIfChanged(p.icon, pngToIco(fs11.readFileSync(path12.join(o.distDir, "ui", "icons", "icon-256.png"))));
+  writeIfChanged(p.icon, pngToIco(fs12.readFileSync(path12.join(o.distDir, "ui", "icons", "icon-256.png"))));
   const openScript = path12.join(o.distDir, "open.mjs");
   const stamp = JSON.stringify({ node: o.node, openScript, icon: p.icon, comment: o.comment });
   let same = false;
   try {
-    same = fs11.existsSync(p.shortcut) && fs11.readFileSync(p.stamp, "utf8") === stamp;
+    same = fs12.existsSync(p.shortcut) && fs12.readFileSync(p.stamp, "utf8") === stamp;
   } catch {
   }
   if (same) return true;
@@ -1952,7 +2031,7 @@ function installWinLauncher(o) {
   if (failedAt !== null && now - failedAt >= 0 && now - failedAt < RETRY_AFTER_FAILURE_MS) {
     throw new Error(`launcher: Start menu shortcut skipped: PowerShell failed at ${new Date(failedAt).toISOString()}; next try 24 h later or when the plugin or Node path changes`);
   }
-  fs11.mkdirSync(path12.dirname(p.shortcut), { recursive: true });
+  fs12.mkdirSync(path12.dirname(p.shortcut), { recursive: true });
   const r = (o.spawn ?? defaultSpawn)(
     powershell(o.env),
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_SCRIPT],
@@ -1977,14 +2056,14 @@ function installWinLauncher(o) {
     throw new Error(`launcher: PowerShell could not create the Start menu shortcut (${r.error?.message ?? `exit ${r.status}`})`);
   }
   writeIfChanged(p.stamp, Buffer.from(stamp, "utf8"));
-  fs11.rmSync(p.failStamp, { force: true });
+  fs12.rmSync(p.failStamp, { force: true });
   return true;
 }
 function removeWinLauncher(env, home) {
   const p = winLauncherPaths(env, home);
-  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs11.rmSync(f, { force: true });
+  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs12.rmSync(f, { force: true });
   try {
-    fs11.rmdirSync(p.dir);
+    fs12.rmdirSync(p.dir);
   } catch {
   }
 }
@@ -2032,7 +2111,7 @@ function installLauncher(o = {}) {
   if (platform === "darwin") return installMacLauncher({ home, node, distDir });
   if (platform !== "linux") return false;
   const p = launcherPaths(env, home);
-  writeIfChanged(p.iconFile, fs12.readFileSync(path13.join(distDir, "ui", "icons", "icon-512.png")));
+  writeIfChanged(p.iconFile, fs13.readFileSync(path13.join(distDir, "ui", "icons", "icon-512.png")));
   const entry = desktopEntry({ node, openScript: path13.join(distDir, "open.mjs"), icon: p.iconFile, comment });
   writeIfChanged(p.desktopFile, Buffer.from(entry, "utf8"));
   return true;
@@ -2045,7 +2124,7 @@ function removeLauncher(o = {}) {
   if (platform === "darwin") return removeMacLauncher(home);
   if (platform !== "linux") return;
   const p = launcherPaths(env, home);
-  for (const f of [p.desktopFile, p.iconFile]) fs12.rmSync(f, { force: true });
+  for (const f of [p.desktopFile, p.iconFile]) fs13.rmSync(f, { force: true });
 }
 
 // src/hooks/hook.ts
@@ -2070,7 +2149,7 @@ var output = (context, systemMessage) => ({
 async function tightenHome() {
   try {
     await ensureDir(paths().home);
-    await fs13.promises.chmod(paths().home, DIR_MODE);
+    await fs14.promises.chmod(paths().home, DIR_MODE);
   } catch {
   }
 }
@@ -2089,7 +2168,7 @@ async function connect(input, resolve, ctx) {
     configDir: claudeConfigDir(),
     ...codeStamp(),
     // The key stays while the connection is active; a reactivation gets a new one.
-    key: keep && prev.key ? prev.key : crypto5.randomBytes(16).toString("hex"),
+    key: keep && prev.key ? prev.key : crypto7.randomBytes(16).toString("hex"),
     ...previousKeys.length ? { previousKeys } : {},
     // Re-running /cc on an active session keeps its original connectedAt.
     ...keep ? { connectedAt: prev.connectedAt } : {}
@@ -2097,9 +2176,9 @@ async function connect(input, resolve, ctx) {
   await setBusy(sid);
   await clearWaiting(sid);
   await clearTurnOrigin(sid);
-  await fs13.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
+  await fs14.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
   const { language, openWindow } = await loadConfig();
-  await refreshStatusline(ctx);
+  const statuslineUnsigned = await refreshStatusline(ctx);
   let status;
   let shown;
   const notices = [];
@@ -2123,6 +2202,8 @@ ${t(language, "hook.tabMacTip")}`;
     status = `AI Chat Center: the hub failed to start. See ${log}`;
     shown = t(language, "hook.hubFailed", { log });
   }
+  if (statuslineUnsigned) shown += `
+${t(language, "hook.statuslineUnsigned")}`;
   const lines = [status, `AI Chat Center key: ${reg.key}`, ...notices];
   if (pid === null) lines.push(PID_UNKNOWN);
   return output(lines.join("\n"), [shown, ...notices].join("\n"));
@@ -2133,6 +2214,11 @@ async function usageCommand(on, ctx) {
     if (on) {
       const r2 = await (ctx.statusline?.install() ?? Promise.resolve("installed"));
       if (r2 === "failed") throw new Error("status line install failed");
+      if (r2 === "resigned") {
+        const cmd = (await readStatuslineState())?.original?.command;
+        const shown = typeof cmd === "string" && cmd.trim() ? cmd : t(language, "hook.statuslineNone");
+        return output(USAGE_ON, t(language, "hook.usageResigned", { cmd: shown }));
+      }
       return output(USAGE_ON, t(language, "hook.usageOn"));
     }
     const r = await (ctx.statusline?.remove() ?? Promise.resolve("restored"));
@@ -2145,9 +2231,13 @@ async function usageCommand(on, ctx) {
 }
 async function refreshStatusline(ctx) {
   try {
-    if (ctx.statusline && await readStatuslineState()) await ctx.statusline.refresh();
+    const state = await readStatuslineState();
+    if (!ctx.statusline || !state) return false;
+    await ctx.statusline.refresh();
+    return !state.signed;
   } catch (e) {
     logError(e);
+    return false;
   }
 }
 function refreshLauncher(ctx, language) {
@@ -2259,8 +2349,8 @@ async function readStdin() {
 function logError(e) {
   try {
     const dir = paths().logDir;
-    fs13.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
-    fs13.appendFileSync(
+    fs14.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+    fs14.appendFileSync(
       path14.join(dir, "hook.log"),
       `${(/* @__PURE__ */ new Date()).toISOString()} ${e instanceof Error ? e.stack ?? e.message : String(e)}
 `

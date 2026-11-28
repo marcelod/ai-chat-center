@@ -135,11 +135,49 @@ async function readUsage() {
 }
 
 // src/core/statuslineState.ts
+import crypto2 from "node:crypto";
+
+// src/core/secret.ts
+import fs2 from "node:fs/promises";
+var SECRET_RE = /^[0-9a-f]{64}$/;
+var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function readOnce() {
+  try {
+    const s = (await fs2.readFile(paths().secret, "utf8")).trim();
+    return SECRET_RE.test(s) ? { ok: true, secret: s } : { ok: false, reason: "malformed" };
+  } catch (e) {
+    return { ok: false, reason: e.code === "ENOENT" ? "missing" : "unreadable" };
+  }
+}
+async function loadSecret(opts = {}) {
+  const tries = opts.tries ?? 5;
+  const delayMs = opts.delayMs ?? 250;
+  let r = { ok: false, reason: "unreadable" };
+  for (let i = 0; i < tries; i++) {
+    r = await readOnce();
+    if (r.ok || r.reason === "missing") return r;
+    if (i < tries - 1) await sleep(delayMs);
+  }
+  return r;
+}
+
+// src/core/statuslineState.ts
+var mac = (secret, original) => crypto2.createHmac("sha256", secret).update(`statusline-v1|${JSON.stringify(original)}`).digest("hex");
 async function readStatuslineState() {
   const d = await readJson(paths().statuslineFile);
   if (!d || typeof d !== "object" || !("original" in d)) return null;
   const o = d.original;
-  return { original: o && typeof o === "object" && !Array.isArray(o) ? o : null };
+  const original = o && typeof o === "object" && !Array.isArray(o) ? o : null;
+  let signed = false;
+  if (typeof d.sig === "string") {
+    const s = await loadSecret({ tries: 2, delayMs: 50 });
+    if (s.ok) {
+      const want = Buffer.from(mac(s.secret, d.original));
+      const got = Buffer.from(d.sig);
+      signed = want.length === got.length && crypto2.timingSafeEqual(want, got);
+    }
+  }
+  return { original, signed };
 }
 
 // src/shared/context.ts
@@ -207,7 +245,8 @@ async function main() {
   }
   let command = null;
   try {
-    command = (await readStatuslineState())?.original?.command;
+    const state = await readStatuslineState();
+    if (state?.signed) command = state.original?.command;
   } catch {
   }
   if (typeof command !== "string" || !command.trim()) return;

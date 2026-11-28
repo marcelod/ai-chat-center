@@ -818,6 +818,18 @@ describe('answers command and turn origin', () => {
     expect(calls).toEqual(['refresh']);
   });
 
+  it('/cc tells the user when the status line record is unsigned; usage on that signs it shows the command', async () => {
+    const statusline = { install: async () => 'resigned' as const, remove: async () => 'restored' as const, refresh: async () => {} };
+    fs.mkdirSync(paths().home, { recursive: true });
+    fs.writeFileSync(paths().statuslineFile, JSON.stringify({ original: { type: 'command', command: 'mine.sh' } }));
+    const cc = out(await handleHook('prompt-submit', inp({ prompt: '/cc' }), { ...ctx(), statusline }));
+    expect(cc.systemMessage).toContain('not signed');
+    expect(cc.hookSpecificOutput.additionalContext).not.toContain('not signed'); // for the user, not the model
+    const on = out(await handleHook('prompt-submit', inp({ prompt: '/cc usage on' }), { ...ctx(), statusline }));
+    expect(on.hookSpecificOutput.additionalContext).toContain(USAGE_ON);
+    expect(on.systemMessage).toContain('mine.sh');
+  });
+
   it('/cc window on|off saves the flag, works without a session', async () => {
     const on = await handleHook('prompt-submit', inp({ prompt: '/cc window on' }), { ...ctx(), findBrowser: () => '/usr/bin/chromium' });
     expect(out(on).hookSpecificOutput.additionalContext).toContain(WINDOW_ON);
