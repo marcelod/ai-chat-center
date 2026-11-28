@@ -220,7 +220,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
       if (!mounted.current) return keepAsDraft(cmd);
       const st = statusOf(e);
       setText((cur) => (cur === '' ? cmd : cur));
-      setCommand({ kind: st === 409 ? 'busy' : st === 501 ? 'windows' : 'failed', cmd });
+      setCommand({ kind: st === 409 ? 'busy' : st === 501 ? 'windows' : st === 403 ? 'terminal' : 'failed', cmd });
     }
   };
 

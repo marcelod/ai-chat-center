@@ -1132,6 +1132,16 @@ describe('command endpoint (background sessions)', () => {
     for (const text of ['compact', '/compact\n/clear', 7, '']) expect((await post(u, { text })).status).toBe(400);
     expect(type).not.toHaveBeenCalled();
   });
+  it('403 for the /cc settings and /cc off: only a command typed in the terminal changes them; a bare /cc runs', async () => {
+    const type = vi.fn(async () => {});
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type, platform: 'linux' } });
+    for (const text of ['/ai-chat-center:cc answers on', '/cc answers on', '/ai-chat-center:cc window off', '/ai-chat-center:cc usage on', '/ai-chat-center:cc off', '/AI-CHAT-CENTER:CC  Answers  On', '/ai-chat-center:cc whatever']) {
+      expect((await post(u, { text })).status, text).toBe(403);
+    }
+    expect(type).not.toHaveBeenCalled();
+    expect((await post(u, { text: '/ai-chat-center:cc' })).status).toBe(200);
+    expect(type).toHaveBeenCalledWith('5e1b5e9b', '/ai-chat-center:cc');
+  });
   it('404 for an interactive session or an ended one; 409 while busy; 501 on Windows', async () => {
     const type = vi.fn(async () => {});
     let list: LiveSession[] = [bgLive({ kind: 'interactive', bgId: undefined })];

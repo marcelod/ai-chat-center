@@ -109,14 +109,14 @@
     "settings": "Settings",
     "commands": {
       "label": "Commands that run from the app",
-      "arg": {"instructions": "[instructions]", "name": "<name>", "model": "<opus | sonnet | haiku | fable>", "effort": "<low | medium | high | xhigh | max>", "cc": "[answers on|off · usage on|off · window on|off]"},
+      "arg": {"instructions": "[instructions]", "name": "<name>", "model": "<opus | sonnet | haiku | fable>", "effort": "<low | medium | high | xhigh | max>"},
       "desc": {
         "compact": "Summarizes the conversation to free up context",
         "rename": "Renames the session",
         "model": "Switches the model (also the default for new sessions)",
         "effort": "Switches the reasoning effort (also the default for new sessions)",
         "reloadPlugins": "Reloads the plugins",
-        "cc": "AI Chat Center settings of this session",
+        "cc": "Reconnect this session to the app (its settings change only in the terminal)",
         "status": "Status of the session",
         "cost": "Cost of the session",
         "context": "Context in use",

@@ -39,6 +39,9 @@ describe('commands catalog', () => {
     expect(classify('/resume')).toBe('terminal');
     expect(classify('/status')).toBe('screen');
     expect(classify('/my-skill arg')).toBe('app');
+    expect(classify('/ai-chat-center:cc')).toBe('app'); // reconnect
+    expect(classify('/ai-chat-center:cc answers on')).toBe('terminal'); // settings: terminal only
+    expect(classify('/cc off')).toBe('terminal');
   });
 });
 

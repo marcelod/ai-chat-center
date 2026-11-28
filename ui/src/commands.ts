@@ -34,7 +34,7 @@ export const COMMANDS: CommandInfo[] = [
   { cmd: '/model', kind: 'app', arg: a('model'), needsArg: true, desc: d('model') },
   { cmd: '/effort', kind: 'app', arg: a('effort'), needsArg: true, desc: d('effort') },
   { cmd: '/reload-plugins', kind: 'app', desc: d('reloadPlugins') },
-  { cmd: '/ai-chat-center:cc', kind: 'app', arg: a('cc'), desc: d('cc') },
+  { cmd: '/ai-chat-center:cc', kind: 'app', desc: d('cc') },
   { cmd: '/status', kind: 'screen', desc: d('status') },
   { cmd: '/cost', kind: 'screen', desc: d('cost') },
   { cmd: '/context', kind: 'screen', desc: d('context') },
@@ -74,6 +74,9 @@ export function suggestions(typed: string, opts: { screen?: boolean } = {}): Com
  */
 export function classify(line: string): CommandKind {
   const [name, ...rest] = line.trim().split(/\s+/);
+  // The /cc settings (answers, window, usage) and /cc off are changed only by a command typed in the terminal;
+  // the hub refuses them (403). A bare /cc, which reconnects the session, runs from the app.
+  if (/^\/(ai-chat-center:)?cc$/i.test(name) && rest.length > 0) return 'terminal';
   const c = byName.get(name.toLowerCase());
   if (!c) return 'app';
   if (c.kind === 'app' && c.needsArg && rest.length === 0) return 'terminal';

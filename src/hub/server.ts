@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { isCcCommand } from '../core/ccCommand.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -773,6 +774,11 @@ export async function createHub(
         const body = (await readJsonBody(req)) as { text?: unknown } | null;
         const text = body && typeof body === 'object' && !Array.isArray(body) ? body.text : undefined;
         if (!isValidCommand(text)) throw new HttpError(400, 'invalid command');
+        // The /cc settings (answers, window, usage) and /cc off change only from a command typed in the terminal:
+        // typed by the app through `claude attach`, `answers on` would let the app grant itself the right to
+        // answer confirmations. A bare /cc (reconnect) is fine.
+        const cc = isCcCommand(text);
+        if (cc !== null && cc !== 'on') throw new HttpError(403, '/cc settings change only in the terminal');
         const reg = await getRegistration(sid);
         if (!reg || !isActive(reg)) throw new HttpError(404, 'no such session');
         if (bgPlatform === 'win32') throw new HttpError(501, 'not available on Windows yet');
