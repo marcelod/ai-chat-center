@@ -1,6 +1,6 @@
 # Pendências
 
-Itens combinados e deixados para depois. Estado em 2026-11-27, versão 0.6.12. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
+Itens combinados e deixados para depois. Estado em 2026-11-28, versão 0.6.13. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
 
 ## A fazer
 
@@ -29,19 +29,13 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 - Diálogos modais não prendem o Tab (`NewSessionDialog`, `StoppedSessionsDialog`, painel em tela cheia no celular).
 - Falha ao carregar a conversa mostra tela vazia, sem erro nem nova tentativa.
 - Cinco chaves de tradução parecem sem uso.
-- Segurança: código de pareamento na linha de comando do navegador (só pesa em máquina com outros usuários); o app consegue digitar `/cc answers on` numa sessão em segundo plano; `claude`/`script` achados pelo PATH herdado com a pasta do projeto como cwd; `statusline.json` executado sem assinatura; CSP sem `base-uri`/`form-action`.
+- Segurança: código de pareamento na linha de comando do navegador (só pesa em máquina com outros usuários); `claude`/`script` achados pelo PATH herdado com a pasta do projeto como cwd. (Corrigidos na 0.6.13: `/cc answers on` digitado pelo app, `statusline.json` sem assinatura, CSP sem `base-uri`/`form-action`.)
 - Arquitetura: teste de versão sem efeito (última tag v0.4.2; criar as tags ou comparar com a última versão); formato novo da transcrição aparece como conversa vazia sem aviso; `server.ts` (973 linhas, função de 517) e `provider.ts` grandes; hub importa de hooks e vice-versa; formato do bloco do app e extração de texto repetidos em três lugares.
 - Windows: painel lateral não reconhece caminhos com `\` nem `C:\`; `usage on` roda a linha de status original pelo cmd.exe; pasta UNC cai em `%windir%`; tela e comandos aparecem sem funcionar (o hub não informa a plataforma); pastas `c:\x` e `C:\x` listadas duas vezes; `AppData` servido pelo painel quando a sessão está na home.
 - macOS: `claude` num caminho com espaço quebra a detecção do processo; Safari antigo (<16.4) não carrega o app; `Library` servido pelo painel.
 - Linux/WSL: `/cc` diz que abriu a janela sem tela (SSH); lock depende de hard link (exFAT/SMB).
 - `scripts/smoke-flow.mjs` reescreve o atalho real do app de quem roda.
 - Node 18.0–18.1: `closeAllConnections` não existe (README promete 18+).
-
-### Chip de modelo e esforço só atualiza depois da próxima resposta
-
-Visto em 2026-11-27 (0.6.11). O autor trocou o modelo e o esforço pelo chip do app. Apareceu "✓ /model finished", mas o chip continuou mostrando o modelo antigo ("Opus 5.5"). Só mostrou o valor certo depois que ele mandou uma pergunta e o Claude respondeu. Provável causa: o chip lê o modelo da última resposta na transcrição, que só muda no turno seguinte.
-
-Melhoria: quando o app recebe a confirmação de que `/model` ou `/effort` terminou, o chip já passa a mostrar o valor escolhido. Se a resposta seguinte mostrar outro modelo, vale o que veio da transcrição. Se o comando falhar, o chip volta ao valor anterior.
 
 ### Instalação mais fácil no Windows
 
@@ -111,6 +105,12 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
 ## A testar no uso
+
+- 0.6.13:
+  - Chip de modelo e esforço: trocar pelo app e ver o valor novo logo depois do "✓ /model finished", sem esperar a próxima resposta; depois da resposta, aparece o nome completo ("Sonnet 5.5").
+  - `/cc` pelo app: na lista do `/`, o `/ai-chat-center:cc` aparece só para reconectar; digitar `/ai-chat-center:cc answers on` no app mostra que precisa do terminal e não envia.
+  - Status line (com `usage on`): depois de atualizar, o primeiro `/cc` avisa que a status line antiga não tem assinatura e some do terminal; `/ai-chat-center:cc usage on` a traz de volta e mostra o comando. Conferir que o uso de 5 horas continua aparecendo no app.
+  - CSP: o app abre normal (nenhum erro de CSP no console), inclusive o diálogo de nova sessão e as respostas rápidas.
 
 - 0.6.12 (correções da revisão geral; specs `docs/superpowers/specs/2026-11-27-review-fixes-{a,b,c}-design.md`):
   - Múltipla escolha respondida no app: com `/cc answers on` e um turno mandado do app, pedir ao Claude uma pergunta de múltipla escolha e responder no app. O Claude recebe a resposta e o `ask.log` não ganha a linha "not signed by the hub". Na troca de versão, até o hub novo subir, a resposta vai para o diálogo do terminal (esperado).
@@ -206,6 +206,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## Feito
 
+- 0.6.13: chip de modelo e esforço mostra a escolha assim que o comando é aceito; o app não consegue mais digitar as configurações do `/cc` (`answers`, `window`, `usage`, `off`) numa sessão em segundo plano (o hub responde 403); a status line só roda um registro assinado com o segredo da instalação; CSP com `base-uri 'none'` e `form-action 'none'`.
 - 0.6.12: correções da revisão geral: CI do Windows (testes da tela e do waiter); leitura lenta do hub não perde mensagens; mensagem do app não é descartada depois de retomar; texto de envio que falhou não se perde; comandos seguem a regra de ocupada do app; porta reservada no Windows; formato desconhecido do `claude agents` conta como falha; respostas da múltipla escolha assinadas pelo hub.
 - 0.6.11: sessão que entra num worktree continua no app (o hub acha a transcrição movida e atualiza caminho e pasta); histórico não é reenviado quando o arquivo muda; margens laterais e chips da barra inferior menores.
 - 0.6.10: correções da auditoria das 0.6.5–0.6.9: Markdown não remonta os blocos a cada atualização; regex de caminhos e filtro de link/token sem lentidão em textos longos; `claude.cmd` plantado na pasta do projeto não roda no Windows; painel recusa arquivos ocultos da home e nomes de segredo; bloco forjado em subagente aparece como texto; erros de parar/reiniciar/remover sem a saída do `claude`; limpeza de sessões paradas não esconde a viva; ajustes de interface (submenu no celular, links além de 200 caminhos, leitor de tela, plurais e números em pt-BR, polling com a aba oculta, Esc no diálogo) e testes que faltavam.

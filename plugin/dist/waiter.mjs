@@ -47,7 +47,7 @@ function paths() {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.12";
+var VERSION = "0.6.13";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
