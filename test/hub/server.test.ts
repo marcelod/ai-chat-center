@@ -227,8 +227,28 @@ describe('api', () => {
   });
   it('body too large returns 413', async () => {
     const u = await start(fakeProvider());
-    const r = await req(u, '/api/sessions/s1/messages', { method: 'POST', headers: json, body: JSON.stringify({ text: 'x'.repeat(70_000) }) });
+    const r = await req(u, '/api/sessions/s1/messages', { method: 'POST', headers: json, body: JSON.stringify({ text: 'x'.repeat(200_000) }) });
     expect(r.status).toBe(413);
+  });
+  // Spec 2026-11-30-small-fixes-b: the text limit counts characters, the body limit bytes; a long CJK or emoji
+  // message under the text limit got 413.
+  it('accepts a message at the text limit whatever its characters or escaping', async () => {
+    const p = fakeProvider();
+    const u = await start(p);
+    const texts = [
+      '中'.repeat(32_000), // 3 bytes each in UTF-8
+      '😀'.repeat(16_000), // 2 UTF-16 units, 4 bytes each
+      '中😀'.repeat(10_666) + '中中', // mixed, 32,000 units
+      '\u0001'.repeat(32_000), // escaped as \u0001 by JSON.stringify: 6 bytes each, the worst case
+    ];
+    for (const text of texts) {
+      expect(text.length).toBe(32_000);
+      const r = await req(u, '/api/sessions/s1/messages', { method: 'POST', headers: json, body: JSON.stringify({ text }) });
+      expect(r.status).toBe(202);
+    }
+    expect(p.send).toHaveBeenCalledTimes(texts.length);
+    const over = await req(u, '/api/sessions/s1/messages', { method: 'POST', headers: json, body: JSON.stringify({ text: '中'.repeat(32_001) }) });
+    expect(over.status).toBe(400);
   });
   it('wrong content type returns 415', async () => {
     const u = await start(fakeProvider());
@@ -477,6 +497,25 @@ describe('stream', () => {
     const u = await start(fakeProvider());
     expect((await req(u, '/api/sessions/a.b/events', { headers: auth })).status).toBe(404);
     expect((await req(u, '/api/sessions/%E0%A4%A/events', { headers: auth })).status).toBe(404);
+  });
+  // Spec 2026-11-30-small-fixes-b: a poll that keeps failing wrote the same line twice a second, forever.
+  it('a poll that keeps failing logs its error once, not on every pass', async () => {
+    let calls = 0;
+    const p = fakeProvider({
+      poll: async () => {
+        calls++;
+        throw new Error('disk gone');
+      },
+    });
+    const logs: string[] = [];
+    hub = await createHub({ provider: p, token: TOKEN, port: 0, staticDir: path.join(home, 'nope'), pollMs: 5, log: (m) => logs.push(m) });
+    const u = new URL(hub.url);
+    const s = await openStream(u, '/api/stream', auth);
+    await s.next(/retry/);
+    await vi.waitFor(() => expect(calls).toBeGreaterThanOrEqual(6), { timeout: 10_000, interval: 10 });
+    expect(logs.filter((l) => l === 'poll failed: disk gone')).toHaveLength(1);
+    s.req.destroy();
+    await stopsPolling({ get pollCalls() { return calls; } });
   });
   // Review 2026-11-27: a poll slower than the timeout had already taken its changes from the provider; they
   // were never sent. They now reach the pages when that poll ends, once, and no other poll overlaps it.

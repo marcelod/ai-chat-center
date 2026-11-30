@@ -149,6 +149,35 @@ describe('registry: pruning (audit RT13)', () => {
     expect(await getWaiting('old')).toBeNull();
     expect(await isBusy('recent')).toBe(true);
   });
+  // Spec 2026-11-30-small-fixes-b: meta, turns, names, questions and a waiter lock were left behind.
+  it('also deletes the meta, turn, name and question files and a stale waiter lock of a pruned session', async () => {
+    const day = 86_400_000;
+    const now = Date.parse('2026-06-01T00:00:00Z');
+    const files = (sid: string) => [paths().metaFile(sid), paths().turnFile(sid), paths().namesFile(sid), path.join(paths().questionsDir(sid), 'q.json')];
+    for (const sid of ['old', 'held', 'recent']) {
+      await register({ sessionId: sid, transcriptPath: '/t', cwd: '/c', pid: 1 });
+      await markDisconnected(sid, 'off');
+      await updateRegistration(sid, { disconnectedAt: new Date(now - (sid === 'recent' ? 29 : 31) * day).toISOString() });
+      for (const f of files(sid)) {
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, '{}');
+      }
+      fs.mkdirSync(path.dirname(paths().waiterLock(sid)), { recursive: true });
+    }
+    // A dead holder (stale) for old and recent; a live, fresh one for held: kept, its waiter is still running.
+    fs.writeFileSync(paths().waiterLock('old'), JSON.stringify({ pid: 2 ** 30, ts: 'x' }));
+    fs.writeFileSync(paths().waiterLock('recent'), JSON.stringify({ pid: 2 ** 30, ts: 'x' }));
+    fs.writeFileSync(paths().waiterLock('held'), JSON.stringify({ pid: process.pid, ts: 'x' }));
+    expect((await pruneRegistrations(30 * day, now)).sort()).toEqual(['held', 'old']);
+    for (const sid of ['old', 'held']) {
+      for (const f of files(sid)) expect(fs.existsSync(f)).toBe(false);
+      expect(fs.existsSync(paths().questionsDir(sid))).toBe(false);
+    }
+    expect(fs.existsSync(paths().waiterLock('old'))).toBe(false);
+    expect(fs.existsSync(paths().waiterLock('held'))).toBe(true);
+    for (const f of files('recent')) expect(fs.existsSync(f)).toBe(true);
+    expect(fs.existsSync(paths().waiterLock('recent'))).toBe(true);
+  });
   it('also deletes the background setting and image of a pruned session', async () => {
     const { saveBackgroundImage, getBackground } = await import('../../src/core/background.js');
     const { fakePng } = await import('../helpers/png.js');

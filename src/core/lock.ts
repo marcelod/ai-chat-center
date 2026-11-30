@@ -90,7 +90,8 @@ export async function reclaimStaleLock(file: string, seen: string): Promise<bool
   return (await reclaim(file, seen)) !== null;
 }
 
-async function reclaim(file: string, seen: string): Promise<string | null> {
+/** Runs `fn` while holding the reclaim guard of `file`; null when another process holds it. */
+async function underGuard<T>(file: string, fn: () => Promise<T | null>): Promise<T | null> {
   const guard = `${file}.reclaim`;
   if ((await publish(guard)) === null) {
     try {
@@ -102,16 +103,7 @@ async function reclaim(file: string, seen: string): Promise<string | null> {
     return null;
   }
   try {
-    if ((await staleContent(file)) !== seen) return null;
-    try {
-      await fs.unlink(file);
-    } catch (e) {
-      if (code(e) !== 'ENOENT') {
-        if (contention(e)) return null;
-        throw e;
-      }
-    }
-    return await publish(file);
+    return await fn();
   } finally {
     try {
       if (lockPid(await fs.readFile(guard, 'utf8')) === process.pid) await fs.rm(guard, { force: true });
@@ -119,6 +111,34 @@ async function reclaim(file: string, seen: string): Promise<string | null> {
       /* ignore */
     }
   }
+}
+
+/** Unlinks `file` if it is still exactly the stale content `seen`; false on contention. */
+async function unlinkIfStill(file: string, seen: string): Promise<boolean> {
+  if ((await staleContent(file)) !== seen) return false;
+  try {
+    await fs.unlink(file);
+  } catch (e) {
+    if (code(e) !== 'ENOENT') {
+      if (contention(e)) return false;
+      throw e;
+    }
+  }
+  return true;
+}
+
+async function reclaim(file: string, seen: string): Promise<string | null> {
+  return underGuard(file, async () => ((await unlinkIfStill(file, seen)) ? publish(file) : null));
+}
+
+/**
+ * Deletes a lock left by a holder that is gone (stale as for a reclaim), under the same guard; a held lock is
+ * kept. True when it was removed.
+ */
+export async function removeStaleLock(file: string): Promise<boolean> {
+  const seen = await staleContent(file);
+  if (seen === null) return false;
+  return (await underGuard(file, async () => ((await unlinkIfStill(file, seen)) ? true : null))) === true;
 }
 
 export async function acquireLock(file: string): Promise<boolean> {

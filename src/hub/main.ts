@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../core/paths.js';
 import { ensureDir, readJson, withFsRetry, writeJsonAtomic } from '../core/fsAtomic.js';
+import { createLogWriter } from '../core/logFile.js';
 import { newChallenge, proofMatches } from '../core/healthProof.js';
 import { ClaudeCodeProvider } from './provider.js';
 import { acquireLock, releaseLock, isAlive } from '../core/lock.js';
@@ -151,16 +152,10 @@ async function acquireHubLock(lock: string): Promise<boolean> {
 export async function startHub(opts: StartHubOptions = {}): Promise<{ port: number; close(): Promise<void> } | null> {
   const logDir = paths().logDir;
   await ensureDir(logDir);
-  const logFile = path.join(logDir, 'hub.log');
+  const writeLog = createLogWriter(path.join(logDir, 'hub.log'));
   let secret = '';
-  const log = (msg: string) => {
-    try {
-      const line = secret ? msg.split(secret).join('[redacted]') : msg;
-      fsSync.appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`);
-    } catch {
-      /* logging must never crash the hub */
-    }
-  };
+  // Never throws (createLogWriter): logging must never crash the hub.
+  const log = (msg: string) => writeLog(secret ? msg.split(secret).join('[redacted]') : msg);
   const deferred = (when: string) => {
     log(`another live hub answers on the port in hub.json (${when}): not starting (pid ${process.pid})`);
     return null;

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { assertSessionId, paths } from '../core/paths.js';
+import { errorText, logLine, repeatFilter } from '../core/logFile.js';
 import { codeStamp, getRegistration, isActive, listRegistrations, markDisconnected, sameConfigDir, stampedByThisCode, updateRegistration } from '../core/registry.js';
 import { clearBusy, clearBusyIfOlder, isBusy } from '../core/busy.js';
 import { lookupClaudePid, type PidLookup } from './claudePid.js';
@@ -324,6 +324,8 @@ export async function runWaiter(event: WaiterEvent, input: WaiterInput, opts: Wa
     }
   }
   if (mine === null) return NOTHING;
+  // An error that repeats on every pass (a stack a second) is written once, then counted.
+  const loopError = repeatFilter((m) => logLine('waiter.log', m));
   let lastBeat = Date.now();
   let deadChecked = false;
   // Audit S5-L2: Windows never re-parents, so a pinned waiter whose claude process exited cannot tell that
@@ -487,7 +489,7 @@ export async function runWaiter(event: WaiterEvent, input: WaiterInput, opts: Wa
           }
         }
       } catch (e) {
-        logError(e);
+        loopError(errorText(e));
       }
       // Checked after a pass, never before the first: a slow start (lookups, the sweep) must not end the
       // waiter before it has looked at the inbox once.
@@ -515,16 +517,7 @@ async function readStdin(): Promise<string> {
 }
 
 function logError(e: unknown): void {
-  try {
-    const dir = paths().logDir;
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.appendFileSync(
-      path.join(dir, 'waiter.log'),
-      `${new Date().toISOString()} ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`,
-    );
-  } catch {
-    /* never break the session */
-  }
+  logLine('waiter.log', errorText(e));
 }
 
 /** Best-effort: remove the lock only if this process owns it. */

@@ -8,7 +8,7 @@ import { clearBusy } from './busy.js';
 import { clearWaiting } from './waiting.js';
 import { clearDelivered } from './delivered.js';
 import { clearBackground } from './background.js';
-import { withLock } from './lock.js';
+import { removeStaleLock, withLock } from './lock.js';
 import { cleanupAttachments } from './attachments.js';
 import { PROTOCOL, VERSION } from './version.js';
 
@@ -178,9 +178,9 @@ export async function markRemoved(sid: string): Promise<boolean> {
 }
 
 /**
- * Deletes registrations disconnected more than `maxAgeMs` ago, with their inbox, busy and waiting
- * files, then the attachments of sessions that no longer exist and those older than 30 days (see
- * attachments.ts). Returns the pruned session ids.
+ * Deletes registrations disconnected more than `maxAgeMs` ago, with their inbox, busy, waiting, delivered,
+ * pin, background, meta, turn, name and question files and a stale waiter lock, then the attachments of
+ * sessions that no longer exist and those older than 30 days (see attachments.ts). Returns the pruned ids.
  */
 export async function pruneRegistrations(maxAgeMs: number, now = Date.now()): Promise<string[]> {
   const pruned: string[] = [];
@@ -208,6 +208,10 @@ export async function pruneRegistrations(maxAgeMs: number, now = Date.now()): Pr
     await clearDelivered(sid);
     await removeFile(paths().pinsFile(sid)).catch(() => {});
     await clearBackground(sid).catch(() => {});
+    for (const f of [paths().metaFile(sid), paths().turnFile(sid), paths().namesFile(sid)]) await removeFile(f).catch(() => {});
+    await fs.rm(paths().questionsDir(sid), { recursive: true, force: true }).catch(() => {});
+    // Only a lock whose waiter is gone: a live one exits by itself once it sees the session ended.
+    await removeStaleLock(paths().waiterLock(sid)).catch(() => {});
   }
   const alive = new Set((await listRegistrations()).map((r) => r.sessionId));
   // Re-checked per folder: a session may register while the cleanup runs.
