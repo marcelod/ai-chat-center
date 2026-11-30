@@ -2,7 +2,7 @@
 // open) and, for one subagent, its transcript in short form. The list (spec 2026-11-27-subagents-history):
 // working ones on top, the ones that ended since the person's last message below them, the rest in a History
 // closed by default.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type UIEvent } from 'react';
 import type { ChatEvent, SubagentInfo } from '@shared/types';
 import { useT, type T } from '../i18n';
 import { ActionsGroup } from './ActionsGroup';
@@ -11,6 +11,10 @@ import { ChevronIcon } from './icons';
 import { loadErrorKey, PanelMessage } from './SidePanel';
 
 export const SUBAGENTS_POLL_MS = 3000;
+/** The slowest a subagent's transcript is polled while it does not change (a finished one never does). */
+export const SUBAGENT_IDLE_POLL_MS = 15_000;
+/** How close to the end (px) the reader of a transcript must be for new output to scroll it. */
+const NEAR_BOTTOM_PX = 80;
 
 /** "less than a minute", "25 min", "2 h 5 min". */
 export function formatDuration(ms: number, t: T): string {
@@ -20,36 +24,52 @@ export function formatDuration(ms: number, t: T): string {
   return t('ui.panel.duration.hours', { h: Math.floor(min / 60), m: min % 60 });
 }
 
+export type PollOptions = {
+  /** Each unchanged answer doubles the wait, up to `maxMs`; a changed one goes back to `ms`. */
+  maxMs?: number;
+  /** Once a load succeeded, no more loads (a finished subagent). */
+  stop?: boolean;
+};
+
 /**
  * Loads with `load` now and every `ms` while mounted and the page is visible (a hidden tab does not poll; it
  * loads again as soon as it is shown). Keeps the last good answer on a failed refresh, and the same object when
- * an answer did not change (nothing is drawn again).
+ * an answer did not change (nothing is drawn again). PollOptions slow it down or stop it.
  */
-export function usePolled<V>(load: () => Promise<V>, ms: number): { value?: V; error?: string } {
+export function usePolled<V>(load: () => Promise<V>, ms: number, opts: PollOptions = {}): { value?: V; error?: string } {
   const [state, setState] = useState<{ value?: V; error?: string }>({});
   const loadRef = useRef(load);
   loadRef.current = load;
+  const stopRef = useRef(opts.stop);
+  stopRef.current = opts.stop;
+  const maxMs = Math.max(ms, opts.maxMs ?? ms);
   useEffect(() => {
     let alive = true;
     let loading = false;
     let last: string | undefined;
+    let wait = ms;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => Boolean(stopRef.current) && last !== undefined;
     const tick = () => {
       timer = undefined;
-      if (loading) return;
+      if (loading || done()) return;
       loading = true;
       loadRef.current().then(
         (value) => {
           if (!alive) return;
           const json = JSON.stringify(value);
-          if (json === last) return;
+          if (json === last) {
+            wait = Math.min(wait * 2, maxMs);
+            return;
+          }
+          wait = ms;
           last = json;
           setState({ value });
         },
         (e: unknown) => alive && setState((s) => (s.value === undefined ? { error: loadErrorKey(e) } : s)),
       ).finally(() => {
         loading = false;
-        if (alive && !document.hidden) timer = setTimeout(tick, ms);
+        if (alive && !document.hidden && !done()) timer = setTimeout(tick, wait);
       });
     };
     const onVisible = () => {
@@ -62,7 +82,7 @@ export function usePolled<V>(load: () => Promise<V>, ms: number): { value?: V; e
       document.removeEventListener('visibilitychange', onVisible);
       if (timer) clearTimeout(timer);
     };
-  }, [ms]);
+  }, [ms, maxMs]);
   return state;
 }
 
@@ -194,15 +214,25 @@ export function SubagentList({ load, onOpen, now, since, historyOpen, onHistoryO
   );
 }
 
-/** One subagent's transcript, short: its prompt (folded), tools and answers. */
-export function SubagentTranscript({ load, title }: { load: () => Promise<ChatEvent[]>; title: string }) {
+/**
+ * One subagent's transcript, short: its prompt (folded), tools and answers. New output scrolls to the end only
+ * when the reader is already there. Polled every 3 s while it changes, slower while it does not; not again once
+ * `finished` (when the caller knows it).
+ */
+export function SubagentTranscript({ load, title, finished }: { load: () => Promise<ChatEvent[]>; title: string; finished?: boolean }) {
   const t = useT();
-  const { value, error } = usePolled(load, SUBAGENTS_POLL_MS);
+  const { value, error } = usePolled(load, SUBAGENTS_POLL_MS, { maxMs: SUBAGENT_IDLE_POLL_MS, stop: finished });
   const end = useRef<HTMLDivElement>(null);
+  /** Whether the reader is at (or near) the end; the first load always goes there. */
+  const atEnd = useRef(true);
   const count = value?.length ?? 0;
   useEffect(() => {
-    end.current?.scrollIntoView?.({ block: 'end' });
+    if (atEnd.current) end.current?.scrollIntoView?.({ block: 'end' });
   }, [count]);
+  const onScroll = (e: UIEvent<HTMLDivElement>) => {
+    const box = e.currentTarget;
+    atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight <= NEAR_BOTTOM_PX;
+  };
   if (error) return <PanelMessage alert>{t(error)}</PanelMessage>;
   if (!value) return <PanelMessage>{t('ui.panel.loading')}</PanelMessage>;
   const render = (e: ChatEvent): ReactNode => {
@@ -222,7 +252,7 @@ export function SubagentTranscript({ load, title }: { load: () => Promise<ChatEv
     }
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-page px-3 py-4">
+    <div data-testid="subagent-transcript" onScroll={onScroll} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-page px-3 py-4">
       {value.length === 0 ? <PanelMessage>{t('ui.panel.noMessages')}</PanelMessage> : value.map(render)}
       <div ref={end} />
     </div>
