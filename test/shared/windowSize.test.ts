@@ -25,10 +25,15 @@ describe('fitWindowSize', () => {
     expect(DEFAULT_WINDOW_SIZE.width).toBeLessThanOrEqual(1440);
     expect(DEFAULT_WINDOW_SIZE.height).toBeLessThanOrEqual(900);
   });
-  it('shrinks to the free area of the screen, never below the minimum', () => {
+  it('shrinks to 90% of the free area of the screen, never below the minimum', () => {
     expect(fitWindowSize({ width: 1400, height: 900 }, { width: 1920, height: 1040 })).toEqual({ width: 1400, height: 900 });
-    expect(fitWindowSize({ width: 1400, height: 900 }, { width: 1366, height: 728 })).toEqual({ width: 1366, height: 728 });
+    expect(fitWindowSize({ width: 1400, height: 900 }, { width: 1366, height: 728 })).toEqual({ width: 1229, height: 655 });
     expect(fitWindowSize({ width: 1400, height: 900 }, { width: 100, height: 100 })).toEqual(MIN_WINDOW_SIZE);
+  });
+  it('a size as large as the screen (a maximized window saved by an older version) leaves a margin', () => {
+    // The window keeps its top-left corner when it grows: a screen-sized window placed a little to the right
+    // spills onto the next monitor.
+    expect(fitWindowSize({ width: 1920, height: 1048 }, { width: 1920, height: 1048 })).toEqual({ width: 1728, height: 943 });
   });
   it('ignores a screen size that is not usable', () => {
     expect(fitWindowSize({ width: 1400, height: 900 }, { width: 0, height: NaN })).toEqual({ width: 1400, height: 900 });
