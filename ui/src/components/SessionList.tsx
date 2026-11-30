@@ -25,6 +25,8 @@ type Props = {
   onSelect: (id: string) => void;
   onLanguage: (l: Language) => void;
   error?: boolean;
+  /** The hub cannot find the `claude` command (SessionsResponse.claudeMissing). */
+  claudeMissing?: boolean;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
   /** Opens the new session dialog (spec 2026-11-25-app-batch). */
@@ -110,7 +112,7 @@ function GroupHeader({ item: { group, open }, unread }: { item: GroupItem; unrea
   );
 }
 
-export function SessionList({ connected, others, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit }: Props) {
+export function SessionList({ connected, others, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit }: Props) {
   const t = useT();
   const lang = useLang();
   const [query, setQuery] = useState('');
@@ -196,6 +198,11 @@ export function SessionList({ connected, others, usage, hubVersion, unread, sele
       )}
 
       {error && !collapsed && <p className="px-4 py-1 text-xs text-waiting-text">{t('ui.loadError')}</p>}
+      {claudeMissing && !error && !collapsed && (
+        <p role="alert" data-testid="claude-missing" className="mx-3 my-1 rounded-lg border border-banner-border bg-banner-bg px-3 py-2 text-xs text-waiting-text">
+          {t('ui.claudeMissing')}
+        </p>
+      )}
 
       <ul className="flex-1 overflow-y-auto">
         {items.map((item) => {

@@ -1132,6 +1132,13 @@ describe('command endpoint (background sessions)', () => {
     for (const text of ['compact', '/compact\n/clear', 7, '']) expect((await post(u, { text })).status).toBe(400);
     expect(type).not.toHaveBeenCalled();
   });
+  it('503 with code claude-missing when the hub cannot find claude (the app says so)', async () => {
+    const listLive = Object.assign(async () => null, { claudeMissing: () => true });
+    const u = await start(fakeProvider(), { bg: { listLive, type: vi.fn(async () => {}), platform: 'linux' } });
+    const r = await post(u, { text: '/compact' });
+    expect(r.status).toBe(503);
+    expect(JSON.parse(r.body).code).toBe('claude-missing');
+  });
   it('403 for the /cc settings and /cc off: only a command typed in the terminal changes them; a bare /cc runs', async () => {
     const type = vi.fn(async () => {});
     const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type, platform: 'linux' } });

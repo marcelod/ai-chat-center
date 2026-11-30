@@ -133,7 +133,9 @@ function runClaude(
     };
     child.stdout?.on('data', collect);
     child.stderr?.on('data', collect);
-    child.on('error', (e) => finish({ ok: false, error: e.message }));
+    child.on('error', (e) =>
+      finish({ ok: false, error: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'claude not found on the PATH' : e.message }),
+    );
     child.on('close', (code) => {
       if (code === 0) return finish({ ok: true, out: stripAnsi(out) });
       finish({ ok: false, error: stripAnsi(out).trim().slice(0, MAX_ERROR) || `claude exited with code ${code}` });

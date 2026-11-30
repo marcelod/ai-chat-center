@@ -176,7 +176,14 @@ export type UsageWindow = { usedPercentage: number; resetsAt: string };
 export type Usage = { fiveHour?: UsageWindow; sevenDay?: UsageWindow; updatedAt: string };
 
 /** `hubVersion`: the AI Chat Center version the hub (and so the app) runs. */
-export type SessionsResponse = { connected: SessionView[]; others: LiveSession[]; usage?: Usage; hubVersion?: string };
+export type SessionsResponse = {
+  connected: SessionView[];
+  others: LiveSession[];
+  usage?: Usage;
+  hubVersion?: string;
+  /** The hub could not find the `claude` command: no session status, no background sessions. */
+  claudeMissing?: true;
+};
 
 /** A subagent of a session, for the side panel (spec 2026-11-26-side-panel). */
 export type SubagentInfo = {

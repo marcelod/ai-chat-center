@@ -13,6 +13,8 @@ import type { LiveSession } from '../shared/types.js';
 import { createHub } from './server.js';
 import { installSecret } from '../core/secret.js';
 import { loggedLiveLookup } from './status.js';
+import os from 'node:os';
+import { claudeDirs, findClaude, withClaudeDirs } from '../core/claudePath.js';
 
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 /** Disconnected registrations older than this are deleted (with their inbox, busy and waiting files). */
@@ -177,6 +179,9 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     const tries = base === 0 ? 1 : 11;
     const staticDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ui');
     // One lookup for the provider and the routes; failed lookups are logged at most once per 5 minutes.
+    if (!opts.listLive && findClaude(process.env.PATH, process.platform) === null) {
+      log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ''})`);
+    }
     const listLive = opts.listLive ?? loggedLiveLookup(log);
     const provider = new ClaudeCodeProvider(listLive);
     const bind = opts.createHub ?? createHub;
@@ -290,6 +295,9 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
 }
 
 export async function main(): Promise<void> {
+  // Started from the launcher icon, the hub gets the desktop's PATH, often without ~/.local/bin (see
+  // core/claudePath.ts): add the usual install folders so `claude` is found, here and in every child.
+  process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os.homedir(), process.platform, process.execPath), process.platform);
   let hub: Awaited<ReturnType<typeof startHub>> = null;
   const stop = () => void (hub ? hub.close() : Promise.resolve()).finally(() => process.exit(0));
   hub = await startHub({ onIdle: stop, onReplaced: stop });

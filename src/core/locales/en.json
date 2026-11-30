@@ -151,6 +151,7 @@
     "back": "Back",
     "unread": "{n} unread",
     "loadError": "Could not reach the hub. Retrying…",
+    "claudeMissing": "The hub can't find the claude command, so session status and background sessions don't work. Check that Claude Code is installed; the folders searched are in ~/.ai-chat-center/logs/hub.log.",
     "ended": {"title": "The app was updated; this window can be closed", "body": "This window lost its connection to the AI Chat Center hub, which was updated or restarted. Type /cc in a session to open the app again."},
     "noToken": {
       "title": "Open the link shown by /cc",

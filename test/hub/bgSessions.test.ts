@@ -130,7 +130,7 @@ describe('resumeInBackground', () => {
 
   it('claude missing (spawn error) and a silent failure', async () => {
     const missing = recorder((c) => c.emit('error', Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' })));
-    expect(await resumeInBackground(reg(), { spawn: missing.spawn, platform: 'linux', env: {} })).toEqual({ ok: false, error: 'spawn claude ENOENT' });
+    expect(await resumeInBackground(reg(), { spawn: missing.spawn, platform: 'linux', env: {} })).toEqual({ ok: false, error: 'claude not found on the PATH' });
     const silent = recorder((c) => c.emit('close', 3));
     expect(await resumeInBackground(reg(), { spawn: silent.spawn, platform: 'linux', env: {} })).toEqual({ ok: false, error: 'claude exited with code 3' });
   });

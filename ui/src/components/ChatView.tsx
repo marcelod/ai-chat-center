@@ -260,7 +260,7 @@ function OpenTerminalButton({ onOpen }: { onOpen: () => void }) {
 function ResumePanel({ session, onResume }: { session: SessionView; onResume: () => Promise<void> }) {
   const t = useT();
   const [sending, setSending] = useState(false);
-  const [refused, setRefused] = useState<'running' | 'error' | null>(null);
+  const [refused, setRefused] = useState<'running' | 'claudeMissing' | 'error' | null>(null);
   const resuming = sending || !!session.resuming;
   const click = async () => {
     if (resuming) return;
@@ -269,7 +269,7 @@ function ResumePanel({ session, onResume }: { session: SessionView; onResume: ()
     try {
       await onResume();
     } catch (e) {
-      setRefused(statusOf(e) === 409 ? 'running' : 'error');
+      setRefused(statusOf(e) === 409 ? 'running' : (e as { code?: unknown } | null)?.code === 'claude-missing' ? 'claudeMissing' : 'error');
     } finally {
       setSending(false);
     }
@@ -286,7 +286,7 @@ function ResumePanel({ session, onResume }: { session: SessionView; onResume: ()
         )}
         {refused && (
           <p role="alert" className="mt-1 text-[13px] text-danger">
-            {t(refused === 'running' ? 'ui.chat.resume.running' : 'ui.chat.resume.error')}
+            {t(refused === 'running' ? 'ui.chat.resume.running' : refused === 'claudeMissing' ? 'ui.claudeMissing' : 'ui.chat.resume.error')}
           </p>
         )}
       </div>

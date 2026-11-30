@@ -454,7 +454,8 @@ export class ClaudeCodeProvider implements Provider {
 
     const others = live.list.filter((l) => l.kind === 'interactive' && !activeIds.has(l.sessionId));
     const usage = await readUsage();
-    return { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...(usage ? { usage } : {}) };
+    const missing = (this.listLive as Partial<{ claudeMissing(): boolean }>).claudeMissing?.() === true;
+    return { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...(usage ? { usage } : {}), ...(missing ? { claudeMissing: true as const } : {}) };
   }
 
   /**

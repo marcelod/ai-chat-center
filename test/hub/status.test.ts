@@ -73,17 +73,61 @@ describe('loggedLiveLookup', () => {
     out = '[{"x":1}]';
     expect(await lookup()).toBeNull();
     expect(lines).toEqual(['claude agents lookup failed: unknown item shape']);
-    now = 1000;
+    now = 6000; // past the first wait (5 s)
     await lookup();
+    now = 17_000; // past the second (10 s)
     await lookup();
     expect(lines).toHaveLength(1);
     now = 300_000;
     out = 'nope';
     await lookup();
     expect(lines).toEqual(['claude agents lookup failed: unknown item shape', 'claude agents lookup failed: not JSON (2 more since the last note)']);
-    now = 300_001;
+    now = 400_000;
     out = '[]';
     expect(await lookup()).toEqual([]);
     expect(lines).toHaveLength(2);
+  });
+
+  // Hub started from the launcher icon without ~/.local/bin on its PATH: every poll spawned a failing claude.
+  it('after a failure it waits longer each time before running claude again; ENOENT says claude is missing', async () => {
+    let now = 0;
+    let runs = 0;
+    let fail: Error | null = Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' });
+    const lookup = loggedLiveLookup(() => {}, {
+      now: () => now,
+      run: async () => {
+        runs++;
+        if (fail) throw fail;
+        return '[]';
+      },
+    });
+    expect(await lookup()).toBeNull();
+    expect(lookup.claudeMissing()).toBe(true);
+    for (const t of [1000, 2000, 4999]) {
+      now = t;
+      expect(await lookup()).toBeNull();
+    }
+    expect(runs).toBe(1); // held back for 5 s
+    now = 5000;
+    await lookup();
+    expect(runs).toBe(2);
+    now = 14_999;
+    await lookup();
+    expect(runs).toBe(2); // then 10 s
+    now = 15_000;
+    await lookup();
+    expect(runs).toBe(3);
+    for (let i = 0; i < 10; i++) {
+      now += 60_000;
+      await lookup();
+    }
+    expect(runs).toBe(13); // never longer than a minute
+    fail = null;
+    now += 60_000;
+    expect(await lookup()).toEqual([]);
+    expect(lookup.claudeMissing()).toBe(false);
+    now += 1; // a success resets the wait
+    await lookup();
+    expect(runs).toBe(15);
   });
 });

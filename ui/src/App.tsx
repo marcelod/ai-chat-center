@@ -118,6 +118,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
           onSelect={select}
           onLanguage={onLanguage}
           error={error}
+          claudeMissing={data.claudeMissing === true}
           collapsed={collapsed}
           onToggleCollapsed={toggleCollapsed}
           onNewSession={() => setNewOpen(true)}

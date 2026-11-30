@@ -217,6 +217,11 @@ export async function createHub(
     ),
   );
   const listLive = opts.bg?.listLive ?? (() => queryLiveSessions());
+  /** A failed `claude agents` lookup; `claude-missing` when the hub cannot find the command (the app says so). */
+  const liveFailed = () =>
+    (listLive as Partial<{ claudeMissing(): boolean }>).claudeMissing?.()
+      ? new HttpError(503, 'claude not found on the PATH', 'claude-missing')
+      : new HttpError(503, 'could not list running sessions');
   const resume = opts.bg?.resume ?? ((reg: Registration) => resumeInBackground(reg));
   const type = opts.bg?.type ?? ((id: string, text: string) => typeCommand(id, text));
   const start = opts.bg?.start ?? ((s: NewSession) => startInBackground(s));
@@ -621,7 +626,7 @@ export async function createHub(
         if (!isActive(reg)) throw new HttpError(409, 'session is disconnected', 'session-disconnected');
         if (bgPlatform === 'win32') throw new HttpError(501, 'not available on Windows yet');
         const live = await listLive();
-        if (live === null) throw new HttpError(503, 'could not list running sessions');
+        if (live === null) throw liveFailed();
         const l = live.find((x) => x.sessionId === sid);
         if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(409, 'not a background session', 'not-background');
         let raw: string;
@@ -751,7 +756,7 @@ export async function createHub(
         // A session left with /cc off (or replaced by /clear) may still run in its terminal: two copies of
         // one conversation must never run. A failed lookup refuses rather than guess.
         const live = await listLive();
-        if (live === null) throw new HttpError(503, 'could not list running sessions');
+        if (live === null) throw liveFailed();
         if (live.some((l) => l.sessionId === sid)) throw new HttpError(409, 'session is still running');
         startResume(sid, now());
         fanOut({ type: 'sessions' });
@@ -783,7 +788,7 @@ export async function createHub(
         if (!reg || !isActive(reg)) throw new HttpError(404, 'no such session');
         if (bgPlatform === 'win32') throw new HttpError(501, 'not available on Windows yet');
         const live = await listLive();
-        if (live === null) throw new HttpError(503, 'could not list running sessions');
+        if (live === null) throw liveFailed();
         const l = live.find((x) => x.sessionId === sid);
         if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(404, 'not a background session');
         // Same rule as the session list (provider): `claude agents` says busy while a background task runs
@@ -812,7 +817,7 @@ export async function createHub(
         let bgId: string | undefined;
         if (isActive(reg)) {
           const live = await listLive();
-          if (live === null) throw new HttpError(503, 'could not list running sessions');
+          if (live === null) throw liveFailed();
           const l = live.find((x) => x.sessionId === sid);
           if (l && l.kind === 'background' && l.bgId) bgId = l.bgId;
           else if (action !== 'rm' || l) throw new HttpError(409, 'not a background session', 'not-background');
@@ -839,7 +844,7 @@ export async function createHub(
         if (!reg || isRemoved(reg)) throw new HttpError(404, 'no such session');
         if (!isActive(reg)) throw new HttpError(409, 'session is disconnected', 'session-disconnected');
         const live = await listLive();
-        if (live === null) throw new HttpError(503, 'could not list running sessions');
+        if (live === null) throw liveFailed();
         const l = live.find((x) => x.sessionId === sid);
         if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(409, 'not a background session', 'not-background');
         let r: OpenTerminalResult;

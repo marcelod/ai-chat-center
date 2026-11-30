@@ -86,8 +86,18 @@ export interface LoggedLookupOptions {
 /** How often the hub notes failed `claude agents` lookups (they run every few seconds). */
 export const FAILED_LOOKUP_LOG_MS = 5 * 60_000;
 
-/** queryLiveSessions that logs failed lookups, at most once per `everyMs`, with the count held back. */
-export function loggedLiveLookup(log: (m: string) => void, opts: LoggedLookupOptions = {}): () => Promise<LiveSession[] | null> {
+/** After failed lookups, the next one runs only after this long (then double, up to the last value). */
+export const LOOKUP_BACKOFF_MS = [5000, 10_000, 20_000, 40_000, 60_000];
+
+/** The hub's lookup: also says whether the last one failed because `claude` was not found (ENOENT). */
+export type LiveLookup = (() => Promise<LiveSession[] | null>) & { claudeMissing(): boolean };
+
+/**
+ * queryLiveSessions that logs failed lookups, at most once per `everyMs`, with the count held back. After a
+ * failure it waits before running `claude` again (LOOKUP_BACKOFF_MS) and answers null meanwhile: the app polls
+ * every half second, and without `claude` on the PATH every poll spawned one that failed.
+ */
+export function loggedLiveLookup(log: (m: string) => void, opts: LoggedLookupOptions = {}): LiveLookup {
   const everyMs = opts.everyMs ?? FAILED_LOOKUP_LOG_MS;
   const now = opts.now ?? Date.now;
   let lastAt: number | null = null;
@@ -102,7 +112,28 @@ export function loggedLiveLookup(log: (m: string) => void, opts: LoggedLookupOpt
     lastAt = t;
     held = 0;
   };
-  return () => queryLiveSessions(opts.run, note);
+  let failures = 0;
+  let retryAt = 0;
+  let missing = false;
+  const lookup = async () => {
+    const t = now();
+    if (failures > 0 && t < retryAt) return null;
+    let reason: string | null = null;
+    const r = await queryLiveSessions(opts.run, (why) => {
+      reason = why;
+      note(why);
+    });
+    if (r === null) {
+      failures++;
+      retryAt = t + LOOKUP_BACKOFF_MS[Math.min(failures, LOOKUP_BACKOFF_MS.length) - 1];
+      missing = reason === 'command failed (ENOENT)';
+    } else {
+      failures = 0;
+      missing = false;
+    }
+    return r;
+  };
+  return Object.assign(lookup, { claudeMissing: () => missing });
 }
 
 function toStopped(x: unknown): StoppedBackground | null {
