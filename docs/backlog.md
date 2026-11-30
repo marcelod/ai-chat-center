@@ -4,6 +4,10 @@ Itens combinados e deixados para depois. Estado em 2026-11-30, versão 0.6.14. S
 
 ## A fazer
 
+### Chip de modelo atrasado quando o `/model` não vem do chip
+
+Visto em 2026-11-30 (0.6.14), numa sessão de terminal: `/model opus` digitado no campo do app mostrou "Command /model opus sent.", mas o chip seguiu com "Haiku 5.5" até a próxima resposta. A correção da 0.6.13 só vale para a troca feita pelo chip numa sessão em segundo plano; nos outros casos o chip lê o modelo da última resposta. Proposta: o hub lê na transcrição a confirmação do comando local ("Set model to `Opus 5.5`…", e o equivalente do `/effort`) e atualiza modelo e esforço na hora, valendo para chip, campo do app e terminal, em sessão de terminal ou em segundo plano. Mudança pequena no hub, com teste.
+
 ### Revisão geral de 2026-11-27 (0.6.11)
 
 Revisão do app inteiro (funcionalidade, velocidade, segurança, arquitetura, outros sistemas), feita por cinco agentes só de leitura. ✔ = conferido no código pelo coordenador.
