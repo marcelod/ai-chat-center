@@ -5077,7 +5077,7 @@ ${i3.join("\n")}
 });
 
 // src/hub/main.ts
-import fs23 from "node:fs/promises";
+import fs24 from "node:fs/promises";
 import fsSync from "node:fs";
 import path22 from "node:path";
 import crypto11 from "node:crypto";
@@ -5166,6 +5166,74 @@ async function readJson(file) {
   }
 }
 
+// src/core/logFile.ts
+import fs2 from "node:fs";
+var LOG_MAX_BYTES = 5 * 1024 * 1024;
+var LOG_CHECK_EVERY = 200;
+function sizeOf(file) {
+  try {
+    return fs2.statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
+function createLogWriter(file, opts = {}) {
+  const maxBytes = opts.maxBytes ?? LOG_MAX_BYTES;
+  const checkEvery = opts.checkEvery ?? LOG_CHECK_EVERY;
+  const now = opts.now ?? (() => /* @__PURE__ */ new Date());
+  let size = null;
+  let writes = 0;
+  const rotateIfDue = () => {
+    if (size === null || size >= maxBytes || writes >= checkEvery) {
+      size = sizeOf(file);
+      writes = 0;
+    }
+    if (size < maxBytes) return;
+    try {
+      fs2.renameSync(file, `${file}.1`);
+    } catch {
+    }
+    size = sizeOf(file);
+  };
+  return (line) => {
+    try {
+      rotateIfDue();
+      const text = `${now().toISOString()} ${line}
+`;
+      fs2.appendFileSync(file, text, { mode: FILE_MODE });
+      size = (size ?? 0) + Buffer.byteLength(text);
+      writes++;
+    } catch {
+    }
+  };
+}
+function repeatFilter(log, opts = {}) {
+  const everyMs = opts.everyMs ?? 6e4;
+  const now = opts.now ?? Date.now;
+  let last = null;
+  let held = 0;
+  let notedAt = 0;
+  const note = () => {
+    if (held > 0) log(`(previous line repeated ${held} more times)`);
+    held = 0;
+  };
+  return (m) => {
+    const t = now();
+    if (m === last) {
+      held++;
+      if (t - notedAt >= everyMs) {
+        note();
+        notedAt = t;
+      }
+      return;
+    }
+    note();
+    log(m);
+    last = m;
+    notedAt = t;
+  };
+}
+
 // src/core/healthProof.ts
 import crypto2 from "node:crypto";
 var CHALLENGE_RE = /^[0-9a-f]{32}$/;
@@ -5209,7 +5277,7 @@ async function setDisplayName(sid, name) {
 }
 
 // src/core/gitBranch.ts
-import fs2 from "node:fs/promises";
+import fs3 from "node:fs/promises";
 import path3 from "node:path";
 var HASH_RE = /^[0-9a-f]{40,64}$/i;
 function parseHead(head) {
@@ -5226,18 +5294,18 @@ async function readGitBranch(cwd) {
       const dotGit = path3.join(dir, ".git");
       let st;
       try {
-        st = await fs2.stat(dotGit);
+        st = await fs3.stat(dotGit);
       } catch {
         st = null;
       }
       if (st) {
         let gitDir = dotGit;
         if (st.isFile()) {
-          const target = /^gitdir:\s*(.+?)\s*$/m.exec(await fs2.readFile(dotGit, "utf8"))?.[1];
+          const target = /^gitdir:\s*(.+?)\s*$/m.exec(await fs3.readFile(dotGit, "utf8"))?.[1];
           if (!target) return null;
           gitDir = path3.resolve(dir, target);
         }
-        return parseHead(await fs2.readFile(path3.join(gitDir, "HEAD"), "utf8"));
+        return parseHead(await fs3.readFile(path3.join(gitDir, "HEAD"), "utf8"));
       }
       const parent = path3.dirname(dir);
       if (parent === dir) return null;
@@ -5305,7 +5373,7 @@ async function readUsage() {
 }
 
 // src/core/background.ts
-import fs3 from "node:fs/promises";
+import fs4 from "node:fs/promises";
 import path4 from "node:path";
 import crypto3 from "node:crypto";
 
@@ -5354,7 +5422,7 @@ async function getBackground(sid) {
 async function removeImages(sid, keep) {
   let names;
   try {
-    names = await fs3.readdir(paths().backgroundsDir);
+    names = await fs4.readdir(paths().backgroundsDir);
   } catch {
     return;
   }
@@ -5380,10 +5448,10 @@ async function saveBackgroundImage(sid, data) {
     await ensureDir(paths().backgroundsDir);
     const tmp = `${target}.${crypto3.randomUUID()}.tmp`;
     try {
-      await fs3.writeFile(tmp, data, { mode: FILE_MODE });
-      await withFsRetry(() => fs3.rename(tmp, target));
+      await fs4.writeFile(tmp, data, { mode: FILE_MODE });
+      await withFsRetry(() => fs4.rename(tmp, target));
     } catch (e) {
-      await fs3.rm(tmp, { force: true });
+      await fs4.rm(tmp, { force: true });
       throw e;
     }
     const bg = { kind: "image", file: name };
@@ -5397,7 +5465,7 @@ async function readBackgroundImage(sid) {
   if (bg?.kind !== "image") return null;
   const ext = path4.extname(bg.file).slice(1);
   try {
-    return { data: await fs3.readFile(path4.join(paths().backgroundsDir, bg.file)), type: MIME[ext] };
+    return { data: await fs4.readFile(path4.join(paths().backgroundsDir, bg.file)), type: MIME[ext] };
   } catch {
     return null;
   }
@@ -5411,27 +5479,27 @@ async function clearBackground(sid) {
 }
 
 // src/hub/provider.ts
-import fs14 from "node:fs/promises";
+import fs15 from "node:fs/promises";
 import path13 from "node:path";
 
 // src/core/registry.ts
-import fs9 from "node:fs/promises";
+import fs10 from "node:fs/promises";
 import os2 from "node:os";
 import path8 from "node:path";
 
 // src/core/inbox.ts
-import fs6 from "node:fs/promises";
+import fs7 from "node:fs/promises";
 import path6 from "node:path";
 import crypto6 from "node:crypto";
 
 // src/core/secret.ts
-import fs4 from "node:fs/promises";
+import fs5 from "node:fs/promises";
 import crypto4 from "node:crypto";
 var SECRET_RE = /^[0-9a-f]{64}$/;
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function readOnce() {
   try {
-    const s = (await fs4.readFile(paths().secret, "utf8")).trim();
+    const s = (await fs5.readFile(paths().secret, "utf8")).trim();
     return SECRET_RE.test(s) ? { ok: true, secret: s } : { ok: false, reason: "malformed" };
   } catch (e) {
     return { ok: false, reason: e.code === "ENOENT" ? "missing" : "unreadable" };
@@ -5457,7 +5525,7 @@ async function installSecret() {
   const fresh = crypto4.randomBytes(32).toString("hex");
   if (have.reason === "missing") {
     try {
-      await fs4.writeFile(file, fresh, { flag: "wx", mode: FILE_MODE });
+      await fs5.writeFile(file, fresh, { flag: "wx", mode: FILE_MODE });
       return fresh;
     } catch (e) {
       if (e.code !== "EEXIST") throw e;
@@ -5470,8 +5538,8 @@ async function installSecret() {
     }
   }
   const tmp = `${file}.${crypto4.randomUUID()}.tmp`;
-  await fs4.writeFile(tmp, fresh, { mode: FILE_MODE });
-  await withFsRetry(() => fs4.rename(tmp, file));
+  await fs5.writeFile(tmp, fresh, { mode: FILE_MODE });
+  await withFsRetry(() => fs5.rename(tmp, file));
   const after = await readOnce();
   return after.ok ? after.secret : fresh;
 }
@@ -5483,7 +5551,7 @@ async function signMessage(sid, m) {
 }
 
 // src/core/lock.ts
-import fs5 from "node:fs/promises";
+import fs6 from "node:fs/promises";
 import path5 from "node:path";
 import crypto5 from "node:crypto";
 var EMPTY_GRACE_MS = 1e4;
@@ -5514,27 +5582,27 @@ async function publish(file) {
   const tmp = `${file}.${crypto5.randomUUID()}.tmp`;
   const content = JSON.stringify({ pid: process.pid, ts: (/* @__PURE__ */ new Date()).toISOString() });
   try {
-    await fs5.writeFile(tmp, content, { flag: "wx" });
-    await fs5.link(tmp, file);
+    await fs6.writeFile(tmp, content, { flag: "wx" });
+    await fs6.link(tmp, file);
     return content;
   } catch (e) {
     if (["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "")) return null;
     throw e;
   } finally {
-    await fs5.rm(tmp, { force: true });
+    await fs6.rm(tmp, { force: true });
   }
 }
 async function staleContent(file) {
   let content;
   let mtimeMs;
   try {
-    content = await fs5.readFile(file, "utf8");
+    content = await fs6.readFile(file, "utf8");
   } catch (e) {
     if (code(e) === "ENOENT") return null;
     content = "";
   }
   try {
-    mtimeMs = (await fs5.stat(file)).mtimeMs;
+    mtimeMs = (await fs6.stat(file)).mtimeMs;
   } catch {
     return null;
   }
@@ -5545,33 +5613,44 @@ async function staleContent(file) {
 }
 var GUARD_STALE_MS = 1e4;
 var contention = (e) => ["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "");
-async function reclaim(file, seen) {
+async function underGuard(file, fn) {
   const guard = `${file}.reclaim`;
   if (await publish(guard) === null) {
     try {
-      const st = await fs5.stat(guard);
-      if (Date.now() - st.mtimeMs > GUARD_STALE_MS) await fs5.rm(guard, { force: true });
+      const st = await fs6.stat(guard);
+      if (Date.now() - st.mtimeMs > GUARD_STALE_MS) await fs6.rm(guard, { force: true });
     } catch {
     }
     return null;
   }
   try {
-    if (await staleContent(file) !== seen) return null;
-    try {
-      await fs5.unlink(file);
-    } catch (e) {
-      if (code(e) !== "ENOENT") {
-        if (contention(e)) return null;
-        throw e;
-      }
-    }
-    return await publish(file);
+    return await fn();
   } finally {
     try {
-      if (lockPid(await fs5.readFile(guard, "utf8")) === process.pid) await fs5.rm(guard, { force: true });
+      if (lockPid(await fs6.readFile(guard, "utf8")) === process.pid) await fs6.rm(guard, { force: true });
     } catch {
     }
   }
+}
+async function unlinkIfStill(file, seen) {
+  if (await staleContent(file) !== seen) return false;
+  try {
+    await fs6.unlink(file);
+  } catch (e) {
+    if (code(e) !== "ENOENT") {
+      if (contention(e)) return false;
+      throw e;
+    }
+  }
+  return true;
+}
+async function reclaim(file, seen) {
+  return underGuard(file, async () => await unlinkIfStill(file, seen) ? publish(file) : null);
+}
+async function removeStaleLock(file) {
+  const seen = await staleContent(file);
+  if (seen === null) return false;
+  return await underGuard(file, async () => await unlinkIfStill(file, seen) ? true : null) === true;
 }
 async function acquireLock(file) {
   return await acquireLockContent(file) !== null;
@@ -5586,11 +5665,11 @@ async function acquireLockContent(file) {
 }
 async function releaseLock(file) {
   try {
-    if (lockPid(await fs5.readFile(file, "utf8")) !== process.pid) return;
+    if (lockPid(await fs6.readFile(file, "utf8")) !== process.pid) return;
   } catch {
     return;
   }
-  await fs5.rm(file, { force: true });
+  await fs6.rm(file, { force: true });
 }
 async function withLock(file, waitMs, fn) {
   const deadline = Date.now() + waitMs;
@@ -5622,10 +5701,10 @@ async function enqueue(sid, text) {
   const name = `${String(now).padStart(15, "0")}-${String(counter).padStart(6, "0")}-${msg.id}.msg`;
   const tmp = path6.join(dir, `.${msg.id}.tmp`);
   try {
-    await fs6.writeFile(tmp, JSON.stringify(msg), { encoding: "utf8", mode: FILE_MODE });
-    await withFsRetry(() => fs6.rename(tmp, path6.join(dir, name)));
+    await fs7.writeFile(tmp, JSON.stringify(msg), { encoding: "utf8", mode: FILE_MODE });
+    await withFsRetry(() => fs7.rename(tmp, path6.join(dir, name)));
   } catch (e) {
-    await fs6.rm(tmp, { force: true });
+    await fs7.rm(tmp, { force: true });
     throw e;
   }
   return msg;
@@ -5633,7 +5712,7 @@ async function enqueue(sid, text) {
 async function list(sid) {
   const dir = paths().inboxDir(sid);
   try {
-    return (await fs6.readdir(dir)).filter((n) => n.endsWith(".msg")).sort().map((n) => path6.join(dir, n));
+    return (await fs7.readdir(dir)).filter((n) => n.endsWith(".msg")).sort().map((n) => path6.join(dir, n));
   } catch (e) {
     if (e.code === "ENOENT") return [];
     throw e;
@@ -5641,7 +5720,7 @@ async function list(sid) {
 }
 async function readMsg(file) {
   try {
-    return JSON.parse(await fs6.readFile(file, "utf8"));
+    return JSON.parse(await fs7.readFile(file, "utf8"));
   } catch (e) {
     if (isRace(e)) return null;
     if (e instanceof SyntaxError) return null;
@@ -5660,7 +5739,7 @@ var CLAIM_MARK = ".claim";
 var UNSIGNED = ".unsigned";
 async function countUnsigned(sid) {
   try {
-    return (await fs6.readdir(paths().inboxDir(sid))).filter((n) => n.endsWith(`.msg${UNSIGNED}`)).length;
+    return (await fs7.readdir(paths().inboxDir(sid))).filter((n) => n.endsWith(`.msg${UNSIGNED}`)).length;
   } catch {
     return 0;
   }
@@ -5669,7 +5748,7 @@ async function clearInbox(sid) {
   const dir = paths().inboxDir(sid);
   let names;
   try {
-    names = await fs6.readdir(dir);
+    names = await fs7.readdir(dir);
   } catch (e) {
     if (e.code === "ENOENT") return;
     throw e;
@@ -5677,7 +5756,7 @@ async function clearInbox(sid) {
   for (const n of names) {
     if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`)) continue;
     try {
-      await withFsRetry(() => fs6.rm(path6.join(dir, n), { force: true }));
+      await withFsRetry(() => fs7.rm(path6.join(dir, n), { force: true }));
     } catch (e) {
       if (!isRace(e)) throw e;
     }
@@ -5685,13 +5764,13 @@ async function clearInbox(sid) {
 }
 
 // src/core/busy.ts
-import fs7 from "node:fs/promises";
+import fs8 from "node:fs/promises";
 async function clearBusy(sid) {
   await removeFile(paths().busyFile(sid));
 }
 async function isBusy(sid) {
   try {
-    await fs7.access(paths().busyFile(sid));
+    await fs8.access(paths().busyFile(sid));
     return true;
   } catch {
     return false;
@@ -5699,7 +5778,7 @@ async function isBusy(sid) {
 }
 async function busyAge(sid, now = Date.now()) {
   try {
-    return now - (await fs7.stat(paths().busyFile(sid))).mtimeMs;
+    return now - (await fs8.stat(paths().busyFile(sid))).mtimeMs;
   } catch {
     return null;
   }
@@ -5719,7 +5798,7 @@ async function clearDelivered(sid) {
 }
 
 // src/core/attachments.ts
-import fs8 from "node:fs/promises";
+import fs9 from "node:fs/promises";
 import path7 from "node:path";
 import crypto7 from "node:crypto";
 var ATTACHMENT_MAX_AGE_MS = 30 * 864e5;
@@ -5757,12 +5836,12 @@ function truncateUtf8(s, max) {
 async function storeAttachment(sid, rawName, src, max) {
   const dir = sessionAttachmentsDir(sid);
   await ensureDir(dir);
-  await fs8.chmod(paths().attachmentsDir, DIR_MODE).catch(() => {
+  await fs9.chmod(paths().attachmentsDir, DIR_MODE).catch(() => {
   });
-  await fs8.chmod(dir, DIR_MODE).catch(() => {
+  await fs9.chmod(dir, DIR_MODE).catch(() => {
   });
   const file = path7.join(dir, `${crypto7.randomBytes(8).toString("hex")}-${sanitizeFileName(rawName)}`);
-  const fh = await fs8.open(file, "wx", FILE_MODE);
+  const fh = await fs9.open(file, "wx", FILE_MODE);
   let ok = false;
   try {
     await new Promise((resolve2, reject) => {
@@ -5793,7 +5872,7 @@ async function storeAttachment(sid, rawName, src, max) {
   } finally {
     await fh.close().catch(() => {
     });
-    if (!ok) await fs8.rm(file, { force: true }).catch(() => {
+    if (!ok) await fs9.rm(file, { force: true }).catch(() => {
     });
   }
   return file;
@@ -5802,7 +5881,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
   const root = paths().attachmentsDir;
   let entries;
   try {
-    entries = await fs8.readdir(root);
+    entries = await fs9.readdir(root);
   } catch {
     return;
   }
@@ -5815,21 +5894,21 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
       valid = false;
     }
     if (!valid || !alive.has(name) && !(stillAlive && await stillAlive(name).catch(() => true))) {
-      await fs8.rm(dir, { recursive: true, force: true }).catch(() => {
+      await fs9.rm(dir, { recursive: true, force: true }).catch(() => {
       });
       continue;
     }
     let files;
     try {
-      files = await fs8.readdir(dir);
+      files = await fs9.readdir(dir);
     } catch {
       continue;
     }
     for (const f of files) {
       const file = path7.join(dir, f);
       try {
-        const st = await fs8.lstat(file);
-        if (now - st.mtimeMs > maxAgeMs) await fs8.rm(file, { recursive: true, force: true });
+        const st = await fs9.lstat(file);
+        if (now - st.mtimeMs > maxAgeMs) await fs9.rm(file, { recursive: true, force: true });
       } catch {
       }
     }
@@ -5837,7 +5916,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.6.15";
+var VERSION = "0.6.16";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -5876,7 +5955,7 @@ async function getRegistration(sid) {
 async function listRegistrations() {
   let names;
   try {
-    names = await fs9.readdir(paths().sessionsDir);
+    names = await fs10.readdir(paths().sessionsDir);
   } catch (e) {
     if (e.code === "ENOENT") return [];
     throw e;
@@ -5935,7 +6014,7 @@ async function pruneRegistrations(maxAgeMs, now = Date.now()) {
     });
     if (!pruned.includes(sid)) continue;
     await clearInbox(sid);
-    await fs9.rm(paths().inboxDir(sid), { recursive: true, force: true }).catch(() => {
+    await fs10.rm(paths().inboxDir(sid), { recursive: true, force: true }).catch(() => {
     });
     await clearBusy(sid);
     await clearWaiting(sid);
@@ -5944,6 +6023,12 @@ async function pruneRegistrations(maxAgeMs, now = Date.now()) {
     });
     await clearBackground(sid).catch(() => {
     });
+    for (const f of [paths().metaFile(sid), paths().turnFile(sid), paths().namesFile(sid)]) await removeFile(f).catch(() => {
+    });
+    await fs10.rm(paths().questionsDir(sid), { recursive: true, force: true }).catch(() => {
+    });
+    await removeStaleLock(paths().waiterLock(sid)).catch(() => {
+    });
   }
   const alive = new Set((await listRegistrations()).map((r) => r.sessionId));
   await cleanupAttachments(alive, now, void 0, async (sid) => await getRegistration(sid) !== null);
@@ -5951,12 +6036,12 @@ async function pruneRegistrations(maxAgeMs, now = Date.now()) {
 }
 
 // src/hub/relocateTranscript.ts
-import fs10 from "node:fs/promises";
+import fs11 from "node:fs/promises";
 import path9 from "node:path";
 var CWD_TAIL_BYTES = 64 * 1024;
 async function regularFile(p) {
   try {
-    const st = await fs10.lstat(p);
+    const st = await fs11.lstat(p);
     return st.isFile() ? st.mtimeMs : null;
   } catch {
     return null;
@@ -5975,7 +6060,7 @@ async function findMovedTranscript(oldPath, sid, projectsDir) {
   assertSessionId(sid);
   let dirs;
   try {
-    dirs = (await fs10.readdir(projectsDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
+    dirs = (await fs11.readdir(projectsDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
   } catch {
     return null;
   }
@@ -5988,7 +6073,7 @@ async function findMovedTranscript(oldPath, sid, projectsDir) {
 async function transcriptCwd(file) {
   let fh;
   try {
-    fh = await fs10.open(file, "r");
+    fh = await fs11.open(file, "r");
     const { size } = await fh.stat();
     const len = Math.min(size, CWD_TAIL_BYTES);
     const buf = Buffer.alloc(len);
@@ -6010,7 +6095,7 @@ async function transcriptCwd(file) {
 }
 
 // src/core/questions.ts
-import fs11 from "node:fs/promises";
+import fs12 from "node:fs/promises";
 import crypto8 from "node:crypto";
 import path10 from "node:path";
 var TOOL_USE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -6046,7 +6131,7 @@ var answerFile = (sid, id) => (assertToolUseId(id), path10.join(paths().question
 async function getPending(sid) {
   let names;
   try {
-    names = await fs11.readdir(paths().questionsDir(sid));
+    names = await fs12.readdir(paths().questionsDir(sid));
   } catch {
     return null;
   }
@@ -6082,7 +6167,7 @@ async function writeAnswer(sid, toolUseId, a) {
   const signed = signAnswer(sid, toolUseId, a, await installSecret());
   await ensureDir(paths().questionsDir(sid));
   try {
-    await fs11.writeFile(answerFile(sid, toolUseId), JSON.stringify(signed, null, 2), { encoding: "utf8", flag: "wx", mode: FILE_MODE });
+    await fs12.writeFile(answerFile(sid, toolUseId), JSON.stringify(signed, null, 2), { encoding: "utf8", flag: "wx", mode: FILE_MODE });
     return "ok";
   } catch (e) {
     if (e.code === "EEXIST") return "conflict";
@@ -6104,7 +6189,7 @@ function validAnswers(questions, answers) {
 }
 
 // src/hub/subagents.ts
-import fs12 from "node:fs/promises";
+import fs13 from "node:fs/promises";
 import path11 from "node:path";
 
 // src/hub/transcript/reader.ts
@@ -6877,7 +6962,7 @@ function parseMeta(raw) {
   };
 }
 async function readRange(file, start, length) {
-  const fh = await fs12.open(file, "r");
+  const fh = await fs13.open(file, "r");
   try {
     const buf = Buffer.alloc(length);
     const { bytesRead } = await fh.read(buf, 0, length, start);
@@ -6961,11 +7046,11 @@ async function readAgent(dir, id, onRead) {
   const logFile = path11.join(dir, `agent-${id}.jsonl`);
   let metaSt;
   try {
-    metaSt = await fs12.stat(metaFile);
+    metaSt = await fs13.stat(metaFile);
   } catch {
     return null;
   }
-  const logSt = await fs12.stat(logFile).catch(() => null);
+  const logSt = await fs13.stat(logFile).catch(() => null);
   const metaKey = `${metaSt.size}:${metaSt.mtimeMs}`;
   const logKey = logSt ? `${logSt.size}:${logSt.mtimeMs}` : "";
   const prev = cache.get(metaFile);
@@ -6978,7 +7063,7 @@ async function readAgent(dir, id, onRead) {
     meta = null;
     if (metaSt.size <= MAX_META) {
       onRead?.(metaFile);
-      meta = parseMeta(await fs12.readFile(metaFile, "utf8").catch(() => ""));
+      meta = parseMeta(await fs13.readFile(metaFile, "utf8").catch(() => ""));
     }
   }
   let tail = prev?.tail ?? {};
@@ -7005,7 +7090,7 @@ function info(id, e, now) {
 async function agentIds(dir) {
   let names;
   try {
-    names = await fs12.readdir(dir);
+    names = await fs13.readdir(dir);
   } catch {
     return [];
   }
@@ -7044,7 +7129,7 @@ async function subagentEvents(dir, id) {
   if (!isAgentId(id)) throw new Error("invalid agent id");
   const file = path11.join(dir, `agent-${id}.jsonl`);
   try {
-    await fs12.stat(file);
+    await fs13.stat(file);
   } catch {
     return null;
   }
@@ -7385,7 +7470,7 @@ async function queryStoppedBackground(run = () => runClaudeAgentsJson(process.pl
 }
 
 // src/hooks/parentClaude.ts
-import fs13 from "node:fs";
+import fs14 from "node:fs";
 import { execFileSync } from "node:child_process";
 function isClaudeArgv(argv) {
   const base = (s) => s.split(/[\\/]/).pop() ?? "";
@@ -7395,7 +7480,7 @@ function isClaudeArgv(argv) {
 function readProcessArgv(pid, platform) {
   try {
     if (platform === "linux") {
-      return fs13.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      return fs14.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
     }
     const out = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
     return out.trim().split(/\s+/).filter(Boolean);
@@ -7604,7 +7689,7 @@ var ClaudeCodeProvider = class {
     const oldest = Math.min(...queued.map((m) => Date.parse(m.createdAt)).filter((n) => !Number.isNaN(n)));
     if (!Number.isFinite(oldest) || this.now() - oldest < STALLED_AFTER_MS) return false;
     try {
-      return this.now() - (await fs14.stat(paths().waiterLock(sid))).mtimeMs > WAITER_HEARTBEAT_STALE_MS;
+      return this.now() - (await fs15.stat(paths().waiterLock(sid))).mtimeMs > WAITER_HEARTBEAT_STALE_MS;
     } catch {
       return true;
     }
@@ -7617,7 +7702,7 @@ var ClaudeCodeProvider = class {
    */
   async relocated(reg) {
     try {
-      await fs14.stat(reg.transcriptPath);
+      await fs15.stat(reg.transcriptPath);
       this.relocateTries.delete(reg.sessionId);
       return reg;
     } catch (err) {
@@ -7646,7 +7731,7 @@ var ClaudeCodeProvider = class {
   async transcriptMissing(transcriptPath, connectedAt) {
     if (this.now() - (Date.parse(connectedAt) || 0) < TRANSCRIPT_MISSING_AFTER_MS) return false;
     try {
-      await fs14.stat(transcriptPath);
+      await fs15.stat(transcriptPath);
       return false;
     } catch (err) {
       return err.code === "ENOENT";
@@ -7913,7 +7998,7 @@ var ClaudeCodeProvider = class {
     if (!again || !isActive(again)) {
       const dir = paths().inboxDir(sid);
       try {
-        for (const n of await fs14.readdir(dir)) if (n.endsWith(`-${msg.id}.msg`)) await fs14.rm(path13.join(dir, n), { force: true });
+        for (const n of await fs15.readdir(dir)) if (n.endsWith(`-${msg.id}.msg`)) await fs15.rm(path13.join(dir, n), { force: true });
       } catch {
       }
       throw new SessionDisconnectedError(sid);
@@ -7924,7 +8009,7 @@ var ClaudeCodeProvider = class {
 
 // src/hub/server.ts
 import http from "node:http";
-import fs21 from "node:fs/promises";
+import fs22 from "node:fs/promises";
 import path20 from "node:path";
 import crypto10 from "node:crypto";
 import os8 from "node:os";
@@ -7998,12 +8083,12 @@ function createPairing(now = Date.now) {
 }
 
 // src/hub/folders.ts
-import fs15 from "node:fs/promises";
+import fs16 from "node:fs/promises";
 import path14 from "node:path";
 var MAX_FOLDERS = 50;
 var isDir = async (p) => {
   try {
-    return (await fs15.stat(p)).isDirectory();
+    return (await fs16.stat(p)).isDirectory();
   } catch {
     return false;
   }
@@ -8032,7 +8117,7 @@ function configDirOf(regs, cwd) {
 }
 
 // src/hub/folderBrowse.ts
-import fs16 from "node:fs/promises";
+import fs17 from "node:fs/promises";
 import os5 from "node:os";
 import path15 from "node:path";
 var MESSAGES = {
@@ -8058,7 +8143,7 @@ function isInside(root, p) {
 var errCode = (e) => e?.code;
 async function realHome(home) {
   try {
-    return { given: path15.resolve(home), real: await fs16.realpath(home) };
+    return { given: path15.resolve(home), real: await fs17.realpath(home) };
   } catch {
     throw new FolderError("not-found");
   }
@@ -8067,7 +8152,7 @@ async function assertAncestorInside(given, home) {
   let dir = path15.dirname(given);
   for (; ; ) {
     try {
-      const real = await fs16.realpath(dir);
+      const real = await fs17.realpath(dir);
       if (!isInside(home.real, real)) throw new FolderError("outside");
       return;
     } catch (e) {
@@ -8084,7 +8169,7 @@ async function resolveIn(p, home) {
   if (!isInside(home.given, given) && !isInside(home.real, given)) throw new FolderError("outside");
   let real;
   try {
-    real = await fs16.realpath(given);
+    real = await fs17.realpath(given);
   } catch (e) {
     if (errCode(e) === "EACCES" || errCode(e) === "EPERM") throw new FolderError("denied");
     if (errCode(e) === "ENOENT" || errCode(e) === "ENOTDIR") await assertAncestorInside(given, home);
@@ -8092,7 +8177,7 @@ async function resolveIn(p, home) {
   }
   if (!isInside(home.real, real)) throw new FolderError("outside");
   try {
-    if (!(await fs16.stat(real)).isDirectory()) throw new FolderError("not-found");
+    if (!(await fs17.stat(real)).isDirectory()) throw new FolderError("not-found");
   } catch (e) {
     if (e instanceof FolderError) throw e;
     throw new FolderError(errCode(e) === "EACCES" ? "denied" : "not-found");
@@ -8113,7 +8198,7 @@ async function browseFolder(p, opts = {}) {
   const dir = p === void 0 ? homeReal : await resolveIn(p, home);
   let dirents;
   try {
-    dirents = await fs16.readdir(dir, { withFileTypes: true });
+    dirents = await fs17.readdir(dir, { withFileTypes: true });
   } catch (e) {
     throw new FolderError(errCode(e) === "EACCES" || errCode(e) === "EPERM" ? "denied" : "not-found");
   }
@@ -8124,8 +8209,8 @@ async function browseFolder(p, opts = {}) {
     if (d.isDirectory()) entries.push({ name: d.name, path: full });
     else if (d.isSymbolicLink()) {
       try {
-        const target = await fs16.realpath(full);
-        if (isInside(homeReal, target) && (await fs16.stat(target)).isDirectory()) entries.push({ name: d.name, path: full });
+        const target = await fs17.realpath(full);
+        if (isInside(homeReal, target) && (await fs17.stat(target)).isDirectory()) entries.push({ name: d.name, path: full });
       } catch {
       }
     }
@@ -8199,18 +8284,18 @@ async function searchAll(provider, q) {
 
 // src/hub/openTerminal.ts
 import { spawn as nodeSpawn2 } from "node:child_process";
-import fs18 from "node:fs";
+import fs19 from "node:fs";
 import os6 from "node:os";
 import path17 from "node:path";
 
 // src/hooks/openWindow.ts
-import fs17 from "node:fs";
+import fs18 from "node:fs";
 function isExecutableFile(p, platform = process.platform, checks = {}) {
-  const stat = checks.stat ?? fs17.statSync;
-  const access = checks.access ?? fs17.accessSync;
+  const stat = checks.stat ?? fs18.statSync;
+  const access = checks.access ?? fs18.accessSync;
   try {
     if (!stat(p).isFile()) return false;
-    if (platform !== "win32") access(p, fs17.constants.X_OK);
+    if (platform !== "win32") access(p, fs18.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -8255,7 +8340,7 @@ function findInPath(name, dirs, exists) {
   }
   return null;
 }
-function linuxTerminal(id, cwd, env, exists, realpath = fs18.realpathSync) {
+function linuxTerminal(id, cwd, env, exists, realpath = fs19.realpathSync) {
   const run = ["claude", "attach", id];
   const dirs = (env.PATH ?? "").split(path17.posix.delimiter).filter((d) => path17.posix.isAbsolute(d));
   for (const [name, argsFor] of LINUX_TERMINALS) {
@@ -8299,7 +8384,7 @@ async function openTerminal(t, deps = {}) {
   if (!isAbs(t.cwd)) return { ok: false, code: "spawn-failed", error: "the session folder is not an absolute path" };
   let isDir3 = false;
   try {
-    isDir3 = (deps.isDir ?? ((p) => fs18.statSync(p).isDirectory()))(t.cwd);
+    isDir3 = (deps.isDir ?? ((p) => fs19.statSync(p).isDirectory()))(t.cwd);
   } catch {
     isDir3 = false;
   }
@@ -8310,9 +8395,9 @@ async function openTerminal(t, deps = {}) {
   if (platform === "darwin") {
     let dir;
     try {
-      dir = (deps.mkdtemp ?? (() => fs18.mkdtempSync(path17.join(os6.tmpdir(), "ai-chat-center-term-"))))();
+      dir = (deps.mkdtemp ?? (() => fs19.mkdtempSync(path17.join(os6.tmpdir(), "ai-chat-center-term-"))))();
       const file = path17.posix.join(dir, `attach-${t.bgId}.command`);
-      (deps.writeFile ?? ((p, d, mode) => fs18.writeFileSync(p, d, { mode, flag: "wx" })))(file, macCommandScript(t.bgId, t.cwd, file, configDir), 448);
+      (deps.writeFile ?? ((p, d, mode) => fs19.writeFileSync(p, d, { mode, flag: "wx" })))(file, macCommandScript(t.bgId, t.cwd, file, configDir), 448);
       cmd = "/usr/bin/open";
       args = ["-a", "Terminal", file];
     } catch (e) {
@@ -8326,7 +8411,7 @@ async function openTerminal(t, deps = {}) {
     procEnv = { ...procEnv, NoDefaultCurrentDirectoryInExePath: "1" };
     const local = env.LOCALAPPDATA;
     const wt = local && path17.win32.isAbsolute(local) ? path17.win32.join(local, "Microsoft", "WindowsApps", "wt.exe") : null;
-    const has = deps.exists ?? ((p) => fs18.existsSync(p));
+    const has = deps.exists ?? ((p) => fs19.existsSync(p));
     if (wt && has(wt)) {
       cmd = wt;
       args = ["-d", ".", ...run];
@@ -8363,7 +8448,7 @@ async function openTerminal(t, deps = {}) {
 }
 
 // src/hub/sessionFiles.ts
-import fs19 from "node:fs/promises";
+import fs20 from "node:fs/promises";
 import path18 from "node:path";
 
 // src/shared/fileTypes.ts
@@ -8495,7 +8580,7 @@ async function realRoots(folders) {
   const out = [];
   for (const g of folders) {
     try {
-      out.push({ given: path18.resolve(g), real: await fs19.realpath(g) });
+      out.push({ given: path18.resolve(g), real: await fs20.realpath(g) });
     } catch {
     }
   }
@@ -8516,7 +8601,7 @@ async function context(r) {
   if (r.home) {
     homes.push(path18.resolve(r.home));
     try {
-      homes.push(await fs19.realpath(r.home));
+      homes.push(await fs20.realpath(r.home));
     } catch {
     }
   }
@@ -8531,7 +8616,7 @@ async function assertAncestorInside2(given, roots) {
   let dir = path18.dirname(given);
   for (; ; ) {
     try {
-      const real = await fs19.realpath(dir);
+      const real = await fs20.realpath(dir);
       if (!insideAny(roots, real, "real")) throw new SessionFileError("outside");
       return;
     } catch (e) {
@@ -8552,7 +8637,7 @@ async function resolve(p, r, ctx) {
   assertNotPrivate(given, ctx, "given");
   let real;
   try {
-    real = await fs19.realpath(given);
+    real = await fs20.realpath(given);
   } catch (e) {
     if (errCode2(e) === "EACCES" || errCode2(e) === "EPERM") throw new SessionFileError("denied");
     await assertAncestorInside2(given, roots);
@@ -8563,7 +8648,7 @@ async function resolve(p, r, ctx) {
   assertNotPrivate(real, ctx, "real");
   let size;
   try {
-    const st = await fs19.stat(real);
+    const st = await fs20.stat(real);
     if (!st.isFile()) throw new SessionFileError("not-found");
     size = st.size;
   } catch (e) {
@@ -8574,7 +8659,7 @@ async function resolve(p, r, ctx) {
   return { real, ft, size };
 }
 async function readCapped(file, max) {
-  const fh = await fs19.open(file, "r");
+  const fh = await fs20.open(file, "r");
   try {
     const buf = Buffer.alloc(max);
     let n = 0;
@@ -8765,7 +8850,7 @@ function readScreen(bgId, deps = {}) {
 }
 
 // src/hub/suggestions.ts
-import fs20 from "node:fs";
+import fs21 from "node:fs";
 import fsp from "node:fs/promises";
 import path19 from "node:path";
 import readline from "node:readline";
@@ -8853,7 +8938,7 @@ async function safePath(src) {
 }
 async function scanFile(file, size, keys, since, maxBytes, tally) {
   const start = Math.max(0, size - maxBytes);
-  const stream = fs20.createReadStream(file, { start, end: Math.max(start, size - 1), encoding: "utf8" });
+  const stream = fs21.createReadStream(file, { start, end: Math.max(start, size - 1), encoding: "utf8" });
   const lines2 = readline.createInterface({ input: stream, crlfDelay: Infinity });
   let first = start > 0;
   const queued = [];
@@ -8942,9 +9027,12 @@ function createSuggestionCache(scan, opts = {}) {
   };
 }
 
+// src/shared/limits.ts
+var MAX_MESSAGE_TEXT = 32e3;
+var MAX_MESSAGE_BODY = MAX_MESSAGE_TEXT * 6 + 1024;
+
 // src/hub/server.ts
 var MAX_BODY = 64 * 1024;
-var MAX_TEXT = 32e3;
 var HEARTBEAT_MS = 15e3;
 var WINDOW_FRESH_MS = 15e4;
 var MAX_WINDOWS = 20;
@@ -9016,16 +9104,16 @@ function readRawBody(req, max) {
     req.on("error", reject);
   });
 }
-async function readBody(req) {
-  return (await readRawBody(req, MAX_BODY)).toString("utf8");
+async function readBody(req, max) {
+  return (await readRawBody(req, max)).toString("utf8");
 }
-async function readJsonBody(req) {
+async function readJsonBody(req, max = MAX_BODY) {
   const ct = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
   if (ct !== "application/json") {
     req.resume();
     throw new HttpError(415, "content-type must be application/json");
   }
-  const raw = await readBody(req);
+  const raw = await readBody(req, max);
   try {
     return JSON.parse(raw);
   } catch {
@@ -9099,6 +9187,7 @@ data: ${JSON.stringify(c)}
   let pollGen = 0;
   let inFlight = null;
   const pollTimeoutMs = opts.pollTimeoutMs ?? 1e4;
+  const pollLog = repeatFilter(log);
   const schedulePoll = (gen) => {
     pollTimer = setTimeout(async () => {
       if (gen !== pollGen) return;
@@ -9116,12 +9205,12 @@ data: ${JSON.stringify(c)}
           (late) => {
             settled = true;
             if (!timedOut || closed || gen !== pollGen) return;
-            log(`late poll ended with ${late.length} change(s)`);
+            pollLog(`late poll ended with ${late.length} change(s)`);
             for (const c of late) fanOut(c);
           },
           (e) => {
             settled = true;
-            if (timedOut) log(`late poll failed: ${e.message}`);
+            if (timedOut) pollLog(`late poll failed: ${e.message}`);
           }
         ).finally(() => {
           if (inFlight === tracked) inFlight = null;
@@ -9135,10 +9224,10 @@ data: ${JSON.stringify(c)}
           }, pollTimeoutMs);
         });
         const r = await Promise.race([real, timeout]);
-        if (timedOut) log("poll timed out");
+        if (timedOut) pollLog("poll timed out");
         else if (r) changes = r;
       } catch (e) {
-        log(`poll failed: ${e.message}`);
+        pollLog(`poll failed: ${e.message}`);
       } finally {
         if (timer) clearTimeout(timer);
       }
@@ -9180,9 +9269,9 @@ data: ${JSON.stringify(c)}
     if (target !== root && !target.startsWith(root + path20.sep)) return sendJson(res, 404, { error: "not found" });
     const send = async (file) => {
       try {
-        const st = await fs21.stat(file);
+        const st = await fs22.stat(file);
         if (!st.isFile()) return false;
-        const data = await fs21.readFile(file);
+        const data = await fs22.readFile(file);
         const ext = path20.extname(file).toLowerCase();
         const type2 = MIME2[ext] ?? "application/octet-stream";
         const headers = { "Content-Type": type2, "Content-Length": data.length };
@@ -9196,7 +9285,7 @@ data: ${JSON.stringify(c)}
     };
     let rootExists = true;
     try {
-      rootExists = (await fs21.stat(root)).isDirectory();
+      rootExists = (await fs22.stat(root)).isDirectory();
     } catch {
       rootExists = false;
     }
@@ -9686,9 +9775,9 @@ data: ${JSON.stringify(c)}
       }
       if (m[2] === "events" && method === "GET") return sendJson(res, 200, await provider.events(sid));
       if (m[2] === "messages" && method === "POST") {
-        const body2 = await readJsonBody(req);
+        const body2 = await readJsonBody(req, MAX_MESSAGE_BODY);
         const text = body2 && typeof body2 === "object" ? body2.text : void 0;
-        if (typeof text !== "string" || text.trim() === "" || text.length > MAX_TEXT) throw new HttpError(400, "invalid text");
+        if (typeof text !== "string" || text.trim() === "" || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, "invalid text");
         const { id } = await provider.send(sid, text);
         return sendJson(res, 202, { id });
       }
@@ -9760,7 +9849,7 @@ data: ${JSON.stringify(c)}
 import os9 from "node:os";
 
 // src/core/claudePath.ts
-import fs22 from "node:fs";
+import fs23 from "node:fs";
 import path21 from "node:path";
 function claudeDirs(home, platform, execPath, env = process.env) {
   const dirs = [];
@@ -9773,7 +9862,7 @@ function claudeDirs(home, platform, execPath, env = process.env) {
     dirs.push(path21.dirname(execPath));
     const nvm = path21.join(home, ".nvm", "versions", "node");
     try {
-      const versions = fs22.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
+      const versions = fs23.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
         const pa = a.slice(1).split(".").map(Number);
         const pb = b.slice(1).split(".").map(Number);
         return pb[0] - pa[0] || pb[1] - pa[1] || pb[2] - pa[2];
@@ -9788,7 +9877,7 @@ function claudeDirs(home, platform, execPath, env = process.env) {
 }
 var isDir2 = (d) => {
   try {
-    return fs22.statSync(d).isDirectory();
+    return fs23.statSync(d).isDirectory();
   } catch {
     return false;
   }
@@ -9813,9 +9902,9 @@ function findClaude(PATH, platform) {
     for (const n of names) {
       const f = path21.join(dir, n);
       try {
-        const st = fs22.statSync(f);
+        const st = fs23.statSync(f);
         if (!st.isFile()) continue;
-        if (platform !== "win32") fs22.accessSync(f, fs22.constants.X_OK);
+        if (platform !== "win32") fs23.accessSync(f, fs23.constants.X_OK);
         return f;
       } catch {
       }
@@ -9836,7 +9925,7 @@ async function holdsHub(r, now = Date.now()) {
   if (r.pid !== null) return isAlive(r.pid);
   let last = Date.parse(r.connectedAt) || 0;
   try {
-    last = Math.max(last, (await fs23.stat(r.transcriptPath)).mtimeMs);
+    last = Math.max(last, (await fs24.stat(r.transcriptPath)).mtimeMs);
   } catch {
   }
   return now - last < UNKNOWN_PID_HOLD_MS;
@@ -9854,17 +9943,17 @@ async function rotateToken() {
   await ensureDir(path22.dirname(file));
   const t = crypto11.randomBytes(32).toString("hex");
   await writeFileAtomic600(file, t);
-  await fs23.chmod(file, 384).catch(() => {
+  await fs24.chmod(file, 384).catch(() => {
   });
   return t;
 }
 async function writeFileAtomic600(file, data) {
   const tmp = `${file}.${process.pid}.${crypto11.randomUUID()}.tmp`;
   try {
-    await fs23.writeFile(tmp, data, { mode: 384 });
-    await withFsRetry(() => fs23.rename(tmp, file));
+    await fs24.writeFile(tmp, data, { mode: 384 });
+    await withFsRetry(() => fs24.rename(tmp, file));
   } catch (e) {
-    await fs23.rm(tmp, { force: true });
+    await fs24.rm(tmp, { force: true });
     throw e;
   }
 }
@@ -9874,7 +9963,7 @@ async function liveHubExists(self) {
   if (self && info2.port === self.port) return false;
   let token;
   try {
-    token = (await fs23.readFile(paths().token, "utf8")).trim();
+    token = (await fs24.readFile(paths().token, "utf8")).trim();
   } catch {
     return false;
   }
@@ -9907,16 +9996,9 @@ async function acquireHubLock(lock) {
 async function startHub(opts = {}) {
   const logDir = paths().logDir;
   await ensureDir(logDir);
-  const logFile = path22.join(logDir, "hub.log");
+  const writeLog = createLogWriter(path22.join(logDir, "hub.log"));
   let secret = "";
-  const log = (msg) => {
-    try {
-      const line = secret ? msg.split(secret).join("[redacted]") : msg;
-      fsSync.appendFileSync(logFile, `${(/* @__PURE__ */ new Date()).toISOString()} ${line}
-`);
-    } catch {
-    }
-  };
+  const log = (msg) => writeLog(secret ? msg.split(secret).join("[redacted]") : msg);
   const deferred = (when) => {
     log(`another live hub answers on the port in hub.json (${when}): not starting (pid ${process.pid})`);
     return null;
@@ -10028,7 +10110,7 @@ async function startHub(opts = {}) {
         clearInterval(ownTimer);
         await started.close();
         const cur = await readJson(paths().hubJson);
-        if (cur?.pid === process.pid && cur?.port === port) await fs23.rm(paths().hubJson, { force: true });
+        if (cur?.pid === process.pid && cur?.port === port) await fs24.rm(paths().hubJson, { force: true });
         log("hub stopped");
       }
     };

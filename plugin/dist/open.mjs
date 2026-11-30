@@ -1,10 +1,6 @@
 import { createRequire as __acc_createRequire } from 'node:module';
 const require = __acc_createRequire(import.meta.url);
 
-// src/hooks/open.ts
-import fs3 from "node:fs";
-import path4 from "node:path";
-
 // src/hooks/ensureHub.ts
 import crypto2 from "node:crypto";
 import fs from "node:fs";
@@ -54,6 +50,10 @@ function paths() {
   };
 }
 
+// src/core/fsAtomic.ts
+var DIR_MODE = 448;
+var FILE_MODE = 384;
+
 // src/core/lock.ts
 function isAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -66,7 +66,7 @@ function isAlive(pid) {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.15";
+var VERSION = "0.6.16";
 
 // src/core/healthProof.ts
 import crypto from "node:crypto";
@@ -360,9 +360,67 @@ async function launchAppWindow(hubUrl, deps = {}, sessionId) {
   return "tab";
 }
 
+// src/core/logFile.ts
+import fs3 from "node:fs";
+import path4 from "node:path";
+var LOG_MAX_BYTES = 5 * 1024 * 1024;
+var LOG_CHECK_EVERY = 200;
+function sizeOf(file) {
+  try {
+    return fs3.statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
+function createLogWriter(file, opts = {}) {
+  const maxBytes = opts.maxBytes ?? LOG_MAX_BYTES;
+  const checkEvery = opts.checkEvery ?? LOG_CHECK_EVERY;
+  const now = opts.now ?? (() => /* @__PURE__ */ new Date());
+  let size = null;
+  let writes = 0;
+  const rotateIfDue = () => {
+    if (size === null || size >= maxBytes || writes >= checkEvery) {
+      size = sizeOf(file);
+      writes = 0;
+    }
+    if (size < maxBytes) return;
+    try {
+      fs3.renameSync(file, `${file}.1`);
+    } catch {
+    }
+    size = sizeOf(file);
+  };
+  return (line) => {
+    try {
+      rotateIfDue();
+      const text = `${now().toISOString()} ${line}
+`;
+      fs3.appendFileSync(file, text, { mode: FILE_MODE });
+      size = (size ?? 0) + Buffer.byteLength(text);
+      writes++;
+    } catch {
+    }
+  };
+}
+var writers = /* @__PURE__ */ new Map();
+function logLine(name, line) {
+  try {
+    const dir = paths().logDir;
+    const file = path4.join(dir, name);
+    let w = writers.get(file);
+    if (!w) {
+      fs3.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+      w = createLogWriter(file);
+      writers.set(file, w);
+    }
+    w(line);
+  } catch {
+  }
+}
+
 // src/hooks/open.ts
 async function openApp(deps = {}) {
-  const log = deps.log ?? logLine;
+  const log = deps.log ?? launcherLog;
   try {
     const url = await (deps.ensureHub ?? ((notice) => ensureHub({ notice })))(log);
     const r = await (deps.launch ?? launchAppWindow)(url, { onError: log });
@@ -376,14 +434,8 @@ async function openApp(deps = {}) {
     return "failed";
   }
 }
-function logLine(msg) {
-  try {
-    const dir = paths().logDir;
-    fs3.mkdirSync(dir, { recursive: true, mode: 448 });
-    fs3.appendFileSync(path4.join(dir, "launcher.log"), `${(/* @__PURE__ */ new Date()).toISOString()} ${msg}
-`);
-  } catch {
-  }
+function launcherLog(msg) {
+  logLine("launcher.log", msg);
 }
 
 // src/bin/open.ts

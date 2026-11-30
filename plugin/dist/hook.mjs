@@ -47,7 +47,7 @@ function paths() {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.15";
+var VERSION = "0.6.16";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -133,10 +133,14 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/hook.ts
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
-import path14 from "node:path";
+import path15 from "node:path";
 import crypto7 from "node:crypto";
+
+// src/core/logFile.ts
+import fs3 from "node:fs";
+import path4 from "node:path";
 
 // src/core/fsAtomic.ts
 import fs2 from "node:fs/promises";
@@ -181,22 +185,81 @@ async function readJson(file) {
   }
 }
 
+// src/core/logFile.ts
+var LOG_MAX_BYTES = 5 * 1024 * 1024;
+var LOG_CHECK_EVERY = 200;
+function sizeOf(file) {
+  try {
+    return fs3.statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
+function createLogWriter(file, opts = {}) {
+  const maxBytes = opts.maxBytes ?? LOG_MAX_BYTES;
+  const checkEvery = opts.checkEvery ?? LOG_CHECK_EVERY;
+  const now = opts.now ?? (() => /* @__PURE__ */ new Date());
+  let size = null;
+  let writes = 0;
+  const rotateIfDue = () => {
+    if (size === null || size >= maxBytes || writes >= checkEvery) {
+      size = sizeOf(file);
+      writes = 0;
+    }
+    if (size < maxBytes) return;
+    try {
+      fs3.renameSync(file, `${file}.1`);
+    } catch {
+    }
+    size = sizeOf(file);
+  };
+  return (line) => {
+    try {
+      rotateIfDue();
+      const text = `${now().toISOString()} ${line}
+`;
+      fs3.appendFileSync(file, text, { mode: FILE_MODE });
+      size = (size ?? 0) + Buffer.byteLength(text);
+      writes++;
+    } catch {
+    }
+  };
+}
+var writers = /* @__PURE__ */ new Map();
+function logLine(name, line) {
+  try {
+    const dir = paths().logDir;
+    const file = path4.join(dir, name);
+    let w = writers.get(file);
+    if (!w) {
+      fs3.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+      w = createLogWriter(file);
+      writers.set(file, w);
+    }
+    w(line);
+  } catch {
+  }
+}
+function errorText(e) {
+  return e instanceof Error ? e.stack ?? e.message : String(e);
+}
+
 // src/core/registry.ts
 import os2 from "node:os";
-import path6 from "node:path";
+import path7 from "node:path";
 
 // src/core/inbox.ts
-import fs5 from "node:fs/promises";
-import path5 from "node:path";
+import fs6 from "node:fs/promises";
+import path6 from "node:path";
 
 // src/core/secret.ts
-import fs3 from "node:fs/promises";
+import fs4 from "node:fs/promises";
 import crypto2 from "node:crypto";
 var SECRET_RE = /^[0-9a-f]{64}$/;
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function readOnce() {
   try {
-    const s = (await fs3.readFile(paths().secret, "utf8")).trim();
+    const s = (await fs4.readFile(paths().secret, "utf8")).trim();
     return SECRET_RE.test(s) ? { ok: true, secret: s } : { ok: false, reason: "malformed" };
   } catch (e) {
     return { ok: false, reason: e.code === "ENOENT" ? "missing" : "unreadable" };
@@ -222,7 +285,7 @@ async function installSecret() {
   const fresh = crypto2.randomBytes(32).toString("hex");
   if (have.reason === "missing") {
     try {
-      await fs3.writeFile(file, fresh, { flag: "wx", mode: FILE_MODE });
+      await fs4.writeFile(file, fresh, { flag: "wx", mode: FILE_MODE });
       return fresh;
     } catch (e) {
       if (e.code !== "EEXIST") throw e;
@@ -235,15 +298,15 @@ async function installSecret() {
     }
   }
   const tmp = `${file}.${crypto2.randomUUID()}.tmp`;
-  await fs3.writeFile(tmp, fresh, { mode: FILE_MODE });
-  await withFsRetry(() => fs3.rename(tmp, file));
+  await fs4.writeFile(tmp, fresh, { mode: FILE_MODE });
+  await withFsRetry(() => fs4.rename(tmp, file));
   const after = await readOnce();
   return after.ok ? after.secret : fresh;
 }
 
 // src/core/lock.ts
-import fs4 from "node:fs/promises";
-import path4 from "node:path";
+import fs5 from "node:fs/promises";
+import path5 from "node:path";
 import crypto3 from "node:crypto";
 var EMPTY_GRACE_MS = 1e4;
 var LOCK_STALE_MS = 9e4;
@@ -273,27 +336,27 @@ async function publish(file) {
   const tmp = `${file}.${crypto3.randomUUID()}.tmp`;
   const content = JSON.stringify({ pid: process.pid, ts: (/* @__PURE__ */ new Date()).toISOString() });
   try {
-    await fs4.writeFile(tmp, content, { flag: "wx" });
-    await fs4.link(tmp, file);
+    await fs5.writeFile(tmp, content, { flag: "wx" });
+    await fs5.link(tmp, file);
     return content;
   } catch (e) {
     if (["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "")) return null;
     throw e;
   } finally {
-    await fs4.rm(tmp, { force: true });
+    await fs5.rm(tmp, { force: true });
   }
 }
 async function staleContent(file) {
   let content;
   let mtimeMs;
   try {
-    content = await fs4.readFile(file, "utf8");
+    content = await fs5.readFile(file, "utf8");
   } catch (e) {
     if (code(e) === "ENOENT") return null;
     content = "";
   }
   try {
-    mtimeMs = (await fs4.stat(file)).mtimeMs;
+    mtimeMs = (await fs5.stat(file)).mtimeMs;
   } catch {
     return null;
   }
@@ -304,39 +367,45 @@ async function staleContent(file) {
 }
 var GUARD_STALE_MS = 1e4;
 var contention = (e) => ["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "");
-async function reclaim(file, seen) {
+async function underGuard(file, fn) {
   const guard = `${file}.reclaim`;
   if (await publish(guard) === null) {
     try {
-      const st = await fs4.stat(guard);
-      if (Date.now() - st.mtimeMs > GUARD_STALE_MS) await fs4.rm(guard, { force: true });
+      const st = await fs5.stat(guard);
+      if (Date.now() - st.mtimeMs > GUARD_STALE_MS) await fs5.rm(guard, { force: true });
     } catch {
     }
     return null;
   }
   try {
-    if (await staleContent(file) !== seen) return null;
-    try {
-      await fs4.unlink(file);
-    } catch (e) {
-      if (code(e) !== "ENOENT") {
-        if (contention(e)) return null;
-        throw e;
-      }
-    }
-    return await publish(file);
+    return await fn();
   } finally {
     try {
-      if (lockPid(await fs4.readFile(guard, "utf8")) === process.pid) await fs4.rm(guard, { force: true });
+      if (lockPid(await fs5.readFile(guard, "utf8")) === process.pid) await fs5.rm(guard, { force: true });
     } catch {
     }
   }
+}
+async function unlinkIfStill(file, seen) {
+  if (await staleContent(file) !== seen) return false;
+  try {
+    await fs5.unlink(file);
+  } catch (e) {
+    if (code(e) !== "ENOENT") {
+      if (contention(e)) return false;
+      throw e;
+    }
+  }
+  return true;
+}
+async function reclaim(file, seen) {
+  return underGuard(file, async () => await unlinkIfStill(file, seen) ? publish(file) : null);
 }
 async function acquireLock(file) {
   return await acquireLockContent(file) !== null;
 }
 async function acquireLockContent(file) {
-  await ensureDir(path4.dirname(file));
+  await ensureDir(path5.dirname(file));
   const mine = await publish(file);
   if (mine !== null) return mine;
   const seen = await staleContent(file);
@@ -345,11 +414,11 @@ async function acquireLockContent(file) {
 }
 async function releaseLock(file) {
   try {
-    if (lockPid(await fs4.readFile(file, "utf8")) !== process.pid) return;
+    if (lockPid(await fs5.readFile(file, "utf8")) !== process.pid) return;
   } catch {
     return;
   }
-  await fs4.rm(file, { force: true });
+  await fs5.rm(file, { force: true });
 }
 async function withLock(file, waitMs, fn) {
   const deadline = Date.now() + waitMs;
@@ -377,7 +446,7 @@ async function clearInbox(sid) {
   const dir = paths().inboxDir(sid);
   let names;
   try {
-    names = await fs5.readdir(dir);
+    names = await fs6.readdir(dir);
   } catch (e) {
     if (e.code === "ENOENT") return;
     throw e;
@@ -385,7 +454,7 @@ async function clearInbox(sid) {
   for (const n of names) {
     if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`)) continue;
     try {
-      await withFsRetry(() => fs5.rm(path5.join(dir, n), { force: true }));
+      await withFsRetry(() => fs6.rm(path6.join(dir, n), { force: true }));
     } catch (e) {
       if (!isRace(e)) throw e;
     }
@@ -419,12 +488,12 @@ var SESSION_LOCK_WAIT_MS = 2e3;
 var locked = (sid, fn) => withLock(paths().sessionLock(sid), SESSION_LOCK_WAIT_MS, fn);
 function regFile(sid) {
   assertSessionId(sid);
-  return path6.join(paths().sessionsDir, `${sid}.json`);
+  return path7.join(paths().sessionsDir, `${sid}.json`);
 }
 var isActive = (r) => !r.disconnectedAt;
 function claudeConfigDir() {
   const raw = process.env.CLAUDE_CONFIG_DIR;
-  return path6.resolve(raw && raw.trim() ? raw : path6.join(os2.homedir(), ".claude"));
+  return path7.resolve(raw && raw.trim() ? raw : path7.join(os2.homedir(), ".claude"));
 }
 var codeStamp = () => ({ version: VERSION, protocol: PROTOCOL });
 var stampedByThisCode = (r) => r.version === VERSION && r.protocol === PROTOCOL;
@@ -488,8 +557,8 @@ async function setMode(sid, mode) {
 }
 
 // src/hooks/statusline.ts
-import fs6 from "node:fs";
-import path7 from "node:path";
+import fs7 from "node:fs";
+import path8 from "node:path";
 
 // src/core/statuslineState.ts
 import crypto4 from "node:crypto";
@@ -516,7 +585,7 @@ async function readStatuslineState() {
 }
 
 // src/hooks/statusline.ts
-var settingsPath = (o) => o.settingsFile ?? path7.join(claudeConfigDir(), "settings.json");
+var settingsPath = (o) => o.settingsFile ?? path8.join(claudeConfigDir(), "settings.json");
 var quote = (a) => `"${a.replace(/\\/g, "/").replace(/(["`$])/g, "\\$1")}"`;
 function wrapperCommand(o) {
   return `${quote(o.nodePath ?? process.execPath)} ${quote(paths().statuslineScript)}`;
@@ -527,7 +596,7 @@ function isOurs(sl) {
 async function readSettings(file) {
   let text;
   try {
-    text = await fs6.promises.readFile(file, "utf8");
+    text = await fs7.promises.readFile(file, "utf8");
   } catch (e) {
     if (e.code === "ENOENT") return {};
     throw e;
@@ -539,22 +608,22 @@ async function readSettings(file) {
 async function writeSettings(file, data) {
   let mode = null;
   try {
-    mode = (await fs6.promises.stat(file)).mode & 511;
+    mode = (await fs7.promises.stat(file)).mode & 511;
   } catch {
   }
   await writeJsonAtomic(file, data);
-  if (mode !== null) await fs6.promises.chmod(file, mode).catch(() => {
+  if (mode !== null) await fs7.promises.chmod(file, mode).catch(() => {
   });
 }
 async function refreshWrapper(o) {
   const dest = paths().statuslineScript;
-  const src = await fs6.promises.readFile(o.source);
-  const cur = await fs6.promises.readFile(dest).catch(() => null);
+  const src = await fs7.promises.readFile(o.source);
+  const cur = await fs7.promises.readFile(dest).catch(() => null);
   if (cur && cur.equals(src)) return;
-  await fs6.promises.mkdir(path7.dirname(dest), { recursive: true, mode: 448 });
+  await fs7.promises.mkdir(path8.dirname(dest), { recursive: true, mode: 448 });
   const tmp = `${dest}.${process.pid}.tmp`;
-  await fs6.promises.writeFile(tmp, src, { mode: 384 });
-  await fs6.promises.rename(tmp, dest);
+  await fs7.promises.writeFile(tmp, src, { mode: 384 });
+  await fs7.promises.rename(tmp, dest);
 }
 async function installStatusline(o) {
   const file = settingsPath(o);
@@ -585,12 +654,12 @@ async function removeStatusline(o) {
   const state = await readStatuslineState();
   const current = settings?.statusLine;
   if (!isOurs(current)) {
-    await fs6.promises.rm(paths().statuslineFile, { force: true });
+    await fs7.promises.rm(paths().statuslineFile, { force: true });
     return state ? "changed-since" : "not-installed";
   }
   const { statusLine: _ours, ...rest } = settings;
   await writeSettings(file, state?.signed && state.original ? { ...rest, statusLine: state.original } : rest);
-  await fs6.promises.rm(paths().statuslineFile, { force: true });
+  await fs7.promises.rm(paths().statuslineFile, { force: true });
   return "restored";
 }
 
@@ -621,10 +690,10 @@ function promptOrigin(prompt, key) {
 
 // src/hooks/ensureHub.ts
 import crypto6 from "node:crypto";
-import fs7 from "node:fs";
+import fs8 from "node:fs";
 import http from "node:http";
 import os3 from "node:os";
-import path8 from "node:path";
+import path9 from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
@@ -688,13 +757,13 @@ function hubSpawnOptions() {
   return { detached: true, stdio: "ignore", windowsHide: true, cwd: os3.homedir() };
 }
 function defaultSpawnHub() {
-  const hubPath = path8.join(path8.dirname(fileURLToPath2(import.meta.url)), "hub.mjs");
+  const hubPath = path9.join(path9.dirname(fileURLToPath2(import.meta.url)), "hub.mjs");
   spawn(process.execPath, [hubPath], hubSpawnOptions()).unref();
 }
 function readHub() {
   try {
-    const { port, pid } = JSON.parse(fs7.readFileSync(paths().hubJson, "utf8"));
-    const token = fs7.readFileSync(paths().token, "utf8").trim();
+    const { port, pid } = JSON.parse(fs8.readFileSync(paths().hubJson, "utf8"));
+    const token = fs8.readFileSync(paths().token, "utf8").trim();
     if (typeof port !== "number" || !token) return null;
     return { port, token, pid: typeof pid === "number" ? pid : null };
   } catch {
@@ -1070,6 +1139,8 @@ var en_default = {
         dontAsk: "don't ask"
       },
       loading: "Loading messages\u2026",
+      loadFailed: "Couldn't load this conversation.",
+      loadRetry: "Try again",
       waitingBanner: "Claude is waiting for you to approve an action in the terminal",
       waitingInputBanner: "Claude is waiting for your answer in the terminal",
       waitingBannerHint: "Approving from the app comes in a later version.",
@@ -1123,6 +1194,7 @@ var en_default = {
       commandScreenSent: "{cmd} sent. Its result is on the session screen.",
       commandBusy: "The session is busy. Send the command when it is done.",
       commandWindows: "Commands from the app do not work on Windows yet.",
+      tooLong: "This message is too long to send: {n} of {max} characters.",
       commandFailed: "Could not send the command.",
       slashInteractive: "Claude Code commands only run from the app in background sessions. In this session, {cmd} would arrive as text.",
       commandScreen: "{cmd} only shows its result on the session's screen, so the app would show nothing. Use it in a terminal: {attach}",
@@ -1452,6 +1524,8 @@ var pt_BR_default = {
         dontAsk: "n\xE3o perguntar"
       },
       loading: "Carregando mensagens\u2026",
+      loadFailed: "N\xE3o foi poss\xEDvel carregar esta conversa.",
+      loadRetry: "Tentar de novo",
       waitingBanner: "O Claude est\xE1 esperando voc\xEA aprovar uma a\xE7\xE3o no terminal",
       waitingInputBanner: "O Claude est\xE1 esperando sua resposta no terminal",
       waitingBannerHint: "Aprovar pelo app chega em uma vers\xE3o futura.",
@@ -1505,6 +1579,7 @@ var pt_BR_default = {
       commandScreenSent: "{cmd} enviado. O resultado est\xE1 na tela da sess\xE3o.",
       commandBusy: "A sess\xE3o est\xE1 ocupada. Envie o comando quando ela terminar.",
       commandWindows: "Comandos pelo app ainda n\xE3o funcionam no Windows.",
+      tooLong: "Esta mensagem \xE9 longa demais para enviar: {n} de {max} caracteres.",
       commandFailed: "N\xE3o foi poss\xEDvel enviar o comando.",
       slashInteractive: "Comandos do Claude Code s\xF3 rodam pelo app em sess\xF5es em segundo plano. Nesta sess\xE3o, {cmd} chegaria como texto.",
       commandScreen: "{cmd} s\xF3 mostra o resultado na tela da sess\xE3o, ent\xE3o o app n\xE3o mostraria nada. Use no terminal: {attach}",
@@ -1661,7 +1736,7 @@ async function resolveClaudePid(sessionId, opts = {}) {
 }
 
 // src/hooks/parentClaude.ts
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 import { execFileSync } from "node:child_process";
 function isClaudeArgv(argv) {
   const base = (s) => s.split(/[\\/]/).pop() ?? "";
@@ -1676,7 +1751,7 @@ function parentClaudePid(ppid = process.ppid, platform = process.platform, readA
 function readProcessArgv(pid, platform) {
   try {
     if (platform === "linux") {
-      return fs8.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      return fs9.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
     }
     const out = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
     return out.trim().split(/\s+/).filter(Boolean);
@@ -1686,8 +1761,8 @@ function readProcessArgv(pid, platform) {
 }
 
 // src/hooks/openWindow.ts
-import fs9 from "node:fs";
-import path9 from "node:path";
+import fs10 from "node:fs";
+import path10 from "node:path";
 import { spawn as nodeSpawn } from "node:child_process";
 var LINUX_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable"];
 var MAC_APPS = [
@@ -1701,11 +1776,11 @@ var WIN_EXES = [
 ];
 var WIN_BASES = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
 function isExecutableFile(p, platform = process.platform, checks = {}) {
-  const stat = checks.stat ?? fs9.statSync;
-  const access = checks.access ?? fs9.accessSync;
+  const stat = checks.stat ?? fs10.statSync;
+  const access = checks.access ?? fs10.accessSync;
   try {
     if (!stat(p).isFile()) return false;
-    if (platform !== "win32") access(p, fs9.constants.X_OK);
+    if (platform !== "win32") access(p, fs10.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -1721,14 +1796,14 @@ function findBrowser(env = process.env, platform = process.platform, exists = (p
   };
   let candidates;
   if (platform === "darwin") {
-    const roots = ["/Applications", ...env.HOME && path9.posix.isAbsolute(env.HOME) ? [path9.posix.join(env.HOME, "Applications")] : []];
-    candidates = MAC_APPS.flatMap((app) => roots.map((r) => path9.posix.join(r, app)));
+    const roots = ["/Applications", ...env.HOME && path10.posix.isAbsolute(env.HOME) ? [path10.posix.join(env.HOME, "Applications")] : []];
+    candidates = MAC_APPS.flatMap((app) => roots.map((r) => path10.posix.join(r, app)));
   } else if (platform === "win32") {
-    const bases = WIN_BASES.map((k) => env[k]).filter((b) => !!b && path9.win32.isAbsolute(b));
-    candidates = WIN_EXES.flatMap((exe) => bases.map((b) => path9.win32.join(b, ...exe)));
+    const bases = WIN_BASES.map((k) => env[k]).filter((b) => !!b && path10.win32.isAbsolute(b));
+    candidates = WIN_EXES.flatMap((exe) => bases.map((b) => path10.win32.join(b, ...exe)));
   } else {
-    const dirs = (env.PATH ?? "").split(path9.posix.delimiter).filter((d) => path9.posix.isAbsolute(d));
-    candidates = LINUX_NAMES.flatMap((n) => dirs.map((d) => path9.posix.join(d, n)));
+    const dirs = (env.PATH ?? "").split(path10.posix.delimiter).filter((d) => path10.posix.isAbsolute(d));
+    candidates = LINUX_NAMES.flatMap((n) => dirs.map((d) => path10.posix.join(d, n)));
   }
   return candidates.find(ok) ?? null;
 }
@@ -1743,12 +1818,12 @@ function findDefaultOpener(env = process.env, platform = process.platform, exist
   if (platform === "darwin") return ok("/usr/bin/open") ? { cmd: "/usr/bin/open", args: [] } : null;
   if (platform === "win32") {
     const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
-    if (!root || !path9.win32.isAbsolute(root)) return null;
-    const exe2 = path9.win32.join(root, "System32", "rundll32.exe");
+    if (!root || !path10.win32.isAbsolute(root)) return null;
+    const exe2 = path10.win32.join(root, "System32", "rundll32.exe");
     return ok(exe2) ? { cmd: exe2, args: ["url.dll,FileProtocolHandler"] } : null;
   }
-  const dirs = (env.PATH ?? "").split(path9.posix.delimiter).filter((d) => path9.posix.isAbsolute(d));
-  const exe = dirs.map((d) => path9.posix.join(d, "xdg-open")).find(ok);
+  const dirs = (env.PATH ?? "").split(path10.posix.delimiter).filter((d) => path10.posix.isAbsolute(d));
+  const exe = dirs.map((d) => path10.posix.join(d, "xdg-open")).find(ok);
   return exe ? { cmd: exe, args: [] } : null;
 }
 function openAppWindow(browser, url, deps = {}) {
@@ -1818,28 +1893,28 @@ async function launchAppWindow(hubUrl, deps = {}, sessionId) {
 }
 
 // src/hooks/launcher.ts
-import fs13 from "node:fs";
+import fs14 from "node:fs";
 import os5 from "node:os";
-import path13 from "node:path";
+import path14 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // src/hooks/launcherFiles.ts
-import fs10 from "node:fs";
-import path10 from "node:path";
+import fs11 from "node:fs";
+import path11 from "node:path";
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 function writeIfChanged(file, data, mode = 420) {
   try {
-    if (fs10.readFileSync(file).equals(data)) {
-      if (process.platform !== "win32" && (fs10.statSync(file).mode & 511) !== mode) fs10.chmodSync(file, mode);
+    if (fs11.readFileSync(file).equals(data)) {
+      if (process.platform !== "win32" && (fs11.statSync(file).mode & 511) !== mode) fs11.chmodSync(file, mode);
       return;
     }
   } catch {
   }
-  fs10.mkdirSync(path10.dirname(file), { recursive: true });
+  fs11.mkdirSync(path11.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs10.writeFileSync(tmp, data, { mode });
-  if (process.platform !== "win32") fs10.chmodSync(tmp, mode);
-  fs10.renameSync(tmp, file);
+  fs11.writeFileSync(tmp, data, { mode });
+  if (process.platform !== "win32") fs11.chmodSync(tmp, mode);
+  fs11.renameSync(tmp, file);
 }
 function pngSize(png) {
   if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE) || png.toString("latin1", 12, 16) !== "IHDR") {
@@ -1876,17 +1951,17 @@ function pngToIcns(png) {
 }
 
 // src/hooks/launcherMac.ts
-import fs11 from "node:fs";
-import path11 from "node:path";
+import fs12 from "node:fs";
+import path12 from "node:path";
 var BUNDLE_ID = "com.ai-chat-center.launcher";
 var EXECUTABLE = "ai-chat-center";
 function macLauncherPaths(home) {
-  const app = path11.join(home, "Applications", "AI Chat Center.app");
+  const app = path12.join(home, "Applications", "AI Chat Center.app");
   return {
     app,
-    plist: path11.join(app, "Contents", "Info.plist"),
-    exec: path11.join(app, "Contents", "MacOS", EXECUTABLE),
-    icon: path11.join(app, "Contents", "Resources", "icon.icns")
+    plist: path12.join(app, "Contents", "Info.plist"),
+    exec: path12.join(app, "Contents", "MacOS", EXECUTABLE),
+    icon: path12.join(app, "Contents", "Resources", "icon.icns")
   };
 }
 var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
@@ -1917,20 +1992,20 @@ function infoPlist() {
     ""
   ].join("\n");
 }
-var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path11.join("Contents", "MacOS"), path11.join("Contents", "Resources")]);
-var OUR_EXEC = path11.join("Contents", "MacOS", EXECUTABLE);
-var OUR_ICON = path11.join("Contents", "Resources", "icon.icns");
+var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path12.join("Contents", "MacOS"), path12.join("Contents", "Resources")]);
+var OUR_EXEC = path12.join("Contents", "MacOS", EXECUTABLE);
+var OUR_ICON = path12.join("Contents", "Resources", "icon.icns");
 function onlyOurFiles(app) {
   const walk = (rel) => {
-    for (const e of fs11.readdirSync(path11.join(app, rel), { withFileTypes: true })) {
-      const r = rel ? path11.join(rel, e.name) : e.name;
+    for (const e of fs12.readdirSync(path12.join(app, rel), { withFileTypes: true })) {
+      const r = rel ? path12.join(rel, e.name) : e.name;
       if (e.isDirectory()) {
         if (!OUR_DIRS.has(r) || !walk(r)) return false;
       } else if (!e.isFile()) {
         return false;
       } else if (r === OUR_EXEC) {
-        const st = fs11.statSync(path11.join(app, r));
-        if (st.size > 64 * 1024 || !fs11.readFileSync(path11.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
+        const st = fs12.statSync(path12.join(app, r));
+        if (st.size > 64 * 1024 || !fs12.readFileSync(path12.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
       } else if (r !== OUR_ICON) {
         return false;
       }
@@ -1938,16 +2013,16 @@ function onlyOurFiles(app) {
     return true;
   };
   try {
-    return fs11.lstatSync(app).isDirectory() && walk("");
+    return fs12.lstatSync(app).isDirectory() && walk("");
   } catch {
     return false;
   }
 }
 function ownership(p) {
-  if (!fs11.existsSync(p.app)) return "none";
+  if (!fs12.existsSync(p.app)) return "none";
   let plist;
   try {
-    plist = fs11.readFileSync(p.plist, "utf8");
+    plist = fs12.readFileSync(p.plist, "utf8");
   } catch (e) {
     const missing = e.code === "ENOENT" && !lexists(p.plist);
     return missing && onlyOurFiles(p.app) ? "partial" : "foreign";
@@ -1956,7 +2031,7 @@ function ownership(p) {
 }
 function lexists(f) {
   try {
-    fs11.lstatSync(f);
+    fs12.lstatSync(f);
     return true;
   } catch {
     return false;
@@ -1966,30 +2041,30 @@ function installMacLauncher(o) {
   const p = macLauncherPaths(o.home);
   if (ownership(p) === "foreign") throw new Error(`launcher: ${p.app} exists and is not ours; left alone`);
   writeIfChanged(p.plist, Buffer.from(infoPlist(), "utf8"));
-  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path11.join(o.distDir, "open.mjs")), "utf8"), 493);
-  writeIfChanged(p.icon, pngToIcns(fs11.readFileSync(path11.join(o.distDir, "ui", "icons", "icon-512.png"))));
+  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path12.join(o.distDir, "open.mjs")), "utf8"), 493);
+  writeIfChanged(p.icon, pngToIcns(fs12.readFileSync(path12.join(o.distDir, "ui", "icons", "icon-512.png"))));
   return true;
 }
 function removeMacLauncher(home) {
   const p = macLauncherPaths(home);
   const owner = ownership(p);
-  if (owner === "ours" || owner === "partial") fs11.rmSync(p.app, { recursive: true, force: true });
+  if (owner === "ours" || owner === "partial") fs12.rmSync(p.app, { recursive: true, force: true });
 }
 
 // src/hooks/launcherWin.ts
 import { spawnSync } from "node:child_process";
-import fs12 from "node:fs";
-import path12 from "node:path";
+import fs13 from "node:fs";
+import path13 from "node:path";
 function winLauncherPaths(env, home) {
-  const roaming = env.APPDATA && path12.isAbsolute(env.APPDATA) ? env.APPDATA : path12.join(home, "AppData", "Roaming");
-  const local = env.LOCALAPPDATA && path12.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path12.join(home, "AppData", "Local");
-  const dir = path12.join(local, "ai-chat-center");
+  const roaming = env.APPDATA && path13.isAbsolute(env.APPDATA) ? env.APPDATA : path13.join(home, "AppData", "Roaming");
+  const local = env.LOCALAPPDATA && path13.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path13.join(home, "AppData", "Local");
+  const dir = path13.join(local, "ai-chat-center");
   return {
-    shortcut: path12.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
+    shortcut: path13.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
     dir,
-    icon: path12.join(dir, "ai-chat-center.ico"),
-    stamp: path12.join(dir, "launcher.json"),
-    failStamp: path12.join(dir, "launcher-failed.json")
+    icon: path13.join(dir, "ai-chat-center.ico"),
+    stamp: path13.join(dir, "launcher.json"),
+    failStamp: path13.join(dir, "launcher-failed.json")
   };
 }
 var SHORTCUT_SCRIPT = [
@@ -2006,7 +2081,7 @@ var SHORTCUT_SCRIPT = [
 var RETRY_AFTER_FAILURE_MS = 24 * 36e5;
 function lastFailure(file, stamp) {
   try {
-    const f = JSON.parse(fs12.readFileSync(file, "utf8"));
+    const f = JSON.parse(fs13.readFileSync(file, "utf8"));
     return f.stamp === stamp && typeof f.at === "number" ? f.at : null;
   } catch {
     return null;
@@ -2015,16 +2090,16 @@ function lastFailure(file, stamp) {
 var defaultSpawn = (cmd, args, opts) => spawnSync(cmd, args, opts);
 function powershell(env) {
   const root = env.SystemRoot ?? env.SYSTEMROOT;
-  return root ? path12.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
+  return root ? path13.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
 }
 function installWinLauncher(o) {
   const p = winLauncherPaths(o.env, o.home);
-  writeIfChanged(p.icon, pngToIco(fs12.readFileSync(path12.join(o.distDir, "ui", "icons", "icon-256.png"))));
-  const openScript = path12.join(o.distDir, "open.mjs");
+  writeIfChanged(p.icon, pngToIco(fs13.readFileSync(path13.join(o.distDir, "ui", "icons", "icon-256.png"))));
+  const openScript = path13.join(o.distDir, "open.mjs");
   const stamp = JSON.stringify({ node: o.node, openScript, icon: p.icon, comment: o.comment });
   let same = false;
   try {
-    same = fs12.existsSync(p.shortcut) && fs12.readFileSync(p.stamp, "utf8") === stamp;
+    same = fs13.existsSync(p.shortcut) && fs13.readFileSync(p.stamp, "utf8") === stamp;
   } catch {
   }
   if (same) return true;
@@ -2033,7 +2108,7 @@ function installWinLauncher(o) {
   if (failedAt !== null && now - failedAt >= 0 && now - failedAt < RETRY_AFTER_FAILURE_MS) {
     throw new Error(`launcher: Start menu shortcut skipped: PowerShell failed at ${new Date(failedAt).toISOString()}; next try 24 h later or when the plugin or Node path changes`);
   }
-  fs12.mkdirSync(path12.dirname(p.shortcut), { recursive: true });
+  fs13.mkdirSync(path13.dirname(p.shortcut), { recursive: true });
   const r = (o.spawn ?? defaultSpawn)(
     powershell(o.env),
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_SCRIPT],
@@ -2058,14 +2133,14 @@ function installWinLauncher(o) {
     throw new Error(`launcher: PowerShell could not create the Start menu shortcut (${r.error?.message ?? `exit ${r.status}`})`);
   }
   writeIfChanged(p.stamp, Buffer.from(stamp, "utf8"));
-  fs12.rmSync(p.failStamp, { force: true });
+  fs13.rmSync(p.failStamp, { force: true });
   return true;
 }
 function removeWinLauncher(env, home) {
   const p = winLauncherPaths(env, home);
-  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs12.rmSync(f, { force: true });
+  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs13.rmSync(f, { force: true });
   try {
-    fs12.rmdirSync(p.dir);
+    fs13.rmdirSync(p.dir);
   } catch {
   }
 }
@@ -2074,10 +2149,10 @@ function removeWinLauncher(env, home) {
 var DESKTOP_ID = "ai-chat-center";
 var APP_WM_CLASS = "chrome-127.0.0.1__-Default";
 function launcherPaths(env = process.env, home = os5.homedir()) {
-  const data = env.XDG_DATA_HOME && path13.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path13.join(home, ".local", "share");
+  const data = env.XDG_DATA_HOME && path14.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path14.join(home, ".local", "share");
   return {
-    desktopFile: path13.join(data, "applications", `${DESKTOP_ID}.desktop`),
-    iconFile: path13.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
+    desktopFile: path14.join(data, "applications", `${DESKTOP_ID}.desktop`),
+    iconFile: path14.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
   };
 }
 function quoteExecArg(a) {
@@ -2100,7 +2175,7 @@ function desktopEntry(o) {
     ""
   ].join("\n");
 }
-var defaultDist = () => path13.dirname(fileURLToPath3(import.meta.url));
+var defaultDist = () => path14.dirname(fileURLToPath3(import.meta.url));
 var DEFAULT_COMMENT = "Follow and answer your Claude Code sessions";
 function installLauncher(o = {}) {
   const platform = o.platform ?? process.platform;
@@ -2113,8 +2188,8 @@ function installLauncher(o = {}) {
   if (platform === "darwin") return installMacLauncher({ home, node, distDir });
   if (platform !== "linux") return false;
   const p = launcherPaths(env, home);
-  writeIfChanged(p.iconFile, fs13.readFileSync(path13.join(distDir, "ui", "icons", "icon-512.png")));
-  const entry = desktopEntry({ node, openScript: path13.join(distDir, "open.mjs"), icon: p.iconFile, comment });
+  writeIfChanged(p.iconFile, fs14.readFileSync(path14.join(distDir, "ui", "icons", "icon-512.png")));
+  const entry = desktopEntry({ node, openScript: path14.join(distDir, "open.mjs"), icon: p.iconFile, comment });
   writeIfChanged(p.desktopFile, Buffer.from(entry, "utf8"));
   return true;
 }
@@ -2126,7 +2201,7 @@ function removeLauncher(o = {}) {
   if (platform === "darwin") return removeMacLauncher(home);
   if (platform !== "linux") return;
   const p = launcherPaths(env, home);
-  for (const f of [p.desktopFile, p.iconFile]) fs13.rmSync(f, { force: true });
+  for (const f of [p.desktopFile, p.iconFile]) fs14.rmSync(f, { force: true });
 }
 
 // src/hooks/hook.ts
@@ -2151,7 +2226,7 @@ var output = (context, systemMessage) => ({
 async function tightenHome() {
   try {
     await ensureDir(paths().home);
-    await fs14.promises.chmod(paths().home, DIR_MODE);
+    await fs15.promises.chmod(paths().home, DIR_MODE);
   } catch {
   }
 }
@@ -2178,7 +2253,7 @@ async function connect(input, resolve, ctx) {
   await setBusy(sid);
   await clearWaiting(sid);
   await clearTurnOrigin(sid);
-  await fs14.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
+  await fs15.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
   const { language, openWindow } = await loadConfig();
   const statuslineUnsigned = await refreshStatusline(ctx);
   let status;
@@ -2200,7 +2275,7 @@ ${t(language, "hook.tabMacTip")}`;
     }
   } catch (e) {
     logError(e);
-    const log = path14.join(paths().logDir, "hook.log");
+    const log = path15.join(paths().logDir, "hook.log");
     status = `AI Chat Center: the hub failed to start. See ${log}`;
     shown = t(language, "hook.hubFailed", { log });
   }
@@ -2227,7 +2302,7 @@ async function usageCommand(on, ctx) {
     return output(USAGE_OFF, t(language, r === "changed-since" ? "hook.usageOffChanged" : "hook.usageOff"));
   } catch (e) {
     logError(e);
-    const log = path14.join(paths().logDir, "hook.log");
+    const log = path15.join(paths().logDir, "hook.log");
     return output(`${USAGE_FAILED}. See ${log}`, t(language, "hook.usageFailed", { log }));
   }
 }
@@ -2349,18 +2424,9 @@ async function readStdin() {
   return Buffer.concat(chunks).toString("utf8");
 }
 function logError(e) {
-  try {
-    const dir = paths().logDir;
-    fs14.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
-    fs14.appendFileSync(
-      path14.join(dir, "hook.log"),
-      `${(/* @__PURE__ */ new Date()).toISOString()} ${e instanceof Error ? e.stack ?? e.message : String(e)}
-`
-    );
-  } catch {
-  }
+  logLine("hook.log", errorText(e));
 }
-var wrapperSource = () => path14.join(path14.dirname(fileURLToPath4(import.meta.url)), "statusline.mjs");
+var wrapperSource = () => path15.join(path15.dirname(fileURLToPath4(import.meta.url)), "statusline.mjs");
 async function main() {
   let result = { exitCode: 0 };
   try {

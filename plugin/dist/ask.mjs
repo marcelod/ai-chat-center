@@ -47,7 +47,7 @@ function paths() {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.15";
+var VERSION = "0.6.16";
 
 // src/hooks/delegate.ts
 var FLAG = /* @__PURE__ */ Symbol.for("ai-chat-center.delegated");
@@ -132,8 +132,11 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/ask.ts
-import fs4 from "node:fs";
-import path6 from "node:path";
+import fs5 from "node:fs";
+
+// src/core/logFile.ts
+import fs3 from "node:fs";
+import path4 from "node:path";
 
 // src/core/fsAtomic.ts
 import fs2 from "node:fs/promises";
@@ -178,16 +181,75 @@ async function readJson(file) {
   }
 }
 
+// src/core/logFile.ts
+var LOG_MAX_BYTES = 5 * 1024 * 1024;
+var LOG_CHECK_EVERY = 200;
+function sizeOf(file) {
+  try {
+    return fs3.statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
+function createLogWriter(file, opts = {}) {
+  const maxBytes = opts.maxBytes ?? LOG_MAX_BYTES;
+  const checkEvery = opts.checkEvery ?? LOG_CHECK_EVERY;
+  const now = opts.now ?? (() => /* @__PURE__ */ new Date());
+  let size = null;
+  let writes = 0;
+  const rotateIfDue = () => {
+    if (size === null || size >= maxBytes || writes >= checkEvery) {
+      size = sizeOf(file);
+      writes = 0;
+    }
+    if (size < maxBytes) return;
+    try {
+      fs3.renameSync(file, `${file}.1`);
+    } catch {
+    }
+    size = sizeOf(file);
+  };
+  return (line) => {
+    try {
+      rotateIfDue();
+      const text = `${now().toISOString()} ${line}
+`;
+      fs3.appendFileSync(file, text, { mode: FILE_MODE });
+      size = (size ?? 0) + Buffer.byteLength(text);
+      writes++;
+    } catch {
+    }
+  };
+}
+var writers = /* @__PURE__ */ new Map();
+function logLine(name, line) {
+  try {
+    const dir = paths().logDir;
+    const file = path4.join(dir, name);
+    let w = writers.get(file);
+    if (!w) {
+      fs3.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+      w = createLogWriter(file);
+      writers.set(file, w);
+    }
+    w(line);
+  } catch {
+  }
+}
+function errorText(e) {
+  return e instanceof Error ? e.stack ?? e.message : String(e);
+}
+
 // src/core/registry.ts
-import path4 from "node:path";
+import path5 from "node:path";
 
 // src/core/secret.ts
-import fs3 from "node:fs/promises";
+import fs4 from "node:fs/promises";
 var SECRET_RE = /^[0-9a-f]{64}$/;
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function readOnce() {
   try {
-    const s = (await fs3.readFile(paths().secret, "utf8")).trim();
+    const s = (await fs4.readFile(paths().secret, "utf8")).trim();
     return SECRET_RE.test(s) ? { ok: true, secret: s } : { ok: false, reason: "malformed" };
   } catch (e) {
     return { ok: false, reason: e.code === "ENOENT" ? "missing" : "unreadable" };
@@ -233,7 +295,7 @@ var ATTACHMENT_MAX_AGE_MS = 30 * 864e5;
 // src/core/registry.ts
 function regFile(sid) {
   assertSessionId(sid);
-  return path4.join(paths().sessionsDir, `${sid}.json`);
+  return path5.join(paths().sessionsDir, `${sid}.json`);
 }
 var isActive = (r) => !r.disconnectedAt;
 async function getRegistration(sid) {
@@ -281,7 +343,7 @@ async function appPresent(now = Date.now()) {
 // src/core/questions.ts
 import crypto2 from "node:crypto";
 import { rmSync } from "node:fs";
-import path5 from "node:path";
+import path6 from "node:path";
 var TOOL_USE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 function assertToolUseId(id) {
   if (typeof id !== "string" || !TOOL_USE_ID_RE.test(id)) {
@@ -310,8 +372,8 @@ function parseQuestions(input) {
   }
   return out;
 }
-var pendingFile = (sid, id) => (assertToolUseId(id), path5.join(paths().questionsDir(sid), `${id}.json`));
-var answerFile = (sid, id) => (assertToolUseId(id), path5.join(paths().questionsDir(sid), `${id}.answer.json`));
+var pendingFile = (sid, id) => (assertToolUseId(id), path6.join(paths().questionsDir(sid), `${id}.json`));
+var answerFile = (sid, id) => (assertToolUseId(id), path6.join(paths().questionsDir(sid), `${id}.answer.json`));
 async function putPending(sid, q) {
   await writeJsonAtomic(pendingFile(sid, q.toolUseId), q);
 }
@@ -383,7 +445,7 @@ function abortActiveSync() {
   }
   if (!a.waiting) return;
   try {
-    fs4.rmSync(paths().waitingFile(a.sid), { force: true });
+    fs5.rmSync(paths().waitingFile(a.sid), { force: true });
   } catch (e) {
     logError(e);
   }
@@ -482,13 +544,7 @@ async function cleanup(sid, id, released) {
   }
 }
 function logError(e) {
-  try {
-    const dir = paths().logDir;
-    fs4.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
-    fs4.appendFileSync(path6.join(dir, "ask.log"), `${(/* @__PURE__ */ new Date()).toISOString()} ${e instanceof Error ? e.stack ?? e.message : String(e)}
-`);
-  } catch {
-  }
+  logLine("ask.log", errorText(e));
 }
 async function readStdin() {
   const chunks = [];

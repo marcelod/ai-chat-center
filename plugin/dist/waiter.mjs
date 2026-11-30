@@ -47,7 +47,7 @@ function paths() {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.15";
+var VERSION = "0.6.16";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -133,13 +133,11 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/waiter.ts
-import fs8 from "node:fs";
-import path7 from "node:path";
+import fs9 from "node:fs";
 
-// src/core/registry.ts
-import fs7 from "node:fs/promises";
-import os2 from "node:os";
-import path6 from "node:path";
+// src/core/logFile.ts
+import fs3 from "node:fs";
+import path4 from "node:path";
 
 // src/core/fsAtomic.ts
 import fs2 from "node:fs/promises";
@@ -184,19 +182,109 @@ async function readJson(file) {
   }
 }
 
+// src/core/logFile.ts
+var LOG_MAX_BYTES = 5 * 1024 * 1024;
+var LOG_CHECK_EVERY = 200;
+function sizeOf(file) {
+  try {
+    return fs3.statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
+function createLogWriter(file, opts = {}) {
+  const maxBytes = opts.maxBytes ?? LOG_MAX_BYTES;
+  const checkEvery = opts.checkEvery ?? LOG_CHECK_EVERY;
+  const now = opts.now ?? (() => /* @__PURE__ */ new Date());
+  let size = null;
+  let writes = 0;
+  const rotateIfDue = () => {
+    if (size === null || size >= maxBytes || writes >= checkEvery) {
+      size = sizeOf(file);
+      writes = 0;
+    }
+    if (size < maxBytes) return;
+    try {
+      fs3.renameSync(file, `${file}.1`);
+    } catch {
+    }
+    size = sizeOf(file);
+  };
+  return (line) => {
+    try {
+      rotateIfDue();
+      const text = `${now().toISOString()} ${line}
+`;
+      fs3.appendFileSync(file, text, { mode: FILE_MODE });
+      size = (size ?? 0) + Buffer.byteLength(text);
+      writes++;
+    } catch {
+    }
+  };
+}
+var writers = /* @__PURE__ */ new Map();
+function logLine(name, line) {
+  try {
+    const dir = paths().logDir;
+    const file = path4.join(dir, name);
+    let w = writers.get(file);
+    if (!w) {
+      fs3.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+      w = createLogWriter(file);
+      writers.set(file, w);
+    }
+    w(line);
+  } catch {
+  }
+}
+function errorText(e) {
+  return e instanceof Error ? e.stack ?? e.message : String(e);
+}
+function repeatFilter(log, opts = {}) {
+  const everyMs = opts.everyMs ?? 6e4;
+  const now = opts.now ?? Date.now;
+  let last = null;
+  let held = 0;
+  let notedAt = 0;
+  const note = () => {
+    if (held > 0) log(`(previous line repeated ${held} more times)`);
+    held = 0;
+  };
+  return (m) => {
+    const t = now();
+    if (m === last) {
+      held++;
+      if (t - notedAt >= everyMs) {
+        note();
+        notedAt = t;
+      }
+      return;
+    }
+    note();
+    log(m);
+    last = m;
+    notedAt = t;
+  };
+}
+
+// src/core/registry.ts
+import fs8 from "node:fs/promises";
+import os2 from "node:os";
+import path7 from "node:path";
+
 // src/core/inbox.ts
-import fs5 from "node:fs/promises";
-import path5 from "node:path";
+import fs6 from "node:fs/promises";
+import path6 from "node:path";
 import crypto4 from "node:crypto";
 
 // src/core/secret.ts
-import fs3 from "node:fs/promises";
+import fs4 from "node:fs/promises";
 import crypto2 from "node:crypto";
 var SECRET_RE = /^[0-9a-f]{64}$/;
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function readOnce() {
   try {
-    const s = (await fs3.readFile(paths().secret, "utf8")).trim();
+    const s = (await fs4.readFile(paths().secret, "utf8")).trim();
     return SECRET_RE.test(s) ? { ok: true, secret: s } : { ok: false, reason: "malformed" };
   } catch (e) {
     return { ok: false, reason: e.code === "ENOENT" ? "missing" : "unreadable" };
@@ -223,8 +311,8 @@ function verifyMessage(m, sid, secret) {
 }
 
 // src/core/lock.ts
-import fs4 from "node:fs/promises";
-import path4 from "node:path";
+import fs5 from "node:fs/promises";
+import path5 from "node:path";
 import crypto3 from "node:crypto";
 var EMPTY_GRACE_MS = 1e4;
 var LOCK_STALE_MS = 9e4;
@@ -254,27 +342,27 @@ async function publish(file) {
   const tmp = `${file}.${crypto3.randomUUID()}.tmp`;
   const content = JSON.stringify({ pid: process.pid, ts: (/* @__PURE__ */ new Date()).toISOString() });
   try {
-    await fs4.writeFile(tmp, content, { flag: "wx" });
-    await fs4.link(tmp, file);
+    await fs5.writeFile(tmp, content, { flag: "wx" });
+    await fs5.link(tmp, file);
     return content;
   } catch (e) {
     if (["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "")) return null;
     throw e;
   } finally {
-    await fs4.rm(tmp, { force: true });
+    await fs5.rm(tmp, { force: true });
   }
 }
 async function staleContent(file) {
   let content;
   let mtimeMs;
   try {
-    content = await fs4.readFile(file, "utf8");
+    content = await fs5.readFile(file, "utf8");
   } catch (e) {
     if (code(e) === "ENOENT") return null;
     content = "";
   }
   try {
-    mtimeMs = (await fs4.stat(file)).mtimeMs;
+    mtimeMs = (await fs5.stat(file)).mtimeMs;
   } catch {
     return null;
   }
@@ -285,39 +373,45 @@ async function staleContent(file) {
 }
 var GUARD_STALE_MS = 1e4;
 var contention = (e) => ["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "");
-async function reclaim(file, seen) {
+async function underGuard(file, fn) {
   const guard = `${file}.reclaim`;
   if (await publish(guard) === null) {
     try {
-      const st = await fs4.stat(guard);
-      if (Date.now() - st.mtimeMs > GUARD_STALE_MS) await fs4.rm(guard, { force: true });
+      const st = await fs5.stat(guard);
+      if (Date.now() - st.mtimeMs > GUARD_STALE_MS) await fs5.rm(guard, { force: true });
     } catch {
     }
     return null;
   }
   try {
-    if (await staleContent(file) !== seen) return null;
-    try {
-      await fs4.unlink(file);
-    } catch (e) {
-      if (code(e) !== "ENOENT") {
-        if (contention(e)) return null;
-        throw e;
-      }
-    }
-    return await publish(file);
+    return await fn();
   } finally {
     try {
-      if (lockPid(await fs4.readFile(guard, "utf8")) === process.pid) await fs4.rm(guard, { force: true });
+      if (lockPid(await fs5.readFile(guard, "utf8")) === process.pid) await fs5.rm(guard, { force: true });
     } catch {
     }
   }
+}
+async function unlinkIfStill(file, seen) {
+  if (await staleContent(file) !== seen) return false;
+  try {
+    await fs5.unlink(file);
+  } catch (e) {
+    if (code(e) !== "ENOENT") {
+      if (contention(e)) return false;
+      throw e;
+    }
+  }
+  return true;
+}
+async function reclaim(file, seen) {
+  return underGuard(file, async () => await unlinkIfStill(file, seen) ? publish(file) : null);
 }
 async function acquireLock(file) {
   return await acquireLockContent(file) !== null;
 }
 async function acquireLockContent(file) {
-  await ensureDir(path4.dirname(file));
+  await ensureDir(path5.dirname(file));
   const mine = await publish(file);
   if (mine !== null) return mine;
   const seen = await staleContent(file);
@@ -326,19 +420,19 @@ async function acquireLockContent(file) {
 }
 async function touchLock(file) {
   try {
-    if (lockPid(await fs4.readFile(file, "utf8")) !== process.pid) return;
+    if (lockPid(await fs5.readFile(file, "utf8")) !== process.pid) return;
     const now = /* @__PURE__ */ new Date();
-    await fs4.utimes(file, now, now);
+    await fs5.utimes(file, now, now);
   } catch {
   }
 }
 async function releaseLock(file) {
   try {
-    if (lockPid(await fs4.readFile(file, "utf8")) !== process.pid) return;
+    if (lockPid(await fs5.readFile(file, "utf8")) !== process.pid) return;
   } catch {
     return;
   }
-  await fs4.rm(file, { force: true });
+  await fs5.rm(file, { force: true });
 }
 async function withLock(file, waitMs, fn) {
   const deadline = Date.now() + waitMs;
@@ -363,7 +457,7 @@ var isRace = (e) => ["ENOENT", "EPERM", "EBUSY"].includes(e.code ?? "");
 async function list(sid) {
   const dir = paths().inboxDir(sid);
   try {
-    return (await fs5.readdir(dir)).filter((n) => n.endsWith(".msg")).sort().map((n) => path5.join(dir, n));
+    return (await fs6.readdir(dir)).filter((n) => n.endsWith(".msg")).sort().map((n) => path6.join(dir, n));
   } catch (e) {
     if (e.code === "ENOENT") return [];
     throw e;
@@ -375,7 +469,7 @@ var CLAIMED_RE = /\.msg\.claimed-(?:(\d{13,})-)?/;
 async function readClaimed(file) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return JSON.parse(await fs5.readFile(file, "utf8"));
+      return JSON.parse(await fs6.readFile(file, "utf8"));
     } catch (e) {
       if (e instanceof SyntaxError) return "malformed";
       if (attempt >= READ_RETRIES) return "unreadable";
@@ -387,7 +481,7 @@ var CLAIM_MARK = ".claim";
 var MARKER_STALE_MS = 6e4;
 async function removeMarker(marker) {
   try {
-    await withFsRetry(() => fs5.rm(marker, { force: true }));
+    await withFsRetry(() => fs6.rm(marker, { force: true }));
   } catch {
   }
 }
@@ -399,7 +493,7 @@ async function drain(sid, judge = () => "deliver", record) {
     const claimed = `${f}.claimed-${Date.now()}-${crypto4.randomUUID()}`;
     const marker = `${f}${CLAIM_MARK}`;
     try {
-      await fs5.writeFile(marker, String(process.pid), { flag: "wx", mode: FILE_MODE });
+      await fs6.writeFile(marker, String(process.pid), { flag: "wx", mode: FILE_MODE });
     } catch (e) {
       if (e.code === "EEXIST") {
         if (!await markerOwnerAlive(marker)) await removeMarker(marker);
@@ -410,7 +504,7 @@ async function drain(sid, judge = () => "deliver", record) {
       throw e;
     }
     try {
-      await withFsRetry(() => fs5.rename(f, claimed));
+      await withFsRetry(() => fs6.rename(f, claimed));
     } catch (e) {
       await removeMarker(marker);
       if (isRace(e)) continue;
@@ -421,7 +515,7 @@ async function drain(sid, judge = () => "deliver", record) {
     const m = await readClaimed(claimed);
     if (m === "unreadable") {
       try {
-        await withFsRetry(() => fs5.rename(claimed, f));
+        await withFsRetry(() => fs6.rename(claimed, f));
       } catch {
       }
       continue;
@@ -429,7 +523,7 @@ async function drain(sid, judge = () => "deliver", record) {
     const verdict = m === "malformed" ? "drop" : await judge(m);
     if (verdict === "unsigned") {
       try {
-        await withFsRetry(() => fs5.rename(claimed, `${f}${UNSIGNED}`));
+        await withFsRetry(() => fs6.rename(claimed, `${f}${UNSIGNED}`));
       } catch {
       }
       continue;
@@ -441,7 +535,7 @@ async function drain(sid, judge = () => "deliver", record) {
   });
   for (const claimed of toDelete) {
     try {
-      await withFsRetry(() => fs5.rm(claimed, { force: true }));
+      await withFsRetry(() => fs6.rm(claimed, { force: true }));
     } catch {
     }
   }
@@ -449,7 +543,7 @@ async function drain(sid, judge = () => "deliver", record) {
 }
 async function markerOwnerAlive(marker) {
   try {
-    const t = (await fs5.readFile(marker, "utf8")).trim();
+    const t = (await fs6.readFile(marker, "utf8")).trim();
     return !/^\d+$/.test(t) || isAlive(Number(t));
   } catch {
     return true;
@@ -459,7 +553,7 @@ async function sweepClaimed(sid, maxAgeMs, delivered = /* @__PURE__ */ new Set()
   const dir = paths().inboxDir(sid);
   let names;
   try {
-    names = await fs5.readdir(dir);
+    names = await fs6.readdir(dir);
   } catch {
     return 0;
   }
@@ -468,11 +562,11 @@ async function sweepClaimed(sid, maxAgeMs, delivered = /* @__PURE__ */ new Set()
   let judge;
   for (const n of names) {
     if (n.endsWith(`.msg${CLAIM_MARK}`)) {
-      const marker = path5.join(dir, n);
+      const marker = path6.join(dir, n);
       try {
-        const stale = !await markerOwnerAlive(marker) || now - (await fs5.stat(marker)).mtimeMs > Math.min(maxAgeMs, MARKER_STALE_MS);
+        const stale = !await markerOwnerAlive(marker) || now - (await fs6.stat(marker)).mtimeMs > Math.min(maxAgeMs, MARKER_STALE_MS);
         if (!stale) continue;
-        await withFsRetry(() => fs5.rm(marker, { force: true }));
+        await withFsRetry(() => fs6.rm(marker, { force: true }));
         swept++;
       } catch {
       }
@@ -480,22 +574,22 @@ async function sweepClaimed(sid, maxAgeMs, delivered = /* @__PURE__ */ new Set()
     }
     const m = CLAIMED_RE.exec(n);
     if (!m) continue;
-    const file = path5.join(dir, n);
+    const file = path6.join(dir, n);
     try {
-      const at = m[1] ? Number(m[1]) : (await fs5.stat(file)).mtimeMs;
+      const at = m[1] ? Number(m[1]) : (await fs6.stat(file)).mtimeMs;
       if (now - at <= maxAgeMs) continue;
       if (judge === void 0) judge = await current().catch(() => null);
       if (judge === null) continue;
       let msg;
       try {
-        msg = JSON.parse(await fs5.readFile(file, "utf8"));
+        msg = JSON.parse(await fs6.readFile(file, "utf8"));
       } catch (e) {
         if (!(e instanceof SyntaxError)) continue;
         msg = null;
       }
       const putBack = m[1] !== void 0 && msg !== null && typeof msg === "object" && typeof msg.id === "string" && !delivered.has(msg.id) && judge(msg);
-      if (putBack) await withFsRetry(() => fs5.rename(file, path5.join(dir, n.slice(0, m.index + ".msg".length))));
-      else await withFsRetry(() => fs5.rm(file, { force: true }));
+      if (putBack) await withFsRetry(() => fs6.rename(file, path6.join(dir, n.slice(0, m.index + ".msg".length))));
+      else await withFsRetry(() => fs6.rm(file, { force: true }));
       swept++;
     } catch {
     }
@@ -506,7 +600,7 @@ async function clearInbox(sid) {
   const dir = paths().inboxDir(sid);
   let names;
   try {
-    names = await fs5.readdir(dir);
+    names = await fs6.readdir(dir);
   } catch (e) {
     if (e.code === "ENOENT") return;
     throw e;
@@ -514,7 +608,7 @@ async function clearInbox(sid) {
   for (const n of names) {
     if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`)) continue;
     try {
-      await withFsRetry(() => fs5.rm(path5.join(dir, n), { force: true }));
+      await withFsRetry(() => fs6.rm(path6.join(dir, n), { force: true }));
     } catch (e) {
       if (!isRace(e)) throw e;
     }
@@ -522,14 +616,14 @@ async function clearInbox(sid) {
 }
 
 // src/core/busy.ts
-import fs6 from "node:fs/promises";
+import fs7 from "node:fs/promises";
 async function clearBusy(sid) {
   await removeFile(paths().busyFile(sid));
 }
 async function clearBusyIfOlder(sid, before) {
   let mtimeMs;
   try {
-    mtimeMs = (await fs6.stat(paths().busyFile(sid))).mtimeMs;
+    mtimeMs = (await fs7.stat(paths().busyFile(sid))).mtimeMs;
   } catch {
     return true;
   }
@@ -539,7 +633,7 @@ async function clearBusyIfOlder(sid, before) {
 }
 async function isBusy(sid) {
   try {
-    await fs6.access(paths().busyFile(sid));
+    await fs7.access(paths().busyFile(sid));
     return true;
   } catch {
     return false;
@@ -547,7 +641,7 @@ async function isBusy(sid) {
 }
 async function busyAge(sid, now = Date.now()) {
   try {
-    return now - (await fs6.stat(paths().busyFile(sid))).mtimeMs;
+    return now - (await fs7.stat(paths().busyFile(sid))).mtimeMs;
   } catch {
     return null;
   }
@@ -581,16 +675,16 @@ var SESSION_LOCK_WAIT_MS = 2e3;
 var locked = (sid, fn) => withLock(paths().sessionLock(sid), SESSION_LOCK_WAIT_MS, fn);
 function regFile(sid) {
   assertSessionId(sid);
-  return path6.join(paths().sessionsDir, `${sid}.json`);
+  return path7.join(paths().sessionsDir, `${sid}.json`);
 }
 var isActive = (r) => !r.disconnectedAt;
 function claudeConfigDir() {
   const raw = process.env.CLAUDE_CONFIG_DIR;
-  return path6.resolve(raw && raw.trim() ? raw : path6.join(os2.homedir(), ".claude"));
+  return path7.resolve(raw && raw.trim() ? raw : path7.join(os2.homedir(), ".claude"));
 }
 function sameConfigDir(r, mine = claudeConfigDir()) {
   if (!r.configDir) return true;
-  const a = path6.resolve(r.configDir);
+  const a = path7.resolve(r.configDir);
   return process.platform === "win32" ? a.toLowerCase() === mine.toLowerCase() : a === mine;
 }
 var codeStamp = () => ({ version: VERSION, protocol: PROTOCOL });
@@ -612,7 +706,7 @@ async function getRegistration(sid) {
 async function listRegistrations() {
   let names;
   try {
-    names = await fs7.readdir(paths().sessionsDir);
+    names = await fs8.readdir(paths().sessionsDir);
   } catch (e) {
     if (e.code === "ENOENT") return [];
     throw e;
@@ -620,7 +714,7 @@ async function listRegistrations() {
   const out = [];
   for (const n of names) {
     if (!n.endsWith(".json")) continue;
-    const r = await readJson(path6.join(paths().sessionsDir, n));
+    const r = await readJson(path7.join(paths().sessionsDir, n));
     if (r) out.push(r);
   }
   return out;
@@ -817,14 +911,14 @@ async function liveStatus(sid) {
 }
 async function hasQueued(sid) {
   try {
-    return (await fs8.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
+    return (await fs9.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
   } catch {
     return false;
   }
 }
 async function inboxHasMessages(sid) {
   try {
-    return (await fs8.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
+    return (await fs9.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
   } catch (e) {
     if (e.code === "ENOENT") return false;
     throw e;
@@ -961,6 +1055,7 @@ async function runWaiter(event, input, opts = {}) {
     }
   }
   if (mine === null) return NOTHING;
+  const loopError = repeatFilter((m) => logLine("waiter.log", m));
   let lastBeat = Date.now();
   let deadChecked = false;
   let parentConfirmed = !(pinned && (opts.platform ?? process.platform) === "win32");
@@ -1101,7 +1196,7 @@ async function runWaiter(event, input, opts = {}) {
           }
         }
       } catch (e) {
-        logError(e);
+        loopError(errorText(e));
       }
       if (Date.now() - startedAt >= deadlineMs) return NOTHING;
       await sleep3(pollMs);
@@ -1112,7 +1207,7 @@ async function runWaiter(event, input, opts = {}) {
 }
 async function readLock(file) {
   try {
-    return await fs8.promises.readFile(file, "utf8");
+    return await fs9.promises.readFile(file, "utf8");
   } catch {
     return null;
   }
@@ -1123,22 +1218,13 @@ async function readStdin() {
   return Buffer.concat(chunks).toString("utf8");
 }
 function logError(e) {
-  try {
-    const dir = paths().logDir;
-    fs8.mkdirSync(dir, { recursive: true, mode: 448 });
-    fs8.appendFileSync(
-      path7.join(dir, "waiter.log"),
-      `${(/* @__PURE__ */ new Date()).toISOString()} ${e instanceof Error ? e.stack ?? e.message : String(e)}
-`
-    );
-  } catch {
-  }
+  logLine("waiter.log", errorText(e));
 }
 function releaseOwnLockSync(sid) {
   try {
     assertSessionId(sid);
     const lock = paths().waiterLock(sid);
-    if (lockPid(fs8.readFileSync(lock, "utf8")) === process.pid) fs8.rmSync(lock, { force: true });
+    if (lockPid(fs9.readFileSync(lock, "utf8")) === process.pid) fs9.rmSync(lock, { force: true });
   } catch {
   }
 }
