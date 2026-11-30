@@ -58,6 +58,7 @@ import { sessionAttachmentsDir } from '../core/attachments.js';
 import { claudeConfigDir } from '../core/registry.js';
 import { createSuggestionCache, suggestReplies } from './suggestions.js';
 import { repeatFilter } from '../core/logFile.js';
+import { MAX_MESSAGE_BODY, MAX_MESSAGE_TEXT } from '../shared/limits.js';
 
 export interface HubOptions {
   provider: Provider;
@@ -92,8 +93,8 @@ export interface HubOptions {
   };
 }
 
+/** Every JSON body but a message's (MAX_MESSAGE_BODY, sized for the longest text in its worst encoding). */
 const MAX_BODY = 64 * 1024;
-const MAX_TEXT = 32_000;
 const HEARTBEAT_MS = 15_000;
 /**
  * An app page pings `/api/window` every WINDOW_PING_MS, hidden or not (a hidden page closes its stream).
@@ -182,17 +183,17 @@ function readRawBody(req: http.IncomingMessage, max: number): Promise<Buffer> {
   });
 }
 
-async function readBody(req: http.IncomingMessage): Promise<string> {
-  return (await readRawBody(req, MAX_BODY)).toString('utf8');
+async function readBody(req: http.IncomingMessage, max: number): Promise<string> {
+  return (await readRawBody(req, max)).toString('utf8');
 }
 
-async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
+async function readJsonBody(req: http.IncomingMessage, max = MAX_BODY): Promise<unknown> {
   const ct = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
   if (ct !== 'application/json') {
     req.resume();
     throw new HttpError(415, 'content-type must be application/json');
   }
-  const raw = await readBody(req);
+  const raw = await readBody(req, max);
   try {
     return JSON.parse(raw);
   } catch {
@@ -931,9 +932,9 @@ export async function createHub(
       }
       if (m[2] === 'events' && method === 'GET') return sendJson(res, 200, await provider.events(sid));
       if (m[2] === 'messages' && method === 'POST') {
-        const body = (await readJsonBody(req)) as { text?: unknown } | null;
+        const body = (await readJsonBody(req, MAX_MESSAGE_BODY)) as { text?: unknown } | null;
         const text = body && typeof body === 'object' ? body.text : undefined;
-        if (typeof text !== 'string' || text.trim() === '' || text.length > MAX_TEXT) throw new HttpError(400, 'invalid text');
+        if (typeof text !== 'string' || text.trim() === '' || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, 'invalid text');
         const { id } = await provider.send(sid, text);
         return sendJson(res, 202, { id });
       }
