@@ -337,6 +337,76 @@ describe('page visibility', () => {
     act(() => handlers.onOpen?.());
     await waitFor(() => expect(vi.mocked(api.getSessions).mock.calls.length).toBeGreaterThan(fetches));
   });
+  // The hub keeps what it read while no stream was open and sends it on the first poll once the stream
+  // reopens: a clean pause refetches a conversation only when it changed while hidden (another window may
+  // have taken those events from the hub), never when nothing new was written.
+  it('a clean pause with nothing new refetches no conversation', async () => {
+    const list = (last: Record<string, string>): SessionsResponse => ({
+      ...sessions,
+      connected: sessions.connected.map((s) => (last[s.sessionId] ? { ...s, lastEvent: a(last[s.sessionId], '2026-01-01T10:00:00Z') } : s)),
+    });
+    vi.mocked(api.getSessions).mockResolvedValue(list({ s1: 'e1', s2: 'e1' }));
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.data.connected).toHaveLength(2));
+    act(() => result.current.select('s2'));
+    await waitFor(() => expect(result.current.eventsById.s2).toBeDefined());
+    act(() => result.current.select('s1'));
+    await waitFor(() => expect(result.current.eventsById.s1).toBeDefined());
+    vi.mocked(api.getEvents).mockClear();
+    vi.mocked(api.getSessions).mockClear();
+    act(() => setHidden(true));
+    act(() => setHidden(false));
+    await waitFor(() => expect(api.openStream).toHaveBeenCalledTimes(2));
+    await act(async () => void handlers.onOpen?.());
+    await waitFor(() => expect(api.getSessions).toHaveBeenCalled());
+    await act(async () => {});
+    expect(api.getEvents).not.toHaveBeenCalled();
+    act(() => result.current.select('s2'));
+    expect(api.getEvents).not.toHaveBeenCalled();
+  });
+
+  it('a clean pause refetches the open conversation, and drops the others, that changed while hidden', async () => {
+    vi.mocked(api.openStream).mockClear();
+    const list = (last: Record<string, string>): SessionsResponse => ({
+      ...sessions,
+      connected: sessions.connected.map((s) => (last[s.sessionId] ? { ...s, lastEvent: a(last[s.sessionId], '2026-01-01T10:00:00Z') } : s)),
+    });
+    vi.mocked(api.getSessions).mockResolvedValue(list({ s1: 'e1', s2: 'e1' }));
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.data.connected).toHaveLength(2));
+    act(() => result.current.select('s2'));
+    await waitFor(() => expect(result.current.eventsById.s2).toBeDefined());
+    act(() => result.current.select('s1'));
+    await waitFor(() => expect(result.current.eventsById.s1).toBeDefined());
+    vi.mocked(api.getEvents).mockClear();
+    act(() => setHidden(true));
+    vi.mocked(api.getSessions).mockResolvedValue(list({ s1: 'e2', s2: 'e3' }));
+    vi.mocked(api.getEvents).mockResolvedValue([a('e1', '2026-01-01T10:00:00Z'), a('e2', '2026-01-01T10:01:00Z')]);
+    act(() => setHidden(false));
+    await waitFor(() => expect(api.openStream).toHaveBeenCalledTimes(2));
+    await act(async () => void handlers.onOpen?.());
+    await waitFor(() => expect(api.getEvents).toHaveBeenCalledWith('s1'));
+    await waitFor(() => expect(result.current.eventsById.s1.map((e) => e.id)).toEqual(['e1', 'e2']));
+    act(() => result.current.select('s2'));
+    expect(api.getEvents).toHaveBeenCalledTimes(2); // s2 changed too: fetched again on open
+  });
+
+  it('a stream error before the pause still refetches the open conversation on resume', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(api.openStream).mockClear();
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.data.connected).toHaveLength(2));
+    act(() => result.current.select('s1'));
+    await waitFor(() => expect(result.current.eventsById.s1).toBeDefined());
+    vi.mocked(api.getEvents).mockClear();
+    act(() => handlers.onError?.());
+    act(() => setHidden(true));
+    act(() => setHidden(false));
+    await waitFor(() => expect(api.openStream).toHaveBeenCalledTimes(2));
+    await act(async () => void handlers.onOpen?.());
+    expect(api.getEvents).toHaveBeenCalledWith('s1');
+  });
+
   it('keeps the stream open while hidden when browser notifications are on', async () => {
     const notify = await import('./notify');
     const spy = vi.spyOn(notify, 'notificationsEnabled').mockReturnValue(true);
