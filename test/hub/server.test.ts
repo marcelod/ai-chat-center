@@ -478,6 +478,25 @@ describe('stream', () => {
     expect((await req(u, '/api/sessions/a.b/events', { headers: auth })).status).toBe(404);
     expect((await req(u, '/api/sessions/%E0%A4%A/events', { headers: auth })).status).toBe(404);
   });
+  // Spec 2026-11-30-small-fixes-b: a poll that keeps failing wrote the same line twice a second, forever.
+  it('a poll that keeps failing logs its error once, not on every pass', async () => {
+    let calls = 0;
+    const p = fakeProvider({
+      poll: async () => {
+        calls++;
+        throw new Error('disk gone');
+      },
+    });
+    const logs: string[] = [];
+    hub = await createHub({ provider: p, token: TOKEN, port: 0, staticDir: path.join(home, 'nope'), pollMs: 5, log: (m) => logs.push(m) });
+    const u = new URL(hub.url);
+    const s = await openStream(u, '/api/stream', auth);
+    await s.next(/retry/);
+    await vi.waitFor(() => expect(calls).toBeGreaterThanOrEqual(6), { timeout: 10_000, interval: 10 });
+    expect(logs.filter((l) => l === 'poll failed: disk gone')).toHaveLength(1);
+    s.req.destroy();
+    await stopsPolling({ get pollCalls() { return calls; } });
+  });
   // Review 2026-11-27: a poll slower than the timeout had already taken its changes from the provider; they
   // were never sent. They now reach the pages when that poll ends, once, and no other poll overlaps it.
   it('a poll that outlives the timeout still sends its changes when it ends, once, without overlap', async () => {

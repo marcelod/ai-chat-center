@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { assertSessionId, paths } from '../core/paths.js';
+import { errorText, logLine } from '../core/logFile.js';
 import { DIR_MODE, ensureDir } from '../core/fsAtomic.js';
 import { claudeConfigDir, codeStamp, getRegistration, isActive, markDisconnected, register, stampedByThisCode, updateRegistration } from '../core/registry.js';
 import { clearWaiting, setWaiting } from '../core/waiting.js';
@@ -335,16 +336,7 @@ async function readStdin(): Promise<string> {
 }
 
 function logError(e: unknown): void {
-  try {
-    const dir = paths().logDir;
-    fs.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
-    fs.appendFileSync(
-      path.join(dir, 'hook.log'),
-      `${new Date().toISOString()} ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`,
-    );
-  } catch {
-    /* never break the session */
-  }
+  logLine('hook.log', errorText(e));
 }
 
 /** dist/statusline.mjs, next to this bundle (dist/hook.mjs). */

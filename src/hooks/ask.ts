@@ -1,7 +1,6 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { assertSessionId, paths } from '../core/paths.js';
-import { DIR_MODE } from '../core/fsAtomic.js';
+import { errorText, logLine } from '../core/logFile.js';
 import { getRegistration, isActive } from '../core/registry.js';
 import { isAlive as pidAlive } from '../core/lock.js';
 import { loadConfig } from '../core/config.js';
@@ -168,13 +167,7 @@ async function cleanup(sid: string, id: string, released: boolean): Promise<void
 }
 
 function logError(e: unknown): void {
-  try {
-    const dir = paths().logDir;
-    fs.mkdirSync(dir, { recursive: true, mode: DIR_MODE });
-    fs.appendFileSync(path.join(dir, 'ask.log'), `${new Date().toISOString()} ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
-  } catch {
-    /* never break the session */
-  }
+  logLine('ask.log', errorText(e));
 }
 
 async function readStdin(): Promise<string> {

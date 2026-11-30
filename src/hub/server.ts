@@ -57,6 +57,7 @@ import { loadSecret } from '../core/secret.js';
 import { sessionAttachmentsDir } from '../core/attachments.js';
 import { claudeConfigDir } from '../core/registry.js';
 import { createSuggestionCache, suggestReplies } from './suggestions.js';
+import { repeatFilter } from '../core/logFile.js';
 
 export interface HubOptions {
   provider: Provider;
@@ -284,6 +285,8 @@ export async function createHub(
   let pollGen = 0;
   let inFlight: Promise<void> | null = null;
   const pollTimeoutMs = opts.pollTimeoutMs ?? 10_000;
+  // A failing poll fails again twice a second: the same line is written once, then counted (logFile.ts).
+  const pollLog = repeatFilter(log);
   const schedulePoll = (gen: number) => {
     pollTimer = setTimeout(async () => {
       if (gen !== pollGen) return;
@@ -305,12 +308,12 @@ export async function createHub(
           (late) => {
             settled = true;
             if (!timedOut || closed || gen !== pollGen) return;
-            log(`late poll ended with ${late.length} change(s)`);
+            pollLog(`late poll ended with ${late.length} change(s)`);
             for (const c of late) fanOut(c);
           },
           (e) => {
             settled = true;
-            if (timedOut) log(`late poll failed: ${(e as Error).message}`);
+            if (timedOut) pollLog(`late poll failed: ${(e as Error).message}`);
           },
         ).finally(() => {
           if (inFlight === tracked) inFlight = null;
@@ -324,10 +327,10 @@ export async function createHub(
           }, pollTimeoutMs);
         });
         const r = await Promise.race([real, timeout]);
-        if (timedOut) log('poll timed out');
+        if (timedOut) pollLog('poll timed out');
         else if (r) changes = r;
       } catch (e) {
-        log(`poll failed: ${(e as Error).message}`);
+        pollLog(`poll failed: ${(e as Error).message}`);
       } finally {
         if (timer) clearTimeout(timer);
       }
