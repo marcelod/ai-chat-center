@@ -250,6 +250,8 @@
         "dontAsk": "don't ask"
       },
       "loading": "Loading messages…",
+      "loadFailed": "Couldn't load this conversation.",
+      "loadRetry": "Try again",
       "waitingBanner": "Claude is waiting for you to approve an action in the terminal",
       "waitingInputBanner": "Claude is waiting for your answer in the terminal",
       "waitingBannerHint": "Approving from the app comes in a later version.",

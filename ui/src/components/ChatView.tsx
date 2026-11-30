@@ -32,6 +32,9 @@ type Props = {
   events: ChatEvent[];
   pending: PendingMessage[];
   loading: boolean;
+  /** The conversation could not be read from the hub: an error line with "Try again" (onReload). */
+  loadFailed?: boolean;
+  onReload?: () => void;
   onSend: (text: string) => Promise<void>;
   /** Uploads a file attached in the composer (see Composer). */
   onUpload?: (file: File) => Promise<string>;
@@ -475,7 +478,7 @@ function SessionTitle({
   );
 }
 
-export function ChatView({ hubVersion, initialSearch, session, events, pending, loading, onSend, onUpload, onRetry, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
@@ -733,6 +736,16 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
         className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-5 md:px-6"
       >
         {loading && events.length === 0 && <p className="self-center text-sm text-muted">{t('ui.chat.loading')}</p>}
+        {loadFailed && !loading && (
+          <p role="alert" className="flex flex-wrap items-center justify-center gap-2 self-center text-sm text-muted">
+            {t('ui.chat.loadFailed')}
+            {onReload && (
+              <button type="button" onClick={onReload} className="rounded-lg px-2 py-1 font-semibold text-accent hover:bg-field">
+                {t('ui.chat.loadRetry')}
+              </button>
+            )}
+          </p>
+        )}
         {events.map(render)}
         {/* Claude Code writes the AskUserQuestion entry to the transcript only after the tool returns: while the
             hook waits for the app, the card comes from the hub's pending question. */}
