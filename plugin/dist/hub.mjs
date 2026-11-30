@@ -5077,9 +5077,9 @@ ${i3.join("\n")}
 });
 
 // src/hub/main.ts
-import fs22 from "node:fs/promises";
+import fs23 from "node:fs/promises";
 import fsSync from "node:fs";
-import path21 from "node:path";
+import path22 from "node:path";
 import crypto11 from "node:crypto";
 import { fileURLToPath } from "node:url";
 
@@ -6710,8 +6710,8 @@ var TranscriptParser = class {
 // src/hub/transcript/reader.ts
 var CHUNK = 64 * 1024;
 var TranscriptReader = class {
-  constructor(path22, keys, opts = {}) {
-    this.path = path22;
+  constructor(path23, keys, opts = {}) {
+    this.path = path23;
     this.keys = keys;
     this.opts = opts;
     this.parser = new TranscriptParser(keys, opts);
@@ -7127,7 +7127,10 @@ function runClaude(argv, cwd, configDir, deps, timeoutMs) {
     };
     child.stdout?.on("data", collect);
     child.stderr?.on("data", collect);
-    child.on("error", (e) => finish({ ok: false, error: e.message }));
+    child.on(
+      "error",
+      (e) => finish({ ok: false, error: e.code === "ENOENT" ? "claude not found on the PATH" : e.message })
+    );
     child.on("close", (code2) => {
       if (code2 === 0) return finish({ ok: true, out: stripAnsi(out) });
       finish({ ok: false, error: stripAnsi(out).trim().slice(0, MAX_ERROR) || `claude exited with code ${code2}` });
@@ -7298,6 +7301,7 @@ async function queryLiveSessions(run = runClaudeAgentsJson, onFail) {
   return live;
 }
 var FAILED_LOOKUP_LOG_MS = 5 * 6e4;
+var LOOKUP_BACKOFF_MS = [5e3, 1e4, 2e4, 4e4, 6e4];
 function loggedLiveLookup(log, opts = {}) {
   const everyMs = opts.everyMs ?? FAILED_LOOKUP_LOG_MS;
   const now = opts.now ?? Date.now;
@@ -7313,7 +7317,28 @@ function loggedLiveLookup(log, opts = {}) {
     lastAt = t;
     held = 0;
   };
-  return () => queryLiveSessions(opts.run, note);
+  let failures = 0;
+  let retryAt = 0;
+  let missing = false;
+  const lookup = async () => {
+    const t = now();
+    if (failures > 0 && t < retryAt) return null;
+    let reason = null;
+    const r = await queryLiveSessions(opts.run, (why) => {
+      reason = why;
+      note(why);
+    });
+    if (r === null) {
+      failures++;
+      retryAt = t + LOOKUP_BACKOFF_MS[Math.min(failures, LOOKUP_BACKOFF_MS.length) - 1];
+      missing = reason === "command failed (ENOENT)";
+    } else {
+      failures = 0;
+      missing = false;
+    }
+    return r;
+  };
+  return Object.assign(lookup, { claudeMissing: () => missing });
 }
 function toStopped(x) {
   if (!x || typeof x !== "object") return null;
@@ -7762,7 +7787,8 @@ var ClaudeCodeProvider = class {
     });
     const others = live.list.filter((l) => l.kind === "interactive" && !activeIds.has(l.sessionId));
     const usage = await readUsage();
-    return { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...usage ? { usage } : {} };
+    const missing = this.listLive.claudeMissing?.() === true;
+    return { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...usage ? { usage } : {}, ...missing ? { claudeMissing: true } : {} };
   }
   /**
    * Subagents of an active session still working (spec 2026-11-26-side-panel): not finished, with a new line
@@ -8245,13 +8271,13 @@ async function openTerminal(t, deps = {}) {
   const configDir = configDirFor(t.configDir, deps.home, platform);
   const isAbs = platform === "win32" ? path17.win32.isAbsolute : path17.posix.isAbsolute;
   if (!isAbs(t.cwd)) return { ok: false, code: "spawn-failed", error: "the session folder is not an absolute path" };
-  let isDir2 = false;
+  let isDir3 = false;
   try {
-    isDir2 = (deps.isDir ?? ((p) => fs18.statSync(p).isDirectory()))(t.cwd);
+    isDir3 = (deps.isDir ?? ((p) => fs18.statSync(p).isDirectory()))(t.cwd);
   } catch {
-    isDir2 = false;
+    isDir3 = false;
   }
-  if (!isDir2) return { ok: false, code: "folder-missing", error: "the session folder does not exist" };
+  if (!isDir3) return { ok: false, code: "folder-missing", error: "the session folder does not exist" };
   let cmd;
   let args;
   let procEnv = cleanEnv(env, configDir);
@@ -8993,6 +9019,7 @@ async function createHub(opts) {
     )
   );
   const listLive = opts.bg?.listLive ?? (() => queryLiveSessions());
+  const liveFailed = () => listLive.claudeMissing?.() ? new HttpError(503, "claude not found on the PATH", "claude-missing") : new HttpError(503, "could not list running sessions");
   const resume = opts.bg?.resume ?? ((reg) => resumeInBackground(reg));
   const type = opts.bg?.type ?? ((id, text) => typeCommand(id, text));
   const start = opts.bg?.start ?? ((s) => startInBackground(s));
@@ -9354,7 +9381,7 @@ data: ${JSON.stringify(c)}
         if (!isActive(reg)) throw new HttpError(409, "session is disconnected", "session-disconnected");
         if (bgPlatform === "win32") throw new HttpError(501, "not available on Windows yet");
         const live = await listLive();
-        if (live === null) throw new HttpError(503, "could not list running sessions");
+        if (live === null) throw liveFailed();
         const l = live.find((x) => x.sessionId === sid);
         if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(409, "not a background session", "not-background");
         let raw;
@@ -9477,7 +9504,7 @@ data: ${JSON.stringify(c)}
         if (isActive(reg)) throw new HttpError(409, "session is connected");
         if (isResuming(sid)) throw new HttpError(409, "already resuming");
         const live = await listLive();
-        if (live === null) throw new HttpError(503, "could not list running sessions");
+        if (live === null) throw liveFailed();
         if (live.some((l) => l.sessionId === sid)) throw new HttpError(409, "session is still running");
         startResume(sid, now());
         fanOut({ type: "sessions" });
@@ -9503,7 +9530,7 @@ data: ${JSON.stringify(c)}
         if (!reg || !isActive(reg)) throw new HttpError(404, "no such session");
         if (bgPlatform === "win32") throw new HttpError(501, "not available on Windows yet");
         const live = await listLive();
-        if (live === null) throw new HttpError(503, "could not list running sessions");
+        if (live === null) throw liveFailed();
         const l = live.find((x) => x.sessionId === sid);
         if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(404, "not a background session");
         const turnOn = l.status === "busy" ? await isBusy(sid) : l.status !== "idle";
@@ -9528,7 +9555,7 @@ data: ${JSON.stringify(c)}
         let bgId;
         if (isActive(reg)) {
           const live = await listLive();
-          if (live === null) throw new HttpError(503, "could not list running sessions");
+          if (live === null) throw liveFailed();
           const l = live.find((x) => x.sessionId === sid);
           if (l && l.kind === "background" && l.bgId) bgId = l.bgId;
           else if (action !== "rm" || l) throw new HttpError(409, "not a background session", "not-background");
@@ -9552,7 +9579,7 @@ data: ${JSON.stringify(c)}
         if (!reg || isRemoved(reg)) throw new HttpError(404, "no such session");
         if (!isActive(reg)) throw new HttpError(409, "session is disconnected", "session-disconnected");
         const live = await listLive();
-        if (live === null) throw new HttpError(503, "could not list running sessions");
+        if (live === null) throw liveFailed();
         const l = live.find((x) => x.sessionId === sid);
         if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(409, "not a background session", "not-background");
         let r;
@@ -9704,6 +9731,74 @@ data: ${JSON.stringify(c)}
 }
 
 // src/hub/main.ts
+import os9 from "node:os";
+
+// src/core/claudePath.ts
+import fs22 from "node:fs";
+import path21 from "node:path";
+function claudeDirs(home, platform, execPath, env = process.env) {
+  const dirs = [];
+  if (platform === "win32") {
+    dirs.push(path21.win32.join(home, ".local", "bin"));
+    if (env.APPDATA) dirs.push(path21.win32.join(env.APPDATA, "npm"));
+  } else {
+    dirs.push(path21.join(home, ".local", "bin"), path21.join(home, ".claude", "local"), path21.join(home, ".npm-global", "bin"));
+    dirs.push(path21.join(home, ".bun", "bin"), path21.join(home, ".volta", "bin"), path21.join(home, "bin"));
+    dirs.push(path21.dirname(execPath));
+    const nvm = path21.join(home, ".nvm", "versions", "node");
+    try {
+      const versions = fs22.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
+        const pa = a.slice(1).split(".").map(Number);
+        const pb = b.slice(1).split(".").map(Number);
+        return pb[0] - pa[0] || pb[1] - pa[1] || pb[2] - pa[2];
+      });
+      for (const v of versions) dirs.push(path21.join(nvm, v, "bin"));
+    } catch {
+    }
+    if (platform === "darwin") dirs.push("/opt/homebrew/bin");
+    dirs.push("/usr/local/bin");
+  }
+  return dirs;
+}
+var isDir2 = (d) => {
+  try {
+    return fs22.statSync(d).isDirectory();
+  } catch {
+    return false;
+  }
+};
+function withClaudeDirs(PATH, dirs, platform) {
+  const sep = platform === "win32" ? ";" : ":";
+  const have = (PATH ?? "").split(sep).filter(Boolean);
+  const norm = (d) => platform === "win32" ? d.toLowerCase() : d;
+  const seen = new Set(have.map(norm));
+  for (const d of dirs) {
+    if (!path21.isAbsolute(d) || seen.has(norm(d)) || !isDir2(d)) continue;
+    have.push(d);
+    seen.add(norm(d));
+  }
+  return have.join(sep);
+}
+function findClaude(PATH, platform) {
+  const sep = platform === "win32" ? ";" : ":";
+  const names = platform === "win32" ? ["claude.exe", "claude.cmd", "claude.bat"] : ["claude"];
+  for (const dir of (PATH ?? "").split(sep)) {
+    if (!dir || !path21.isAbsolute(dir)) continue;
+    for (const n of names) {
+      const f = path21.join(dir, n);
+      try {
+        const st = fs22.statSync(f);
+        if (!st.isFile()) continue;
+        if (platform !== "win32") fs22.accessSync(f, fs22.constants.X_OK);
+        return f;
+      } catch {
+      }
+    }
+  }
+  return null;
+}
+
+// src/hub/main.ts
 var TOKEN_RE = /^[0-9a-f]{64}$/;
 var PRUNE_AGE_MS = 30 * 864e5;
 var PRUNE_EVERY_MS = 10 * 6e4;
@@ -9715,7 +9810,7 @@ async function holdsHub(r, now = Date.now()) {
   if (r.pid !== null) return isAlive(r.pid);
   let last = Date.parse(r.connectedAt) || 0;
   try {
-    last = Math.max(last, (await fs22.stat(r.transcriptPath)).mtimeMs);
+    last = Math.max(last, (await fs23.stat(r.transcriptPath)).mtimeMs);
   } catch {
   }
   return now - last < UNKNOWN_PID_HOLD_MS;
@@ -9730,20 +9825,20 @@ async function prune(log) {
 }
 async function rotateToken() {
   const file = paths().token;
-  await ensureDir(path21.dirname(file));
+  await ensureDir(path22.dirname(file));
   const t = crypto11.randomBytes(32).toString("hex");
   await writeFileAtomic600(file, t);
-  await fs22.chmod(file, 384).catch(() => {
+  await fs23.chmod(file, 384).catch(() => {
   });
   return t;
 }
 async function writeFileAtomic600(file, data) {
   const tmp = `${file}.${process.pid}.${crypto11.randomUUID()}.tmp`;
   try {
-    await fs22.writeFile(tmp, data, { mode: 384 });
-    await withFsRetry(() => fs22.rename(tmp, file));
+    await fs23.writeFile(tmp, data, { mode: 384 });
+    await withFsRetry(() => fs23.rename(tmp, file));
   } catch (e) {
-    await fs22.rm(tmp, { force: true });
+    await fs23.rm(tmp, { force: true });
     throw e;
   }
 }
@@ -9753,7 +9848,7 @@ async function liveHubExists(self) {
   if (self && info2.port === self.port) return false;
   let token;
   try {
-    token = (await fs22.readFile(paths().token, "utf8")).trim();
+    token = (await fs23.readFile(paths().token, "utf8")).trim();
   } catch {
     return false;
   }
@@ -9786,7 +9881,7 @@ async function acquireHubLock(lock) {
 async function startHub(opts = {}) {
   const logDir = paths().logDir;
   await ensureDir(logDir);
-  const logFile = path21.join(logDir, "hub.log");
+  const logFile = path22.join(logDir, "hub.log");
   let secret = "";
   const log = (msg) => {
     try {
@@ -9801,7 +9896,7 @@ async function startHub(opts = {}) {
     return null;
   };
   if (await liveHubExists()) return deferred("before the lock");
-  const lock = path21.join(paths().home, "hub.lock");
+  const lock = path22.join(paths().home, "hub.lock");
   const locked2 = await acquireHubLock(lock);
   let hub;
   try {
@@ -9810,7 +9905,10 @@ async function startHub(opts = {}) {
     secret = token;
     const base = pickPort();
     const tries = base === 0 ? 1 : 11;
-    const staticDir = path21.join(path21.dirname(fileURLToPath(import.meta.url)), "ui");
+    const staticDir = path22.join(path22.dirname(fileURLToPath(import.meta.url)), "ui");
+    if (!opts.listLive && findClaude(process.env.PATH, process.platform) === null) {
+      log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ""})`);
+    }
     const listLive = opts.listLive ?? loggedLiveLookup(log);
     const provider = new ClaudeCodeProvider(listLive);
     const bind = opts.createHub ?? createHub;
@@ -9904,7 +10002,7 @@ async function startHub(opts = {}) {
         clearInterval(ownTimer);
         await started.close();
         const cur = await readJson(paths().hubJson);
-        if (cur?.pid === process.pid && cur?.port === port) await fs22.rm(paths().hubJson, { force: true });
+        if (cur?.pid === process.pid && cur?.port === port) await fs23.rm(paths().hubJson, { force: true });
         log("hub stopped");
       }
     };
@@ -9913,6 +10011,7 @@ async function startHub(opts = {}) {
   }
 }
 async function main() {
+  process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os9.homedir(), process.platform, process.execPath), process.platform);
   let hub = null;
   const stop = () => void (hub ? hub.close() : Promise.resolve()).finally(() => process.exit(0));
   hub = await startHub({ onIdle: stop, onReplaced: stop });

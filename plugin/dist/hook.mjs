@@ -971,6 +971,7 @@ var en_default = {
     back: "Back",
     unread: "{n} unread",
     loadError: "Could not reach the hub. Retrying\u2026",
+    claudeMissing: "The hub can't find the claude command, so session status and background sessions don't work. Check that Claude Code is installed; the folders searched are in ~/.ai-chat-center/logs/hub.log.",
     ended: { title: "The app was updated; this window can be closed", body: "This window lost its connection to the AI Chat Center hub, which was updated or restarted. Type /cc in a session to open the app again." },
     noToken: {
       title: "Open the link shown by /cc",
@@ -1352,6 +1353,7 @@ var pt_BR_default = {
     back: "Voltar",
     unread: "{n} n\xE3o lidas",
     loadError: "N\xE3o foi poss\xEDvel falar com o hub. Tentando de novo\u2026",
+    claudeMissing: "O hub n\xE3o encontrou o comando claude, ent\xE3o o estado das sess\xF5es e as sess\xF5es em segundo plano n\xE3o funcionam. Confira se o Claude Code est\xE1 instalado; as pastas procuradas est\xE3o em ~/.ai-chat-center/logs/hub.log.",
     ended: { title: "O app foi atualizado; esta janela pode ser fechada", body: "Esta janela perdeu a conex\xE3o com o hub do AI Chat Center, que foi atualizado ou reiniciado. Digite /cc numa sess\xE3o para abrir o app de novo." },
     noToken: {
       title: "Abra o link mostrado pelo /cc",
