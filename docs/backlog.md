@@ -1,6 +1,6 @@
 # Pendências
 
-Itens combinados e deixados para depois. Estado em 2026-11-28, versão 0.6.13. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
+Itens combinados e deixados para depois. Estado em 2026-11-30, versão 0.6.14. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
 
 ## A fazer
 
@@ -106,6 +106,8 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## A testar no uso
 
+- 0.6.14 (mesmo código da 0.6.13 final): o `/cc` troca o hub que estava na primeira 0.6.13, sem a busca do `claude` nas pastas comuns. Conferir os itens da 0.6.13 abaixo com o hub novo.
+
 - 0.6.13:
   - Hub aberto pelo ícone do menu (sem nenhum `/cc` antes): o estado das sessões aparece e o Retomar funciona. No `hub.log`, nenhuma linha "claude agents lookup failed (ENOENT)". Para forçar o caso: apagar o `~/.ai-chat-center/hub.json`, esperar o hub sair e abrir o app pelo ícone.
   - Chip de modelo e esforço: trocar pelo app e ver o valor novo logo depois do "✓ /model finished", sem esperar a próxima resposta; depois da resposta, aparece o nome completo ("Sonnet 5.5").
@@ -207,6 +209,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## Feito
 
+- 0.6.14: só sobe a versão: o `plugin/dist` foi regenerado depois da 0.6.13 (com a busca do `claude` nas pastas comuns e a espera entre consultas que falham) sem nova versão, e o hub de quem já estava na 0.6.13 não seria trocado.
 - 0.6.13: hub aberto pelo ícone do menu (PATH do `systemd --user`, sem `~/.local/bin`) acha o `claude` nas pastas comuns de instalação; consultas ao `claude agents` que falham esperam 5 s, depois mais, até 1 min (antes eram 2 por segundo); sem `claude`, a lista e o Retomar dizem isso; chip de modelo e esforço mostra a escolha assim que o comando é aceito; o app não consegue mais digitar as configurações do `/cc` (`answers`, `window`, `usage`, `off`) numa sessão em segundo plano (o hub responde 403); a status line só roda um registro assinado com o segredo da instalação; CSP com `base-uri 'none'` e `form-action 'none'`.
 - 0.6.12: correções da revisão geral: CI do Windows (testes da tela e do waiter); leitura lenta do hub não perde mensagens; mensagem do app não é descartada depois de retomar; texto de envio que falhou não se perde; comandos seguem a regra de ocupada do app; porta reservada no Windows; formato desconhecido do `claude agents` conta como falha; respostas da múltipla escolha assinadas pelo hub.
 - 0.6.11: sessão que entra num worktree continua no app (o hub acha a transcrição movida e atualiza caminho e pasta); histórico não é reenviado quando o arquivo muda; margens laterais e chips da barra inferior menores.
