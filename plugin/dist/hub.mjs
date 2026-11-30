@@ -5837,7 +5837,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.6.14";
+var VERSION = "0.6.15";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -6444,6 +6444,11 @@ var TranscriptParser = class {
   lastShell = null;
   /** `message.model` of the latest main-thread assistant entry (synthetic ones ignored). */
   model;
+  /**
+   * Effort level set by the latest `/effort` (its local-command output), until the next prompt typed in the
+   * terminal: from then on the prompt hook has recorded the level Claude Code reports (meta), which wins.
+   */
+  effortCommand;
   /** `version` (Claude Code) of the latest main-thread entry that carries one. */
   claudeVersion;
   /** Tokens in the context at the latest main-thread reply, or left by the latest compaction (unknown when it did not say). */
@@ -6579,6 +6584,7 @@ var TranscriptParser = class {
       const images = parts.images;
       if ((text2.trim() || images) && !text2.startsWith(INTERRUPTED) && !this.takeQueued(text2, ts)) {
         this.open = null;
+        this.effortCommand = void 0;
         out.push({ kind: "user", id: uuid, ts, ...body(text2), origin: "terminal", ...images ? { images } : {} });
       }
       return out;
@@ -6624,6 +6630,7 @@ var TranscriptParser = class {
       return [{ kind: "actions", id: uuid, ts, items: [item] }];
     }
     const t = content.trimStart();
+    if (t.startsWith("<local-command-stdout>")) this.localCommand(tag(t, "local-command-stdout") ?? "");
     if (t.startsWith("<command-") || t.startsWith("<local-command-") || t.startsWith("<task-notification>") || t.startsWith("<system-reminder>")) {
       return [];
     }
@@ -6631,7 +6638,20 @@ var TranscriptParser = class {
     if (!text.trim()) return [];
     if (this.takeQueued(text, ts)) return [];
     this.open = null;
+    this.effortCommand = void 0;
     return [{ kind: "user", id: uuid, ts, ...body(text), origin: "terminal" }];
+  }
+  /**
+   * The output of `/model` and `/effort` (typed in the terminal, in the app or sent by the chip), so the
+   * model and effort shown change as soon as the command runs, not at the next reply. Claude Code 2.1.332:
+   * "Set model to `Opus 5.5` and saved as …", "Set effort level to max (this session only): …",
+   * "Effort level set to auto".
+   */
+  localCommand(out) {
+    const model = /^Set model to `([^`\n]{1,60})`/.exec(out)?.[1]?.trim();
+    if (model) this.model = model;
+    const effort = /^(?:Set effort level to|Effort level set to) ([a-z]{1,16})\b/.exec(out)?.[1];
+    if (effort) this.effortCommand = effort;
   }
   /**
    * A teammate's or subagent's message (agent teams, SendMessage, a subagent's hand-back): Claude Code
@@ -6742,6 +6762,10 @@ var TranscriptReader = class {
   /** Raw model id of the latest assistant reply, if any. */
   model() {
     return this.parser.model;
+  }
+  /** Effort level of the latest `/effort`, when no prompt was typed after it (see TranscriptParser.effortCommand). */
+  effortCommand() {
+    return this.parser.effortCommand;
   }
   /** Claude Code version recorded in the latest transcript lines, if any. */
   claudeVersion() {
@@ -7702,6 +7726,7 @@ var ClaudeCodeProvider = class {
       if (!disconnected) activeIds.add(sid);
       let lastEvent;
       let rawModel;
+      let effortCommand;
       if (disconnected) {
         lastEvent = await this.lastEventOf(reg);
         rawModel = this.lastModels.get(sid) ?? this.readers.get(sid)?.reader.model();
@@ -7710,6 +7735,7 @@ var ClaudeCodeProvider = class {
         if (!e.read) await this.refresh(sid, e);
         lastEvent = e.reader.all().at(-1);
         rawModel = e.reader.model();
+        effortCommand = e.reader.effortCommand();
       }
       const waiting = disconnected ? null : await getWaiting(sid);
       const pendingQuestion = disconnected ? null : await getPending(sid);
@@ -7753,7 +7779,7 @@ var ClaudeCodeProvider = class {
       const branch = await readGitBranch(cwd);
       if (branch) view.branch = branch;
       if (rawModel) view.model = shortModel(rawModel);
-      const effort = await getEffort(sid);
+      const effort = effortCommand ?? await getEffort(sid);
       if (effort) view.effort = effort;
       const mode = await getMode(sid);
       if (mode && !disconnected) view.mode = mode;

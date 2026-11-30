@@ -1,16 +1,8 @@
 # Pendências
 
-Itens combinados e deixados para depois. Estado em 2026-11-30, versão 0.6.14. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
+Itens combinados e deixados para depois. Estado em 2026-11-30, versão 0.6.15. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
 
 ## A fazer
-
-### Múltipla escolha: opção marcada e texto em "Outra" ao mesmo tempo
-
-Visto em 2026-11-30 (0.6.14): numa pergunta de resposta única, o autor marcou uma opção e escreveu em "Outra"; só o texto foi enviado (`answerOf` em `QuestionCard.tsx` dá preferência ao texto) e a opção seguia marcada, sem aviso. Correção: na resposta única, escrever no campo desmarca a opção (e marcar uma opção limpa o texto); na de várias respostas, enviar as opções marcadas e o texto juntos ("Manga, Banana"). Com teste.
-
-### Chip de modelo atrasado quando o `/model` não vem do chip
-
-Visto em 2026-11-30 (0.6.14), numa sessão de terminal: `/model opus` digitado no campo do app mostrou "Command /model opus sent.", mas o chip seguiu com "Haiku 5.5" até a próxima resposta. A correção da 0.6.13 só vale para a troca feita pelo chip numa sessão em segundo plano; nos outros casos o chip lê o modelo da última resposta. Proposta: o hub lê na transcrição a confirmação do comando local ("Set model to `Opus 5.5`…", e o equivalente do `/effort`) e atualiza modelo e esforço na hora, valendo para chip, campo do app e terminal, em sessão de terminal ou em segundo plano. Mudança pequena no hub, com teste.
 
 ### Revisão geral de 2026-11-27 (0.6.11)
 
@@ -113,6 +105,11 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
 ## A testar no uso
+
+- 0.6.15:
+  - Numa sessão de terminal, digitar `/model sonnet` no campo do app: o chip muda logo depois do "Command /model sonnet sent.", sem esperar resposta. O mesmo com `/effort max` (o chip mostra "max") e com o comando digitado no terminal. Lembrar de voltar o padrão em `~/.claude/settings.json` depois.
+  - Pergunta de resposta única (pedida pelo app, com `answers on`): marcar uma opção e escrever em "Outra" desmarca a opção e envia só o texto; clicar numa opção depois limpa o texto.
+  - Pergunta de várias respostas: marcar duas opções e escrever em "Outra" envia todas ("Manga, Uva, Kiwi").
 
 - 0.6.14 (mesmo código da 0.6.13 final): o `/cc` troca o hub que estava na primeira 0.6.13, sem a busca do `claude` nas pastas comuns. Conferir os itens da 0.6.13 abaixo com o hub novo.
 
@@ -217,6 +214,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## Feito
 
+- 0.6.15: modelo e esforço mudam na hora, sem esperar a próxima resposta, quando o `/model` ou o `/effort` vem do campo do app, do terminal ou do chip, em sessão de terminal ou em segundo plano (o hub lê na transcrição a saída do comando); múltipla escolha no app: escrever em "Outra" desmarca a opção na resposta única, e na de várias respostas as opções marcadas e o texto vão juntos.
 - 0.6.14: só sobe a versão: o `plugin/dist` foi regenerado depois da 0.6.13 (com a busca do `claude` nas pastas comuns e a espera entre consultas que falham) sem nova versão, e o hub de quem já estava na 0.6.13 não seria trocado.
 - 0.6.13: hub aberto pelo ícone do menu (PATH do `systemd --user`, sem `~/.local/bin`) acha o `claude` nas pastas comuns de instalação; consultas ao `claude agents` que falham esperam 5 s, depois mais, até 1 min (antes eram 2 por segundo); sem `claude`, a lista e o Retomar dizem isso; chip de modelo e esforço mostra a escolha assim que o comando é aceito; o app não consegue mais digitar as configurações do `/cc` (`answers`, `window`, `usage`, `off`) numa sessão em segundo plano (o hub responde 403); a status line só roda um registro assinado com o segredo da instalação; CSP com `base-uri 'none'` e `form-action 'none'`.
 - 0.6.12: correções da revisão geral: CI do Windows (testes da tela e do waiter); leitura lenta do hub não perde mensagens; mensagem do app não é descartada depois de retomar; texto de envio que falhou não se perde; comandos seguem a regra de ocupada do app; porta reservada no Windows; formato desconhecido do `claude agents` conta como falha; respostas da múltipla escolha assinadas pelo hub.
