@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { LangProvider } from '../i18n';
@@ -31,6 +31,40 @@ function open(onStart = vi.fn(async () => {}), onClose = vi.fn(), opts: { recent
   );
   return { onStart, onClose };
 }
+
+describe('NewSessionDialog keyboard', () => {
+  it('Tab stays inside the dialog, and Escape still closes it after a full round', async () => {
+    const onClose = vi.fn();
+    render(
+      <LangProvider lang="en">
+        <button type="button">page behind</button>
+        <NewSessionDialog loadFolders={async () => folders} browse={fakeBrowse} onStart={vi.fn(async () => {})} onClose={onClose} />
+      </LangProvider>,
+    );
+    const user = userEvent.setup();
+    const d = await screen.findByRole('dialog');
+    await screen.findByRole('combobox', { name: 'Folder' });
+    for (let i = 0; i < 12; i++) {
+      await user.tab();
+      expect(d.contains(document.activeElement)).toBe(true);
+    }
+    for (let i = 0; i < 12; i++) {
+      await user.tab({ shift: true });
+      expect(d.contains(document.activeElement)).toBe(true);
+    }
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalled();
+  });
+  it('Escape closes it even when the focus is outside the dialog', async () => {
+    const { onClose } = open();
+    await screen.findByRole('combobox', { name: 'Folder' });
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
+});
 
 describe('NewSessionDialog', () => {
   it('starts in the chosen folder with the chosen name, model and effort, then closes', async () => {

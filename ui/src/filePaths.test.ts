@@ -85,6 +85,46 @@ describe('resolveRelative', () => {
   });
 });
 
+describe('Windows paths', () => {
+  it('finds paths with `\\` and a drive prefix, given to the hub with `/`', () => {
+    expect(findFilePaths('See src\\hub\\server.ts:100 and C:\\Users\\a\\p\\a.md.')).toEqual(['src/hub/server.ts', 'C:/Users/a/p/a.md']);
+    expect(findFilePaths('(C:/Users/a/p/b.md) and d:\\x\\shot.png')).toEqual(['C:/Users/a/p/b.md', 'd:/x/shot.png']);
+    expect(findFilePaths('.\\a.md ..\\b.ts \\root\\c.md')).toEqual(['./a.md', '../b.ts', '/root/c.md']);
+  });
+  it('the same path written both ways is one path', () => {
+    expect(findFilePaths('src\\a.ts and src/a.ts')).toEqual(['src/a.ts']);
+  });
+  it('a drive or a backslash inside a word or a URL is not a start', () => {
+    expect(findFilePaths('abc:\\x.md https://e.com\\a.md word\\')).toEqual([]);
+  });
+  it('stays linear on long runs of backslashes and drives', () => {
+    for (const s of ['\\a'.repeat(50_000), '_a\\'.repeat(33_000), 'C:\\'.repeat(33_000), 'a\\'.repeat(50_000) + '!', '_C:\\a'.repeat(20_000)]) {
+      const t = performance.now();
+      findFilePaths(s);
+      expect(performance.now() - t).toBeLessThan(300);
+    }
+  });
+  it('a local Markdown link with `\\` is a file link', () => {
+    expect(localLinkTarget('docs\\b.md#L3')).toEqual({ path: 'docs/b.md', line: 3 });
+  });
+  it('resolves relative links against a file on a drive', () => {
+    expect(resolveRelative('C:/p/docs/a.md', '../b.md')).toBe('C:/p/b.md');
+    expect(resolveRelative('C:\\p\\docs\\a.md', '.\\img\\x.png')).toBe('C:/p/docs/img/x.png');
+    expect(resolveRelative('C:/p/a.md', 'D:\\x.md')).toBe('D:/x.md');
+    expect(resolveRelative('docs\\a.md', 'b.md')).toBe('docs/b.md');
+  });
+  it('links text and inline code, keeping the text as written', () => {
+    const tree = run({ type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'at src\\hub\\server.ts:100, see' }] }] });
+    expect(tree.children![0].children).toEqual([
+      { type: 'text', value: 'at ' },
+      { type: 'link', url: FILE_HREF + encodeURIComponent('src/hub/server.ts') + '#L100', children: [{ type: 'text', value: 'src\\hub\\server.ts:100' }] },
+      { type: 'text', value: ', see' },
+    ]);
+    const code = run({ type: 'root', children: [{ type: 'paragraph', children: [{ type: 'inlineCode', value: 'C:\\Users\\a\\p\\a.md' }] }] });
+    expect(code.children![0].children![0].url).toBe(FILE_HREF + encodeURIComponent('C:/Users/a/p/a.md'));
+  });
+});
+
 type Node = { type: string; value?: string; url?: string; children?: Node[] };
 const run = (tree: Node) => {
   (remarkFileLinks() as (t: Node) => void)(tree);

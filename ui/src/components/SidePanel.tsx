@@ -1,7 +1,7 @@
 // The side panel (spec 2026-11-26-side-panel): right of the conversation on a wide screen, the whole screen
 // on a narrow one. Shows a cited file (image, Markdown, code or text, PDF: spec 2026-11-27-side-panel-file-types),
 // an edit's diff, the session's subagents and the session screen.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { ChatEvent, SubagentInfo, ToolDiff } from '@shared/types';
 import { useT } from '../i18n';
 import { fileKind } from '../filePaths';
@@ -40,7 +40,8 @@ export function loadErrorKey(e: unknown): string {
   return 'ui.panel.loadFailed';
 }
 
-const baseName = (p: string) => p.split('/').filter(Boolean).pop() ?? p;
+/** The file name of a path, with `/` or Windows `\` separators. */
+const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 export function PanelMessage({ children, alert }: { children: ReactNode; alert?: boolean }) {
   return (
@@ -234,16 +235,56 @@ export function panelTitle(item: PanelItem, t: ReturnType<typeof useT>): string 
   }
 }
 
+/** Below Tailwind's `md` the panel covers the whole screen. */
+const COVERS_SCREEN = '(max-width: 767.98px)';
+
+/**
+ * While `el` covers the screen (a phone), everything else on the page is inert: the siblings of `el` and of each
+ * of its ancestors up to the body. Only what this set is undone (an element already inert stays so).
+ */
+function useInertBehind(el: RefObject<HTMLElement | null>, on: boolean) {
+  useEffect(() => {
+    const node = el.current;
+    if (!on || !node || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(COVERS_SCREEN);
+    let made: Element[] = [];
+    const release = () => {
+      for (const x of made) x.removeAttribute('inert');
+      made = [];
+    };
+    const apply = () => {
+      release();
+      if (!mq.matches) return;
+      for (let cur: Element = node; cur.parentElement && cur !== document.body; cur = cur.parentElement) {
+        for (const sib of Array.from(cur.parentElement.children)) {
+          if (sib === cur || sib.hasAttribute('inert')) continue;
+          sib.setAttribute('inert', '');
+          made.push(sib);
+        }
+      }
+    };
+    apply();
+    mq.addEventListener?.('change', apply);
+    return () => {
+      mq.removeEventListener?.('change', apply);
+      release();
+    };
+  }, [el, on]);
+}
+
 export function SidePanel({ stack, api, onBack, onClose, renderOther }: SidePanelProps) {
   const t = useT();
   const item = stack[stack.length - 1];
   const close = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     close.current?.focus();
   }, [stack.length]);
+  useInertBehind(root, Boolean(item));
   if (!item) return null;
   return (
     <aside
+      ref={root}
       data-testid="side-panel"
       aria-label={t('ui.panel.label')}
       className="fixed inset-0 z-40 flex min-h-0 flex-col bg-surface md:static md:z-auto md:w-[min(48%,640px)] md:shrink-0 md:border-l md:border-line"

@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { StoppedBackground } from '@shared/types';
 import { useT } from '../i18n';
+import { useDialogKeys } from './useDialogKeys';
 
 // Clean up the background sessions Claude Code still lists but that no longer run (spec
 // 2026-11-26-stop-respawn-rm): pick some, confirm in the dialog (never window.confirm), and the hub runs
@@ -25,6 +26,7 @@ export function StoppedSessionsDialog({ load, remove, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [failures, setFailures] = useState<Failure[]>([]);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   /** The confirm row is going away (removed or Back): its focused button with it, so focus goes to Close. */
   const refocus = useRef(false);
 
@@ -77,9 +79,9 @@ export function StoppedSessionsDialog({ load, remove, onClose }: Props) {
     setBusy(false);
   };
 
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && !busy) onClose();
-  };
+  useDialogKeys(box, () => {
+    if (!busy) onClose();
+  });
 
   return (
     <div
@@ -93,7 +95,7 @@ export function StoppedSessionsDialog({ load, remove, onClose }: Props) {
         aria-modal="true"
         aria-labelledby={titleId}
         aria-busy={busy || undefined}
-        onKeyDown={onKeyDown}
+        ref={box}
         className="flex max-h-full w-full max-w-md flex-col rounded-xl border border-line bg-surface p-4 text-ink shadow-lg"
       >
         <h3 id={titleId} className="mb-1 text-base font-semibold">
