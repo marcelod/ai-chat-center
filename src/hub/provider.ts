@@ -362,6 +362,7 @@ export class ClaudeCodeProvider implements Provider {
 
       let lastEvent: ChatEvent | undefined;
       let rawModel: string | undefined;
+      let effortCommand: string | undefined;
       if (disconnected) {
         lastEvent = await this.lastEventOf(reg);
         rawModel = this.lastModels.get(sid) ?? this.readers.get(sid)?.reader.model();
@@ -370,6 +371,7 @@ export class ClaudeCodeProvider implements Provider {
         if (!e.read) await this.refresh(sid, e);
         lastEvent = e.reader.all().at(-1);
         rawModel = e.reader.model();
+        effortCommand = e.reader.effortCommand();
       }
 
       const waiting = disconnected ? null : await getWaiting(sid);
@@ -418,7 +420,7 @@ export class ClaudeCodeProvider implements Provider {
       const branch = await readGitBranch(cwd);
       if (branch) view.branch = branch;
       if (rawModel) view.model = shortModel(rawModel);
-      const effort = await getEffort(sid);
+      const effort = effortCommand ?? (await getEffort(sid));
       if (effort) view.effort = effort;
       const mode = await getMode(sid);
       if (mode && !disconnected) view.mode = mode; // a stale mode would mislead

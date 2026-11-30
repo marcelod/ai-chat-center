@@ -237,6 +237,11 @@ export class TranscriptParser {
   private lastShell: string | null = null;
   /** `message.model` of the latest main-thread assistant entry (synthetic ones ignored). */
   model: string | undefined;
+  /**
+   * Effort level set by the latest `/effort` (its local-command output), until the next prompt typed in the
+   * terminal: from then on the prompt hook has recorded the level Claude Code reports (meta), which wins.
+   */
+  effortCommand: string | undefined;
   /** `version` (Claude Code) of the latest main-thread entry that carries one. */
   claudeVersion: string | undefined;
   /** Tokens in the context at the latest main-thread reply, or left by the latest compaction (unknown when it did not say). */
@@ -386,6 +391,7 @@ export class TranscriptParser {
       const images = parts.images;
       if ((text.trim() || images) && !text.startsWith(INTERRUPTED) && !this.takeQueued(text, ts)) {
         this.open = null;
+        this.effortCommand = undefined;
         out.push({ kind: 'user', id: uuid, ts, ...body(text), origin: 'terminal', ...(images ? { images } : {}) });
       }
       return out;
@@ -430,6 +436,7 @@ export class TranscriptParser {
     }
 
     const t = content.trimStart();
+    if (t.startsWith('<local-command-stdout>')) this.localCommand(tag(t, 'local-command-stdout') ?? '');
     if (
       t.startsWith('<command-') ||
       t.startsWith('<local-command-') ||
@@ -443,7 +450,21 @@ export class TranscriptParser {
     if (!text.trim()) return [];
     if (this.takeQueued(text, ts)) return [];
     this.open = null;
+    this.effortCommand = undefined;
     return [{ kind: 'user', id: uuid, ts, ...body(text), origin: 'terminal' }];
+  }
+
+  /**
+   * The output of `/model` and `/effort` (typed in the terminal, in the app or sent by the chip), so the
+   * model and effort shown change as soon as the command runs, not at the next reply. Claude Code 2.1.332:
+   * "Set model to `Opus 5.5` and saved as …", "Set effort level to max (this session only): …",
+   * "Effort level set to auto".
+   */
+  private localCommand(out: string): void {
+    const model = /^Set model to `([^`\n]{1,60})`/.exec(out)?.[1]?.trim();
+    if (model) this.model = model;
+    const effort = /^(?:Set effort level to|Effort level set to) ([a-z]{1,16})\b/.exec(out)?.[1];
+    if (effort) this.effortCommand = effort;
   }
 
   /**

@@ -446,6 +446,40 @@ describe('TranscriptParser model', () => {
   });
 });
 
+describe('TranscriptParser /model and /effort output', () => {
+  const local = (uuid: string, out: string) => ({
+    type: 'user', uuid, timestamp: '2026-01-01T00:00:00Z',
+    message: { role: 'user', content: `<local-command-stdout>${out}</local-command-stdout>` },
+  });
+  const typed = (uuid: string, text: string) => ({
+    type: 'user', uuid, timestamp: '2026-01-01T00:00:00Z', message: { role: 'user', content: text },
+  });
+  it('takes the model from "Set model to" at once, before any reply', () => {
+    const p = new TranscriptParser();
+    p.push({ type: 'assistant', uuid: 'a1', timestamp: '2026-01-01T00:00:00Z', message: { role: 'assistant', model: 'claude-haiku-5-5', content: [] } });
+    expect(p.push(local('u1', 'Set model to `Opus 5.5` and saved as your default for new sessions'))).toEqual([]);
+    expect(p.model).toBe('Opus 5.5');
+  });
+  it('keeps the effort of the latest /effort until a prompt is typed', () => {
+    const p = new TranscriptParser();
+    expect(p.effortCommand).toBeUndefined();
+    p.push(local('u1', 'Set effort level to max (this session only): Maximum capability'));
+    expect(p.effortCommand).toBe('max');
+    p.push(local('u2', 'Effort level set to auto'));
+    expect(p.effortCommand).toBe('auto');
+    p.push(typed('u3', 'hello'));
+    expect(p.effortCommand).toBeUndefined();
+  });
+  it('ignores other command output and the same words elsewhere', () => {
+    const p = new TranscriptParser();
+    p.push(local('u1', 'Kept model as `Opus 5.5`'));
+    p.push(typed('u2', 'Set model to `Haiku 5.5` please'));
+    p.push(local('u3', 'Set effort level to MAX'));
+    expect(p.model).toBeUndefined();
+    expect(p.effortCommand).toBeUndefined();
+  });
+});
+
 describe('TranscriptParser claudeVersion', () => {
   const e = (uuid: string, extra: object) => ({
     type: 'assistant', uuid, timestamp: '2026-01-01T00:00:00Z', ...extra,

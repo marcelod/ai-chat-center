@@ -792,6 +792,24 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
       expect((await p.poll()).map((c) => c.type)).toContain('sessions');
     });
 
+    it('model and effort follow /model and /effort at once; a typed prompt hands the effort back to the hook', async () => {
+      const local = (uuid: string, out: string) =>
+        JSON.stringify({ type: 'user', uuid, timestamp: '2026-01-01T00:00:00Z', message: { role: 'user', content: `<local-command-stdout>${out}</local-command-stdout>` } }) + '\n';
+      await reg();
+      await setEffort('s1', 'high');
+      fs.appendFileSync(transcript, modelLine('m1', 'claude-haiku-5-5'));
+      const p = new ClaudeCodeProvider(async () => [live()]);
+      await p.poll();
+      expect((await p.listSessions()).connected[0]).toMatchObject({ model: 'Haiku 5.5', effort: 'high' });
+      fs.appendFileSync(transcript, local('l1', 'Set model to `Opus 5.5` and saved as your default for new sessions'));
+      fs.appendFileSync(transcript, local('l2', 'Set effort level to max (this session only): Maximum capability'));
+      expect((await p.poll()).map((c) => c.type)).toContain('sessions');
+      expect((await p.listSessions()).connected[0]).toMatchObject({ model: 'Opus 5.5', effort: 'max' });
+      fs.appendFileSync(transcript, JSON.stringify({ type: 'user', uuid: 'u1', timestamp: '2026-01-01T00:00:01Z', message: { role: 'user', content: 'go' } }) + '\n');
+      await p.poll();
+      expect((await p.listSessions()).connected[0].effort).toBe('high');
+    });
+
     describe('context size', () => {
       const usageLine = (uuid: string, tokens: number) =>
         JSON.stringify({

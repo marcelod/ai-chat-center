@@ -41,6 +41,11 @@ export class TranscriptReader {
     return this.parser.model;
   }
 
+  /** Effort level of the latest `/effort`, when no prompt was typed after it (see TranscriptParser.effortCommand). */
+  effortCommand(): string | undefined {
+    return this.parser.effortCommand;
+  }
+
   /** Claude Code version recorded in the latest transcript lines, if any. */
   claudeVersion(): string | undefined {
     return this.parser.claudeVersion;
