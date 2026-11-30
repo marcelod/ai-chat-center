@@ -5,6 +5,7 @@
 // a `git archive` of HEAD.
 //
 // Usage: node scripts/smoke-flow.mjs <checkout-dir>   (env AI_CHAT_CENTER_PORT optional, default 7795)
+// Isolated: the state folder, HOME and the data folders are temp folders, and the window is off.
 // Steps, all against plugin/dist:
 //   1. hook.mjs prompt-submit "/cc": connects, and ensureHub starts the hub detached from the hook
 //      process (the hook must exit without waiting for the hub);
@@ -34,9 +35,28 @@ fs.mkdirSync(bin);
 const agents = JSON.stringify([{ pid: process.pid, cwd: home, kind: 'interactive', sessionId: sid, name: 'flow', status: 'idle' }]);
 if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.cmd'), `@echo off\r\necho ${agents}\r\n`);
 else fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho '${agents}'\n`, { mode: 0o755 });
-// PATH holds only node's folder and the fake claude. Windows spells the variable `Path`: drop every casing.
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH'));
-Object.assign(env, { AI_CHAT_CENTER_HOME: state, AI_CHAT_CENTER_PORT: port, PATH: [bin, path.dirname(process.execPath)].join(path.delimiter) });
+// Nothing reaches the profile of whoever runs this: /cc opens no window (a real browser) and leaves the launcher
+// (.desktop, Start menu shortcut, ~/Applications bundle) alone, and the home and data folders the hooks and the
+// hub could write to are temp folders too, should a step ever touch them.
+fs.mkdirSync(state);
+fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({ openWindow: false }), { mode: 0o600 });
+const profile = path.join(home, 'profile');
+const profileDirs = {
+  HOME: profile,
+  USERPROFILE: profile,
+  XDG_DATA_HOME: path.join(profile, '.local', 'share'),
+  XDG_CONFIG_HOME: path.join(profile, '.config'),
+  APPDATA: path.join(profile, 'AppData', 'Roaming'),
+  LOCALAPPDATA: path.join(profile, 'AppData', 'Local'),
+};
+for (const d of Object.values(profileDirs)) fs.mkdirSync(d, { recursive: true });
+// PATH holds only node's folder and the fake claude. Windows spells the variable `Path`: drop every casing (and
+// any casing of the profile variables above).
+const replaced = new Set(['PATH', ...Object.keys(profileDirs)]);
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !replaced.has(k.toUpperCase())));
+Object.assign(env, profileDirs, { AI_CHAT_CENTER_HOME: state, AI_CHAT_CENTER_PORT: port, PATH: [bin, path.dirname(process.execPath)].join(path.delimiter) });
+const filesUnder = (dir) =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 const tp = path.join(home, 'transcript.jsonl');
 fs.writeFileSync(tp, '');
 const failures = [];
@@ -168,6 +188,8 @@ try {
   check(off.status === 0 && reg.disconnectReason === 'off', `/cc off disconnects: exit ${off.status}, reason ${reg.disconnectReason}`);
   const p2 = await request('POST', `/api/sessions/${encodeURIComponent(sid)}/messages`, token, { text: 'x' });
   check(p2.status === 409, `POST after /cc off -> ${p2.status}`);
+  const launchers = filesUnder(profile).filter((f) => /ai.?chat.?center/i.test(path.basename(f)));
+  check(launchers.length === 0, `no launcher written with the window off: ${JSON.stringify(launchers)}`);
 } catch (e) {
   check(false, `threw ${e?.stack ?? e}`);
 } finally {
