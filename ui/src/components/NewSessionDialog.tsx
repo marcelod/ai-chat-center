@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { Folder, NewSessionInput } from '../api';
 import { useT } from '../i18n';
 import { FolderBrowser, folderErrorKey, type Browse } from './FolderBrowser';
+import { useDialogKeys } from './useDialogKeys';
 
 // A new background session from the app (spec 2026-11-25-app-batch): a recent folder or any folder inside the
 // home folder picked in the browser (spec 2026-11-25-any-folder), an optional name, model and effort. The hub
@@ -35,6 +36,7 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose }: Prop
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const first = useRef<HTMLSelectElement>(null);
+  const box = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -75,9 +77,9 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose }: Prop
       setBusy(false);
     }
   };
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && !busy) onClose();
-  };
+  useDialogKeys(box, () => {
+    if (!busy) onClose();
+  });
 
   return (
     <div
@@ -91,7 +93,7 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose }: Prop
         aria-modal="true"
         aria-labelledby={titleId}
         aria-busy={busy || undefined}
-        onKeyDown={onKeyDown}
+        ref={box}
         onSubmit={(e) => void submit(e)}
         className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-line bg-surface p-4 text-ink shadow-lg"
       >

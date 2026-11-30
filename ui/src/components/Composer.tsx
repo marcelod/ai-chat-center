@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, withAttachments } from '@shared/attachments';
-import { useT } from '../i18n';
+import { MAX_MESSAGE_TEXT } from '@shared/limits';
+import { useLang, useT } from '../i18n';
 import { loadDraft, saveDraft } from '../drafts';
 import { PaperclipIcon, SendIcon } from './icons';
 import { PendingAttachments, type PendingFile } from './Attachments';
@@ -73,9 +74,11 @@ export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
 export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls }: Props) {
   const t = useT();
+  const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
   const [text, setText] = useState(() => loadDraft(sessionId));
   const [failure, setFailure] = useState<Failure | null>(null);
+  const [tooLong, setTooLong] = useState(false);
   // Attachments live in memory only (not in the draft): they need not survive a reload.
   const [files, setFiles] = useState<PendingFile[]>([]);
   const [attachError, setAttachError] = useState<AttachError | null>(null);
@@ -228,6 +231,8 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
     const typed = text.trim();
     const batch = filesRef.current;
     if ((!typed && batch.length === 0) || disabled || uploading) return;
+    // The hub refuses longer texts: say so here and keep the text in the box.
+    if (typed.length > MAX_MESSAGE_TEXT) return setTooLong(true);
     setCommand(null);
     if (batch.length === 0 && isSlashCommand(typed)) {
       if (onCommand) {
@@ -395,6 +400,11 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
               : command.kind === 'windows'
                 ? t('ui.composer.commandWindows')
                 : t('ui.composer.commandFailed')}
+        </p>
+      )}
+      {tooLong && text.trim().length > MAX_MESSAGE_TEXT && (
+        <p role="alert" className="mb-2 text-sm text-danger">
+          {t('ui.composer.tooLong', { n: text.trim().length.toLocaleString(lang), max: MAX_MESSAGE_TEXT.toLocaleString(lang) })}
         </p>
       )}
       {showTerminalHint && (

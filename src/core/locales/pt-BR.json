@@ -250,6 +250,8 @@
         "dontAsk": "não perguntar"
       },
       "loading": "Carregando mensagens…",
+      "loadFailed": "Não foi possível carregar esta conversa.",
+      "loadRetry": "Tentar de novo",
       "waitingBanner": "O Claude está esperando você aprovar uma ação no terminal",
       "waitingInputBanner": "O Claude está esperando sua resposta no terminal",
       "waitingBannerHint": "Aprovar pelo app chega em uma versão futura.",
@@ -303,6 +305,7 @@
       "commandScreenSent": "{cmd} enviado. O resultado está na tela da sessão.",
       "commandBusy": "A sessão está ocupada. Envie o comando quando ela terminar.",
       "commandWindows": "Comandos pelo app ainda não funcionam no Windows.",
+      "tooLong": "Esta mensagem é longa demais para enviar: {n} de {max} caracteres.",
       "commandFailed": "Não foi possível enviar o comando.",
       "slashInteractive": "Comandos do Claude Code só rodam pelo app em sessões em segundo plano. Nesta sessão, {cmd} chegaria como texto.",
       "commandScreen": "{cmd} só mostra o resultado na tela da sessão, então o app não mostraria nada. Use no terminal: {attach}",

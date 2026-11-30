@@ -76,6 +76,18 @@ export function useLiveSessions() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
+  /** Sessions whose conversation could not be read from the hub (shown with a "Try again"). */
+  const [loadFailed, setLoadFailedState] = useState<Record<string, true>>({});
+  const loadFailedRef = useRef(loadFailed);
+  const setLoadFailed = useCallback((sid: string, failed: boolean) => {
+    const cur = loadFailedRef.current;
+    if (Boolean(cur[sid]) === failed) return;
+    const next = { ...cur };
+    if (failed) next[sid] = true;
+    else delete next[sid];
+    loadFailedRef.current = next;
+    setLoadFailedState(next);
+  }, []);
 
   const unreadRef = useRef(unread);
   const selectedRef = useRef<string | null>(null);
@@ -199,10 +211,11 @@ export function useLiveSessions() {
     }
   }, [updatePending]);
 
-  const refresh = useCallback(async () => {
+  /** Reads the session list; resolves to the list it applied, or null (failed, superseded or merged into one in flight). */
+  const refresh = useCallback(async (): Promise<SessionsResponse | null> => {
     if (inFlight.current) {
       trailing.current = true;
-      return;
+      return null;
     }
     inFlight.current = true;
     const mine = ++seq.current;
@@ -225,9 +238,12 @@ export function useLiveSessions() {
         if (sel && before.some((s) => s.sessionId === sel) && !res.connected.some((s) => s.sessionId === sel)) {
           selectRef.current(neighbourOf(before, sel, res.connected));
         }
+        return res;
       }
+      return null;
     } catch {
       setError(true);
+      return null;
     } finally {
       inFlight.current = false;
       if (trailing.current) {
@@ -243,13 +259,24 @@ export function useLiveSessions() {
       try {
         putEvents(sid, await api.getEvents(sid));
         fetched.current.add(sid);
+        setLoadFailed(sid, false);
       } catch {
         fetched.current.delete(sid);
+        setLoadFailed(sid, true);
       } finally {
         if (selectedRef.current === sid || selectedRef.current === null) setLoading(false);
       }
     },
-    [putEvents],
+    [putEvents, setLoadFailed],
+  );
+
+  /** Reads the conversation again (the "Try again" of a failed load). */
+  const reload = useCallback(
+    (sid: string) => {
+      fetched.current.add(sid);
+      void loadEvents(sid);
+    },
+    [loadEvents],
   );
 
   const onChange = useCallback(
@@ -284,6 +311,8 @@ export function useLiveSessions() {
     let unreachableSince: number | null = null;
     /** Stream closed on purpose while the page is hidden. */
     let paused = false;
+    /** The events this tab held when a clean pause closed the stream (null when not resuming from one). */
+    let heldAtPause: Record<string, ChatEvent[]> | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let close: (() => void) | undefined;
 
@@ -315,14 +344,15 @@ export function useLiveSessions() {
       close = api.openStream(onChange, {
         onOpen: () => {
           failures = 0;
-          if (!failed) return;
-          failed = false;
-          void refresh();
-          const sid = selectedRef.current;
-          const keep = sid && fetched.current.has(sid);
-          // Other conversations may have missed events while disconnected: refetch them on next open.
-          fetched.current = new Set(keep ? [sid] : []);
-          if (keep) void loadEvents(sid);
+          const held = heldAtPause;
+          heldAtPause = null;
+          if (failed) {
+            failed = false;
+            void refresh();
+            resyncAll();
+          } else if (held) {
+            void resumeAfterPause(held);
+          }
         },
         onError: () => {
           if (closed || paused || timer !== undefined) return;
@@ -336,14 +366,45 @@ export function useLiveSessions() {
         },
       });
     };
+    /** After a stream failure: the open conversation is read again, the others on their next open. */
+    const resyncAll = () => {
+      const sid = selectedRef.current;
+      // A conversation that failed to load is tried again too: the hub answers again.
+      const keep = sid && (fetched.current.has(sid) || loadFailedRef.current[sid]);
+      // Other conversations may have missed events while disconnected: refetch them on next open.
+      fetched.current = new Set(keep ? [sid] : []);
+      if (keep) void loadEvents(sid);
+    };
+    /**
+     * After a clean pause the hub sends, on the first poll of the reopened stream, what it read while no
+     * stream was open, so a conversation whose last event this tab already held when it paused missed
+     * nothing (and what comes later arrives on the open stream). One that changed while hidden may have had
+     * its events taken by another window's stream: it is read again (the open one now, the others on their
+     * next open). Without a fresh list nothing can be told apart: resync as after a failure.
+     */
+    const resumeAfterPause = async (held: Record<string, ChatEvent[]>) => {
+      const res = await refresh();
+      if (closed) return;
+      if (!res) return resyncAll();
+      const sid = selectedRef.current;
+      for (const id of [...fetched.current]) {
+        const last = res.connected.find((s) => s.sessionId === id)?.lastEvent?.id;
+        if (last === undefined || held[id]?.some((e) => e.id === last)) continue;
+        if (id === sid) void loadEvents(id);
+        else fetched.current.delete(id);
+      }
+      // The open conversation had failed to load: the hub answers again, try it now.
+      if (sid && loadFailedRef.current[sid] && !fetched.current.has(sid)) reload(sid);
+    };
     connect();
     // A hidden tab keeps no stream open (the hub only polls, and runs `claude agents`, while a stream is
     // open), unless browser notifications are on: they are what a hidden tab is for. When the page is
-    // visible again the stream reopens and, as after any reconnect, resyncs.
+    // visible again the stream reopens and resyncs (see resumeAfterPause: only what changed while hidden).
     const onVisibility = () => {
       if (closed) return;
       if (document.hidden && !paused && !notificationsEnabled()) {
         paused = true;
+        heldAtPause ??= eventsRef.current; // hidden again before the stream reopened: the older snapshot stands
         if (timer !== undefined) clearTimeout(timer);
         timer = undefined;
         close?.();
@@ -351,7 +412,7 @@ export function useLiveSessions() {
       } else if (!document.hidden && paused) {
         paused = false;
         unreachableSince = null;
-        failed = true; // resync on open
+        // A stream error before the pause still resyncs everything on open; a clean pause checks what changed.
         failures = 0;
         connect();
       }
@@ -363,7 +424,7 @@ export function useLiveSessions() {
       if (timer !== undefined) clearTimeout(timer);
       close?.();
     };
-  }, [refresh, onChange, loadEvents]);
+  }, [refresh, onChange, loadEvents, reload]);
 
   const select = useCallback(
     (id: string | null) => {
@@ -447,5 +508,5 @@ export function useLiveSessions() {
     [refresh, select],
   );
 
-  return { data, eventsById, pending, unread, selectedId, select, send, retry, remove, refresh, error, loading };
+  return { data, eventsById, pending, unread, selectedId, select, send, retry, remove, refresh, error, loading, loadFailed, reload };
 }

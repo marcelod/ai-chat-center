@@ -19,6 +19,8 @@ vi.mock('./api', () => ({
   forgetToken: vi.fn(),
   pingWindow: vi.fn(async () => null),
   searchAll: vi.fn(async () => []),
+  panelApi: vi.fn(() => undefined),
+  getBackgroundImage: vi.fn(async () => null),
   listFolders: vi.fn(async () => []),
   newSession: vi.fn(async () => ({})),
   WINDOW_FOCUS_EVENT: 'acc:window-focus',
@@ -136,6 +138,23 @@ describe('App', () => {
     expect(within(row).getByText('1 unread')).toBeInTheDocument();
     expect(within(row).getByText('Done!')).toBeInTheDocument();
     expect(api.getEvents).not.toHaveBeenCalled();
+  });
+
+  it('a message hit opens the search bar once: not again after leaving the conversation and coming back', async () => {
+    vi.mocked(api.searchAll).mockResolvedValue([
+      { sessionId: 's1', name: 'billing-api', eventId: 'e1', ts: now.toISOString(), kind: 'assistant', snippet: 'Refactoring the invoice module' },
+    ]);
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText('billing-api');
+    await user.type(screen.getByRole('searchbox'), 'invoice');
+    const hits = await screen.findByRole('list', { name: 'Messages' }, { timeout: 2000 });
+    await user.click(within(hits).getByText('Refactoring the invoice module'));
+    expect(await screen.findByRole('searchbox', { name: 'Search in this conversation' })).toHaveValue('invoice');
+    await user.clear(screen.getByPlaceholderText('Search conversations and messages'));
+    await user.click(screen.getByText('site').closest('button') as HTMLElement);
+    await user.click(screen.getByText('billing-api').closest('button') as HTMLElement);
+    expect(screen.queryByRole('searchbox', { name: 'Search in this conversation' })).not.toBeInTheDocument();
   });
 
   it('missing token shows instructions', () => {

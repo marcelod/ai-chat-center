@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { DEFAULT_WINDOW_SIZE, fitWindowSize, normalizeWindowSize, type WindowSize } from '@shared/windowSize';
+import { DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE, fitWindowSize, normalizeWindowSize, type WindowSize } from '@shared/windowSize';
 import * as api from './api';
 
 /** How long the size must stay the same before it is sent to the hub. */
@@ -12,6 +12,29 @@ function isAppWindow(): boolean {
   } catch {
     return false;
   }
+}
+
+/** A window this close to the screen's width is taken as maximized and its size is not saved. */
+const FULL_WIDTH_SLACK = 16;
+
+const num = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
+
+/**
+ * The size cut to the room left between the window's corner and the edge of its screen, when the browser knows
+ * where the window is (X11, Windows, macOS). On Wayland the position reads as 0 and the size stays as it is.
+ */
+function withinScreen(size: WindowSize): WindowSize {
+  const s = window.screen as Screen & { availLeft?: number; availTop?: number };
+  const left = num(s.availLeft);
+  const top = num(s.availTop);
+  const x = num(window.screenX) - left;
+  const y = num(window.screenY) - top;
+  const roomW = s.availWidth - Math.max(0, x);
+  const roomH = s.availHeight - Math.max(0, y);
+  return {
+    width: roomW >= MIN_WINDOW_SIZE.width ? Math.min(size.width, roomW) : size.width,
+    height: roomH >= MIN_WINDOW_SIZE.height ? Math.min(size.height, roomH) : size.height,
+  };
 }
 
 const sameSize = (a: WindowSize | null, b: WindowSize) => !!a && a.width === b.width && a.height === b.height;
@@ -41,7 +64,7 @@ export function useWindowSize(): void {
           if (saved && !known) known = saved;
           return;
         }
-        const target = fitWindowSize(saved ?? DEFAULT_WINDOW_SIZE, { width: window.screen.availWidth, height: window.screen.availHeight });
+        const target = withinScreen(fitWindowSize(saved ?? DEFAULT_WINDOW_SIZE, { width: window.screen.availWidth, height: window.screen.availHeight }));
         known = target;
         if (window.outerWidth === target.width && window.outerHeight === target.height) return;
         try {
@@ -56,7 +79,10 @@ export function useWindowSize(): void {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const save = () => {
       const { availWidth, availHeight } = window.screen;
-      // Maximized (or larger): keep the size left before, so the next window does not open screen-sized.
+      // Maximized (or larger): keep the size left before, so the next window does not open screen-sized. As wide
+      // as the screen counts too: where the panels are not reported (Wayland), a maximized window is a little
+      // shorter than availHeight.
+      if (window.outerWidth >= availWidth - FULL_WIDTH_SLACK) return;
       if (window.outerWidth >= availWidth && window.outerHeight >= availHeight) return;
       const size = normalizeWindowSize({ width: window.outerWidth, height: window.outerHeight });
       if (!size || sameSize(known, size)) return;

@@ -250,6 +250,8 @@
         "dontAsk": "don't ask"
       },
       "loading": "Loading messages…",
+      "loadFailed": "Couldn't load this conversation.",
+      "loadRetry": "Try again",
       "waitingBanner": "Claude is waiting for you to approve an action in the terminal",
       "waitingInputBanner": "Claude is waiting for your answer in the terminal",
       "waitingBannerHint": "Approving from the app comes in a later version.",
@@ -303,6 +305,7 @@
       "commandScreenSent": "{cmd} sent. Its result is on the session screen.",
       "commandBusy": "The session is busy. Send the command when it is done.",
       "commandWindows": "Commands from the app do not work on Windows yet.",
+      "tooLong": "This message is too long to send: {n} of {max} characters.",
       "commandFailed": "Could not send the command.",
       "slashInteractive": "Claude Code commands only run from the app in background sessions. In this session, {cmd} would arrive as text.",
       "commandScreen": "{cmd} only shows its result on the session's screen, so the app would show nothing. Use it in a terminal: {attach}",

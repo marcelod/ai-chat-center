@@ -1,11 +1,9 @@
 // What the "AI Chat Center" launcher icon runs (dist/open.mjs): starts the hub if it is not running and
 // opens the app window, or leaves the one already open (it then shows nothing new). The window gets a
 // one-time pairing code, never the token (see openWindow.ts).
-import fs from 'node:fs';
-import path from 'node:path';
 import { ensureHub } from './ensureHub.js';
 import { launchAppWindow } from './openWindow.js';
-import { paths } from '../core/paths.js';
+import { logLine } from '../core/logFile.js';
 
 export interface OpenDeps {
   ensureHub?: (notice: (msg: string) => void) => Promise<string>;
@@ -14,7 +12,7 @@ export interface OpenDeps {
 }
 
 export async function openApp(deps: OpenDeps = {}): Promise<'opened' | 'tab' | 'reused' | 'no-browser' | 'failed'> {
-  const log = deps.log ?? logLine;
+  const log = deps.log ?? launcherLog;
   try {
     const url = await (deps.ensureHub ?? ((notice) => ensureHub({ notice })))(log);
     const r = await (deps.launch ?? launchAppWindow)(url, { onError: log });
@@ -30,12 +28,6 @@ export async function openApp(deps: OpenDeps = {}): Promise<'opened' | 'tab' | '
   }
 }
 
-function logLine(msg: string): void {
-  try {
-    const dir = paths().logDir;
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.appendFileSync(path.join(dir, 'launcher.log'), `${new Date().toISOString()} ${msg}\n`);
-  } catch {
-    /* nothing to show it on */
-  }
+function launcherLog(msg: string): void {
+  logLine('launcher.log', msg);
 }

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ChatEvent, SessionView, SubagentInfo } from '@shared/types';
 import { LangProvider } from '../i18n';
 import { ChatView } from './ChatView';
-import { formatDuration, groupSubagents, lastUserMessageAt, SUBAGENTS_POLL_MS, usePolled } from './SubagentsPanel';
+import { formatDuration, groupSubagents, lastUserMessageAt, SUBAGENT_IDLE_POLL_MS, SUBAGENTS_POLL_MS, SubagentTranscript, usePolled } from './SubagentsPanel';
 import type { PanelApi } from './SidePanel';
 
 // Spec 2026-11-26-side-panel: the subagents of the session in the side panel.
@@ -89,6 +89,159 @@ describe('usePolled', () => {
       expect(result.current.value).toBe(first);
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe('usePolled slowing down and stopping', () => {
+  it('with maxMs, waits longer after each unchanged answer, and goes back to ms after a change', async () => {
+    vi.useFakeTimers();
+    try {
+      let v = 1;
+      const load = vi.fn(async () => ({ v }));
+      renderHook(() => usePolled(load, 1000, { maxMs: 4000 }));
+      await act(async () => {});
+      expect(load).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTime(1000)); // unchanged: next in 2 s
+      expect(load).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTime(1999));
+      expect(load).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTime(1)); // unchanged: next in 4 s (the cap)
+      expect(load).toHaveBeenCalledTimes(3);
+      await act(async () => vi.advanceTimersByTime(4000)); // unchanged: still 4 s
+      expect(load).toHaveBeenCalledTimes(4);
+      v = 2;
+      await act(async () => vi.advanceTimersByTime(4000)); // changed: back to 1 s
+      expect(load).toHaveBeenCalledTimes(5);
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(load).toHaveBeenCalledTimes(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('without maxMs keeps the same interval', async () => {
+    vi.useFakeTimers();
+    try {
+      const load = vi.fn(async () => ({ same: true }));
+      renderHook(() => usePolled(load, 1000));
+      await act(async () => {});
+      for (let i = 0; i < 4; i++) await act(async () => vi.advanceTimersByTime(1000));
+      expect(load).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('with stop, loads once and no more, even when the page is shown again', async () => {
+    vi.useFakeTimers();
+    try {
+      const load = vi.fn(async () => ({ done: true }));
+      const { result } = renderHook(() => usePolled(load, 1000, { stop: true }));
+      await act(async () => {});
+      await act(async () => vi.advanceTimersByTime(10_000));
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(result.current.value).toEqual({ done: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('with stop, a failed first load is tried again', async () => {
+    vi.useFakeTimers();
+    try {
+      const load = vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValue({ ok: 1 });
+      const { result } = renderHook(() => usePolled(load, 1000, { stop: true }));
+      await act(async () => {});
+      await act(async () => vi.advanceTimersByTime(1000));
+      await act(async () => vi.advanceTimersByTime(5000));
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(result.current.value).toEqual({ ok: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('SubagentTranscript', () => {
+  const ev = (n: number): ChatEvent[] =>
+    Array.from({ length: n }, (_, i) => ({ kind: 'assistant', id: `a${i}`, ts: '2026-11-30T10:00:00Z', text: `line ${i}` }) as ChatEvent);
+  /** Gives the scroll box a size: `top` is where the reader is, out of `height` (box of 100). */
+  const place = (box: HTMLElement, top: number, height = 1000) => {
+    Object.defineProperty(box, 'scrollHeight', { value: height, configurable: true });
+    Object.defineProperty(box, 'clientHeight', { value: 100, configurable: true });
+    box.scrollTop = top;
+    box.dispatchEvent(new Event('scroll'));
+  };
+  const setup = async (finished?: boolean) => {
+    vi.useFakeTimers();
+    let n = 2;
+    const load = vi.fn(async () => ev(n));
+    const scroll = vi.fn();
+    const proto = HTMLElement.prototype as { scrollIntoView?: unknown };
+    const before = proto.scrollIntoView;
+    proto.scrollIntoView = scroll;
+    render(
+      <LangProvider lang="en">
+        <SubagentTranscript title="t" load={load} finished={finished} />
+      </LangProvider>,
+    );
+    await act(async () => {});
+    return {
+      load,
+      scroll,
+      more: (k: number) => (n += k),
+      box: () => screen.getByTestId('subagent-transcript'),
+      done: () => {
+        proto.scrollIntoView = before;
+        vi.useRealTimers();
+      },
+    };
+  };
+  it('follows new output when the reader is at the bottom', async () => {
+    const s = await setup();
+    try {
+      expect(s.scroll).toHaveBeenCalledTimes(1); // first load: to the end
+      place(s.box(), 890);
+      s.more(1);
+      await act(async () => vi.advanceTimersByTime(SUBAGENTS_POLL_MS));
+      expect(s.scroll).toHaveBeenCalledTimes(2);
+    } finally {
+      s.done();
+    }
+  });
+  it('leaves the reader in place when they scrolled up to read earlier output', async () => {
+    const s = await setup();
+    try {
+      place(s.box(), 200);
+      s.more(1);
+      await act(async () => vi.advanceTimersByTime(SUBAGENTS_POLL_MS));
+      expect(screen.getByText('line 2')).toBeInTheDocument();
+      expect(s.scroll).toHaveBeenCalledTimes(1);
+      place(s.box(), 960, 1100); // back at the bottom: follows again
+      s.more(1);
+      await act(async () => vi.advanceTimersByTime(SUBAGENTS_POLL_MS));
+      expect(s.scroll).toHaveBeenCalledTimes(2);
+    } finally {
+      s.done();
+    }
+  });
+  it('slows down while the transcript does not change (a finished subagent)', async () => {
+    const s = await setup();
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(SUBAGENT_IDLE_POLL_MS * 4));
+      // 3 s, 6 s, 12 s, then the cap: far fewer than one every 3 s.
+      expect(s.load.mock.calls.length).toBeLessThan(10);
+      expect(s.load.mock.calls.length).toBeGreaterThan(2);
+    } finally {
+      s.done();
+    }
+  });
+  it('a subagent known to be finished is loaded once', async () => {
+    const s = await setup(true);
+    try {
+      await act(async () => vi.advanceTimersByTime(SUBAGENTS_POLL_MS * 10));
+      expect(s.load).toHaveBeenCalledTimes(1);
+    } finally {
+      s.done();
     }
   });
 });

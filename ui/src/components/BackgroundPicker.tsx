@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   BACKGROUND_COLORS,
   BACKGROUND_GRADIENTS,
@@ -9,6 +9,7 @@ import {
 import { useT } from '../i18n';
 import { ApiError } from '../api';
 import { COLOR_CSS, GRADIENT_CSS, IMAGE_TYPES } from './backgrounds';
+import { useDialogKeys } from './useDialogKeys';
 
 type Props = {
   current?: ChatBackground;
@@ -35,31 +36,12 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
   const [error, setError] = useState<ErrorKey | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const focusables = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('button') ?? []);
-
   useLayoutEffect(() => {
     const pressed = panel.current?.querySelector<HTMLElement>('button[aria-pressed="true"]');
-    (pressed ?? focusables()[0])?.focus();
+    (pressed ?? panel.current?.querySelector<HTMLElement>('button'))?.focus();
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Tab') return;
-    e.preventDefault();
-    const list = focusables();
-    if (list.length === 0) return;
-    const at = list.indexOf(document.activeElement as HTMLElement);
-    list[(at + (e.shiftKey ? -1 : 1) + list.length) % list.length].focus();
-  };
+  useDialogKeys(panel, onClose);
 
   const run = async (op: () => Promise<void>) => {
     if (busy) return;
@@ -102,7 +84,6 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
         aria-modal="true"
         aria-labelledby={titleId}
         aria-busy={busy || undefined}
-        onKeyDown={onKeyDown}
         className="w-full max-w-sm rounded-xl border border-line bg-surface p-4 text-ink shadow-lg"
       >
         <div className="mb-3 flex items-center justify-between gap-2">
