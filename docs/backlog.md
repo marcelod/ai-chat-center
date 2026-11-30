@@ -98,7 +98,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
   - Uso normal: sem regressão no "trabalhando"/"parada" das sessões e nas mensagens não lidas.
 
 - 0.6.16 (specs `docs/superpowers/specs/2026-11-30-small-fixes-{a1,a2,b}-design.md`):
-  - Janela do app com dois monitores: fazer `/cc` com a janela fechada; ela abre inteira num monitor só (no máximo 90% da tela). Maximizar e fechar não grava o tamanho de tela cheia.
+  - Janela do app com dois monitores: ✅ testado em 2026-11-30, não invade mais o outro monitor (com o app num ou noutro, maximizado ou não). Observado: abre sempre do mesmo tamanho, menor que a tela; o autor não quer mudar por enquanto, só registrado. Provável causa: o tamanho gravado antes (1920×1048, tela cheia) é encolhido a 90%, e maximizar não grava; redimensionar à mão (sem maximizar) grava um tamanho novo.
   - Busca: abrir um resultado de "Mensagens", fechar a barra, ir a outra conversa e voltar: a barra continua fechada.
   - Voltar à aba: sem novidade na sessão, nenhuma requisição `/events` ao voltar (DevTools > Network, com notificações desligadas); com resposta nova, ela aparece.
   - Conversa que não carrega (bloquear `*/events` no DevTools): aparece "Não foi possível carregar esta conversa" com "Tentar de novo".
