@@ -216,6 +216,36 @@ describe('useLiveSessions', () => {
     expect(result.current.pending.s1[0].failed).toBe(true);
   });
 
+  it('a failed conversation load is reported for that session and can be tried again', async () => {
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.data.connected).toHaveLength(2));
+    vi.mocked(api.getEvents).mockRejectedValueOnce(new Error('offline'));
+    act(() => result.current.select('s1'));
+    await waitFor(() => expect(result.current.loadFailed.s1).toBe(true));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.loadFailed.s2).toBeUndefined();
+    act(() => result.current.reload('s1'));
+    await waitFor(() => expect(result.current.eventsById.s1).toHaveLength(1));
+    expect(result.current.loadFailed.s1).toBeUndefined();
+    expect(api.getEvents).toHaveBeenCalledTimes(2);
+  });
+
+  it('a conversation that failed to load is tried again when the stream comes back after an error', async () => {
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.data.connected).toHaveLength(2));
+    vi.mocked(api.getEvents).mockClear();
+    vi.mocked(api.getEvents).mockRejectedValueOnce(new Error('offline'));
+    act(() => result.current.select('s1'));
+    await waitFor(() => expect(result.current.loadFailed.s1).toBe(true));
+    act(() => handlers.onError?.());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1050));
+    });
+    await act(async () => void handlers.onOpen?.());
+    await waitFor(() => expect(result.current.eventsById.s1).toHaveLength(1));
+    expect(result.current.loadFailed.s1).toBeUndefined();
+  });
+
   it('reconnect invalidates non-selected conversations', async () => {
     const { result } = renderHook(() => useLiveSessions());
     await waitFor(() => expect(result.current.data.connected).toHaveLength(2));

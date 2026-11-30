@@ -47,7 +47,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const [answersFromApp, setAnswersFromApp] = useState(false);
   const [collapsed, toggleCollapsed] = useCollapsedList();
   const live = useLiveSessions();
-  const { data, eventsById, pending, unread, selectedId, select, send, retry, error, loading } = live;
+  const { data, eventsById, pending, unread, selectedId, select, send, retry, error, loading, loadFailed, reload } = live;
   const panel = useMemo(() => (selectedId ? api.panelApi(selectedId) : undefined), [selectedId]);
   const selected = data.connected.find((s) => s.sessionId === selectedId);
   useAppWindow(select);
@@ -144,6 +144,8 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             events={eventsById[selected.sessionId] ?? []}
             pending={pending[selected.sessionId] ?? []}
             loading={loading}
+            loadFailed={Boolean(loadFailed[selected.sessionId])}
+            onReload={() => reload(selected.sessionId)}
             onSend={(text) => send(selected.sessionId, text)}
             onUpload={(file) => api.uploadAttachment(selected.sessionId, file)}
             onRetry={(id) => void retry(selected.sessionId, id)}

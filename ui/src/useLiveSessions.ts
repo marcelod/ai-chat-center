@@ -76,6 +76,18 @@ export function useLiveSessions() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
+  /** Sessions whose conversation could not be read from the hub (shown with a "Try again"). */
+  const [loadFailed, setLoadFailedState] = useState<Record<string, true>>({});
+  const loadFailedRef = useRef(loadFailed);
+  const setLoadFailed = useCallback((sid: string, failed: boolean) => {
+    const cur = loadFailedRef.current;
+    if (Boolean(cur[sid]) === failed) return;
+    const next = { ...cur };
+    if (failed) next[sid] = true;
+    else delete next[sid];
+    loadFailedRef.current = next;
+    setLoadFailedState(next);
+  }, []);
 
   const unreadRef = useRef(unread);
   const selectedRef = useRef<string | null>(null);
@@ -247,13 +259,24 @@ export function useLiveSessions() {
       try {
         putEvents(sid, await api.getEvents(sid));
         fetched.current.add(sid);
+        setLoadFailed(sid, false);
       } catch {
         fetched.current.delete(sid);
+        setLoadFailed(sid, true);
       } finally {
         if (selectedRef.current === sid || selectedRef.current === null) setLoading(false);
       }
     },
-    [putEvents],
+    [putEvents, setLoadFailed],
+  );
+
+  /** Reads the conversation again (the "Try again" of a failed load). */
+  const reload = useCallback(
+    (sid: string) => {
+      fetched.current.add(sid);
+      void loadEvents(sid);
+    },
+    [loadEvents],
   );
 
   const onChange = useCallback(
@@ -346,7 +369,8 @@ export function useLiveSessions() {
     /** After a stream failure: the open conversation is read again, the others on their next open. */
     const resyncAll = () => {
       const sid = selectedRef.current;
-      const keep = sid && fetched.current.has(sid);
+      // A conversation that failed to load is tried again too: the hub answers again.
+      const keep = sid && (fetched.current.has(sid) || loadFailedRef.current[sid]);
       // Other conversations may have missed events while disconnected: refetch them on next open.
       fetched.current = new Set(keep ? [sid] : []);
       if (keep) void loadEvents(sid);
@@ -369,6 +393,8 @@ export function useLiveSessions() {
         if (id === sid) void loadEvents(id);
         else fetched.current.delete(id);
       }
+      // The open conversation had failed to load: the hub answers again, try it now.
+      if (sid && loadFailedRef.current[sid] && !fetched.current.has(sid)) reload(sid);
     };
     connect();
     // A hidden tab keeps no stream open (the hub only polls, and runs `claude agents`, while a stream is
@@ -398,7 +424,7 @@ export function useLiveSessions() {
       if (timer !== undefined) clearTimeout(timer);
       close?.();
     };
-  }, [refresh, onChange, loadEvents]);
+  }, [refresh, onChange, loadEvents, reload]);
 
   const select = useCallback(
     (id: string | null) => {
@@ -482,5 +508,5 @@ export function useLiveSessions() {
     [refresh, select],
   );
 
-  return { data, eventsById, pending, unread, selectedId, select, send, retry, remove, refresh, error, loading };
+  return { data, eventsById, pending, unread, selectedId, select, send, retry, remove, refresh, error, loading, loadFailed, reload };
 }

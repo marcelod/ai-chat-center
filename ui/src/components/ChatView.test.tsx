@@ -68,6 +68,24 @@ function setup(
 }
 
 describe('ChatView', () => {
+  it('a conversation that failed to load says so in the conversation, with a way to try again', async () => {
+    const onReload = vi.fn();
+    render(
+      <LangProvider lang="en">
+        <ChatView session={session()} events={[]} pending={[]} loading={false} loadFailed onReload={onReload} onSend={vi.fn(async () => {})} onBack={() => {}} />
+      </LangProvider>,
+    );
+    const log = screen.getByRole('log');
+    expect(within(log).getByRole('alert')).toHaveTextContent("Couldn't load this conversation.");
+    await userEvent.setup().click(within(log).getByRole('button', { name: 'Try again' }));
+    expect(onReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no load error when the conversation loaded', () => {
+    setup();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   it("an agent's message is on Claude's side, labelled with the agent, collapsed to its first line until expanded", async () => {
     const text = '## Os **dois** ajustes\n\nDetalhe que só aparece aberto';
     const { container } = setup({ events: [{ kind: 'agent', id: 'g1', ts: ts(1), from: 'dev-c2-frontend', text }] });
