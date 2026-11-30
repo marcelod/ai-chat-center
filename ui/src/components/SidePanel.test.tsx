@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatEvent, SessionView } from '@shared/types';
 import { LangProvider } from '../i18n';
 import { ChatView } from './ChatView';
-import type { PanelApi } from './SidePanel';
+import { SidePanel, type PanelApi, type PanelItem } from './SidePanel';
 
 // Spec 2026-11-26-side-panel.
 
@@ -129,5 +129,73 @@ describe('side panel: files cited in the conversation', () => {
       </LangProvider>,
     );
     await waitFor(() => expect(screen.queryByTestId('side-panel')).toBeNull());
+  });
+});
+
+describe('side panel covering the screen on a phone', () => {
+  let listeners: Array<() => void> = [];
+  let narrow = true;
+  const original = window.matchMedia;
+  beforeEach(() => {
+    listeners = [];
+    narrow = true;
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return narrow;
+      },
+      media: query,
+      addEventListener: (_: string, f: () => void) => listeners.push(f),
+      removeEventListener: (_: string, f: () => void) => (listeners = listeners.filter((x) => x !== f)),
+    })) as never;
+  });
+  afterEach(() => {
+    window.matchMedia = original;
+  });
+  const page = (stack: PanelItem[]) => (
+    <LangProvider lang="en">
+      <div id="app">
+        <header>
+          <button type="button">list</button>
+        </header>
+        <div>
+          <section data-testid="chat">
+            <button type="button">composer</button>
+          </section>
+          {stack.length > 0 && <SidePanel stack={stack} api={api()} onBack={() => {}} onClose={() => {}} />}
+        </div>
+      </div>
+    </LangProvider>
+  );
+  const item: PanelItem = { kind: 'diff', title: 'a.ts', diff: { lines: [], added: 0, removed: 0 } };
+
+  it('makes the chat and the rest of the page inert while open, and gives them back when closed', () => {
+    const outside = document.createElement('div');
+    outside.setAttribute('inert', '');
+    document.body.appendChild(outside);
+    try {
+      const { rerender } = render(page([item]));
+      expect(screen.getByTestId('chat')).toHaveAttribute('inert');
+      expect(screen.getByRole('button', { name: 'list' }).closest('header')).toHaveAttribute('inert');
+      expect(screen.getByTestId('side-panel').closest('[inert]')).toBeNull();
+      rerender(page([]));
+      expect(screen.getByTestId('chat')).not.toHaveAttribute('inert');
+      expect(screen.getByRole('button', { name: 'list' }).closest('header')).not.toHaveAttribute('inert');
+      expect(outside).toHaveAttribute('inert'); // not ours: left as it was
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it('beside the chat on a wide screen nothing is inert; turning the phone wide gives the chat back', () => {
+    narrow = false;
+    const { unmount } = render(page([item]));
+    expect(screen.getByTestId('chat')).not.toHaveAttribute('inert');
+    unmount();
+    narrow = true;
+    render(page([item]));
+    expect(screen.getByTestId('chat')).toHaveAttribute('inert');
+    narrow = false;
+    act(() => listeners.forEach((f) => f()));
+    expect(screen.getByTestId('chat')).not.toHaveAttribute('inert');
   });
 });

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionView, StoppedBackground } from '@shared/types';
@@ -124,6 +124,26 @@ function dialog(p: { load?: () => Promise<StoppedBackground[]>; remove?: (id: st
   );
   return { load, remove, onClose };
 }
+
+describe('StoppedSessionsDialog keyboard', () => {
+  it('Tab stays inside the dialog, and Escape still closes it', async () => {
+    const { onClose } = dialog();
+    const user = userEvent.setup();
+    const d = screen.getByRole('dialog', { name: 'Stopped background sessions' });
+    await within(d).findByText('old work');
+    for (let i = 0; i < 10; i++) {
+      await user.tab();
+      expect(d.contains(document.activeElement)).toBe(true);
+    }
+    for (let i = 0; i < 10; i++) {
+      await user.tab({ shift: true });
+      expect(d.contains(document.activeElement)).toBe(true);
+    }
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
+});
 
 describe('StoppedSessionsDialog', () => {
   it('lists the stopped sessions; removing the chosen ones asks to confirm in the dialog first', async () => {
