@@ -40,7 +40,8 @@ export function loadErrorKey(e: unknown): string {
   return 'ui.panel.loadFailed';
 }
 
-const baseName = (p: string) => p.split('/').filter(Boolean).pop() ?? p;
+/** The file name of a path, with `/` or Windows `\` separators. */
+const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 export function PanelMessage({ children, alert }: { children: ReactNode; alert?: boolean }) {
   return (

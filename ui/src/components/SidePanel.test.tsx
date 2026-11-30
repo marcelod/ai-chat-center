@@ -132,6 +132,24 @@ describe('side panel: files cited in the conversation', () => {
   });
 });
 
+describe('side panel title of a Windows path', () => {
+  it('is the file name, with `\\` or `/` separators', () => {
+    for (const [p, name] of [
+      ['C:\\Users\\a\\p\\a.md', 'a.md'],
+      ['src\\hub\\server.ts', 'server.ts'],
+      ['C:/Users/a/p/b.md', 'b.md'],
+    ]) {
+      const { unmount } = render(
+        <LangProvider lang="en">
+          <SidePanel stack={[{ kind: 'file', path: p }]} api={api()} onBack={() => {}} onClose={() => {}} />
+        </LangProvider>,
+      );
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(new RegExp(`^${name.replace('.', '\\.')}$`));
+      unmount();
+    }
+  });
+});
+
 describe('side panel covering the screen on a phone', () => {
   let listeners: Array<() => void> = [];
   let narrow = true;
