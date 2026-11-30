@@ -26,8 +26,15 @@ export function normalizeWindowSize(v: unknown): WindowSize | null {
   };
 }
 
-/** The size shrunk to the free area of the screen (screen.availWidth/availHeight), never below the minimum. */
+/**
+ * Share of the free area a window may take. A window keeps its top-left corner when it grows, so a
+ * screen-sized one placed a little to the right spills onto the next monitor; the margin avoids that where the
+ * browser cannot tell where the window is (Wayland).
+ */
+export const FIT_RATIO = 0.9;
+
+/** The size shrunk to 90% of the free area of the screen (screen.availWidth/availHeight), never below the minimum. */
 export function fitWindowSize(size: WindowSize, avail: { width: number; height: number }): WindowSize {
-  const fit = (n: number, room: number, min: number) => (finite(room) && room > 0 ? Math.max(min, Math.min(n, Math.floor(room))) : n);
+  const fit = (n: number, room: number, min: number) => (finite(room) && room > 0 ? Math.max(min, Math.min(n, Math.floor(room * FIT_RATIO))) : n);
   return { width: fit(size.width, avail.width, MIN_WINDOW_SIZE.width), height: fit(size.height, avail.height, MIN_WINDOW_SIZE.height) };
 }
