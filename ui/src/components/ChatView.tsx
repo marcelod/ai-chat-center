@@ -892,13 +892,13 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
                     since={lastUserMessageAt(events)}
                     historyOpen={subagentHistoryOpen}
                     onHistoryOpen={setSubagentHistoryOpen}
-                    onOpen={(a) => openPanel({ kind: 'subagent', id: a.id, title: a.description || a.agentType || a.id })}
+                    onOpen={(a) => openPanel({ kind: 'subagent', id: a.id, title: a.description || a.agentType || a.id, finished: a.status === 'finished' })}
                   />
                 );
               }
               if (item.kind === 'subagent' && panel.subagentEvents) {
                 const load = panel.subagentEvents;
-                return <SubagentTranscript key={item.id} title={item.title} load={() => load(item.id)} />;
+                return <SubagentTranscript key={item.id} title={item.title} finished={item.finished} load={() => load(item.id)} />;
               }
               if (item.kind === 'screen' && panel.screen) return <ScreenView key={item.at ?? 0} load={panel.screen} after={item.cmd} />;
               return null;

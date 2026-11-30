@@ -104,6 +104,21 @@ describe('Composer drafts', () => {
     expect(sessionStorage.getItem('acc.draft.a')).toBeNull();
   });
 
+  it('a message longer than the hub accepts is not sent: it stays in the box with a warning', async () => {
+    sessionStorage.clear();
+    const send = vi.fn(async () => {});
+    render(mount('a', send));
+    fireEvent.change(box(), { target: { value: 'x'.repeat(32_001) } });
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/32[.,]?000/);
+    expect(send).not.toHaveBeenCalled();
+    expect(box().value).toHaveLength(32_001);
+    fireEvent.change(box(), { target: { value: 'x'.repeat(32_000) } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the text when the send is rejected as disconnected (409)', async () => {
     sessionStorage.clear();
     const user = userEvent.setup();

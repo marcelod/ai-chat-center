@@ -15,7 +15,7 @@ import { saveCodeWrap, useCodeWrap } from '../prefs';
 export type PanelItem =
   | { kind: 'file'; path: string; line?: number }
   | { kind: 'diff'; title: string; diff: ToolDiff }
-  | { kind: 'subagents' } | { kind: 'subagent'; id: string; title: string } | { kind: 'screen'; cmd?: string; at?: number };
+  | { kind: 'subagents' } | { kind: 'subagent'; id: string; title: string; finished?: boolean } | { kind: 'screen'; cmd?: string; at?: number };
 
 /** What the panel loads, bound to the open session. */
 export type PanelApi = {
