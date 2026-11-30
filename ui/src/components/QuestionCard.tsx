@@ -13,7 +13,14 @@ type Props = {
 };
 type Draft = { picked: string[]; text: string };
 
-const answerOf = (d: Draft | undefined): string => (d?.text.trim() ? d.text.trim() : (d?.picked ?? []).join(', '));
+// One answer: the text typed in "Other" replaces the option (typing unpicks it). Several answers: the
+// picked options and the text all count.
+const answerOf = (d: Draft | undefined, multi = false): string => {
+  const picked = d?.picked ?? [];
+  const text = d?.text.trim() ?? '';
+  if (multi) return [...picked, text].filter(Boolean).join(', ');
+  return text || picked.join(', ');
+};
 
 const optionBase = 'min-h-11 w-full rounded-xl border px-3.5 py-2 text-left text-sm';
 
@@ -97,13 +104,13 @@ export function QuestionCard({ event, pending, answersFromApp, onAnswer, onRelea
   }
 
   const patch = (q: string, d: Partial<Draft>) => setDrafts((cur) => ({ ...cur, [q]: { ...(cur[q] ?? { picked: [], text: '' }), ...d } }));
-  const ready = questions.every((q) => answerOf(drafts[q.question]) !== '');
+  const ready = questions.every((q) => answerOf(drafts[q.question], q.multiSelect) !== '');
 
   const submit = async () => {
     setSubmitted(true);
     setFailed(false);
     try {
-      await onAnswer(Object.fromEntries(questions.map((q) => [q.question, answerOf(drafts[q.question])])));
+      await onAnswer(Object.fromEntries(questions.map((q) => [q.question, answerOf(drafts[q.question], q.multiSelect)])));
     } catch (e) {
       const status = (e as { status?: unknown } | null)?.status;
       if (status === 409) setAlready(true);
@@ -148,7 +155,7 @@ export function QuestionCard({ event, pending, answersFromApp, onAnswer, onRelea
                       checked={on}
                       className="mt-1"
                       onChange={() =>
-                        patch(q.question, { picked: on ? (d?.picked ?? []).filter((l) => l !== o.label) : [...(d?.picked ?? []), o.label], text: '' })
+                        patch(q.question, { picked: on ? (d?.picked ?? []).filter((l) => l !== o.label) : [...(d?.picked ?? []), o.label] })
                       }
                     />
                     <span>{body}</span>
@@ -164,7 +171,7 @@ export function QuestionCard({ event, pending, answersFromApp, onAnswer, onRelea
                 aria-label={t('ui.question.other')}
                 placeholder={t('ui.question.other')}
                 value={d?.text ?? ''}
-                onChange={(e) => patch(q.question, { text: e.target.value })}
+                onChange={(e) => patch(q.question, q.multiSelect ? { text: e.target.value } : { text: e.target.value, picked: [] })}
                 className="min-h-11 rounded-xl border border-field-border bg-surface px-3.5 text-sm text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/30"
               />
             </div>

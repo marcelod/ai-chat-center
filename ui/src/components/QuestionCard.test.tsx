@@ -66,8 +66,30 @@ describe('QuestionCard', () => {
     const { onAnswer, user } = setup(ev());
     await user.click(screen.getByRole('button', { name: /Blue/ }));
     await user.type(screen.getByRole('textbox', { name: 'Other answer' }), 'Green');
+    // Typing unpicks the option, so the card shows what will be sent.
+    expect(screen.getByRole('button', { name: /Blue/ })).toHaveAttribute('aria-pressed', 'false');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(onAnswer).toHaveBeenCalledWith({ [Q1]: 'Green' });
+  });
+
+  it('picking an option after typing clears the text', async () => {
+    const { onAnswer, user } = setup(ev());
+    await user.type(screen.getByRole('textbox', { name: 'Other answer' }), 'Green');
+    await user.click(screen.getByRole('button', { name: /Red/ }));
+    expect(screen.getByRole('textbox', { name: 'Other answer' })).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onAnswer).toHaveBeenCalledWith({ [Q1]: 'Red' });
+  });
+
+  it('multiSelect sends the checked labels and the typed text together', async () => {
+    const m = ev({ questions: [{ question: 'Fruits?', multiSelect: true, options: [{ label: 'Mango' }, { label: 'Grape' }] }] });
+    const { onAnswer, user } = setup(m);
+    await user.click(screen.getByRole('checkbox', { name: /Mango/ }));
+    await user.type(screen.getByRole('textbox', { name: 'Other answer' }), 'Kiwi');
+    await user.click(screen.getByRole('checkbox', { name: /Grape/ }));
+    expect(screen.getByRole('textbox', { name: 'Other answer' })).toHaveValue('Kiwi');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onAnswer).toHaveBeenCalledWith({ 'Fruits?': 'Mango, Grape, Kiwi' });
   });
 
   it('multiSelect joins the checked labels with ", "', async () => {
