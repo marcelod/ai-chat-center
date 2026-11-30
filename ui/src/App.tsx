@@ -57,6 +57,10 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const [cleanupOpen, setCleanupOpen] = useState(false);
   /** A message picked in the list search: its conversation opens with the search bar on that text. */
   const [hitSearch, setHitSearch] = useState<{ sid: string; q: string; n: number } | null>(null);
+  // A hit opens the bar once: leaving its conversation forgets it, so coming back does not reopen the search.
+  useEffect(() => {
+    setHitSearch((h) => (h && h.sid !== selectedId ? null : h));
+  }, [selectedId]);
   /** The short id of a session started from the app: selected as soon as it connects. */
   const [startedBg, setStartedBg] = useState<string | null>(null);
   useEffect(() => {
