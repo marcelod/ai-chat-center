@@ -480,6 +480,17 @@ describe('waiter start: same-process session switches', () => {
       expect(await getRegistration('s1')).toMatchObject({ pid: 99, transcriptPath: `/${source}.jsonl`, key: 'k' });
     }
   });
+  // Review 0.6.11: a lookup that failed or did not list the session yet wrote pid null over a good one.
+  it('resume with a failed or empty lookup keeps the known pid while it lives, drops a dead one', async () => {
+    for (const lookup of [async (): Promise<PidLookup> => ({ ok: false }), found(null as unknown as number)]) {
+      await register({ sessionId: 's1', transcriptPath: '/old.jsonl', cwd: '/x', pid: 7 });
+      await wait('start', { source: 'resume', transcript_path: '/new.jsonl' }, { lookup, isAlive: (p) => p === 7, deadlineMs: 50 });
+      expect(await getRegistration('s1')).toMatchObject({ pid: 7, transcriptPath: '/new.jsonl' });
+    }
+    await register({ sessionId: 's1', transcriptPath: '/old.jsonl', cwd: '/x', pid: 7 });
+    await wait('start', { source: 'resume' }, { lookup: async () => ({ ok: false }), isAlive: () => false, deadlineMs: 50 });
+    expect((await getRegistration('s1'))?.pid).toBeNull();
+  });
   it('resume of an inactive registration does nothing and skips the lookup', async () => {
     await register({ sessionId: 's1', transcriptPath: '/old.jsonl', cwd: '/x', pid: 7 });
     await markDisconnected('s1', 'off');

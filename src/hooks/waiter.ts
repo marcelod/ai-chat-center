@@ -153,6 +153,7 @@ async function sessionSwitch(
   input: WaiterInput,
   lookup: () => Promise<PidLookup>,
   lookupOther: (id: string) => Promise<PidLookup>,
+  isAlive: (pid: number) => boolean,
 ): Promise<void> {
   const source = input.source ?? '';
   if (!SWITCH_SOURCES.has(source)) return;
@@ -184,7 +185,11 @@ async function sessionSwitch(
   }
   if (refresh) {
     const tp = typeof input.transcript_path === 'string' && input.transcript_path ? { transcriptPath: input.transcript_path } : {};
-    await updateRegistration(sid, { pid, ...tp, ...codeStamp() }, { ifConnectedAt: own.connectedAt });
+    // A lookup that failed or did not list the session yet keeps the known pid while that process lives:
+    // writing null would leave the waiter and the hub without it (review 0.6.11). A dead one is dropped,
+    // and the waiter looks the new one up.
+    const known = own.pid !== null && isAlive(own.pid) ? own.pid : null;
+    await updateRegistration(sid, { pid: pid ?? known, ...tp, ...codeStamp() }, { ifConnectedAt: own.connectedAt });
   }
 }
 
@@ -242,7 +247,7 @@ export async function runWaiter(event: WaiterEvent, input: WaiterInput, opts: Wa
 
   if (event === 'start') {
     try {
-      await sessionSwitch(sid, input, lookup, lookupFn);
+      await sessionSwitch(sid, input, lookup, lookupFn, isAlive);
     } catch (e) {
       logError(e);
     }
