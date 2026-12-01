@@ -47,7 +47,7 @@ function paths() {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.17";
+var VERSION = "0.6.18";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -452,7 +452,7 @@ async function clearInbox(sid) {
     throw e;
   }
   for (const n of names) {
-    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`)) continue;
+    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX)) continue;
     try {
       await withFsRetry(() => fs6.rm(path6.join(dir, n), { force: true }));
     } catch (e) {
@@ -460,6 +460,7 @@ async function clearInbox(sid) {
     }
   }
 }
+var EDITING_SUFFIX = ".msg.editing";
 
 // src/core/busy.ts
 async function setBusy(sid) {
@@ -1092,6 +1093,7 @@ var en_default = {
       done: "done",
       notDelivered: "not delivered",
       queued: "queued \u2014 delivered when Claude finishes",
+      queue: { edit: "Edit", cancel: "Cancel", editing: "being edited \u2014 not delivered until you send it again", editingBanner: "Editing queued message: it stays out of delivery until you send it", cancelEdit: "Cancel edit", attachmentsKept: "Attachments kept: {names}", alreadyDelivered: "This message was already delivered.", notEditing: "This message is no longer being edited: it was sent or put back in another window.", failed: "Couldn't change the queued message. Try again.", dismiss: "Close" },
       connectedAt: "Connected to AI Chat Center \xB7 {time}",
       disconnectedAt: "Disconnected \xB7 {time}",
       typing: "Claude is working",
@@ -1474,6 +1476,7 @@ var pt_BR_default = {
       done: "conclu\xEDda",
       notDelivered: "n\xE3o entregue",
       queued: "na fila \u2014 entregue quando o Claude terminar",
+      queue: { edit: "Editar", cancel: "Cancelar", editing: "em edi\xE7\xE3o \u2014 s\xF3 \xE9 entregue quando voc\xEA enviar de novo", editingBanner: "Editando mensagem da fila: ela s\xF3 \xE9 entregue quando voc\xEA enviar", cancelEdit: "Cancelar edi\xE7\xE3o", attachmentsKept: "Anexos mantidos: {names}", alreadyDelivered: "Esta mensagem j\xE1 foi entregue.", notEditing: "Esta mensagem n\xE3o est\xE1 mais em edi\xE7\xE3o: foi enviada ou voltou para a fila em outra janela.", failed: "N\xE3o foi poss\xEDvel alterar a mensagem da fila. Tente de novo.", dismiss: "Fechar" },
       connectedAt: "Conectada ao AI Chat Center \xB7 {time}",
       disconnectedAt: "Desconectada \xB7 {time}",
       typing: "Claude est\xE1 trabalhando",

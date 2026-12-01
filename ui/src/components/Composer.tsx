@@ -7,6 +7,7 @@ import { PaperclipIcon, SendIcon } from './icons';
 import { PendingAttachments, type PendingFile } from './Attachments';
 import { classify, suggestions } from '../commands';
 import { QuickReplies } from './QuickReplies';
+import { useMessageHistory } from '../useMessageHistory';
 
 type Props = {
   sessionId: string;
@@ -32,6 +33,17 @@ type Props = {
   terminalHint?: boolean;
   /** Shown right of the keyboard hint (ChatView: model and effort, mode, plugin version). */
   controls?: React.ReactNode;
+  /**
+   * A queued message being edited (spec 2026-12-01-queue-edit): its text replaces the box (what was typed comes
+   * back after), Send goes to onEditSend, Esc or Cancel edit to onEditCancel. `note`: shown under the banner;
+   * `allowEmpty`: the message keeps attachments, so an empty text can still be sent.
+   */
+  edit?: { key: string; text: string; note?: string; allowEmpty?: boolean } | null;
+  /** Rejects when the hub refused: the text stays in the box. */
+  onEditSend?: (text: string) => Promise<void>;
+  onEditCancel?: () => void;
+  /** What the author sent in this conversation, oldest first (sentHistory): ↑ and ↓ walk it. */
+  history?: readonly string[];
 };
 /** A one-line message that names a slash command (`/compact`, `/rename x`): the hub's rule (bgSessions.isValidCommand). A path such as `/home/x` is text. */
 export const isSlashCommand = (text: string) => text.length <= 200 && /^\/[A-Za-z0-9][\w:.-]*( [^\n]*)?$/.test(text);
@@ -67,12 +79,14 @@ const statusOf = (e: unknown): number | undefined => {
 /** Two texts kept in one box, the older first, a blank line between them. */
 const joinText = (a: string, b: string) => (!a ? b : !b ? a : `${a}\n\n${b}`);
 
+const NO_HISTORY: readonly string[] = [];
+
 export const LINE_PX = 22;
 export const PAD_PX = 12;
 export const MAX_LINES = 8;
 export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
-export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls }: Props) {
+export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, edit = null, onEditSend, onEditCancel, history = NO_HISTORY }: Props) {
   const t = useT();
   const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
@@ -103,7 +117,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
   useEffect(() => () => filesRef.current.forEach(revoke), []);
 
   const addFiles = (list: File[]) => {
-    if (!onUpload || disabled || uploading || list.length === 0) return;
+    if (!onUpload || disabled || uploading || edit || list.length === 0) return;
     let error: AttachError | null = null;
     const room = MAX_ATTACHMENTS - filesRef.current.length;
     const fit: File[] = [];
@@ -140,7 +154,12 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
     el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? 'auto' : 'hidden';
   }, []);
   useLayoutEffect(resize, [text, resize]);
-  useEffect(() => saveDraft(sessionId, text), [sessionId, text]);
+  const recall = useMessageHistory({ entries: history, text, setText, ref, resetKey: sessionId, lineHeight: LINE_PX, padding: PAD_PX });
+  // While a sent message is shown (↑), the draft kept for the conversation is the text typed before it.
+  // The text of a message in edit is not a draft.
+  useEffect(() => {
+    if (!edit) saveDraft(sessionId, recall.draftFor(text));
+  }, [sessionId, text, edit, recall.draftFor]);
 
   // A width change (window resize, sidebar toggle) re-wraps the text: measure again.
   useEffect(() => {
@@ -156,6 +175,21 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
   const mounted = useRef(false);
   const textRef = useRef(text);
   textRef.current = text;
+  // The edit of a queued message takes the box; what was typed in it comes back once the edit ends.
+  const stash = useRef<string | null>(null);
+  const editKey = edit?.key ?? null;
+  const editText = edit?.text ?? '';
+  useEffect(() => {
+    if (editKey !== null) {
+      if (stash.current === null) stash.current = textRef.current;
+      setText(editText);
+      ref.current?.focus();
+    } else if (stash.current !== null) {
+      setText(stash.current);
+      stash.current = null;
+    }
+    // Only a new edit (or its end) resets the box, not every render.
+  }, [editKey]);
   const failureRef = useRef(failure);
   failureRef.current = failure;
   const keepAsDraft = useCallback(
@@ -229,6 +263,12 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
 
   const submit = async () => {
     const typed = text.trim();
+    if (edit && onEditSend) {
+      if ((!typed && !edit.allowEmpty) || disabled) return;
+      if (typed.length > MAX_MESSAGE_TEXT) return setTooLong(true);
+      await onEditSend(typed).catch(() => {}); // the caller says why; the text stays in the box
+      return;
+    }
     const batch = filesRef.current;
     if ((!typed && batch.length === 0) || disabled || uploading) return;
     // The hub refuses longer texts: say so here and keep the text in the box.
@@ -354,6 +394,13 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
         return;
       }
     }
+    if (e.key === 'Escape' && edit && onEditCancel) {
+      e.preventDefault();
+      onEditCancel();
+      return;
+    }
+    // ↑/↓ recall is off while a queued message is in edit: it would replace the text being edited.
+    if (!edit && recall.onKeyDown(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void submit();
@@ -423,6 +470,15 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
           </button>
         </div>
       )}
+      {edit && (
+        <div data-testid="editing-queued" role="status" className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-queued-border bg-queued-bg px-3 text-sm">
+          <span className="py-2 font-semibold">{t('ui.chat.queue.editingBanner')}</span>
+          {edit.note && <span className="py-2 text-muted">{edit.note}</span>}
+          <button type="button" onClick={onEditCancel} className="ml-auto min-h-11 rounded-lg px-3 underline">
+            {t('ui.chat.queue.cancelEdit')}
+          </button>
+        </div>
+      )}
       {failure?.kind === 'disconnected' && (
         <p role="alert" className="mb-2 text-sm text-danger">
           {t('ui.composer.sendDisconnected')}
@@ -463,7 +519,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
               type="button"
               aria-label={t('ui.composer.attach')}
               title={t('ui.composer.attach')}
-              disabled={disabled || uploading}
+              disabled={disabled || uploading || Boolean(edit)}
               onClick={() => picker.current?.click()}
               className="flex h-12 w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-field disabled:opacity-40"
             >
@@ -519,7 +575,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
         <button
           type="button"
           aria-label={t('ui.composer.send')}
-          disabled={disabled || uploading || (!text.trim() && files.length === 0)}
+          disabled={disabled || uploading || (!text.trim() && files.length === 0 && !edit?.allowEmpty)}
           onClick={() => void submit()}
           className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-contrast disabled:opacity-40"
         >

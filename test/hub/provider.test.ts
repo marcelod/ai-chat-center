@@ -744,6 +744,39 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
     expect(v.pendingAppMessageIds).toEqual([m1.id, m2.id]);
     expect(v.pendingAppMessages).toEqual([m1, m2].map(({ id, text, createdAt }) => ({ id, text, createdAt })));
   });
+  // Spec 2026-12-01-queue-edit.
+  it('a message in edit is listed apart, never as queued nor stalled, and shows up as a sessions change', async () => {
+    await reg();
+    const { enqueue } = await import('../../src/core/inbox.js');
+    const m1 = await enqueue('s1', 'first');
+    const m2 = await enqueue('s1', 'second');
+    const t = Date.now() + 60_000; // old enough to count as stalled, and no waiter lock
+    const p = new ClaudeCodeProvider(async () => [live({ status: 'idle' })], { now: () => t });
+    await p.poll();
+    expect((await p.editQueued('s1', m1.id)).ok).toBe(true);
+    expect((await p.editQueued('s1', m2.id)).ok).toBe(true);
+    expect(await p.poll()).toContainEqual({ type: 'sessions' });
+    const v = (await p.listSessions()).connected[0];
+    expect(v.pendingAppMessageIds).toEqual([]);
+    expect(v.editingAppMessages).toEqual([m1, m2].map(({ id, text, createdAt }) => ({ id, text, createdAt })));
+    expect(v.deliveryStalled).toBeUndefined();
+    expect((await p.restoreQueued('s1', m1.id)).ok).toBe(true);
+    expect((await p.resendQueued('s1', m2.id, 'second, edited')).ok).toBe(true);
+    const after = (await p.listSessions()).connected[0];
+    expect(after.editingAppMessages).toBeUndefined();
+    expect(after.pendingAppMessages?.map((m) => m.text)).toEqual(['first', 'second, edited']);
+    expect((await p.cancelQueued('s1', m1.id)).ok).toBe(true);
+    expect((await peek('s1')).map((m) => m.text)).toEqual(['second, edited']);
+  });
+  it('resending an edit to a disconnected session throws SessionDisconnectedError', async () => {
+    await reg();
+    const { enqueue } = await import('../../src/core/inbox.js');
+    const m = await enqueue('s1', 'x');
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    await p.editQueued('s1', m.id);
+    await markDisconnected('s1', 'off');
+    await expect(p.resendQueued('s1', m.id, 'y')).rejects.toBeInstanceOf(SessionDisconnectedError);
+  });
   describe('session info', () => {
     const modelLine = (uuid: string, model: string) =>
       JSON.stringify({ type: 'assistant', uuid, timestamp: '2026-01-01T00:00:00Z', message: { role: 'assistant', model, content: [{ type: 'text', text: 'x' }] } }) + '\n';

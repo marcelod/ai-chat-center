@@ -10,6 +10,7 @@ import type { Provider } from './provider.js';
 import { SessionDisconnectedError, SessionProtocolError, assertSameProtocol } from './provider.js';
 import type { ProviderChange } from '../shared/types.js';
 import { assertSessionId } from '../core/paths.js';
+import { isMessageId } from '../core/inbox.js';
 import { loadConfig, saveConfig, type Lang } from '../core/config.js';
 import { normalizeWindowSize } from '../shared/windowSize.js';
 import { writePresence } from '../core/presence.js';
@@ -658,6 +659,53 @@ export async function createHub(
         const events = await subagentEvents(subagentsDir(reg.transcriptPath, sid), id);
         if (!events) throw new HttpError(404, 'no such subagent');
         return sendJson(res, 200, events);
+      }
+      req.resume();
+      throw new HttpError(404, 'not found');
+    }
+    // A queued app message (spec 2026-12-01-queue-edit): POST edit|cancel|restore, PUT the edited text.
+    const qm = /^\/api\/sessions\/([^/]+)\/messages\/([^/]+?)(?:\/(edit|cancel|restore))?$/.exec(p);
+    if (qm) {
+      let sid: string;
+      let id: string;
+      try {
+        sid = decodeURIComponent(qm[1]);
+        id = decodeURIComponent(qm[2]);
+        assertSessionId(sid);
+      } catch {
+        req.resume();
+        throw new HttpError(404, 'not found');
+      }
+      if (!isMessageId(id)) {
+        req.resume();
+        throw new HttpError(404, 'not found');
+      }
+      const action = qm[3];
+      const gone = (r: { ok: boolean }, code: string) => {
+        if (!r.ok) throw new HttpError(409, code === 'already-delivered' ? 'already delivered' : 'not in edit', code);
+      };
+      if (action !== undefined && method === 'POST') {
+        req.resume();
+        if (action === 'edit' && provider.editQueued) {
+          const r = await provider.editQueued(sid, id);
+          gone(r, 'already-delivered');
+          return sendJson(res, 200, r.ok ? { id, text: r.value.text, createdAt: r.value.createdAt } : {});
+        }
+        if (action === 'cancel' && provider.cancelQueued) {
+          gone(await provider.cancelQueued(sid, id), 'already-delivered');
+          return sendJson(res, 200, { ok: true });
+        }
+        if (action === 'restore' && provider.restoreQueued) {
+          gone(await provider.restoreQueued(sid, id), 'not-editing');
+          return sendJson(res, 200, { ok: true });
+        }
+      }
+      if (action === undefined && method === 'PUT' && provider.resendQueued) {
+        const body = (await readJsonBody(req, MAX_MESSAGE_BODY)) as { text?: unknown } | null;
+        const text = body && typeof body === 'object' ? body.text : undefined;
+        if (typeof text !== 'string' || text.trim() === '' || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, 'invalid text');
+        gone(await provider.resendQueued(sid, id, text), 'not-editing');
+        return sendJson(res, 202, { id });
       }
       req.resume();
       throw new HttpError(404, 'not found');

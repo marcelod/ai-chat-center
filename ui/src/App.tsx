@@ -49,6 +49,19 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const live = useLiveSessions();
   const { data, eventsById, pending, unread, selectedId, select, send, retry, error, loading, loadFailed, reload } = live;
   const panel = useMemo(() => (selectedId ? api.panelApi(selectedId) : undefined), [selectedId]);
+  const { editQueued, cancelQueued, resendQueued, restoreQueued } = live;
+  const queueActions = useMemo(
+    () =>
+      selectedId
+        ? {
+            edit: (id: string) => editQueued(selectedId, id),
+            cancel: (id: string) => cancelQueued(selectedId, id),
+            resend: (id: string, text: string) => resendQueued(selectedId, id, text),
+            restore: (id: string) => restoreQueued(selectedId, id),
+          }
+        : undefined,
+    [selectedId, editQueued, cancelQueued, resendQueued, restoreQueued],
+  );
   const selected = data.connected.find((s) => s.sessionId === selectedId);
   useAppWindow(select);
   useSystemNotifications(data.connected, select);
@@ -149,6 +162,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             onSend={(text) => send(selected.sessionId, text)}
             onUpload={(file) => api.uploadAttachment(selected.sessionId, file)}
             onRetry={(id) => void retry(selected.sessionId, id)}
+            onQueue={queueActions}
             answersFromApp={answersFromApp}
             onAnswer={(id, answers) => api.answerQuestion(selected.sessionId, id, answers)}
             onRelease={(id) => api.releaseQuestion(selected.sessionId, id)}

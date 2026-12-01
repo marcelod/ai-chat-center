@@ -282,11 +282,160 @@ export async function clearInbox(sid: string): Promise<void> {
     throw e;
   }
   for (const n of names) {
-    if (!n.endsWith('.msg') && !n.endsWith('.tmp') && !n.includes('.msg.claimed-') && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`)) continue;
+    if (!n.endsWith('.msg') && !n.endsWith('.tmp') && !n.includes('.msg.claimed-') && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX)) continue;
     try {
       await withFsRetry(() => fs.rm(path.join(dir, n), { force: true }));
     } catch (e) {
       if (!isRace(e)) throw e;
     }
   }
+}
+
+// --- Editing and cancelling a queued message (spec 2026-12-01-queue-edit) ---
+
+/**
+ * Suffix of a queued message taken out of delivery while the author edits it: `<name>.msg.editing`. list()
+ * (and so drain and peek) never sees it, sweepClaimed leaves it alone, clearInbox removes it.
+ */
+export const EDITING_SUFFIX = '.msg.editing';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A message id as enqueue makes it (a uuid): never a path. */
+export const isMessageId = (id: string): boolean => UUID_RE.test(id);
+
+/** Outcome of an edit, cancel, restore or resend. 'gone': not there any more (the drain took it first, say). */
+export type QueueResult<T = void> = { ok: true; value: T } | { ok: false; reason: 'gone' };
+const GONE = { ok: false, reason: 'gone' } as const;
+
+/** The file of message `id` whose name ends with `suffix` (`.msg`, `.msg.editing`), or null. */
+async function findById(sid: string, id: string, suffix: string): Promise<string | null> {
+  if (!isMessageId(id)) return null;
+  const dir = paths().inboxDir(sid);
+  const tail = `-${id}${suffix}`;
+  try {
+    const n = (await fs.readdir(dir)).find((x) => x.endsWith(tail));
+    return n ? path.join(dir, n) : null;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+/**
+ * Takes the queued `.msg` file of `id` away from the drain with the drain's own protocol: the exclusive claim
+ * marker first (EEXIST: a drain holds it), then `act` on the file while holding it (ENOENT there: a drain
+ * renamed it before the marker was ours). Exactly one side wins; the loser of the race here sees 'gone'.
+ */
+async function withClaim<T>(sid: string, id: string, act: (file: string) => Promise<T>): Promise<QueueResult<T>> {
+  const file = await findById(sid, id, '.msg');
+  if (!file) return GONE;
+  const marker = `${file}${CLAIM_MARK}`;
+  try {
+    await fs.writeFile(marker, String(process.pid), { flag: 'wx', mode: FILE_MODE });
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST' || code === 'EACCES' || isRace(e)) return GONE;
+    throw e;
+  }
+  try {
+    return { ok: true, value: await act(file) };
+  } catch (e) {
+    if (isRace(e)) return GONE;
+    throw e;
+  } finally {
+    await removeMarker(marker);
+  }
+}
+
+const readStrict = async (file: string): Promise<InboxMessage> => JSON.parse(await fs.readFile(file, 'utf8')) as InboxMessage;
+
+/**
+ * Puts queued message `id` in edit: renamed to `<name>.msg.editing`, out of every drain's reach, until it is
+ * sent again (resendEdited) or put back (restoreEdited). One already in edit (another tab, a reload) is returned.
+ */
+export async function beginEdit(sid: string, id: string): Promise<QueueResult<InboxMessage>> {
+  const editing = await findById(sid, id, EDITING_SUFFIX);
+  if (editing) {
+    try {
+      return { ok: true, value: await readStrict(editing) };
+    } catch (e) {
+      if (isRace(e)) return GONE;
+      throw e;
+    }
+  }
+  return withClaim(sid, id, async (file) => {
+    await withFsRetry(() => fs.rename(file, `${file}.editing`));
+    return readStrict(`${file}.editing`);
+  });
+}
+
+/** Removes message `id`, queued or in edit. */
+export async function cancelQueued(sid: string, id: string): Promise<QueueResult> {
+  const editing = await findById(sid, id, EDITING_SUFFIX);
+  if (editing) {
+    try {
+      await withFsRetry(() => fs.unlink(editing));
+      return { ok: true, value: undefined };
+    } catch (e) {
+      if (isRace(e)) return GONE;
+      throw e;
+    }
+  }
+  return withClaim(sid, id, (file) => withFsRetry(() => fs.unlink(file)));
+}
+
+/** Cancels the edit of message `id`: back in the queue exactly as it was, at its old place (its old name). */
+export async function restoreEdited(sid: string, id: string): Promise<QueueResult> {
+  const editing = await findById(sid, id, EDITING_SUFFIX);
+  if (!editing) return GONE;
+  try {
+    await withFsRetry(() => fs.rename(editing, editing.slice(0, -'.editing'.length)));
+    return { ok: true, value: undefined };
+  } catch (e) {
+    if (isRace(e)) return GONE;
+    throw e;
+  }
+}
+
+/**
+ * Sends message `id` again with `text`: the same id and queue place (its old file name), a new createdAt (now)
+ * and a new signature. A new createdAt because the waiter judges a message's age by it (the 30-minute cut on a
+ * resume): a long edit must not make the message look stale. The signed content first replaces the editing
+ * file (atomic rename), then that file goes back to its .msg name, so a crash never leaves two copies.
+ */
+export async function resendEdited(sid: string, id: string, text: string): Promise<QueueResult<InboxMessage>> {
+  const editing = await findById(sid, id, EDITING_SUFFIX);
+  if (!editing) return GONE;
+  const msg = await signMessage(sid, { id, text, createdAt: new Date().toISOString() });
+  const tmp = path.join(path.dirname(editing), `.${id}-${crypto.randomUUID()}.tmp`); // never ends in .msg
+  try {
+    await fs.writeFile(tmp, JSON.stringify(msg), { encoding: 'utf8', mode: FILE_MODE });
+    // Renaming over a file another request just moved away would create it anew: it must still be there.
+    await fs.access(editing);
+    await withFsRetry(() => fs.rename(tmp, editing));
+    await withFsRetry(() => fs.rename(editing, editing.slice(0, -'.editing'.length)));
+    return { ok: true, value: msg };
+  } catch (e) {
+    if (isRace(e)) return GONE;
+    throw e;
+  } finally {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+  }
+}
+
+/** The messages of this session in edit (held back until sent again or put back), in queue order. */
+export async function peekEditing(sid: string): Promise<InboxMessage[]> {
+  const dir = paths().inboxDir(sid);
+  let names: string[];
+  try {
+    names = (await fs.readdir(dir)).filter((n) => n.endsWith(EDITING_SUFFIX)).sort();
+  } catch {
+    return [];
+  }
+  const out: InboxMessage[] = [];
+  for (const n of names) {
+    const m = await readMsg(path.join(dir, n));
+    if (m) out.push(m);
+  }
+  return out;
 }

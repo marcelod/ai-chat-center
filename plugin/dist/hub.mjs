@@ -5736,6 +5736,12 @@ async function peek(sid) {
   return out;
 }
 var CLAIM_MARK = ".claim";
+async function removeMarker(marker) {
+  try {
+    await withFsRetry(() => fs7.rm(marker, { force: true }));
+  } catch {
+  }
+}
 var UNSIGNED = ".unsigned";
 async function countUnsigned(sid) {
   try {
@@ -5754,13 +5760,123 @@ async function clearInbox(sid) {
     throw e;
   }
   for (const n of names) {
-    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`)) continue;
+    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX)) continue;
     try {
       await withFsRetry(() => fs7.rm(path6.join(dir, n), { force: true }));
     } catch (e) {
       if (!isRace(e)) throw e;
     }
   }
+}
+var EDITING_SUFFIX = ".msg.editing";
+var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var isMessageId = (id) => UUID_RE.test(id);
+var GONE = { ok: false, reason: "gone" };
+async function findById(sid, id, suffix) {
+  if (!isMessageId(id)) return null;
+  const dir = paths().inboxDir(sid);
+  const tail = `-${id}${suffix}`;
+  try {
+    const n = (await fs7.readdir(dir)).find((x) => x.endsWith(tail));
+    return n ? path6.join(dir, n) : null;
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+}
+async function withClaim(sid, id, act) {
+  const file = await findById(sid, id, ".msg");
+  if (!file) return GONE;
+  const marker = `${file}${CLAIM_MARK}`;
+  try {
+    await fs7.writeFile(marker, String(process.pid), { flag: "wx", mode: FILE_MODE });
+  } catch (e) {
+    const code2 = e.code;
+    if (code2 === "EEXIST" || code2 === "EACCES" || isRace(e)) return GONE;
+    throw e;
+  }
+  try {
+    return { ok: true, value: await act(file) };
+  } catch (e) {
+    if (isRace(e)) return GONE;
+    throw e;
+  } finally {
+    await removeMarker(marker);
+  }
+}
+var readStrict = async (file) => JSON.parse(await fs7.readFile(file, "utf8"));
+async function beginEdit(sid, id) {
+  const editing = await findById(sid, id, EDITING_SUFFIX);
+  if (editing) {
+    try {
+      return { ok: true, value: await readStrict(editing) };
+    } catch (e) {
+      if (isRace(e)) return GONE;
+      throw e;
+    }
+  }
+  return withClaim(sid, id, async (file) => {
+    await withFsRetry(() => fs7.rename(file, `${file}.editing`));
+    return readStrict(`${file}.editing`);
+  });
+}
+async function cancelQueued(sid, id) {
+  const editing = await findById(sid, id, EDITING_SUFFIX);
+  if (editing) {
+    try {
+      await withFsRetry(() => fs7.unlink(editing));
+      return { ok: true, value: void 0 };
+    } catch (e) {
+      if (isRace(e)) return GONE;
+      throw e;
+    }
+  }
+  return withClaim(sid, id, (file) => withFsRetry(() => fs7.unlink(file)));
+}
+async function restoreEdited(sid, id) {
+  const editing = await findById(sid, id, EDITING_SUFFIX);
+  if (!editing) return GONE;
+  try {
+    await withFsRetry(() => fs7.rename(editing, editing.slice(0, -".editing".length)));
+    return { ok: true, value: void 0 };
+  } catch (e) {
+    if (isRace(e)) return GONE;
+    throw e;
+  }
+}
+async function resendEdited(sid, id, text) {
+  const editing = await findById(sid, id, EDITING_SUFFIX);
+  if (!editing) return GONE;
+  const msg = await signMessage(sid, { id, text, createdAt: (/* @__PURE__ */ new Date()).toISOString() });
+  const tmp = path6.join(path6.dirname(editing), `.${id}-${crypto6.randomUUID()}.tmp`);
+  try {
+    await fs7.writeFile(tmp, JSON.stringify(msg), { encoding: "utf8", mode: FILE_MODE });
+    await fs7.access(editing);
+    await withFsRetry(() => fs7.rename(tmp, editing));
+    await withFsRetry(() => fs7.rename(editing, editing.slice(0, -".editing".length)));
+    return { ok: true, value: msg };
+  } catch (e) {
+    if (isRace(e)) return GONE;
+    throw e;
+  } finally {
+    await fs7.rm(tmp, { force: true }).catch(() => {
+    });
+  }
+}
+async function peekEditing(sid) {
+  const dir = paths().inboxDir(sid);
+  let names;
+  try {
+    names = (await fs7.readdir(dir)).filter((n) => n.endsWith(EDITING_SUFFIX)).sort();
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const n of names) {
+    const m = await readMsg(path6.join(dir, n));
+    if (m) out.push(m);
+  }
+  return out;
 }
 
 // src/core/busy.ts
@@ -5916,7 +6032,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.6.17";
+var VERSION = "0.6.18";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -7878,6 +7994,7 @@ var ClaudeCodeProvider = class {
       if (!disconnected && live.ok && l?.status === "idle") await this.dropStaleBusy(sid);
       const cwd = l?.cwd ?? reg.cwd;
       const queued = disconnected ? [] : await peek(sid);
+      const editing = disconnected ? [] : await peekEditing(sid);
       const originalName = l?.name || path13.basename(cwd);
       const custom = await getDisplayName(sid);
       const view = {
@@ -7893,6 +8010,7 @@ var ClaudeCodeProvider = class {
       if (await isPinned(sid)) view.pinned = true;
       if (waitingKind) view.waitingKind = waitingKind;
       if (pendingQuestion) view.pendingQuestion = pendingQuestion;
+      if (editing.length > 0) view.editingAppMessages = editing.map(({ id, text, createdAt }) => ({ id, text, createdAt }));
       if (state === "idle" && await this.deliveryStalled(sid, queued)) view.deliveryStalled = true;
       if (!disconnected && await this.transcriptMissing(reg.transcriptPath, reg.connectedAt)) view.transcriptMissing = true;
       const unsigned = disconnected ? 0 : await countUnsigned(sid);
@@ -8004,6 +8122,7 @@ var ClaudeCodeProvider = class {
         s.originalName ?? null,
         s.lastEvent?.id ?? null,
         s.pendingAppMessageIds,
+        (s.editingAppMessages ?? []).map((m) => m.id),
         s.deliveryStalled ?? false,
         s.transcriptMissing ?? false,
         s.undeliveredUnsigned ?? 0,
@@ -8041,6 +8160,38 @@ var ClaudeCodeProvider = class {
       throw new SessionDisconnectedError(sid);
     }
     return { id: msg.id };
+  }
+  /** One edit, cancel, restore or resend at a time per session (two tabs acting on the same message). */
+  queueOps = /* @__PURE__ */ new Map();
+  serial(sid, op) {
+    const prev = this.queueOps.get(sid) ?? Promise.resolve();
+    const next = prev.then(op, op);
+    const tail = next.catch(() => {
+    });
+    this.queueOps.set(sid, tail);
+    void tail.then(() => {
+      if (this.queueOps.get(sid) === tail) this.queueOps.delete(sid);
+    });
+    return next;
+  }
+  /** Takes queued message `id` out of delivery for an edit (spec 2026-12-01-queue-edit). 'gone': delivered first. */
+  editQueued(sid, id) {
+    return this.serial(sid, () => beginEdit(sid, id));
+  }
+  /** Removes queued (or in edit) message `id`. 'gone': delivered first. */
+  cancelQueued(sid, id) {
+    return this.serial(sid, () => cancelQueued(sid, id));
+  }
+  /** Puts message `id` back in the queue unchanged. 'gone': it is no longer in edit. */
+  restoreQueued(sid, id) {
+    return this.serial(sid, () => restoreEdited(sid, id));
+  }
+  /** Queues message `id` again with the edited text, at its old place. Only for a connected session, like send. */
+  async resendQueued(sid, id, text) {
+    const reg = await getRegistration(sid);
+    if (!reg || !isActive(reg)) throw new SessionDisconnectedError(sid);
+    assertSameProtocol(reg);
+    return this.serial(sid, () => resendEdited(sid, id, text));
   }
 };
 
@@ -9561,6 +9712,52 @@ data: ${JSON.stringify(c)}
         const events = await subagentEvents(subagentsDir(reg.transcriptPath, sid), id);
         if (!events) throw new HttpError(404, "no such subagent");
         return sendJson(res, 200, events);
+      }
+      req.resume();
+      throw new HttpError(404, "not found");
+    }
+    const qm = /^\/api\/sessions\/([^/]+)\/messages\/([^/]+?)(?:\/(edit|cancel|restore))?$/.exec(p);
+    if (qm) {
+      let sid;
+      let id;
+      try {
+        sid = decodeURIComponent(qm[1]);
+        id = decodeURIComponent(qm[2]);
+        assertSessionId(sid);
+      } catch {
+        req.resume();
+        throw new HttpError(404, "not found");
+      }
+      if (!isMessageId(id)) {
+        req.resume();
+        throw new HttpError(404, "not found");
+      }
+      const action = qm[3];
+      const gone = (r, code2) => {
+        if (!r.ok) throw new HttpError(409, code2 === "already-delivered" ? "already delivered" : "not in edit", code2);
+      };
+      if (action !== void 0 && method === "POST") {
+        req.resume();
+        if (action === "edit" && provider.editQueued) {
+          const r = await provider.editQueued(sid, id);
+          gone(r, "already-delivered");
+          return sendJson(res, 200, r.ok ? { id, text: r.value.text, createdAt: r.value.createdAt } : {});
+        }
+        if (action === "cancel" && provider.cancelQueued) {
+          gone(await provider.cancelQueued(sid, id), "already-delivered");
+          return sendJson(res, 200, { ok: true });
+        }
+        if (action === "restore" && provider.restoreQueued) {
+          gone(await provider.restoreQueued(sid, id), "not-editing");
+          return sendJson(res, 200, { ok: true });
+        }
+      }
+      if (action === void 0 && method === "PUT" && provider.resendQueued) {
+        const body2 = await readJsonBody(req, MAX_MESSAGE_BODY);
+        const text = body2 && typeof body2 === "object" ? body2.text : void 0;
+        if (typeof text !== "string" || text.trim() === "" || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, "invalid text");
+        gone(await provider.resendQueued(sid, id, text), "not-editing");
+        return sendJson(res, 202, { id });
       }
       req.resume();
       throw new HttpError(404, "not found");

@@ -1634,3 +1634,83 @@ describe('quick reply suggestions (spec 2026-11-27-suggested-quick-replies)', ()
     expect((await req(u, '/api/quick-replies/suggestions', { headers: { ...auth, origin: 'http://evil.example' } })).status).toBe(403);
   });
 });
+
+// Spec 2026-12-01-queue-edit: edit, cancel, put back and resend a queued app message.
+describe('queued message routes', () => {
+  const ID = '0b8f4a52-6d0e-4c51-9a8e-1f2a3b4c5d6e';
+  const ok = { ok: true as const, value: { id: ID, text: 'hello', createdAt: '2026-12-01T10:00:00.000Z' } };
+  const gone = { ok: false as const, reason: 'gone' as const };
+  const queueProvider = (over: Partial<Provider> = {}) =>
+    fakeProvider({
+      editQueued: vi.fn(async () => ok),
+      cancelQueued: vi.fn(async () => ({ ok: true as const, value: undefined })),
+      restoreQueued: vi.fn(async () => ({ ok: true as const, value: undefined })),
+      resendQueued: vi.fn(async () => ok),
+      ...over,
+    });
+
+  it('needs the token', async () => {
+    const p = queueProvider();
+    const u = await start(p);
+    for (const [method, a] of [['POST', '/edit'], ['POST', '/cancel'], ['POST', '/restore'], ['PUT', '']]) {
+      expect((await req(u, `/api/sessions/s1/messages/${ID}${a}`, { method, headers: { 'content-type': 'application/json' }, body: '{"text":"x"}' })).status).toBe(401);
+    }
+    expect(p.editQueued).not.toHaveBeenCalled();
+    expect(p.resendQueued).not.toHaveBeenCalled();
+  });
+  it('edit returns the text; cancel and restore answer ok', async () => {
+    const p = queueProvider();
+    const u = await start(p);
+    const e = await req(u, `/api/sessions/s1/messages/${ID}/edit`, { method: 'POST', headers: auth });
+    expect(e.status).toBe(200);
+    expect(JSON.parse(e.body)).toEqual({ id: ID, text: 'hello', createdAt: ok.value.createdAt });
+    expect(p.editQueued).toHaveBeenCalledWith('s1', ID);
+    expect((await req(u, `/api/sessions/s1/messages/${ID}/cancel`, { method: 'POST', headers: auth })).status).toBe(200);
+    expect(p.cancelQueued).toHaveBeenCalledWith('s1', ID);
+    expect((await req(u, `/api/sessions/s1/messages/${ID}/restore`, { method: 'POST', headers: auth })).status).toBe(200);
+    expect(p.restoreQueued).toHaveBeenCalledWith('s1', ID);
+  });
+  it('a message the waiter took first answers 409 already-delivered; one no longer in edit 409 not-editing', async () => {
+    const u = await start(queueProvider({ editQueued: async () => gone, cancelQueued: async () => gone, restoreQueued: async () => gone, resendQueued: async () => gone }));
+    for (const a of ['edit', 'cancel']) {
+      const r = await req(u, `/api/sessions/s1/messages/${ID}/${a}`, { method: 'POST', headers: auth });
+      expect(r.status).toBe(409);
+      expect(JSON.parse(r.body).code).toBe('already-delivered');
+    }
+    const r = await req(u, `/api/sessions/s1/messages/${ID}/restore`, { method: 'POST', headers: auth });
+    expect(JSON.parse(r.body).code).toBe('not-editing');
+    const s = await req(u, `/api/sessions/s1/messages/${ID}`, { method: 'PUT', headers: json, body: JSON.stringify({ text: 'new' }) });
+    expect(s.status).toBe(409);
+    expect(JSON.parse(s.body).code).toBe('not-editing');
+  });
+  it('PUT sends the edited text with the message limits', async () => {
+    const p = queueProvider();
+    const u = await start(p);
+    const r = await req(u, `/api/sessions/s1/messages/${ID}`, { method: 'PUT', headers: json, body: JSON.stringify({ text: 'new text' }) });
+    expect(r.status).toBe(202);
+    expect(JSON.parse(r.body)).toEqual({ id: ID });
+    expect(p.resendQueued).toHaveBeenCalledWith('s1', ID, 'new text');
+    for (const body of [{ text: '  ' }, { text: 5 }, {}, { text: 'x'.repeat(32_001) }]) {
+      expect((await req(u, `/api/sessions/s1/messages/${ID}`, { method: 'PUT', headers: json, body: JSON.stringify(body) })).status).toBe(400);
+    }
+    expect((await req(u, `/api/sessions/s1/messages/${ID}`, { method: 'PUT', headers: json, body: JSON.stringify({ text: 'x'.repeat(200_000) }) })).status).toBe(413);
+    expect((await req(u, `/api/sessions/s1/messages/${ID}`, { method: 'PUT', headers: auth, body: '{"text":"x"}' })).status).toBe(415);
+  });
+  it('PUT to a disconnected session answers 409 session-disconnected', async () => {
+    const u = await start(queueProvider({ resendQueued: async (sid) => { throw new SessionDisconnectedError(sid); } }));
+    const r = await req(u, `/api/sessions/s1/messages/${ID}`, { method: 'PUT', headers: json, body: JSON.stringify({ text: 'x' }) });
+    expect(r.status).toBe(409);
+    expect(JSON.parse(r.body).code).toBe('session-disconnected');
+  });
+  it('rejects ids that are not uuids, bad session ids and other methods', async () => {
+    const p = queueProvider();
+    const u = await start(p);
+    for (const bad of ['..', '%2e%2e', 'abc', `${ID}%2F..`, '%E0%A4%A']) {
+      expect((await req(u, `/api/sessions/s1/messages/${bad}/edit`, { method: 'POST', headers: auth })).status).toBe(404);
+    }
+    expect((await req(u, `/api/sessions/..%2Fx/messages/${ID}/edit`, { method: 'POST', headers: auth })).status).toBe(404);
+    expect((await req(u, `/api/sessions/s1/messages/${ID}/edit`, { method: 'GET', headers: auth })).status).toBe(404);
+    expect((await req(u, `/api/sessions/s1/messages/${ID}/other`, { method: 'POST', headers: auth })).status).toBe(404);
+    expect(p.editQueued).not.toHaveBeenCalled();
+  });
+});

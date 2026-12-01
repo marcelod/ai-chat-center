@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ChatEvent, SessionView } from '@shared/types';
 import { formatTime, initials } from '../format';
 import { avatarStyle } from './backgrounds';
@@ -15,12 +15,14 @@ import type { BackgroundPreset } from '@shared/background';
 import { BackgroundPicker } from './BackgroundPicker';
 import { ChatBackground } from './ChatBackground';
 import { useCommandProgress } from '../useCommandProgress';
+import { sentHistory } from '../useMessageHistory';
 import { SessionControls } from './SessionControls';
 import { ContextMeter } from './ContextMeter';
 import { SidePanel, type PanelApi, type PanelItem } from './SidePanel';
 import { lastUserMessageAt, SubagentList, SubagentTranscript } from './SubagentsPanel';
 import { ScreenView } from './ScreenPanel';
 import { FileLinksProvider, useExistingFiles, type FileLinks } from '../fileLinks';
+import { useQueueEdit, type QueueActions } from '../useQueueEdit';
 import { AgentBubble, RecapCard, AssistantBubble, ToAgentBubble, FailedBubble, QueuedBubble, UserBubble } from './MessageBubble';
 
 type Props = {
@@ -39,6 +41,8 @@ type Props = {
   /** Uploads a file attached in the composer (see Composer). */
   onUpload?: (file: File) => Promise<string>;
   onRetry?: (id: string) => void;
+  /** Edit and cancel of a queued message (spec 2026-12-01-queue-edit); absent: the queued bubbles have no buttons. */
+  onQueue?: QueueActions;
   answersFromApp?: boolean;
   onAnswer?: (toolUseId: string, answers: Record<string, string>) => Promise<void>;
   onRelease?: (toolUseId: string) => Promise<void>;
@@ -478,7 +482,7 @@ function SessionTitle({
   );
 }
 
-export function ChatView({ hubVersion, initialSearch, session, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
@@ -566,6 +570,10 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
 
   const reconciled = new Set(events.flatMap((e) => (e.kind === 'user' && e.appMessageId ? [e.appMessageId] : [])));
   const queued = pending.filter((m) => !reconciled.has(m.id));
+  const queue = useQueueEdit(onQueue);
+  const inEdit = new Set((session.editingAppMessages ?? []).map((m) => m.id));
+  // What ↑ recalls in the message field (`queued` follows from events and pending).
+  const history = useMemo(() => sentHistory(events, queued), [events, pending]);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -762,8 +770,23 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
           m.failed ? (
             <FailedBubble key={m.id} text={m.text} onRetry={() => onRetry?.(m.id)} />
           ) : (
-            <QueuedBubble key={m.id} text={m.text} />
+            <QueuedBubble
+              key={m.id}
+              text={m.text}
+              editing={inEdit.has(m.id) || queue.editing?.id === m.id}
+              actionsDisabled={queue.busy || state === 'disconnected'}
+              onEdit={onQueue && queue.editing?.id !== m.id ? () => queue.startEdit(m.id) : undefined}
+              onCancel={onQueue && queue.editing?.id !== m.id ? () => queue.cancel(m.id) : undefined}
+            />
           ),
+        )}
+        {queue.notice && (
+          <p data-testid="queue-notice" role="alert" className="flex items-center gap-2 self-end rounded-xl border border-banner-border bg-banner-bg px-3 text-sm text-waiting-text">
+            {queue.notice === 'disconnected' ? t('ui.composer.sendDisconnected') : t(`ui.chat.queue.${queue.notice}`)}
+            <button type="button" onClick={queue.dismiss} className="min-h-11 rounded-lg px-2 font-semibold underline">
+              {t('ui.chat.queue.dismiss')}
+            </button>
+          </p>
         )}
         {progress.run && (
           <p data-testid="command-progress" role="status" className="self-center rounded-full bg-field px-3 py-1 text-xs text-muted">
@@ -868,7 +891,9 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
         blockedByQuestion={Boolean(session.pendingQuestion)} onSend={onSend} onUpload={onUpload}
         onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={!session.bgId && state !== 'disconnected'}
-        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />} />
+        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />}
+        edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
+        onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history} />
     </section>
   );
   if (!panel || !fileLinks) return view;
