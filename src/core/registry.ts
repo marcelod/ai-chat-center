@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { assertSessionId, paths } from './paths.js';
-import { readJson, removeFile, writeJsonAtomic } from './fsAtomic.js';
+import { plainReader, readJson, removeFile, writeJsonAtomic, type StateReader } from './fsAtomic.js';
 import { clearInbox } from './inbox.js';
 import { clearBusy } from './busy.js';
 import { clearWaiting } from './waiting.js';
@@ -119,10 +119,10 @@ export async function getRegistration(sid: string): Promise<Registration | null>
   return readJson<Registration>(regFile(sid));
 }
 
-export async function listRegistrations(): Promise<Registration[]> {
+export async function listRegistrations(read: StateReader = plainReader): Promise<Registration[]> {
   let names: string[];
   try {
-    names = await fs.readdir(paths().sessionsDir);
+    names = await read.dir(paths().sessionsDir);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw e;
@@ -130,7 +130,7 @@ export async function listRegistrations(): Promise<Registration[]> {
   const out: Registration[] = [];
   for (const n of names) {
     if (!n.endsWith('.json')) continue;
-    const r = await readJson<Registration>(path.join(paths().sessionsDir, n));
+    const r = await read.json<Registration>(path.join(paths().sessionsDir, n));
     if (r) out.push(r);
   }
   return out;

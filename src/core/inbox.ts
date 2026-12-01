@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { paths } from './paths.js';
-import { ensureDir, FILE_MODE, withFsRetry } from './fsAtomic.js';
+import { ensureDir, FILE_MODE, withFsRetry, type StateReader } from './fsAtomic.js';
 import { signMessage } from './secret.js';
 import { isAlive } from './lock.js';
 
@@ -438,4 +438,33 @@ export async function peekEditing(sid: string): Promise<InboxMessage[]> {
     if (m) out.push(m);
   }
   return out;
+}
+
+/**
+ * What the app shows of a session's inbox, from one listing of its folder: the queued messages (as peek), the
+ * ones in edit (as peekEditing) and the count kept aside as unsigned (as countUnsigned). For the hub's cached
+ * reader; a message that cannot be read is skipped.
+ */
+export async function inboxState(sid: string, read: StateReader): Promise<{ queued: InboxMessage[]; editing: InboxMessage[]; unsigned: number }> {
+  const dir = paths().inboxDir(sid);
+  let names: string[];
+  try {
+    names = (await read.dir(dir)).sort();
+  } catch {
+    return { queued: [], editing: [], unsigned: 0 };
+  }
+  const load = async (suffix: string) => {
+    const out: InboxMessage[] = [];
+    for (const n of names) {
+      if (!n.endsWith(suffix)) continue;
+      const m = await read.json<InboxMessage>(path.join(dir, n));
+      if (m) out.push(m);
+    }
+    return out;
+  };
+  return {
+    queued: await load('.msg'),
+    editing: await load(EDITING_SUFFIX),
+    unsigned: names.filter((n) => n.endsWith(`.msg${UNSIGNED}`)).length,
+  };
 }

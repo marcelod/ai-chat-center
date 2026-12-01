@@ -1,5 +1,5 @@
 import { paths } from './paths.js';
-import { readJson, writeJsonAtomic } from './fsAtomic.js';
+import { plainReader, writeJsonAtomic, type StateReader } from './fsAtomic.js';
 import { isContextWindow } from '../shared/context.js';
 
 const EFFORT_RE = /^[a-z]{1,16}$/;
@@ -9,8 +9,8 @@ const MODE_RE = /^[a-zA-Z]{1,24}$/;
 type Meta = { effort?: unknown; mode?: unknown; contextWindow?: unknown };
 
 /** Per-session info recorded by the hooks and the status line (effort level, permission mode, context window size), in <home>/meta/<sid>.json. */
-async function readMeta(sid: string): Promise<Meta> {
-  const d = await readJson<Meta>(paths().metaFile(sid));
+async function readMeta(sid: string, read: StateReader = plainReader): Promise<Meta> {
+  const d = await read.json<Meta>(paths().metaFile(sid));
   return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
 }
 
@@ -26,9 +26,19 @@ async function writeField(sid: string, key: keyof Meta, value: string | number):
   await writeJsonAtomic(file, { ...meta, [key]: value });
 }
 
-export async function getEffort(sid: string): Promise<string | null> {
-  const { effort } = await readMeta(sid);
+export async function getEffort(sid: string, read?: StateReader): Promise<string | null> {
+  const { effort } = await readMeta(sid, read);
   return typeof effort === 'string' && EFFORT_RE.test(effort) ? effort : null;
+}
+
+/** The effort level, permission mode and context window size in one read (the hub's session list). */
+export async function getSessionMeta(sid: string, read?: StateReader): Promise<{ effort: string | null; mode: string | null; contextWindow: number | null }> {
+  const { effort, mode, contextWindow } = await readMeta(sid, read);
+  return {
+    effort: typeof effort === 'string' && EFFORT_RE.test(effort) ? effort : null,
+    mode: typeof mode === 'string' && MODE_RE.test(mode) ? mode : null,
+    contextWindow: isContextWindow(contextWindow) ? contextWindow : null,
+  };
 }
 
 /** Anything but a short lowercase word is ignored (nothing written). */
@@ -37,8 +47,8 @@ export async function setEffort(sid: string, level: string): Promise<void> {
 }
 
 /** The permission mode Claude Code sent with the last hook (`permission_mode`). */
-export async function getMode(sid: string): Promise<string | null> {
-  const { mode } = await readMeta(sid);
+export async function getMode(sid: string, read?: StateReader): Promise<string | null> {
+  const { mode } = await readMeta(sid, read);
   return typeof mode === 'string' && MODE_RE.test(mode) ? mode : null;
 }
 
@@ -48,8 +58,8 @@ export async function setMode(sid: string, mode: string): Promise<void> {
 }
 
 /** The context window size Claude Code last reported to the status line for this session (see bin/statusline.ts). */
-export async function getContextWindow(sid: string): Promise<number | null> {
-  const { contextWindow } = await readMeta(sid);
+export async function getContextWindow(sid: string, read?: StateReader): Promise<number | null> {
+  const { contextWindow } = await readMeta(sid, read);
   return isContextWindow(contextWindow) ? contextWindow : null;
 }
 

@@ -12,7 +12,7 @@ type ToAgentEvent = Extract<ChatEvent, { kind: 'toAgent' }>;
 
 const RESULT_MAX = 2000;
 /** An older Claude Code also wrote a queued prompt as a user entry when it ran: shown once. */
-const QUEUED_DEDUP_MS = 30 * 60_000;
+export const QUEUED_DEDUP_MS = 30 * 60_000;
 const INTERRUPTED = '[Request interrupted by user';
 
 /**

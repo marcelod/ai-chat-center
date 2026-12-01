@@ -2,7 +2,7 @@
 // it (`rate_limits`), so the status line wrapper (statusline.ts) records it here and the hub shows it in the app.
 import type { Usage, UsageWindow } from '../shared/types.js';
 import { paths } from './paths.js';
-import { readJson, writeJsonAtomic } from './fsAtomic.js';
+import { plainReader, writeJsonAtomic, type StateReader } from './fsAtomic.js';
 
 /** resets_at comes as Unix seconds; an ISO date is accepted too. Anything else is no date. */
 function toIso(v: unknown): string | null {
@@ -54,8 +54,8 @@ export async function recordUsage(u: Usage): Promise<boolean> {
 }
 
 /** The recorded usage, re-validated (the file is outside the hub's control). */
-export async function readUsage(): Promise<Usage | null> {
-  const d = await readJson<{ fiveHour?: unknown; sevenDay?: unknown; updatedAt?: unknown }>(paths().usageFile);
+export async function readUsage(read: StateReader = plainReader): Promise<Usage | null> {
+  const d = await read.json<{ fiveHour?: unknown; sevenDay?: unknown; updatedAt?: unknown }>(paths().usageFile);
   if (!d || typeof d !== 'object' || typeof d.updatedAt !== 'string' || Number.isNaN(Date.parse(d.updatedAt))) return null;
   const valid = (w: unknown): UsageWindow | undefined => {
     if (!w || typeof w !== 'object') return undefined;

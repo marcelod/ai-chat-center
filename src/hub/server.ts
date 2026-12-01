@@ -489,7 +489,8 @@ export async function createHub(
       }
       return sendJson(res, 200, { focus });
     }
-    if (p === '/api/sessions' && method === 'GET') return sendJson(res, 200, await provider.listSessions());
+    // Usually the list the last poll built: the app asks for it right after a poll said it changed.
+    if (p === '/api/sessions' && method === 'GET') return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
     if (p === '/api/folders' && method === 'GET') return sendJson(res, 200, { folders: await folders() });
     if (p === '/api/folders/browse' && method === 'GET') {
       // The folder browser of the "+" dialog (spec 2026-11-25-any-folder): subfolders only, inside the home folder.
@@ -1011,8 +1012,17 @@ export async function createHub(
       if (!allowedHosts.includes(String(req.headers.host ?? '')) || (origin !== undefined && !allowedOrigins.includes(origin))) {
         return sendJson(res, 403, { error: 'forbidden' });
       }
-      if (isApi) await handleApi(req, res, url);
-      else await serveStatic(req, res, url.pathname);
+      if (isApi) {
+        // A request that may change something (rename, pin, send, resume...): the next GET /api/sessions
+        // builds the list anew, after the change, instead of answering with the last poll's.
+        const changes = req.method !== 'GET' && req.method !== 'HEAD';
+        if (changes) provider.invalidateSessions?.();
+        try {
+          await handleApi(req, res, url);
+        } finally {
+          if (changes) provider.invalidateSessions?.();
+        }
+      } else await serveStatic(req, res, url.pathname);
     } catch (e) {
       if (res.headersSent) return void res.end();
       if (e instanceof HttpError) return sendJson(res, e.status, e.code ? { error: e.message, code: e.code } : { error: e.message });

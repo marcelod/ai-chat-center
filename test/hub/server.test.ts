@@ -300,6 +300,32 @@ describe('api', () => {
   });
 });
 
+describe('session list snapshot (spec 2026-12-01-perf-hub)', () => {
+  it('GET /api/sessions answers with currentSessions; a POST invalidates it before and after its handler', async () => {
+    const calls: string[] = [];
+    const p = fakeProvider({
+      currentSessions: async () => (calls.push('current'), { connected: [], others: [] }),
+      invalidateSessions: () => void calls.push('invalidate'),
+    });
+    const u = await start(p);
+    expect((await req(u, '/api/sessions', { headers: auth })).status).toBe(200);
+    expect(calls).toEqual(['current']);
+    calls.length = 0;
+    await req(u, '/api/window', { method: 'POST', headers: json, body: JSON.stringify({ id: 'a'.repeat(32) }) });
+    expect(calls).toEqual(['invalidate', 'invalidate']);
+    calls.length = 0;
+    await req(u, '/api/folders', { headers: auth });
+    expect(calls).toEqual([]);
+  });
+
+  it('a provider without currentSessions is asked for listSessions', async () => {
+    const listSessions = vi.fn(async () => ({ connected: [], others: [] }));
+    const u = await start(fakeProvider({ listSessions }));
+    expect((await req(u, '/api/sessions', { headers: auth })).status).toBe(200);
+    expect(listSessions).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('answers endpoint', () => {
   const Q = { question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] };
   const post = (u: URL, id: string, body: unknown, sid = 's1') =>

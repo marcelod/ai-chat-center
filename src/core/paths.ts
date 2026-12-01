@@ -53,8 +53,19 @@ export function assertSessionId(sid: string): void {
   }
 }
 
+/** The last paths() result and the folder setting it was built for (the hub calls paths() thousands of times a minute). */
+let memo: { from: string; value: Paths } | null = null;
+
 export function paths(): Paths {
-  const home = path.resolve(process.env.AI_CHAT_CENTER_HOME ?? path.join(os.homedir(), '.ai-chat-center'));
+  const raw = process.env.AI_CHAT_CENTER_HOME ?? path.join(os.homedir(), '.ai-chat-center');
+  const from = path.isAbsolute(raw) ? raw : `${process.cwd()}\0${raw}`;
+  if (memo?.from === from) return memo.value;
+  const value = build(path.resolve(raw));
+  memo = { from, value };
+  return value;
+}
+
+function build(home: string): Paths {
   return {
     home,
     token: path.join(home, 'token'),
