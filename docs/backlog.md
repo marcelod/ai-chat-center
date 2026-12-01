@@ -11,10 +11,7 @@ Revisão do app inteiro (funcionalidade, velocidade, segurança, arquitetura, ou
 Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 
 **Para depois:**
-- Velocidade do hub: a cada 0,5 s relê os arquivos de todas as sessões, inclusive as encerradas de 30 dias (5–12% de um núcleo medido); duas listagens por ciclo; meta lida 2–3 vezes.
-- Conversa longa: sem janela nem memo nas bolhas; 4000 mensagens ≈ 3,5 s para abrir e ~200 ms por novidade de qualquer sessão. Busca na conversa redesenha tudo a cada tecla.
-- Lentidão na primeira vez: transcrições encerradas lidas inteiras na partida do hub (estimativas divergentes, 0,65 s a 3 s; medir).
-- Busca entre conversas relê todas as transcrições a cada consulta (~1,5 s aqui); sem cancelar consultas antigas.
+- Velocidade do hub, conversa longa, lentidão na primeira vez e busca entre conversas: medidos em 2026-12-01, ver "Rodada de desempenho" abaixo.
 - Pasta de configuração do Claude diferente da padrão: sessões nunca marcadas encerradas nem ocupadas; `usage on` guarda uma só linha de status original para todas; limpeza de paradas roda `claude rm` na pasta padrão.
 - Segurança: código de pareamento na linha de comando do navegador (só pesa em máquina com outros usuários); `claude`/`script` achados pelo PATH herdado com a pasta do projeto como cwd. (Corrigidos na 0.6.13: `/cc answers on` digitado pelo app, `statusline.json` sem assinatura, CSP sem `base-uri`/`form-action`.)
 - Arquitetura: teste de versão sem efeito (última tag v0.4.2; criar as tags ou comparar com a última versão); formato novo da transcrição aparece como conversa vazia sem aviso; `server.ts` (973 linhas, função de 517) e `provider.ts` grandes; hub importa de hooks e vice-versa; formato do bloco do app e extração de texto repetidos em três lugares.
@@ -57,11 +54,19 @@ Pedido em 2026-11-25. Investigado na rodada 0.6.2 (Claude Code 2.1.332), **adiad
 
 Ideia antiga, ainda sem detalhes. Aguardando (2026-11-24).
 
-### Memória dos waiters e lentidão na primeira vez
+### Rodada de desempenho (levantamento de 2026-12-01)
 
-Medido de novo em 2026-11-25 com 4 sessões: um waiter por sessão, nenhum sobrando, cerca de 51 MB privados no total (o monitor mostra ~60 MB por processo porque conta o binário do Node, compartilhado). Caminhos: enxugar o waiter em Node (3 a 7 MB por sessão a menos, risco baixo) ou um waiter `sh` + `curl` no Linux e no macOS (1 a 2 MB, rodada grande, muda o modelo de segurança).
+Junta a velocidade do hub, a conversa longa, a lentidão na primeira vez, a busca entre conversas e a memória dos waiters. Medido na máquina do autor (12 núcleos) com o app aberto, 15 sessões registradas (5 conectadas, 215 MB de transcrições) e 5 waiters. Os testes do dev rodavam ao mesmo tempo, então os tempos podem estar um pouco altos. Só medição e leitura de código; nada foi mudado.
 
-O que incomodou o autor foi outra coisa: nas duas primeiras execuções, uma em cada notebook, a máquina ficou um pouco lenta. Suspeitos a medir: o primeiro `/cc` (o hub sobe, abre a janela do Chrome, cria o atalho) e as consultas ao `claude agents`. **Verificar com calma mais pra frente**, a pedido do autor.
+Em ordem de ganho para o uso:
+
+1. **Busca entre conversas: 0,46 a 0,68 s por consulta.** `searchAll` chama `provider.events()` para cada conversa, e numa conversa encerrada isso relê e reprocessa a transcrição inteira a cada busca (não há cache). Correção: guardar os eventos (ou só o texto pesquisável) das conversas encerradas, que não mudam mais, com limite de memória; na interface, esperar o autor parar de digitar e cancelar a consulta anterior. Esperado: abaixo de 50 ms depois da primeira busca.
+2. **Conversa longa no app.** A maior conversa real tem 1595 eventos (3,2 MB de JSON). O hub entrega isso em 0,28 s quando ela está encerrada (relê o arquivo) e em menos de 0,01 s quando está conectada. O peso fica na interface: `ChatView` desenha todas as bolhas (`events.map(render)`), sem memo e sem janela, e a revisão de 27/11 mediu cerca de 3,5 s para 4000 mensagens. Correção: desenhar só as últimas ~200 mensagens com "carregar anteriores" (a busca na conversa precisa achar as antigas), memo nas bolhas por id, e busca na conversa com espera entre teclas. Medir no navegador antes e depois.
+3. **Ciclo do hub: 4,6% de um núcleo e 170 MB de memória** com o app aberto. A cada 0,5 s ele faz cerca de 560 leituras de arquivo (340 KB/s): para cada sessão, até 15 arquivos pequenos (marcas de ocupado e de espera, fila, nome, fixada, modo, esforço, branch do git, etc.). Some a isso o `claude agents`: 0,14 s e 160 MB por chamada, a cada 5 s enquanto alguma sessão trabalha ou espera (a cada 30 s quando todas estão paradas), cerca de 3% de um núcleo a mais. Ponto bom: sem o app aberto o ciclo para. Correção: só reler um arquivo pequeno quando a data de modificação mudar (ou usar `fs.watch` na pasta `~/.ai-chat-center`); intervalo maior quando nada estiver trabalhando; montar a lista de sessões uma vez por ciclo (hoje a mudança dispara outra montagem pelo `GET /api/sessions`).
+4. **Partida do hub: 0,84 s para ler todas as 13 transcrições inteiras** (215 MB; a maior, 68 MB, leva 0,23 s). Para as conversas encerradas o hub só precisa da última mensagem e do modelo. Correção: ler só o fim do arquivo (ex.: os últimos 64 KB) para elas. Sozinho, isso não explica a lentidão da primeira vez nos notebooks: lá pesam também o Chrome abrindo e o primeiro `claude agents` (160 MB). Medir o primeiro `/cc` num notebook com `time` antes de mexer.
+5. **Waiters: 10 a 13 MB de memória própria cada** (cerca de 60 MB no total com 5; o monitor mostra 55 a 58 MB por processo porque conta o Node, que é compartilhado). Baixa prioridade. Enxugar o waiter em Node daria 3 a 7 MB a menos por sessão.
+
+Arquivos: `src/hub/search.ts`, `src/hub/provider.ts` (`listSessions`, `poll`, `lastEventOf`, `events`), `src/hub/server.ts` (ciclo de 0,5 s), `ui/src/components/ChatView.tsx`, `ui/src/useLiveSessions.ts`.
 
 ## Ideias
 
