@@ -977,6 +977,14 @@ export async function createHub(
     }
   });
 
+  // Node 18.0–18.1 have no server.closeAllConnections (added in 18.2): close() keeps the open keep-alive and
+  // event-stream sockets ourselves, so stopping the hub never waits on them.
+  const sockets = new Set<import('node:net').Socket>();
+  server.on('connection', (s) => {
+    sockets.add(s);
+    s.once('close', () => sockets.delete(s));
+  });
+
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => {
@@ -1004,8 +1012,15 @@ export async function createHub(
         clients.clear();
         writePresence(0).catch(() => {}).finally(() => {
           server.close(() => resolve());
-          server.closeAllConnections();
+          closeAllConnections(server, sockets);
         });
       }),
   };
+}
+
+/** `server.closeAllConnections()` where Node has it (18.2+), else destroys the sockets tracked since listen. */
+export function closeAllConnections(server: http.Server, sockets: Iterable<{ destroy(): unknown }>): void {
+  const native = (server as Partial<Pick<http.Server, 'closeAllConnections'>>).closeAllConnections;
+  if (typeof native === 'function') native.call(server);
+  else for (const s of sockets) s.destroy();
 }
