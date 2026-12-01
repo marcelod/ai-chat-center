@@ -1,4 +1,4 @@
-import { open } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import type { ChatEvent } from '../../shared/types.js';
 import { TranscriptParser } from './parse.js';
@@ -71,6 +71,15 @@ export class TranscriptReader {
   }
 
   private async doRead(): Promise<ChatEvent[]> {
+    if (this.offset > 0) {
+      // Nothing new (most polls): one stat instead of open, stat and close. A shorter file is handled below.
+      try {
+        if ((await stat(this.path)).size === this.offset) return [];
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        throw err;
+      }
+    }
     let handle;
     try {
       handle = await open(this.path, 'r');

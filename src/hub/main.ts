@@ -178,7 +178,7 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
       log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ''})`);
     }
     const listLive = opts.listLive ?? loggedLiveLookup(log);
-    const provider = new ClaudeCodeProvider(listLive);
+    const provider = new ClaudeCodeProvider(listLive, { log });
     const bind = opts.createHub ?? createHub;
     let lastErr: unknown;
     for (let i = 0; i < tries && !hub; i++) {

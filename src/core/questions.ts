@@ -5,7 +5,7 @@ import path from 'node:path';
 import { paths } from './paths.js';
 import { isAlive } from './lock.js';
 import { clearWaiting, getWaiting } from './waiting.js';
-import { ensureDir, FILE_MODE, readJson, removeFile, writeJsonAtomic } from './fsAtomic.js';
+import { ensureDir, FILE_MODE, plainReader, readJson, removeFile, writeJsonAtomic, type StateReader } from './fsAtomic.js';
 import { installSecret } from './secret.js';
 import type { PendingQuestion, Question } from '../shared/types.js';
 
@@ -54,10 +54,10 @@ export async function putPending(sid: string, q: PendingQuestion): Promise<void>
  * The most recent pending question of a session, or null. A question whose hook process is dead (killed
  * without running its cleanup: TerminateProcess on Windows, SIGKILL, a crash) is deleted and skipped.
  */
-export async function getPending(sid: string): Promise<PendingQuestion | null> {
+export async function getPending(sid: string, read: StateReader = plainReader): Promise<PendingQuestion | null> {
   let names: string[];
   try {
-    names = await fs.readdir(paths().questionsDir(sid));
+    names = await read.dir(paths().questionsDir(sid));
   } catch {
     return null;
   }
@@ -65,7 +65,7 @@ export async function getPending(sid: string): Promise<PendingQuestion | null> {
   let removedStale = false;
   for (const n of names) {
     if (!n.endsWith('.json') || n.endsWith('.answer.json')) continue;
-    const p = await readJson<PendingQuestion>(path.join(paths().questionsDir(sid), n));
+    const p = await read.json<PendingQuestion>(path.join(paths().questionsDir(sid), n));
     if (p && typeof p.pid === 'number' && !isAlive(p.pid)) {
       if (typeof p.toolUseId === 'string' && `${p.toolUseId}.json` === n) await removePending(sid, p.toolUseId);
       else await removeFile(path.join(paths().questionsDir(sid), n));
@@ -75,7 +75,7 @@ export async function getPending(sid: string): Promise<PendingQuestion | null> {
     if (p && typeof p.createdAt === 'string' && (!best || p.createdAt > best.createdAt)) best = p;
   }
   // A hook killed without cleanup (Windows has no catchable signal) leaves its 'question' waiting state too.
-  if (removedStale && !best && (await getWaiting(sid))?.kind === 'question') await clearWaiting(sid);
+  if (removedStale && !best && (await getWaiting(sid, read))?.kind === 'question') await clearWaiting(sid);
   return best;
 }
 
