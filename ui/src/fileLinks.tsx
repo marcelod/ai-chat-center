@@ -1,6 +1,6 @@
 // File links of a conversation (spec 2026-11-26-side-panel): which cited paths exist (asked to the hub in
 // batches, each path once) and how to open one in the side panel.
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ChatEvent, ToolDiff } from '@shared/types';
 import { fileKind, findFilePaths } from './filePaths';
 
@@ -24,13 +24,22 @@ const BATCH = 200;
 /** The candidate file paths of the events: paths cited in texts and the attachments the panel can show. */
 export function candidatePaths(events: ChatEvent[]): string[] {
   const out = new Set<string>();
-  for (const e of events) {
-    if (e.kind === 'assistant' || e.kind === 'agent' || e.kind === 'toAgent' || e.kind === 'recap' || e.kind === 'user') {
-      for (const p of findFilePaths(e.text)) out.add(p);
-    }
-    if (e.kind === 'user') for (const p of e.attachmentPaths ?? []) if (fileKind(p)) out.add(p);
-  }
+  for (const e of events) for (const p of pathsOf(e)) out.add(p);
   return [...out];
+}
+
+/** The paths of each event, found once per event object (a long conversation is scanned at every new event). */
+const eventPaths = new WeakMap<ChatEvent, string[]>();
+function pathsOf(e: ChatEvent): string[] {
+  let found = eventPaths.get(e);
+  if (found) return found;
+  found = [];
+  if (e.kind === 'assistant' || e.kind === 'agent' || e.kind === 'toAgent' || e.kind === 'recap' || e.kind === 'user') {
+    found.push(...findFilePaths(e.text));
+  }
+  if (e.kind === 'user') for (const p of e.attachmentPaths ?? []) if (fileKind(p)) found.push(p);
+  eventPaths.set(e, found);
+  return found;
 }
 
 /**
@@ -64,5 +73,7 @@ export function useExistingFiles(sessionId: string, events: ChatEvent[], filesEx
       },
     );
   }, [sessionId, events, filesExist, version]);
-  return known.current.found;
+  // A new set only when an answer added paths: the file links (and the memoized bubbles) change only then.
+  const found = known.current.found;
+  return useMemo(() => new Set(found), [found, version]);
 }
