@@ -41,6 +41,11 @@ export class TranscriptReader {
     return this.parser.model;
   }
 
+  /** When the latest turn ended by Esc or an API error, if any. */
+  turnEndedAt(): string | undefined {
+    return this.parser.turnEndedAt;
+  }
+
   /** Effort level of the latest `/effort`, when no prompt was typed after it (see TranscriptParser.effortCommand). */
   effortCommand(): string | undefined {
     return this.parser.effortCommand;

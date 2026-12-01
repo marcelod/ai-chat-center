@@ -64,6 +64,41 @@ describe('provider: busy needs the turn marker', () => {
     const p = new ClaudeCodeProvider(async () => [live({ status: 'idle' })]);
     expect((await p.listSessions()).connected[0].state).toBe('idle');
   });
+  // Review 0.6.11: Esc or an API error fires no Stop hook; with a background task still running, claude
+  // agents keeps saying busy and the session showed "working" for good.
+  describe('a turn ended by Esc or an API error', () => {
+    const userLine = (uuid: string, ts: string, content: unknown) =>
+      JSON.stringify({ type: 'user', uuid, timestamp: ts, message: { role: 'user', content } }) + '\n';
+    const at = (ms: number) => new Date(ms).toISOString();
+    it('a marker written before the Esc is dropped: idle', async () => {
+      await reg();
+      await setBusy('s1');
+      fs.appendFileSync(transcript, userLine('i1', at(Date.now() + 1000), [{ type: 'text', text: '[Request interrupted by user]' }]));
+      const p = new ClaudeCodeProvider(async () => [live({ status: 'busy' })]);
+      expect((await p.listSessions()).connected[0].state).toBe('idle');
+      expect((await p.listSessions()).connected[0].state).toBe('idle');
+    });
+    it('an API error reply ends the turn too', async () => {
+      await reg();
+      await setBusy('s1');
+      fs.appendFileSync(transcript, JSON.stringify({ type: 'assistant', uuid: 'e1', timestamp: at(Date.now() + 1000), isApiErrorMessage: true, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'API Error: 500' }] } }) + '\n');
+      expect((await new ClaudeCodeProvider(async () => [live({ status: 'busy' })]).listSessions()).connected[0].state).toBe('idle');
+    });
+    it('a marker written after it (the next turn) stays: busy', async () => {
+      await reg();
+      fs.appendFileSync(transcript, userLine('i1', at(Date.now() - 60_000), '[Request interrupted by user for tool use]'));
+      await setBusy('s1');
+      expect((await new ClaudeCodeProvider(async () => [live({ status: 'busy' })]).listSessions()).connected[0].state).toBe('busy');
+    });
+    it('Claude replying after the error means the turn went on: the marker stays', async () => {
+      await reg();
+      await setBusy('s1');
+      const t = Date.now();
+      fs.appendFileSync(transcript, JSON.stringify({ type: 'assistant', uuid: 'e1', timestamp: at(t + 1000), isApiErrorMessage: true, message: { role: 'assistant', content: [] } }) + '\n');
+      fs.appendFileSync(transcript, JSON.stringify({ type: 'assistant', uuid: 'a2', timestamp: at(t + 2000), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'ok' }] } }) + '\n');
+      expect((await new ClaudeCodeProvider(async () => [live({ status: 'busy' })]).listSessions()).connected[0].state).toBe('busy');
+    });
+  });
   it('waiting is unchanged without a marker', async () => {
     await reg();
     const p = new ClaudeCodeProvider(async () => [live({ status: 'waiting' })]);
@@ -1007,6 +1042,28 @@ describe('provider: transcript moved into a worktree folder', () => {
     const changes = await p.poll();
     const ev = changes.find((c) => c.type === 'events') as { events: { id: string }[] } | undefined;
     expect(ev?.events.map((e) => e.id)).toEqual(['b']);
+  });
+
+  // Review 0.6.11: an ended session whose transcript was deleted was searched for every 10 s for 30 days.
+  it('an ended session is searched less and less often (doubling wait), and still found', async () => {
+    const { oldPath, move } = await setup();
+    await markDisconnected('s1', 'off');
+    const t0 = Date.parse((await getRegistration('s1'))!.connectedAt) + 60_000;
+    let t = t0;
+    const p = new ClaudeCodeProvider(async () => [], { now: () => t, isAlive: () => false });
+    const holder = fs.readFileSync(oldPath);
+    fs.rmSync(oldPath);
+    await p.listSessions(); // search 1 (miss): next in 10 s
+    t = t0 + 10_000;
+    await p.listSessions(); // search 2 (miss): next in 20 s
+    fs.writeFileSync(oldPath, holder);
+    const newPath = move();
+    t = t0 + 20_000;
+    await p.listSessions(); // 10 s after the last search: not searched
+    expect((await getRegistration('s1'))?.transcriptPath).toBe(oldPath);
+    t = t0 + 30_000;
+    await p.listSessions();
+    expect((await getRegistration('s1'))?.transcriptPath).toBe(newPath);
   });
 
   it('still warns when the file is nowhere', async () => {

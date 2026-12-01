@@ -90,6 +90,8 @@ export const RESTART_GRACE_MS = 90_000;
 export const AGENTS_TTL_MS = 5000;
 /** How often the hub searches again for a transcript that is gone (see relocated). */
 const RELOCATE_RETRY_MS = 10_000;
+/** For an ended session the wait doubles after each search that finds nothing, up to this. */
+const RELOCATE_RETRY_MAX_MS = 60 * 60_000;
 
 export type ProviderOptions = {
   now?: () => number;
@@ -110,7 +112,8 @@ export class ClaudeCodeProvider implements Provider {
   private restarting = new Map<string, number>();
   private liveCache: { at: number; value: LiveSession[] } | null = null;
   private agentCounts = new Map<string, { at: number; n: number }>();
-  private relocateTries = new Map<string, number>();
+  /** Per session: when the last search for its moved transcript ran, and how long to wait before the next. */
+  private relocateTries = new Map<string, { at: number; wait: number }>();
   private lastGood: LiveSession[] | null = null;
   private lastSignature: string | null = null;
   private readonly now: () => number;
@@ -236,7 +239,8 @@ export class ClaudeCodeProvider implements Provider {
    * The registered transcript is gone: Claude Code moved it (a session that entered a worktree writes under
    * <project>--claude-worktrees-<name>). Finds <id>.jsonl in the other project folders of its Claude config
    * dir and records the new path and folder, so reading (and the subagents beside it) goes on. Searched at
-   * most every RELOCATE_RETRY_MS per session.
+   * most every RELOCATE_RETRY_MS per connected session; for an ended one (whose transcript may simply have
+   * been deleted) the wait doubles after each miss, up to RELOCATE_RETRY_MAX_MS.
    */
   private async relocated(reg: Registration): Promise<Registration> {
     try {
@@ -249,8 +253,9 @@ export class ClaudeCodeProvider implements Provider {
     const sid = reg.sessionId;
     const t = this.now();
     const last = this.relocateTries.get(sid);
-    if (last !== undefined && t >= last && t - last < RELOCATE_RETRY_MS) return reg;
-    this.relocateTries.set(sid, t);
+    if (last !== undefined && t >= last.at && t - last.at < last.wait) return reg;
+    const wait = !isActive(reg) && last ? Math.min(last.wait * 2, RELOCATE_RETRY_MAX_MS) : RELOCATE_RETRY_MS;
+    this.relocateTries.set(sid, { at: t, wait });
     const projects = path.join(reg.configDir ? path.resolve(reg.configDir) : claudeConfigDir(), 'projects');
     const found = await findMovedTranscript(reg.transcriptPath, sid, projects).catch(() => null);
     if (!found) return reg;
@@ -275,6 +280,19 @@ export class ClaudeCodeProvider implements Provider {
     } catch (err) {
       return (err as NodeJS.ErrnoException).code === 'ENOENT';
     }
+  }
+
+  /**
+   * A turn ended by Esc or an error fires no Stop hook, so its busy marker stays; with a background task
+   * still running, `claude agents` keeps saying busy and the session showed "working" for good. The
+   * transcript shows the end: a marker written before it is dropped (one written after is the next turn).
+   */
+  private async dropEndedBusy(sid: string, endedAt: string): Promise<void> {
+    const ended = Date.parse(endedAt);
+    if (!Number.isFinite(ended)) return;
+    const now = this.now();
+    const age = await busyAge(sid, now);
+    if (age !== null && now - age < ended) await clearBusy(sid);
   }
 
   private async dropStaleBusy(sid: string): Promise<void> {
@@ -363,6 +381,7 @@ export class ClaudeCodeProvider implements Provider {
       let lastEvent: ChatEvent | undefined;
       let rawModel: string | undefined;
       let effortCommand: string | undefined;
+      let turnEndedAt: string | undefined;
       if (disconnected) {
         lastEvent = await this.lastEventOf(reg);
         rawModel = this.lastModels.get(sid) ?? this.readers.get(sid)?.reader.model();
@@ -372,7 +391,9 @@ export class ClaudeCodeProvider implements Provider {
         lastEvent = e.reader.all().at(-1);
         rawModel = e.reader.model();
         effortCommand = e.reader.effortCommand();
+        turnEndedAt = e.reader.turnEndedAt();
       }
+      if (turnEndedAt !== undefined) await this.dropEndedBusy(sid, turnEndedAt);
 
       const waiting = disconnected ? null : await getWaiting(sid);
       const pendingQuestion = disconnected ? null : await getPending(sid);

@@ -480,6 +480,25 @@ describe('TranscriptParser /model and /effort output', () => {
   });
 });
 
+describe('TranscriptParser turnEndedAt', () => {
+  const u = (uuid: string, ts: string, content: unknown, extra: object = {}) => ({ type: 'user', uuid, timestamp: ts, message: { role: 'user', content }, ...extra });
+  it('is set by an Esc (string or text block) and an API error, reset by a later reply, never by a subagent', () => {
+    const p = new TranscriptParser();
+    expect(p.turnEndedAt).toBeUndefined();
+    p.push(u('u1', 'T1', '[Request interrupted by user]'));
+    expect(p.turnEndedAt).toBe('T1');
+    p.push(u('u2', 'T2', [{ type: 'text', text: '[Request interrupted by user for tool use]' }]));
+    expect(p.turnEndedAt).toBe('T2');
+    p.push({ type: 'assistant', uuid: 'a1', timestamp: 'T3', message: { role: 'assistant', content: [] } });
+    expect(p.turnEndedAt).toBeUndefined();
+    p.push({ type: 'assistant', uuid: 'a2', timestamp: 'T4', isApiErrorMessage: true, message: { role: 'assistant', content: [] } });
+    expect(p.turnEndedAt).toBe('T4');
+    p.push(u('u3', 'T5', '[Request interrupted by user]', { isSidechain: true }));
+    p.push({ type: 'system', uuid: 's1', timestamp: 'T6', subtype: 'turn_duration' });
+    expect(p.turnEndedAt).toBe('T4');
+  });
+});
+
 describe('TranscriptParser claudeVersion', () => {
   const e = (uuid: string, extra: object) => ({
     type: 'assistant', uuid, timestamp: '2026-01-01T00:00:00Z', ...extra,

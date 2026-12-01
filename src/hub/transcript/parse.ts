@@ -15,6 +15,18 @@ const RESULT_MAX = 2000;
 const QUEUED_DEDUP_MS = 30 * 60_000;
 const INTERRUPTED = '[Request interrupted by user';
 
+/**
+ * A main-thread entry that shows a turn ended without a Stop hook: an Esc or an API error reply. (Not
+ * turn_duration: a turn that ends normally has its Stop hook, which may wake the session again at once.)
+ */
+function endsTurn(entry: Record<string, unknown>): boolean {
+  if (entry.type === 'assistant') return entry.isApiErrorMessage === true;
+  if (entry.type !== 'user' || !isRecord(entry.message)) return false;
+  const c = entry.message.content;
+  const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (isRecord(b) && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('') : '';
+  return text.startsWith(INTERRUPTED);
+}
+
 const tag = (content: string, name: string): string | undefined =>
   new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(content)?.[1];
 const SUMMARY_MAX = 120;
@@ -242,6 +254,11 @@ export class TranscriptParser {
    * terminal: from then on the prompt hook has recorded the level Claude Code reports (meta), which wins.
    */
   effortCommand: string | undefined;
+  /**
+   * When the latest main-thread turn ended by Esc ("[Request interrupted by user…]") or an API error
+   * reply. Neither fires the Stop hook, so the hub uses this to drop the turn's busy marker (review 0.6.11).
+   */
+  turnEndedAt: string | undefined;
   /** `version` (Claude Code) of the latest main-thread entry that carries one. */
   claudeVersion: string | undefined;
   /** Tokens in the context at the latest main-thread reply, or left by the latest compaction (unknown when it did not say). */
@@ -269,6 +286,8 @@ export class TranscriptParser {
       this.open = null;
       return [{ kind: 'recap', id: uuid, ts, text }];
     }
+    if (endsTurn(entry)) this.turnEndedAt = ts;
+    else if (entry.type === 'assistant') this.turnEndedAt = undefined; // Claude went on (an error was retried, say)
     if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
       this.compacted(ts, entry.compactMetadata);
       return [];
