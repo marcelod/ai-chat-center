@@ -1,7 +1,7 @@
 // Runs the long-conversation benchmark in a headless Chrome (spec 2026-12-01-perf-long-chat).
 //   cd ui && npx vite build --config perf/vite.config.ts && (npx vite preview --config perf/vite.config.ts &)
 //   node perf/run.mjs 1600 4000
-// CHROME=/path/to/chrome to pick the browser. Prints one JSON line per size.
+// CHROME=/path/to/chrome to pick the browser, BASE=http://127.0.0.1:4399 the page. Prints one JSON line per size.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,6 +11,7 @@ const sizes = process.argv.slice(2).map(Number);
 if (sizes.length === 0) sizes.push(1600, 4000);
 const runs = Number(process.env.RUNS ?? 5);
 const port = 9333;
+const base = process.env.BASE ?? 'http://127.0.0.1:4399';
 const profile = mkdtempSync(join(tmpdir(), 'acc-bench-'));
 const chrome = spawn(
   process.env.CHROME ?? 'google-chrome',
@@ -40,10 +41,10 @@ try {
       ws.send(JSON.stringify({ id, method, params }));
     });
   for (const n of sizes) {
-    await send('Page.navigate', { url: `http://127.0.0.1:4399/?n=${n}&runs=${runs}` });
+    await send('Page.navigate', { url: `${base}/?n=${n}&runs=${runs}` });
     for (let i = 0; i < 600; i++) {
       await sleep(500);
-      const r = await send('Runtime.evaluate', { expression: 'JSON.stringify(window.__bench ?? null)', returnByValue: true });
+      const r = await send('Runtime.evaluate', { expression: `location.search === '?n=${n}&runs=${runs}' ? JSON.stringify(window.__bench ?? null) : 'null'`, returnByValue: true });
       const v = JSON.parse(r?.result?.value ?? 'null');
       if (v) {
         delete v.raw;

@@ -70,9 +70,11 @@ function Host({ events: initial }: { events: ChatEvent[] }) {
 const painted = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
-async function timed(fn: () => void): Promise<number> {
+/** Time to painted; `sync` gets the time of the React render and commit alone (no frame wait). */
+async function timed(fn: () => void, sync?: number[]): Promise<number> {
   const t = performance.now();
   flushSync(fn);
+  sync?.push(performance.now() - t);
   await painted();
   return performance.now() - t;
 }
@@ -82,6 +84,8 @@ async function run() {
   const events = makeEvents(N);
   const open: number[] = [];
   const other: number[] = [];
+  const otherSync: number[] = [];
+  const newSync: number[] = [];
   const newMsg: number[] = [];
   const search: number[] = [];
   let bubbles = 0;
@@ -89,10 +93,10 @@ async function run() {
     const root = createRoot(el);
     open.push(await timed(() => root.render(<Host events={events} />)));
     bubbles = el.querySelectorAll('[data-bubble]').length;
-    for (let k = 0; k < 5; k++) other.push(await timed(() => api!.bump()));
+    for (let k = 0; k < 5; k++) other.push(await timed(() => api!.bump(), otherSync));
     for (let k = 0; k < 3; k++) {
       const i = N + r * 10 + k;
-      newMsg.push(await timed(() => api!.add({ kind: 'assistant', id: `new${i}`, ts: new Date(Date.parse('2026-11-02T00:00:00.000Z') + i * 1000).toISOString(), text: `new message ${i}` })));
+      newMsg.push(await timed(() => api!.add({ kind: 'assistant', id: `new${i}`, ts: new Date(Date.parse('2026-11-02T00:00:00.000Z') + i * 1000).toISOString(), text: `new message ${i}` }), newSync));
     }
     // In-chat search: open the bar, type a word of an old message (the 2nd event), wait for "i of n".
     (el.querySelector('button[aria-label="Search in this conversation"]') as HTMLButtonElement).click();
@@ -118,6 +122,8 @@ async function run() {
     openMs: Math.round(median(open)),
     otherSessionUpdateMs: Math.round(median(other)),
     newMessageMs: Math.round(median(newMsg)),
+    otherSessionRenderMs: +median(otherSync).toFixed(1),
+    newMessageRenderMs: +median(newSync).toFixed(1),
     searchOldMs: Math.round(median(search)),
     raw: { open, other, newMsg, search },
   };
