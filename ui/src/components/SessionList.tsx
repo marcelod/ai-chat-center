@@ -34,7 +34,8 @@ type Props = {
   /** Opens the cleanup of stopped background sessions (spec 2026-11-26-stop-respawn-rm). */
   onCleanup?: () => void;
   /** Searches the messages of every conversation (same spec); without it the box filters names only. */
-  onSearch?: (q: string) => Promise<SearchHit[]>;
+  /** The signal aborts the request when the query changes (spec 2026-12-01-perf-search). */
+  onSearch?: (q: string, signal?: AbortSignal) => Promise<SearchHit[]>;
   onOpenHit?: (hit: SearchHit, q: string) => void;
 };
 
@@ -128,15 +129,18 @@ export function SessionList({ connected, others, usage, hubVersion, unread, sele
       setHits(null);
       return;
     }
+    // Wait for a pause in typing, and cancel the request of an older query: its answer never replaces a newer one.
     let live = true;
+    const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      onSearch(deep)
+      onSearch(deep, ctrl.signal)
         .then((list) => live && setHits({ q: deep, list }))
         .catch(() => live && setHits({ q: deep, list: [] }));
     }, SEARCH_DEBOUNCE_MS);
     return () => {
       live = false;
       clearTimeout(timer);
+      ctrl.abort();
     };
   }, [deep, onSearch]);
   const shownHits = hits && hits.q === deep ? hits.list : [];
