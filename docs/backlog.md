@@ -30,6 +30,15 @@ Pedido em 2026-12-01. Caso de uso: o autor aperta Enter sem querer, ou lembra de
 
 Manter a mesma regra de segurança: a mensagem continua assinada e com a chave.
 
+### Indicador de versão acusa a sessão nova quando o antigo é o hub
+
+Visto em 2026-12-01 depois do merge da 0.6.18. As sessões que já rodaram o código novo mostram "plugin 0.6.18 ↻" em laranja, com a dica "versão antiga: rode /reload-plugins e /ai-chat-center:cc". Mas a versão antiga era a do hub: ele seguia na 0.6.17, porque só troca de versão quando alguém roda `/cc` (`ensureHub` só é chamado no `/cc` e no atalho). A comparação em `VersionInfo` (`ui/src/components/ChatView.tsx`) só vê que são diferentes, não qual é a mais nova.
+
+Correção sugerida:
+- comparar as versões: se a da sessão for maior que a do hub, a dica diz que o app precisa ser atualizado ("rode /ai-chat-center:cc em qualquer sessão"), ou o próprio app oferece um botão para reiniciar o hub;
+- melhor ainda: o primeiro hook de uma versão mais nova (não só o `/cc`) reinicia o hub, para o merge na `main` chegar ao app sem passo manual. Cuidado com a janela antiga que fica vazia depois da troca, já tratada na 0.6.9;
+- só marcar a sessão como antiga quando a versão dela for menor que a do hub.
+
 ### Instalação mais fácil no Windows
 
 Em avaliação pelo autor (2026-11-24).
