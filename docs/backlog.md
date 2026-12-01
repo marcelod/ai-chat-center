@@ -1,6 +1,6 @@
 # Pendências
 
-Itens combinados e deixados para depois. Estado em 2026-11-30, versão 0.6.17. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
+Itens combinados e deixados para depois. Estado em 2026-12-01, versão 0.6.18. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
 
 ## A fazer
 
@@ -22,10 +22,6 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 - macOS: `claude` num caminho com espaço quebra a detecção do processo; Safari antigo (<16.4) não carrega o app; `Library` servido pelo painel.
 - Linux/WSL: `/cc` diz que abriu a janela sem tela (SSH); lock depende de hard link (exFAT/SMB).
 
-### Editar e cancelar mensagem na fila
-
-Pedido em 2026-12-01 (era a ideia 14). Enquanto a sessão trabalha, a mensagem fica na fila (borda tracejada, "queued") até o fim do turno. Na bolha da fila: **Editar** (volta o texto para o campo ou edita no lugar) e **Cancelar** (tira da fila). As duas só valem enquanto o waiter não pegou a mensagem. Se ela já tiver sido entregue, o app avisa e mantém a mensagem como enviada. Cuidado: o waiter entrega todas as da fila juntas no fim do turno, então editar e entregar não podem acontecer ao mesmo tempo (a mesma trava do arquivo da fila). **Combinado com o autor (2026-12-01):** ao tocar em Editar, a mensagem sai da entrega na hora (fica "em edição", e o waiter não a entrega mesmo que o turno termine). Ela só volta para a fila quando o autor enviar de novo, com o texto editado, ou quando cancelar a edição, aí volta como estava, no mesmo lugar da fila. Se o turno terminar durante a edição, as outras mensagens da fila são entregues normalmente e esta espera.
-
 ### Enviar agora, sem esperar o fim do turno
 
 Pedido em 2026-12-01. Caso de uso: o autor aperta Enter sem querer, ou lembra de algo logo depois, e o complemento muda o que o Claude vai fazer. Esperar o fim do turno faz o Claude trabalhar em cima da instrução incompleta. Pedido: um botão "Enviar agora" na bolha da fila e um atalho (ex.: Ctrl+Enter) que mandam a mensagem para dentro do turno em andamento.
@@ -36,10 +32,6 @@ Pedido em 2026-12-01. Caso de uso: o autor aperta Enter sem querer, ou lembra de
 - interromper (Esc) e mandar: entrega na hora, mas corta o que estava em andamento.
 
 Manter a mesma regra de segurança: a mensagem continua assinada e com a chave.
-
-### Seta ↑ e ↓ para as últimas mensagens enviadas
-
-Pedido em 2026-12-01. No campo de mensagem, como no terminal: ↑ mostra a última mensagem que o autor mandou naquela conversa, ↑ de novo a anterior, ↓ volta até o campo vazio (ou o rascunho que estava sendo digitado). Só age quando o cursor está na primeira linha (↑) ou na última (↓), para não atrapalhar a edição de textos com várias linhas. Usar as mensagens enviadas pelo app e pelo terminal daquela conversa. Só na interface, sem mudança no hub.
 
 ### Instalação mais fácil no Windows
 
@@ -85,7 +77,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 11. ✅ 0.6.7 **Respostas rápidas:** botões com mensagens frequentes ("pode seguir", "faz o commit", "resume o que falta").
 12. **Sugestão da próxima mensagem** (ver "A fazer").
 13. ✅ 0.6.2 **Diff dos arquivos editados**, com cores, em vez de só "Edit arquivo X".
-14. → Movida para "A fazer" em 2026-12-01 (editar e cancelar mensagem na fila).
+14. ✅ 0.6.18 **Editar e cancelar mensagem na fila.**
 15. **Agendar uma mensagem:** por exemplo, "às 23:30 manda 'pode começar'".
 
 ### Avisos e visão geral
@@ -109,6 +101,19 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
 ## A testar no uso
+
+- 0.6.18 (specs `docs/superpowers/specs/2026-12-01-queue-edit-design.md` e `2026-12-01-composer-history-design.md`):
+  - Fila: com a sessão trabalhando (ex.: "rode `sleep 60` e depois diga ok"), mande A, B e C pelo app. Os três balões tracejados têm Editar e Cancelar.
+  - Cancelar o A: o balão some e o Claude não recebe o A no fim do turno.
+  - Editar o B: o texto vai para o campo com a faixa "Editando mensagem da fila". Deixe o turno terminar: o C é entregue e o B fica retido. Mude o texto e envie: o B volta para a fila e chega com o texto novo.
+  - Editar e depois "Cancelar edição" (ou Esc): a mensagem volta como estava, no mesmo lugar da fila.
+  - Recarregar o app no meio de uma edição: o balão continua "em edição", com Editar e Cancelar.
+  - Já entregue: tocar em Editar logo depois do fim do turno, ou cancelar numa aba e editar na outra: aparece "Esta mensagem já foi entregue." e ela fica como enviada.
+  - `/cc off` com uma mensagem em edição: não sobra arquivo `.editing` na pasta da fila.
+  - Setas: com o campo vazio, ↑ traz a última mensagem enviada (do app ou do terminal), ↑ de novo a anterior; ↓ volta até o campo vazio ou o rascunho que estava sendo digitado.
+  - Texto com várias linhas (Shift+Enter): ↑ só busca o histórico com o cursor na primeira linha; ↓ só na última. Num parágrafo longo que quebra na tela, ↑ primeiro leva o cursor ao início e só o próximo ↑ busca (só testado com medida simulada).
+  - Com a lista de `/` aberta, as setas andam na lista. Shift+↑ seleciona texto. Durante a edição de uma mensagem da fila, ↑ não troca o texto.
+  - Comandos com `/` não entram no histórico (não ficam como mensagem na conversa); os anexos não voltam, só o texto.
 
 - 0.6.17:
   - Esc no meio de um turno que deixou uma tarefa em segundo plano rodando (ex.: um `Monitor` ou um comando com `run_in_background`): a sessão volta para parada no app em poucos segundos, sem esperar a tarefa acabar.
@@ -235,6 +240,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## Feito
 
+- 0.6.18: editar e cancelar mensagem na fila (Editar tira a mensagem da entrega na hora, usando a mesma trava do waiter; ela só volta ao ser enviada de novo, com nova assinatura e no mesmo lugar da fila, ou ao cancelar a edição; já entregue, o app avisa); ↑ e ↓ no campo de mensagem trazem as mensagens enviadas naquela conversa, do app e do terminal.
 - 0.6.17 (Bloco A da revisão de 2026-11-27): sessão não fica "trabalhando" para sempre depois de um Esc ou erro com tarefa em segundo plano (o hub vê o fim do turno na transcrição e limpa o marcador); retomar não troca mais o pid conhecido por nulo quando o `claude agents` falha; sessão encerrada com a transcrição sumida é procurada cada vez menos (10 s, 20 s, 40 s… até 1 h); o app esquece as sessões removidas (`acc.lastSeen` e conversa na memória da aba) e só grava o `acc.lastSeen` quando ele muda; hub fecha as conexões também no Node 18.0–18.1; 4 chaves de tradução sem uso removidas.
 - 0.6.16: janela do app não invade outro monitor (90% da tela, maximizada não é gravada); busca não reabre sozinha; voltar à aba só recarrega conversa que mudou; erro com "Tentar de novo" quando a conversa não carrega; painel de subagentes não puxa a leitura e para de consultar subagente terminado; Tab preso nos diálogos e no painel em tela cheia; caminhos do Windows viram link; logs com limite de 5 MB e rotação; limites de mensagem coerentes (aviso no app acima de 32.000 caracteres); limpeza de sessões antigas apaga os arquivos que sobravam; `smoke-flow.mjs` isolado; `package-lock.json` acompanha a versão.
 - 0.6.15: modelo e esforço mudam na hora, sem esperar a próxima resposta, quando o `/model` ou o `/effort` vem do campo do app, do terminal ou do chip, em sessão de terminal ou em segundo plano (o hub lê na transcrição a saída do comando); múltipla escolha no app: escrever em "Outra" desmarca a opção na resposta única, e na de várias respostas as opções marcadas e o texto vão juntos.

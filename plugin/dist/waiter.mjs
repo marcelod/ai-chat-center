@@ -47,7 +47,7 @@ function paths() {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.17";
+var VERSION = "0.6.18";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -606,7 +606,7 @@ async function clearInbox(sid) {
     throw e;
   }
   for (const n of names) {
-    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`)) continue;
+    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX)) continue;
     try {
       await withFsRetry(() => fs6.rm(path6.join(dir, n), { force: true }));
     } catch (e) {
@@ -614,6 +614,7 @@ async function clearInbox(sid) {
     }
   }
 }
+var EDITING_SUFFIX = ".msg.editing";
 
 // src/core/busy.ts
 import fs7 from "node:fs/promises";
