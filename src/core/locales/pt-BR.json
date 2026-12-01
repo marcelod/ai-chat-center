@@ -203,6 +203,7 @@
       "done": "concluída",
       "notDelivered": "não entregue",
       "queued": "na fila — entregue quando o Claude terminar",
+      "queue": {"edit": "Editar", "cancel": "Cancelar", "editing": "em edição — só é entregue quando você enviar de novo", "editingBanner": "Editando mensagem da fila: ela só é entregue quando você enviar", "cancelEdit": "Cancelar edição", "attachmentsKept": "Anexos mantidos: {names}", "alreadyDelivered": "Esta mensagem já foi entregue.", "notEditing": "Esta mensagem não está mais em edição: foi enviada ou voltou para a fila em outra janela.", "failed": "Não foi possível alterar a mensagem da fila. Tente de novo.", "dismiss": "Fechar"},
       "connectedAt": "Conectada ao AI Chat Center · {time}",
       "disconnectedAt": "Desconectada · {time}",
       "typing": "Claude está trabalhando",
