@@ -47,7 +47,7 @@ function paths() {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.16";
+var VERSION = "0.6.17";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -924,7 +924,7 @@ async function inboxHasMessages(sid) {
     throw e;
   }
 }
-async function sessionSwitch(sid, input, lookup, lookupOther) {
+async function sessionSwitch(sid, input, lookup, lookupOther, isAlive2) {
   const source = input.source ?? "";
   if (!SWITCH_SOURCES.has(source)) return;
   const active = (await listRegistrations()).filter((r2) => isActive(r2) && (r2.sessionId === sid || sameConfigDir(r2)));
@@ -950,7 +950,8 @@ async function sessionSwitch(sid, input, lookup, lookupOther) {
   }
   if (refresh) {
     const tp = typeof input.transcript_path === "string" && input.transcript_path ? { transcriptPath: input.transcript_path } : {};
-    await updateRegistration(sid, { pid, ...tp, ...codeStamp() }, { ifConnectedAt: own.connectedAt });
+    const known = own.pid !== null && isAlive2(own.pid) ? own.pid : null;
+    await updateRegistration(sid, { pid: pid ?? known, ...tp, ...codeStamp() }, { ifConnectedAt: own.connectedAt });
   }
 }
 async function runWaiter(event, input, opts = {}) {
@@ -994,7 +995,7 @@ async function runWaiter(event, input, opts = {}) {
   const failingTooLong = () => failingSince !== null && now() - failingSince >= lookupFailMs;
   if (event === "start") {
     try {
-      await sessionSwitch(sid, input, lookup, lookupFn);
+      await sessionSwitch(sid, input, lookup, lookupFn, isAlive2);
     } catch (e) {
       logError(e);
     }

@@ -66,7 +66,7 @@ function isAlive(pid) {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.16";
+var VERSION = "0.6.17";
 
 // src/core/healthProof.ts
 import crypto from "node:crypto";

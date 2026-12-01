@@ -47,7 +47,7 @@ function paths() {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.16";
+var VERSION = "0.6.17";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1031,7 +1031,7 @@ var en_default = {
       }
     },
     stopped: { open: "Clean up stopped sessions", title: "Stopped background sessions", body: "Background sessions Claude Code still lists that no longer run. Removing one runs claude rm: its worktree is deleted when that is safe, and the conversation can still be opened with claude --resume.", loading: "Loading\u2026", empty: "No stopped background sessions.", loadFailed: "Couldn't list the background sessions.", selectAll: "Select all", remove: "Remove ({n})", confirm: "Remove {n} background sessions? This cannot be undone.", confirmOne: "Remove this background session? This cannot be undone.", confirmYes: "Remove", confirmBack: "Back", removing: "Removing\u2026", failed: "Couldn't remove {name}", close: "Close", unnamed: "Unnamed" },
-    newSession: { open: "New session", title: "New session", body: "Starts Claude Code in the background in a folder of your computer. It connects to the app at once, with no terminal.", folder: "Folder", noFolders: "No recent folder yet: browse to one below.", foldersFailed: "Couldn't list the folders.", name: "Name (optional)", namePlaceholder: "e.g. billing fixes", nameInvalid: "Letters, numbers, spaces and . _ - only.", model: "Model", effort: "Effort", chosenApply: "Model and effort chosen here apply from the first message.", default: "Default", start: "Start", starting: "Starting\u2026", cancel: "Cancel", failed: "Couldn't start the session.", failedWith: "Couldn't start the session: {error}", waiting: "Starting the new session\u2026", recent: "Recent folders", browse: "Browse folders\u2026", browseHide: "Hide the folder browser", browser: "Folder browser", current: "Current folder", up: "Up one folder", showHidden: "Show hidden folders", use: "Use this folder", pathField: "Or type or paste a full path", pathPlaceholder: "/home/you/project", go: "Go", empty: "No subfolders here.", truncated: "Only the first {count} folders are shown.", loading: "Loading\u2026", browseFailed: "Couldn't open this folder.", folderInvalid: "Type a full path (starting with / or a drive letter).", folderOutside: "Only folders inside your home folder can be used.", folderNotFound: "This folder doesn't exist.", folderDenied: "No permission to open this folder.", untrusted: `Claude Code doesn't trust this folder yet. Open a terminal in {folder}, run claude once and accept "Yes, I trust this folder", then try again.` },
+    newSession: { open: "New session", title: "New session", body: "Starts Claude Code in the background in a folder of your computer. It connects to the app at once, with no terminal.", folder: "Folder", noFolders: "No recent folder yet: browse to one below.", foldersFailed: "Couldn't list the folders.", name: "Name (optional)", namePlaceholder: "e.g. billing fixes", nameInvalid: "Letters, numbers, spaces and . _ - only.", model: "Model", effort: "Effort", chosenApply: "Model and effort chosen here apply from the first message.", default: "Default", start: "Start", starting: "Starting\u2026", cancel: "Cancel", failed: "Couldn't start the session.", failedWith: "Couldn't start the session: {error}", recent: "Recent folders", browse: "Browse folders\u2026", browseHide: "Hide the folder browser", browser: "Folder browser", current: "Current folder", up: "Up one folder", showHidden: "Show hidden folders", use: "Use this folder", pathField: "Or type or paste a full path", pathPlaceholder: "/home/you/project", go: "Go", empty: "No subfolders here.", truncated: "Only the first {count} folders are shown.", loading: "Loading\u2026", browseFailed: "Couldn't open this folder.", folderInvalid: "Type a full path (starting with / or a drive letter).", folderOutside: "Only folders inside your home folder can be used.", folderNotFound: "This folder doesn't exist.", folderDenied: "No permission to open this folder.", untrusted: `Claude Code doesn't trust this folder yet. Open a terminal in {folder}, run claude once and accept "Yes, I trust this folder", then try again.` },
     theme: { label: "Theme", system: "System", light: "Light", dark: "Dark" },
     language: "Language",
     showDiffs: "Show file changes",
@@ -1110,16 +1110,13 @@ var en_default = {
       showLess: "Show less",
       branch: "Branch",
       model: "Model",
-      effort: "Reasoning level",
       search: "Search in this conversation",
       searchPlaceholder: "Search messages\u2026",
-      searchCount: "{n} found",
       searchNone: "No message found",
       searchPosition: "{i} of {n}",
       searchPrevious: "Previous",
       searchNext: "Next",
       controlsTerminal: "Available in background sessions: resume the session from the app",
-      controlsTerminalShort: "background sessions only",
       pluginVersion: "Plugin version in this session",
       pluginVersionValue: "plugin {v}",
       versionOld: "old version: run /reload-plugins and /ai-chat-center:cc",
@@ -1416,7 +1413,7 @@ var pt_BR_default = {
       }
     },
     stopped: { open: "Limpar sess\xF5es paradas", title: "Sess\xF5es em segundo plano paradas", body: "Sess\xF5es em segundo plano que o Claude Code ainda lista, mas que n\xE3o est\xE3o mais rodando. Remover uma roda claude rm: a worktree dela \xE9 apagada quando \xE9 seguro, e a conversa continua dispon\xEDvel com claude --resume.", loading: "Carregando\u2026", empty: "Nenhuma sess\xE3o em segundo plano parada.", loadFailed: "N\xE3o foi poss\xEDvel listar as sess\xF5es em segundo plano.", selectAll: "Selecionar todas", remove: "Remover ({n})", confirm: "Remover {n} sess\xF5es em segundo plano? N\xE3o d\xE1 para desfazer.", confirmOne: "Remover esta sess\xE3o em segundo plano? N\xE3o d\xE1 para desfazer.", confirmYes: "Remover", confirmBack: "Voltar", removing: "Removendo\u2026", failed: "N\xE3o foi poss\xEDvel remover {name}", close: "Fechar", unnamed: "Sem nome" },
-    newSession: { open: "Nova sess\xE3o", title: "Nova sess\xE3o", body: "Inicia o Claude Code em segundo plano numa pasta do seu computador. Ela j\xE1 entra conectada ao app, sem terminal.", folder: "Pasta", noFolders: "Nenhuma pasta recente ainda: navegue at\xE9 uma abaixo.", foldersFailed: "N\xE3o foi poss\xEDvel listar as pastas.", name: "Nome (opcional)", namePlaceholder: "ex.: corre\xE7\xF5es do faturamento", nameInvalid: "S\xF3 letras, n\xFAmeros, espa\xE7os e . _ -", model: "Modelo", effort: "Esfor\xE7o", chosenApply: "O modelo e o esfor\xE7o escolhidos aqui j\xE1 valem desde a primeira mensagem.", default: "Padr\xE3o", start: "Iniciar", starting: "Iniciando\u2026", cancel: "Cancelar", failed: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o.", failedWith: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o: {error}", waiting: "Iniciando a nova sess\xE3o\u2026", recent: "Pastas recentes", browse: "Procurar pastas\u2026", browseHide: "Fechar o navegador de pastas", browser: "Navegador de pastas", current: "Pasta atual", up: "Subir uma pasta", showHidden: "Mostrar pastas ocultas", use: "Usar esta pasta", pathField: "Ou digite ou cole um caminho completo", pathPlaceholder: "/home/voce/projeto", go: "Ir", empty: "Nenhuma subpasta aqui.", truncated: "S\xF3 as primeiras {count} pastas aparecem.", loading: "Carregando\u2026", browseFailed: "N\xE3o foi poss\xEDvel abrir esta pasta.", folderInvalid: "Digite um caminho completo (come\xE7ando com / ou com a letra do disco).", folderOutside: "S\xF3 d\xE1 para usar pastas dentro da sua pasta pessoal.", folderNotFound: "Esta pasta n\xE3o existe.", folderDenied: "Sem permiss\xE3o para abrir esta pasta.", untrusted: 'O Claude Code ainda n\xE3o confia nesta pasta. Abra um terminal em {folder}, rode claude uma vez e aceite "Yes, I trust this folder"; depois tente de novo.' },
+    newSession: { open: "Nova sess\xE3o", title: "Nova sess\xE3o", body: "Inicia o Claude Code em segundo plano numa pasta do seu computador. Ela j\xE1 entra conectada ao app, sem terminal.", folder: "Pasta", noFolders: "Nenhuma pasta recente ainda: navegue at\xE9 uma abaixo.", foldersFailed: "N\xE3o foi poss\xEDvel listar as pastas.", name: "Nome (opcional)", namePlaceholder: "ex.: corre\xE7\xF5es do faturamento", nameInvalid: "S\xF3 letras, n\xFAmeros, espa\xE7os e . _ -", model: "Modelo", effort: "Esfor\xE7o", chosenApply: "O modelo e o esfor\xE7o escolhidos aqui j\xE1 valem desde a primeira mensagem.", default: "Padr\xE3o", start: "Iniciar", starting: "Iniciando\u2026", cancel: "Cancelar", failed: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o.", failedWith: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o: {error}", recent: "Pastas recentes", browse: "Procurar pastas\u2026", browseHide: "Fechar o navegador de pastas", browser: "Navegador de pastas", current: "Pasta atual", up: "Subir uma pasta", showHidden: "Mostrar pastas ocultas", use: "Usar esta pasta", pathField: "Ou digite ou cole um caminho completo", pathPlaceholder: "/home/voce/projeto", go: "Ir", empty: "Nenhuma subpasta aqui.", truncated: "S\xF3 as primeiras {count} pastas aparecem.", loading: "Carregando\u2026", browseFailed: "N\xE3o foi poss\xEDvel abrir esta pasta.", folderInvalid: "Digite um caminho completo (come\xE7ando com / ou com a letra do disco).", folderOutside: "S\xF3 d\xE1 para usar pastas dentro da sua pasta pessoal.", folderNotFound: "Esta pasta n\xE3o existe.", folderDenied: "Sem permiss\xE3o para abrir esta pasta.", untrusted: 'O Claude Code ainda n\xE3o confia nesta pasta. Abra um terminal em {folder}, rode claude uma vez e aceite "Yes, I trust this folder"; depois tente de novo.' },
     theme: { label: "Tema", system: "Sistema", light: "Claro", dark: "Escuro" },
     language: "Idioma",
     showDiffs: "Mostrar altera\xE7\xF5es dos arquivos",
@@ -1495,16 +1492,13 @@ var pt_BR_default = {
       showLess: "Ver menos",
       branch: "Branch",
       model: "Modelo",
-      effort: "N\xEDvel de racioc\xEDnio",
       search: "Buscar nesta conversa",
       searchPlaceholder: "Buscar mensagens\u2026",
-      searchCount: "{n} encontradas",
       searchNone: "Nenhuma mensagem encontrada",
       searchPosition: "{i} de {n}",
       searchPrevious: "Anterior",
       searchNext: "Pr\xF3xima",
       controlsTerminal: "Dispon\xEDvel em sess\xF5es em segundo plano: retome a sess\xE3o pelo app",
-      controlsTerminalShort: "s\xF3 em sess\xF5es em segundo plano",
       pluginVersion: "Vers\xE3o do plugin nesta sess\xE3o",
       pluginVersionValue: "plugin {v}",
       versionOld: "vers\xE3o antiga: rode /reload-plugins e /ai-chat-center:cc",

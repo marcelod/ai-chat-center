@@ -1,6 +1,6 @@
 # Pendências
 
-Itens combinados e deixados para depois. Estado em 2026-11-30, versão 0.6.16. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
+Itens combinados e deixados para depois. Estado em 2026-11-30, versão 0.6.17. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
 
 ## A fazer
 
@@ -15,18 +15,12 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 - Conversa longa: sem janela nem memo nas bolhas; 4000 mensagens ≈ 3,5 s para abrir e ~200 ms por novidade de qualquer sessão. Busca na conversa redesenha tudo a cada tecla.
 - Lentidão na primeira vez: transcrições encerradas lidas inteiras na partida do hub (estimativas divergentes, 0,65 s a 3 s; medir).
 - Busca entre conversas relê todas as transcrições a cada consulta (~1,5 s aqui); sem cancelar consultas antigas.
-- Turno que termina por Esc ou erro com tarefa em segundo plano pode deixar a sessão "trabalhando" para sempre (marcador de ocupado nunca limpo).
 - Pasta de configuração do Claude diferente da padrão: sessões nunca marcadas encerradas nem ocupadas; `usage on` guarda uma só linha de status original para todas; limpeza de paradas roda `claude rm` na pasta padrão.
-- Retomar a sessão pode trocar o pid conhecido por nulo (`waiter.ts`, refresh no resume).
-- Busca da transcrição sumida repete a cada 10 s por até 30 dias para sessões encerradas.
-- `acc.lastSeen` nunca é podado e é regravado a cada evento; eventos de sessões removidas ficam na memória da aba.
-- Cinco chaves de tradução parecem sem uso.
 - Segurança: código de pareamento na linha de comando do navegador (só pesa em máquina com outros usuários); `claude`/`script` achados pelo PATH herdado com a pasta do projeto como cwd. (Corrigidos na 0.6.13: `/cc answers on` digitado pelo app, `statusline.json` sem assinatura, CSP sem `base-uri`/`form-action`.)
 - Arquitetura: teste de versão sem efeito (última tag v0.4.2; criar as tags ou comparar com a última versão); formato novo da transcrição aparece como conversa vazia sem aviso; `server.ts` (973 linhas, função de 517) e `provider.ts` grandes; hub importa de hooks e vice-versa; formato do bloco do app e extração de texto repetidos em três lugares.
 - Windows: `usage on` roda a linha de status original pelo cmd.exe; pasta UNC cai em `%windir%`; tela e comandos aparecem sem funcionar (o hub não informa a plataforma); pastas `c:\x` e `C:\x` listadas duas vezes; `AppData` servido pelo painel quando a sessão está na home.
 - macOS: `claude` num caminho com espaço quebra a detecção do processo; Safari antigo (<16.4) não carrega o app; `Library` servido pelo painel.
 - Linux/WSL: `/cc` diz que abriu a janela sem tela (SSH); lock depende de hard link (exFAT/SMB).
-- Node 18.0–18.1: `closeAllConnections` não existe (README promete 18+).
 
 ### Instalação mais fácil no Windows
 
@@ -96,6 +90,12 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
 ## A testar no uso
+
+- 0.6.17:
+  - Esc no meio de um turno que deixou uma tarefa em segundo plano rodando (ex.: um `Monitor` ou um comando com `run_in_background`): a sessão volta para parada no app em poucos segundos, sem esperar a tarefa acabar.
+  - Retomar pelo app uma sessão encerrada: ela continua recebendo mensagens do app normalmente.
+  - Remover uma sessão do app (⋮ > Remover): some da lista; ao reabrir o app, não volta contagem de não lidas para ela.
+  - Uso normal: sem regressão no "trabalhando"/"parada" das sessões e nas mensagens não lidas.
 
 - 0.6.16 (specs `docs/superpowers/specs/2026-11-30-small-fixes-{a1,a2,b}-design.md`):
   - Janela do app com dois monitores: fazer `/cc` com a janela fechada; ela abre inteira num monitor só (no máximo 90% da tela). Maximizar e fechar não grava o tamanho de tela cheia.
@@ -216,6 +216,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## Feito
 
+- 0.6.17 (Bloco A da revisão de 2026-11-27): sessão não fica "trabalhando" para sempre depois de um Esc ou erro com tarefa em segundo plano (o hub vê o fim do turno na transcrição e limpa o marcador); retomar não troca mais o pid conhecido por nulo quando o `claude agents` falha; sessão encerrada com a transcrição sumida é procurada cada vez menos (10 s, 20 s, 40 s… até 1 h); o app esquece as sessões removidas (`acc.lastSeen` e conversa na memória da aba) e só grava o `acc.lastSeen` quando ele muda; hub fecha as conexões também no Node 18.0–18.1; 4 chaves de tradução sem uso removidas.
 - 0.6.16: janela do app não invade outro monitor (90% da tela, maximizada não é gravada); busca não reabre sozinha; voltar à aba só recarrega conversa que mudou; erro com "Tentar de novo" quando a conversa não carrega; painel de subagentes não puxa a leitura e para de consultar subagente terminado; Tab preso nos diálogos e no painel em tela cheia; caminhos do Windows viram link; logs com limite de 5 MB e rotação; limites de mensagem coerentes (aviso no app acima de 32.000 caracteres); limpeza de sessões antigas apaga os arquivos que sobravam; `smoke-flow.mjs` isolado; `package-lock.json` acompanha a versão.
 - 0.6.15: modelo e esforço mudam na hora, sem esperar a próxima resposta, quando o `/model` ou o `/effort` vem do campo do app, do terminal ou do chip, em sessão de terminal ou em segundo plano (o hub lê na transcrição a saída do comando); múltipla escolha no app: escrever em "Outra" desmarca a opção na resposta única, e na de várias respostas as opções marcadas e o texto vão juntos.
 - 0.6.14: só sobe a versão: o `plugin/dist` foi regenerado depois da 0.6.13 (com a busca do `claude` nas pastas comuns e a espera entre consultas que falham) sem nova versão, e o hub de quem já estava na 0.6.13 não seria trocado.

@@ -5916,7 +5916,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.6.16";
+var VERSION = "0.6.17";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -6371,6 +6371,13 @@ function stripAppBlocks(text) {
 var RESULT_MAX = 2e3;
 var QUEUED_DEDUP_MS = 30 * 6e4;
 var INTERRUPTED = "[Request interrupted by user";
+function endsTurn(entry) {
+  if (entry.type === "assistant") return entry.isApiErrorMessage === true;
+  if (entry.type !== "user" || !isRecord(entry.message)) return false;
+  const c = entry.message.content;
+  const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b) => isRecord(b) && b.type === "text" && typeof b.text === "string" ? b.text : "").join("") : "";
+  return text.startsWith(INTERRUPTED);
+}
 var tag = (content, name) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(content)?.[1];
 var SUMMARY_MAX = 120;
 var truncate = (s, max) => s.length > max ? s.slice(0, max) : s;
@@ -6534,6 +6541,11 @@ var TranscriptParser = class {
    * terminal: from then on the prompt hook has recorded the level Claude Code reports (meta), which wins.
    */
   effortCommand;
+  /**
+   * When the latest main-thread turn ended by Esc ("[Request interrupted by user…]") or an API error
+   * reply. Neither fires the Stop hook, so the hub uses this to drop the turn's busy marker (review 0.6.11).
+   */
+  turnEndedAt;
   /** `version` (Claude Code) of the latest main-thread entry that carries one. */
   claudeVersion;
   /** Tokens in the context at the latest main-thread reply, or left by the latest compaction (unknown when it did not say). */
@@ -6554,6 +6566,8 @@ var TranscriptParser = class {
       this.open = null;
       return [{ kind: "recap", id: uuid, ts, text }];
     }
+    if (endsTurn(entry)) this.turnEndedAt = ts;
+    else if (entry.type === "assistant") this.turnEndedAt = void 0;
     if (entry.type === "system" && entry.subtype === "compact_boundary") {
       this.compacted(ts, entry.compactMetadata);
       return [];
@@ -6847,6 +6861,10 @@ var TranscriptReader = class {
   /** Raw model id of the latest assistant reply, if any. */
   model() {
     return this.parser.model;
+  }
+  /** When the latest turn ended by Esc or an API error, if any. */
+  turnEndedAt() {
+    return this.parser.turnEndedAt;
   }
   /** Effort level of the latest `/effort`, when no prompt was typed after it (see TranscriptParser.effortCommand). */
   effortCommand() {
@@ -7574,6 +7592,7 @@ var MISSES_TO_EXIT = 3;
 var RESTART_GRACE_MS = 9e4;
 var AGENTS_TTL_MS = 5e3;
 var RELOCATE_RETRY_MS = 1e4;
+var RELOCATE_RETRY_MAX_MS = 60 * 6e4;
 var ClaudeCodeProvider = class {
   constructor(listLive = queryLiveSessions, opts = {}) {
     this.listLive = listLive;
@@ -7594,6 +7613,7 @@ var ClaudeCodeProvider = class {
   restarting = /* @__PURE__ */ new Map();
   liveCache = null;
   agentCounts = /* @__PURE__ */ new Map();
+  /** Per session: when the last search for its moved transcript ran, and how long to wait before the next. */
   relocateTries = /* @__PURE__ */ new Map();
   lastGood = null;
   lastSignature = null;
@@ -7698,7 +7718,8 @@ var ClaudeCodeProvider = class {
    * The registered transcript is gone: Claude Code moved it (a session that entered a worktree writes under
    * <project>--claude-worktrees-<name>). Finds <id>.jsonl in the other project folders of its Claude config
    * dir and records the new path and folder, so reading (and the subagents beside it) goes on. Searched at
-   * most every RELOCATE_RETRY_MS per session.
+   * most every RELOCATE_RETRY_MS per connected session; for an ended one (whose transcript may simply have
+   * been deleted) the wait doubles after each miss, up to RELOCATE_RETRY_MAX_MS.
    */
   async relocated(reg) {
     try {
@@ -7711,8 +7732,9 @@ var ClaudeCodeProvider = class {
     const sid = reg.sessionId;
     const t = this.now();
     const last = this.relocateTries.get(sid);
-    if (last !== void 0 && t >= last && t - last < RELOCATE_RETRY_MS) return reg;
-    this.relocateTries.set(sid, t);
+    if (last !== void 0 && t >= last.at && t - last.at < last.wait) return reg;
+    const wait = !isActive(reg) && last ? Math.min(last.wait * 2, RELOCATE_RETRY_MAX_MS) : RELOCATE_RETRY_MS;
+    this.relocateTries.set(sid, { at: t, wait });
     const projects = path13.join(reg.configDir ? path13.resolve(reg.configDir) : claudeConfigDir(), "projects");
     const found = await findMovedTranscript(reg.transcriptPath, sid, projects).catch(() => null);
     if (!found) return reg;
@@ -7736,6 +7758,18 @@ var ClaudeCodeProvider = class {
     } catch (err) {
       return err.code === "ENOENT";
     }
+  }
+  /**
+   * A turn ended by Esc or an error fires no Stop hook, so its busy marker stays; with a background task
+   * still running, `claude agents` keeps saying busy and the session showed "working" for good. The
+   * transcript shows the end: a marker written before it is dropped (one written after is the next turn).
+   */
+  async dropEndedBusy(sid, endedAt) {
+    const ended = Date.parse(endedAt);
+    if (!Number.isFinite(ended)) return;
+    const now = this.now();
+    const age = await busyAge(sid, now);
+    if (age !== null && now - age < ended) await clearBusy(sid);
   }
   async dropStaleBusy(sid) {
     const age = await busyAge(sid, this.now());
@@ -7812,6 +7846,7 @@ var ClaudeCodeProvider = class {
       let lastEvent;
       let rawModel;
       let effortCommand;
+      let turnEndedAt;
       if (disconnected) {
         lastEvent = await this.lastEventOf(reg);
         rawModel = this.lastModels.get(sid) ?? this.readers.get(sid)?.reader.model();
@@ -7821,7 +7856,9 @@ var ClaudeCodeProvider = class {
         lastEvent = e.reader.all().at(-1);
         rawModel = e.reader.model();
         effortCommand = e.reader.effortCommand();
+        turnEndedAt = e.reader.turnEndedAt();
       }
+      if (turnEndedAt !== void 0) await this.dropEndedBusy(sid, turnEndedAt);
       const waiting = disconnected ? null : await getWaiting(sid);
       const pendingQuestion = disconnected ? null : await getPending(sid);
       let state;
@@ -9817,6 +9854,11 @@ data: ${JSON.stringify(c)}
       sendJson(res, 500, { error: "internal error" });
     }
   });
+  const sockets = /* @__PURE__ */ new Set();
+  server.on("connection", (s) => {
+    sockets.add(s);
+    s.once("close", () => sockets.delete(s));
+  });
   await new Promise((resolve2, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => {
@@ -9839,10 +9881,15 @@ data: ${JSON.stringify(c)}
       writePresence(0).catch(() => {
       }).finally(() => {
         server.close(() => resolve2());
-        server.closeAllConnections();
+        closeAllConnections(server, sockets);
       });
     })
   };
+}
+function closeAllConnections(server, sockets) {
+  const native = server.closeAllConnections;
+  if (typeof native === "function") native.call(server);
+  else for (const s of sockets) s.destroy();
 }
 
 // src/hub/main.ts
