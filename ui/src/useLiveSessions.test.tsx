@@ -10,6 +10,10 @@ vi.mock('./api', () => ({
   verifyHub: vi.fn(),
   forgetToken: vi.fn(),
   removeSession: vi.fn(),
+  editQueued: vi.fn(),
+  cancelQueued: vi.fn(),
+  resendQueued: vi.fn(),
+  restoreQueued: vi.fn(),
 }));
 
 import * as api from './api';
@@ -127,6 +131,32 @@ describe('useLiveSessions', () => {
     text: 'hi',
     origin: 'app',
     appMessageId,
+  });
+
+  // Spec 2026-12-01-queue-edit: a message in edit left the queue but is not lost.
+  it('a message in edit is never marked failed, and a resend updates its text', async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.sendMessage).mockResolvedValue({ id: 'm1' });
+    vi.mocked(api.getSessions).mockResolvedValue(withPending(['m1'], 'idle'));
+    const { result } = renderHook(() => useLiveSessions());
+    await act(async () => {});
+    await act(async () => result.current.send('s1', 'hi'));
+    await act(async () => void vi.advanceTimersByTime(10));
+    const editing: SessionsResponse = {
+      ...sessions,
+      connected: [{ ...sessions.connected[0], state: 'idle', pendingAppMessageIds: [], editingAppMessages: [{ id: 'm1', text: 'hi', createdAt: '2026-01-01T10:00:00Z' }] }, sessions.connected[1]],
+    };
+    vi.mocked(api.getSessions).mockResolvedValue(editing);
+    await act(async () => push({ type: 'sessions' }));
+    await act(async () => void vi.advanceTimersByTime(30_000));
+    expect(result.current.pending.s1[0].failed).toBeUndefined();
+    vi.mocked(api.resendQueued).mockResolvedValue();
+    await act(async () => result.current.resendQueued('s1', 'm1', 'hi again'));
+    expect(api.resendQueued).toHaveBeenCalledWith('s1', 'm1', 'hi again');
+    expect(result.current.pending.s1[0].text).toBe('hi again');
+    vi.mocked(api.cancelQueued).mockResolvedValue();
+    await act(async () => result.current.cancelQueued('s1', 'm1'));
+    expect(result.current.pending.s1).toEqual([]);
   });
 
   it('pending clears when user event arrives', async () => {
@@ -314,6 +344,20 @@ describe('queued messages from the hub', () => {
     });
     const { result } = renderHook(() => useLiveSessions());
     await waitFor(() => expect(result.current.pending.s1?.map((m) => [m.id, m.text, m.failed ?? false])).toEqual([['p1', 'sent before the reload', false]]));
+  });
+  it('a message left in edit shows too after a reload (spec 2026-12-01-queue-edit)', async () => {
+    vi.mocked(api.getSessions).mockResolvedValue({
+      connected: [
+        {
+          sessionId: 's1', name: 'one', cwd: '/a', state: 'idle',
+          pendingAppMessageIds: [],
+          editingAppMessages: [{ id: 'e1', text: 'held back', createdAt: '2026-01-01T10:00:00Z' }],
+        },
+      ],
+      others: [],
+    });
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.pending.s1?.map((m) => [m.id, m.text, m.failed ?? false])).toEqual([['e1', 'held back', false]]));
   });
   it('is not added twice, and not at all once its event arrived', async () => {
     const view = {

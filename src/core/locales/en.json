@@ -203,6 +203,7 @@
       "done": "done",
       "notDelivered": "not delivered",
       "queued": "queued — delivered when Claude finishes",
+      "queue": {"edit": "Edit", "cancel": "Cancel", "editing": "being edited — not delivered until you send it again", "editingBanner": "Editing queued message: it stays out of delivery until you send it", "cancelEdit": "Cancel edit", "attachmentsKept": "Attachments kept: {names}", "alreadyDelivered": "This message was already delivered.", "notEditing": "This message is no longer being edited: it was sent or put back in another window.", "failed": "Couldn't change the queued message. Try again.", "dismiss": "Close"},
       "connectedAt": "Connected to AI Chat Center · {time}",
       "disconnectedAt": "Disconnected · {time}",
       "typing": "Claude is working",

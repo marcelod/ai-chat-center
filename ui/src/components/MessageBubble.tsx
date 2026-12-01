@@ -40,20 +40,40 @@ export function UserBubble({ event }: { event: User }) {
   );
 }
 
-export function QueuedBubble({ text: raw }: { text: string }) {
+/**
+ * A message waiting in the session's queue. `editing`: taken out of delivery for an edit (spec
+ * 2026-12-01-queue-edit). `onEdit` / `onCancel` add the Edit and Cancel buttons (left out while this very
+ * message is in the composer).
+ */
+export function QueuedBubble({ text: raw, editing = false, onEdit, onCancel, actionsDisabled = false }: { text: string; editing?: boolean; onEdit?: () => void; onCancel?: () => void; actionsDisabled?: boolean }) {
   const t = useT();
   const { text, attachments } = splitAttachments(raw);
   return (
     <div
       data-bubble="queued"
-      className="max-w-[560px] self-end rounded-[14px_14px_4px_14px] border border-dashed border-queued-border bg-queued-bg px-3.5 py-2.5 text-[15px]"
+      data-editing={editing ? 'true' : undefined}
+      className={`max-w-[560px] self-end rounded-[14px_14px_4px_14px] border border-dashed border-queued-border bg-queued-bg px-3.5 py-2.5 text-[15px] ${editing ? 'opacity-70' : ''}`}
     >
       {text && <p className="whitespace-pre-wrap break-words">{text}</p>}
       <SentAttachments names={attachments} />
       <p className="mt-1 flex items-center justify-end gap-1 text-[11px] text-bubble-meta">
         <ClockIcon width={13} height={13} />
-        {t('ui.chat.queued')}
+        {t(editing ? 'ui.chat.queue.editing' : 'ui.chat.queued')}
       </p>
+      {(onEdit || onCancel) && (
+        <p className="flex items-center justify-end gap-1 text-[12px]">
+          {onEdit && (
+            <button type="button" disabled={actionsDisabled} onClick={onEdit} className="min-h-11 rounded-lg px-3 font-semibold underline disabled:opacity-40">
+              {t('ui.chat.queue.edit')}
+            </button>
+          )}
+          {onCancel && (
+            <button type="button" disabled={actionsDisabled} onClick={onCancel} className="min-h-11 rounded-lg px-3 font-semibold text-danger underline disabled:opacity-40">
+              {t('ui.chat.queue.cancel')}
+            </button>
+          )}
+        </p>
+      )}
     </div>
   );
 }

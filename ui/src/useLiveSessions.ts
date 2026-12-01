@@ -164,7 +164,7 @@ export function useLiveSessions() {
           const key = `${s.sessionId}/${m.id}`;
           if (s.state === 'disconnected') {
             markFailed(s.sessionId, m.id);
-          } else if (s.pendingAppMessageIds.includes(m.id) || s.state === 'busy' || s.state === 'waiting') {
+          } else if (s.pendingAppMessageIds.includes(m.id) || s.editingAppMessages?.some((e) => e.id === m.id) || s.state === 'busy' || s.state === 'waiting') {
             // Still queued, or the session is working (it may be handling this very message):
             // never fail it now; the grace window only runs while the session is idle.
             cancelGrace(s.sessionId, m.id);
@@ -189,7 +189,8 @@ export function useLiveSessions() {
         let next = p;
         for (const s of res.connected) {
           const known = new Set([...(next[s.sessionId] ?? []).map((m) => m.id), ...appIds(eventsRef.current[s.sessionId] ?? [])]);
-          const add = (s.pendingAppMessages ?? []).filter((m) => !known.has(m.id));
+          // A message in edit (spec 2026-12-01-queue-edit) is shown too: it is still the author's, held back.
+          const add = [...(s.pendingAppMessages ?? []), ...(s.editingAppMessages ?? [])].filter((m) => !known.has(m.id));
           if (add.length === 0) continue;
           next = { ...next, [s.sessionId]: [...(next[s.sessionId] ?? []), ...add.map((m) => ({ id: m.id, text: m.text, ts: m.createdAt }))] };
         }
@@ -491,6 +492,29 @@ export function useLiveSessions() {
     [send, updatePending],
   );
 
+  // A queued message (spec 2026-12-01-queue-edit): the hub calls reject with a 409 when the waiter took it first.
+  /** Takes queued message `id` out of delivery for an edit; resolves to its text. */
+  const editQueued = useCallback(async (sid: string, id: string) => (await api.editQueued(sid, id)).text, []);
+  /** Removes queued message `id`; it leaves the conversation. */
+  const cancelQueued = useCallback(
+    async (sid: string, id: string) => {
+      await api.cancelQueued(sid, id);
+      cancelGrace(sid, id);
+      updatePending((p) => (p[sid]?.some((m) => m.id === id) ? { ...p, [sid]: p[sid].filter((m) => m.id !== id) } : p));
+    },
+    [cancelGrace, updatePending],
+  );
+  /** Queues message `id` again with the edited text (same place in the queue). */
+  const resendQueued = useCallback(
+    async (sid: string, id: string, text: string) => {
+      await api.resendQueued(sid, id, text);
+      patchPending(sid, id, { text, ts: new Date().toISOString(), leftAt: undefined });
+    },
+    [patchPending],
+  );
+  /** Puts message `id` back in the queue unchanged. */
+  const restoreQueued = useCallback((sid: string, id: string) => api.restoreQueued(sid, id), []);
+
   useEffect(() => {
     const all = timers.current;
     return () => {
@@ -522,5 +546,5 @@ export function useLiveSessions() {
     [refresh, select],
   );
 
-  return { data, eventsById, pending, unread, selectedId, select, send, retry, remove, refresh, error, loading, loadFailed, reload };
+  return { data, eventsById, pending, unread, selectedId, select, send, retry, editQueued, cancelQueued, resendQueued, restoreQueued, remove, refresh, error, loading, loadFailed, reload };
 }

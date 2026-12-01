@@ -301,6 +301,31 @@ export async function sendMessage(id: string, text: string): Promise<{ id: strin
     body: JSON.stringify({ text }),
   });
 }
+// A queued message (spec 2026-12-01-queue-edit). A 409 with code `already-delivered` (edit, cancel) or
+// `not-editing` (restore, resend) means the waiter took it first, or it is no longer in edit.
+const queuedPath = (sid: string, id: string, action = '') =>
+  `/api/sessions/${encodeURIComponent(sid)}/messages/${encodeURIComponent(id)}${action}`;
+/** Takes a queued message out of delivery for an edit; resolves to its text. */
+export const editQueued = (sid: string, id: string) =>
+  request<{ id: string; text: string; createdAt: string }>(queuedPath(sid, id, '/edit'), { method: 'POST' });
+/** Removes a queued (or in edit) message. */
+export const cancelQueued = async (sid: string, id: string): Promise<void> => {
+  await request<unknown>(queuedPath(sid, id, '/cancel'), { method: 'POST' });
+};
+/** Puts a message in edit back in the queue, unchanged. */
+export const restoreQueued = async (sid: string, id: string): Promise<void> => {
+  await request<unknown>(queuedPath(sid, id, '/restore'), { method: 'POST' });
+};
+/** Queues a message in edit again with its new text. Like sendMessage, never sent to a server that is not the hub. */
+export async function resendQueued(sid: string, id: string, text: string): Promise<void> {
+  const check = await verifyHub();
+  if (check === 'mismatch') {
+    dropToken();
+    throw new ApiError(401);
+  }
+  if (check === 'unreachable') throw new ApiError(0);
+  await request<unknown>(queuedPath(sid, id), { method: 'PUT', body: JSON.stringify({ text }) });
+}
 /**
  * Uploads one file for the session's next message; resolves to its absolute path on the hub machine.
  * Raw body with the browser's type; the name travels URI-encoded in X-File-Name. Like sendMessage, the
