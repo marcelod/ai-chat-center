@@ -539,6 +539,20 @@ describe('useLiveSessions selection after a refresh', () => {
     expect(result.current.selectedId).toBeNull();
   });
 
+  // Review 0.6.11: a removed session's conversation and last-seen time stayed in the tab and in storage.
+  it('a session that leaves the list is dropped from memory and from acc.lastSeen', async () => {
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.data.connected).toHaveLength(2));
+    act(() => result.current.select('s1'));
+    await waitFor(() => expect(result.current.eventsById.s1).toHaveLength(1));
+    act(() => result.current.select('s2'));
+    expect(Object.keys(JSON.parse(localStorage.getItem('acc.lastSeen') ?? '{}'))).toContain('s1');
+    vi.mocked(api.getSessions).mockResolvedValue({ ...sessions, connected: [sessions.connected[1]] });
+    await act(async () => push({ type: 'sessions' }));
+    await waitFor(() => expect(result.current.eventsById.s1).toBeUndefined());
+    expect(Object.keys(JSON.parse(localStorage.getItem('acc.lastSeen') ?? '{}'))).toEqual(['s2']);
+  });
+
   it('keeps a selection the list has not shown yet (a /cc focus request ahead of the list)', async () => {
     const { result } = renderHook(() => useLiveSessions());
     await waitFor(() => expect(result.current.data.connected).toHaveLength(2));

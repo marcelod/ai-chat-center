@@ -32,11 +32,22 @@ export function saveUnread(state: UnreadState): void {
 const later = (a: string | undefined, b: string) => (a !== undefined && Date.parse(a) >= Date.parse(b) ? a : b);
 
 export function markSeen(state: UnreadState, sid: string, ts: string): UnreadState {
+  const seen = later(state.lastSeen[sid], ts);
+  // Unchanged: the same object, so nothing is written to storage again (review 0.6.11).
+  if (seen === state.lastSeen[sid] && (state.counts[sid] ?? 0) === 0) return state;
   return {
     ...state,
-    lastSeen: { ...state.lastSeen, [sid]: later(state.lastSeen[sid], ts) },
+    lastSeen: seen === state.lastSeen[sid] ? state.lastSeen : { ...state.lastSeen, [sid]: seen },
     counts: { ...state.counts, [sid]: 0 },
   };
+}
+
+/** Forgets the sessions no longer in the list (removed from the app), so `acc.lastSeen` does not grow forever. */
+export function prune(state: UnreadState, keep: ReadonlySet<string>): UnreadState {
+  const drop = (r: Record<string, unknown>) => Object.keys(r).some((sid) => !keep.has(sid));
+  if (!drop(state.lastSeen) && !drop(state.counts) && !drop(state.counted)) return state;
+  const only = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([sid]) => keep.has(sid)));
+  return { lastSeen: only(state.lastSeen), counts: only(state.counts), counted: only(state.counted) };
 }
 
 /** First sight of a session: everything up to its last event counts as seen. No-op if already known. */

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatEvent, ProviderChange, SessionsResponse } from '@shared/types';
 import * as api from './api';
 import { notificationsEnabled } from './notify';
-import { applyEvents, baseline, loadUnread, markSeen, saveUnread, type UnreadState } from './unread';
+import { applyEvents, baseline, loadUnread, markSeen, prune, saveUnread, type UnreadState } from './unread';
 
 export type PendingMessage = {
   id: string;
@@ -104,8 +104,9 @@ export function useLiveSessions() {
 
   const commit = useCallback((next: UnreadState) => {
     if (next === unreadRef.current) return;
+    // Only the last-seen times are stored: an unread count alone changing does not rewrite storage.
+    if (next.lastSeen !== unreadRef.current.lastSeen) saveUnread(next);
     unreadRef.current = next;
-    saveUnread(next);
     setUnread(next);
   }, []);
 
@@ -230,7 +231,20 @@ export function useLiveSessions() {
         adoptQueued(res);
         reconcilePending(res, startedAt);
         const now = new Date();
-        commit(res.connected.reduce((st, s) => baseline(st, s.sessionId, s.lastEvent?.ts, now), unreadRef.current));
+        const listed = new Set(res.connected.map((s) => s.sessionId));
+        commit(prune(res.connected.reduce((st, s) => baseline(st, s.sessionId, s.lastEvent?.ts, now), unreadRef.current), listed));
+        // A session that left the list (removed from the app) takes its conversation out of the tab's memory.
+        const sel0 = selectedRef.current;
+        const gone = Object.keys(eventsRef.current).filter((sid) => !listed.has(sid) && sid !== sel0);
+        if (gone.length > 0) {
+          const kept = { ...eventsRef.current };
+          for (const sid of gone) {
+            delete kept[sid];
+            fetched.current.delete(sid);
+          }
+          eventsRef.current = kept;
+          setEventsById(kept);
+        }
         // The open conversation left the list (removed in another window, say): show a neighbour, or the
         // list itself at narrow width. A selection the list never had (a /cc focus request that arrived
         // ahead of the list) stays until the session shows up.
