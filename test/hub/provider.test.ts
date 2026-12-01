@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ClaudeCodeProvider, RESTART_GRACE_MS, SessionDisconnectedError, SessionProtocolError } from '../../src/hub/provider.js';
+import { ClaudeCodeProvider, RESTART_GRACE_MS, SNAPSHOT_MS, SessionDisconnectedError, SessionProtocolError } from '../../src/hub/provider.js';
+import { TranscriptReader } from '../../src/hub/transcript/reader.js';
 import { PROTOCOL, VERSION } from '../../src/core/version.js';
 import { listLiveSessions } from '../../src/hub/status.js';
 import type { LiveSession } from '../../src/shared/types.js';
@@ -1106,5 +1107,130 @@ describe('provider: transcript moved into a worktree folder', () => {
     fs.rmSync(oldPath);
     expect((await p.listSessions()).connected[0].transcriptMissing).toBe(true);
     expect((await getRegistration('s1'))?.transcriptPath).toBe(oldPath);
+  });
+});
+
+// Spec 2026-12-01-perf-hub: the small state files come from a cache that reads a file again only when it
+// changed, the list is built once per poll, and an ended conversation is read from its end.
+describe('provider: cached state files react at once', () => {
+  it('busy, waiting, queue, edit, name, pin, effort and mode changes show on the very next list', async () => {
+    await reg();
+    const { clearBusy } = await import('../../src/core/busy.js');
+    const { clearWaiting } = await import('../../src/core/waiting.js');
+    const { setMode } = await import('../../src/core/meta.js');
+    const { enqueue, beginEdit } = await import('../../src/core/inbox.js');
+    let status: LiveSession['status'] = 'busy';
+    let t = Date.now();
+    const p = new ClaudeCodeProvider(async () => [live({ status })], { now: () => t, isAlive: () => true });
+    const s = async () => {
+      t += 6000; // past the lookup TTL: every list asks `claude agents` again
+      return (await p.listSessions()).connected[0];
+    };
+    expect((await s()).state).toBe('idle');
+    await setBusy('s1');
+    expect((await s()).state).toBe('busy');
+    await clearBusy('s1');
+    expect((await s()).state).toBe('idle');
+    status = 'waiting';
+    await setWaiting('s1', 'input');
+    expect((await s()).waitingKind).toBe('input');
+    await clearWaiting('s1');
+    status = 'idle';
+    const m = await enqueue('s1', 'queued');
+    expect((await s()).pendingAppMessageIds).toEqual([m.id]);
+    await beginEdit('s1', m.id);
+    const v = await s();
+    expect(v.pendingAppMessageIds).toEqual([]);
+    expect(v.editingAppMessages?.map((x) => x.id)).toEqual([m.id]);
+    await setDisplayName('s1', 'renamed');
+    expect((await s()).name).toBe('renamed');
+    await setDisplayName('s1', 'again');
+    expect((await s()).name).toBe('again');
+    await setPinned('s1', true);
+    expect((await s()).pinned).toBe(true);
+    await setPinned('s1', false);
+    expect((await s()).pinned).toBeUndefined();
+    await setEffort('s1', 'high');
+    await setMode('s1', 'plan');
+    const w = await s();
+    expect([w.effort, w.mode]).toEqual(['high', 'plan']);
+    await setEffort('s1', 'low');
+    expect((await s()).effort).toBe('low');
+  });
+
+  it('a queued message waiting with no live waiter is reported stalled, and no longer once delivered', async () => {
+    await reg();
+    const { enqueue, drain } = await import('../../src/core/inbox.js');
+    let t = Date.now();
+    const p = new ClaudeCodeProvider(async () => [live({ status: 'idle' })], { now: () => t, isAlive: () => true });
+    await enqueue('s1', 'stuck');
+    t += 20_000;
+    expect((await p.listSessions()).connected[0].deliveryStalled).toBe(true);
+    await drain('s1', () => 'deliver');
+    t += 1000;
+    const v = (await p.listSessions()).connected[0];
+    expect(v.deliveryStalled).toBeUndefined();
+    expect(v.pendingAppMessageIds).toEqual([]);
+  });
+});
+
+describe('provider: one list per poll', () => {
+  it('currentSessions answers with the list the last poll built, until SNAPSHOT_MS or an invalidation', async () => {
+    await reg();
+    fs.appendFileSync(transcript, line('a1', 'hello'));
+    let t = Date.now();
+    const p = new ClaudeCodeProvider(async () => [live({ status: 'idle' })], { now: () => t, isAlive: () => true });
+    await p.poll();
+    const built = vi.spyOn(p as unknown as { buildList: () => Promise<unknown> }, 'buildList');
+    const first = await p.currentSessions();
+    expect(built).not.toHaveBeenCalled();
+    expect(first.connected[0].lastEvent?.id).toBe('a1');
+    await setDisplayName('s1', 'renamed');
+    p.invalidateSessions(); // what the server does around a POST
+    expect((await p.currentSessions()).connected[0].name).toBe('renamed');
+    expect(built).toHaveBeenCalledTimes(1);
+    t += SNAPSHOT_MS;
+    await p.currentSessions();
+    expect(built).toHaveBeenCalledTimes(2);
+  });
+
+  it('a list whose build began before an invalidation is not kept as the snapshot', async () => {
+    await reg();
+    let release!: () => void;
+    let calls = 0;
+    const p = new ClaudeCodeProvider(
+      async () => {
+        if (++calls === 1) await new Promise<void>((r) => (release = r));
+        return [live({ status: 'idle' })];
+      },
+      { isAlive: () => true },
+    );
+    const old = p.listSessions();
+    await new Promise((r) => setTimeout(r, 20));
+    await setDisplayName('s1', 'renamed');
+    p.invalidateSessions();
+    release();
+    await old;
+    expect((await p.currentSessions()).connected[0].name).toBe('renamed');
+  });
+});
+
+describe('provider: an ended conversation is read from its end', () => {
+  it('shows the same last event and model as a full read, without reading the whole file', async () => {
+    const lines: string[] = [];
+    const at = (h: number, m: number) => new Date(Date.parse('2026-01-01T00:00:00Z') + h * 3600_000 + m * 60_000).toISOString();
+    for (let i = 0; i < 400; i++) {
+      lines.push(JSON.stringify({ type: 'user', uuid: `u${i}`, timestamp: at(i, 0), message: { role: 'user', content: `q${i} ${'x'.repeat(300)}` } }));
+      const model = i < 399 ? 'claude-opus-5-5' : 'claude-sonnet-5-5';
+      lines.push(JSON.stringify({ type: 'assistant', uuid: `a${i}`, timestamp: at(i, 1), message: { role: 'assistant', model, content: [{ type: 'text', text: `a${i} ${'y'.repeat(300)}` }] } }));
+    }
+    fs.writeFileSync(transcript, lines.join('\n') + '\n');
+    await reg();
+    await markDisconnected('s1', 'off');
+    const full = vi.spyOn(TranscriptReader.prototype, 'readNew');
+    const s = (await new ClaudeCodeProvider(async () => [], { isAlive: () => true }).listSessions()).connected[0];
+    expect(s.lastEvent).toMatchObject({ id: 'a399', kind: 'assistant' });
+    expect(s.model).toBe('Sonnet 5.5');
+    expect(full).not.toHaveBeenCalled(); // readTranscriptTail, not a whole-file read
   });
 });

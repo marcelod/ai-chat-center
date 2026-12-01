@@ -51,3 +51,22 @@ export async function readJson<T>(file: string): Promise<T | null> {
     return null;
   }
 }
+
+/**
+ * How the small state files are read. The hooks read them plainly; the hub passes a cache that reads a file
+ * again only when it changed (src/hub/fileCache.ts). A cached value is shared: never mutate it.
+ */
+export interface StateReader {
+  /** Parsed JSON, or null when missing or invalid. */
+  json<T>(file: string): Promise<T | null>;
+  /** The file's text, or null when it cannot be read. */
+  text(file: string): Promise<string | null>;
+  /** The names in a folder; throws like fs.readdir (ENOENT when missing). */
+  dir(dir: string): Promise<string[]>;
+}
+
+export const plainReader: StateReader = {
+  json: readJson,
+  text: (file) => fs.readFile(file, 'utf8').catch(() => null),
+  dir: (dir) => fs.readdir(dir),
+};

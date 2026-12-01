@@ -1,5 +1,5 @@
 import { paths } from './paths.js';
-import { readJson, removeFile, writeJsonAtomic } from './fsAtomic.js';
+import { plainReader, removeFile, writeJsonAtomic, type StateReader } from './fsAtomic.js';
 
 export const MAX_DISPLAY_NAME = 80;
 
@@ -11,8 +11,8 @@ export function validDisplayName(v: unknown): string | null {
   return v;
 }
 
-export async function getDisplayName(sid: string): Promise<string | null> {
-  const d = await readJson<{ name?: unknown }>(paths().namesFile(sid));
+export async function getDisplayName(sid: string, read: StateReader = plainReader): Promise<string | null> {
+  const d = await read.json<{ name?: unknown }>(paths().namesFile(sid));
   return d && typeof d.name === 'string' && validDisplayName(d.name) ? d.name : null;
 }
 

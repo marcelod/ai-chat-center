@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChatEvent, SessionView } from '@shared/types';
 import { formatTime, initials } from '../format';
 import { avatarStyle } from './backgrounds';
@@ -8,7 +8,7 @@ import { ActionsGroup } from './ActionsGroup';
 import { QuestionCard } from './QuestionCard';
 import { Composer } from './Composer';
 import { BackIcon, ChevronIcon, SearchIcon, WarningIcon } from './icons';
-import { useFindInChat } from '../useFindInChat';
+import { eventHits, useDebounced, useFindInChat } from '../useFindInChat';
 import { MIN_QUERY } from '@shared/search';
 import { ChatMenu } from './ChatMenu';
 import type { BackgroundPreset } from '@shared/background';
@@ -80,6 +80,17 @@ type Props = {
 };
 
 const NEAR_BOTTOM = 80;
+
+/**
+ * A long conversation renders only its last WINDOW events; "Load earlier" adds PAGE more at a time, and the
+ * search in the conversation renders the part that has an occurrence (spec 2026-12-01-perf-long-chat): the
+ * rendered part grows up to MAX_SPAN events, then moves to the occurrence (with "Go to the latest" below).
+ */
+export const WINDOW = 200;
+export const PAGE = 200;
+export const MAX_SPAN = 2 * WINDOW;
+/** Wait between keystrokes before the search in the conversation runs. */
+export const SEARCH_DEBOUNCE_MS = 200;
 
 const NOTICE_KEY = {
   connected: 'ui.chat.connectedAt',
@@ -482,6 +493,51 @@ function SessionTitle({
   );
 }
 
+type RowProps = {
+  event: ChatEvent;
+  /** A question card: the hook is waiting for the app's answer to it. */
+  pendingQuestion: boolean;
+  answersFromApp: boolean;
+  onAnswer: (toolUseId: string, answers: Record<string, string>) => Promise<void>;
+  onRelease: (toolUseId: string) => Promise<void>;
+};
+
+/**
+ * One event of the conversation. Memoized: its props stay the same object (events keep their identity in
+ * mergeEvents) and the callbacks are stable, so a change elsewhere (a new event, another session's update)
+ * does not render the other bubbles again (spec 2026-12-01-perf-long-chat).
+ */
+export const EventRow = memo(function EventRow({ event: e, pendingQuestion, answersFromApp, onAnswer, onRelease }: RowProps) {
+  const t = useT();
+  const lang = useLang();
+  switch (e.kind) {
+    case 'user':
+      return <UserBubble event={e} />;
+    case 'assistant':
+      return <AssistantBubble text={e.text} />;
+    case 'agent':
+      return <AgentBubble event={e} />;
+    case 'recap':
+      return <RecapCard text={e.text} />;
+    case 'toAgent':
+      return <ToAgentBubble event={e} />;
+    case 'actions':
+      return <ActionsGroup items={e.items} />;
+    case 'question':
+      return (
+        <QuestionCard
+          event={e}
+          pending={pendingQuestion}
+          answersFromApp={answersFromApp}
+          onAnswer={(answers) => onAnswer(e.toolUseId, answers)}
+          onRelease={() => onRelease(e.toolUseId)}
+        />
+      );
+    case 'notice':
+      return <p className="self-center rounded-full bg-field px-3 py-1 text-xs text-muted">{t(NOTICE_KEY[e.code], { time: formatTime(e.ts, lang, t) })}</p>;
+  }
+});
+
 export function ChatView({ hubVersion, initialSearch, session, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
@@ -515,18 +571,74 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
     return () => document.removeEventListener('keydown', onKey);
   }, [panelOpen]);
   const existing = useExistingFiles(session.sessionId, events, panel?.filesExist);
-  const fileLinks: FileLinks | null = panel
-    ? {
-        isLinkable: (p) => existing.has(p),
-        open: (p, line) => openPanel({ kind: 'file', path: p, line }),
-        openDiff: (title, diff) => openPanel({ kind: 'diff', title, diff }),
-      }
-    : null;
-  // Search in this conversation (spec 2026-11-25-app-batch): null while the search bar is closed.
+  // One object while the known files stay the same: the bubbles that read it are memoized.
+  const fileLinks: FileLinks | null = useMemo(
+    () =>
+      panel
+        ? {
+            isLinkable: (p) => existing.has(p),
+            open: (p, line) => setPanelStack((st) => [...st, { kind: 'file', path: p, line }]),
+            openDiff: (title, diff) => setPanelStack((st) => [...st, { kind: 'diff', title, diff }]),
+          }
+        : null,
+    [panel, existing],
+  );
+
+  // The rendered part of the conversation: events `first` to `end` (excluded). `range` null follows the newest
+  // WINDOW events; with `end` null it follows the newest from `first` on; with an `end`, it stays where the
+  // search or "Load earlier"/"Load later" put it (spec 2026-12-01-perf-long-chat).
+  const [range, setRange] = useState<{ first: number; end: number | null } | null>(null);
+  const count = events.length;
+  const latest = Math.max(0, count - WINDOW);
+  const end = range?.end != null && range.end < count ? range.end : count;
+  const following = end === count;
+  const first = range === null ? latest : Math.min(range.first, following ? latest : end);
+  const shown = useMemo(() => events.slice(first, end), [events, first, end]);
+  /** scrollHeight - scrollTop before "Load earlier": the same messages stay in view after it. */
+  const restore = useRef<number | null>(null);
+  const loadEarlier = () => {
+    const el = scroller.current;
+    if (el) restore.current = el.scrollHeight - el.scrollTop;
+    setRange({ first: Math.max(0, first - PAGE), end: following ? null : end });
+  };
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && restore.current !== null) el.scrollTop = el.scrollHeight - restore.current;
+    restore.current = null;
+  }, [first]);
+  const loadLater = () => setRange({ first, end: end + PAGE >= count ? null : end + PAGE });
+  const goLatest = () => {
+    stick.current = true;
+    setRange(null);
+  };
+  /** Renders event `i`: the part grows to it, or moves to it when it would grow past MAX_SPAN. */
+  const reveal = (i: number) => {
+    let f = first;
+    let e = end;
+    if (i < f) f = i;
+    else if (i >= e) e = i + 1;
+    else return;
+    if (e - f > MAX_SPAN) {
+      if (f === i) e = f + WINDOW;
+      else f = Math.max(0, e - WINDOW);
+    }
+    setRange({ first: f, end: e >= count || count - f <= MAX_SPAN ? null : e });
+  };
+  /** A message sent while an old part is shown: back to the latest, where it appears. */
+  const send = (text: string) => {
+    if (!following) goLatest();
+    return onSend(text);
+  };
+
+  // Search in this conversation (spec 2026-11-25-app-batch): null while the search bar is closed. It runs once
+  // typing pauses, over the rendered bubbles; the events not rendered are searched in the data and rendered
+  // when the search gets to them.
   const [search, setSearch] = useState<string | null>(initialSearch ?? null);
   const sq = (search ?? '').trim();
   const searching = sq.length >= MIN_QUERY;
-  const find = useFindInChat(scroller, search !== null && searching ? sq : null, events);
+  const query = useDebounced(search !== null && searching ? sq : null, SEARCH_DEBOUNCE_MS);
+  const hits = useMemo(() => (query ? eventHits(events, query) : []), [events, query]);
+  const find = useFindInChat(scroller, query, shown, { hits, first, end, reveal });
   const runCommand = onCommand
     ? async (text: string) => {
         await onCommand(text);
@@ -577,48 +689,36 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
 
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [events, queued.length, state, loading, progress.run, terminal, respawned]);
+    // An old part shown (by the search) is not the bottom of the conversation: new events do not move it.
+    if (el && stick.current && following) el.scrollTop = el.scrollHeight;
+  }, [events, queued.length, state, loading, progress.run, terminal, respawned, following]);
 
   const onScroll = () => {
     const el = scroller.current;
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM;
   };
 
-  const render = (e: ChatEvent): ReactNode => {
-    switch (e.kind) {
-      case 'user':
-        return <UserBubble key={e.id} event={e} />;
-      case 'assistant':
-        return <AssistantBubble key={e.id} text={e.text} />;
-      case 'agent':
-        return <AgentBubble key={e.id} event={e} />;
-      case 'recap':
-        return <RecapCard key={e.id} text={e.text} />;
-      case 'toAgent':
-        return <ToAgentBubble key={e.id} event={e} />;
-      case 'actions':
-        return <ActionsGroup key={e.id} items={e.items} />;
-      case 'question':
-        return (
-          <QuestionCard
-            key={e.id}
-            event={e}
-            pending={session.pendingQuestion?.toolUseId === e.toolUseId}
-            answersFromApp={answersFromApp}
-            onAnswer={(answers) => onAnswer?.(e.toolUseId, answers) ?? Promise.resolve()}
-            onRelease={() => onRelease?.(e.toolUseId) ?? Promise.resolve()}
-          />
-        );
-      case 'notice':
-        return (
-          <p key={e.id} className="self-center rounded-full bg-field px-3 py-1 text-xs text-muted">
-            {t(NOTICE_KEY[e.code], {
-              time: formatTime(e.ts, lang, t),
-            })}
-          </p>
-        );
-    }
+  // Stable callbacks for the memoized rows; they call the latest props.
+  const answerRef = useRef(onAnswer);
+  const releaseRef = useRef(onRelease);
+  answerRef.current = onAnswer;
+  releaseRef.current = onRelease;
+  const answer = useCallback((id: string, answers: Record<string, string>) => answerRef.current?.(id, answers) ?? Promise.resolve(), []);
+  const release = useCallback((id: string) => releaseRef.current?.(id) ?? Promise.resolve(), []);
+  /** Event `e` at index `i` of the conversation (`data-ev`: for the search; `contents`: no box of its own). */
+  const render = (e: ChatEvent, i: number) => {
+    const question = e.kind === 'question';
+    return (
+      <div key={e.id} data-ev={i} className="contents">
+        <EventRow
+          event={e}
+          pendingQuestion={question && session.pendingQuestion?.toolUseId === e.toolUseId}
+          answersFromApp={question && answersFromApp}
+          onAnswer={answer}
+          onRelease={release}
+        />
+      </div>
+    );
   };
 
   const view = (
@@ -706,8 +806,12 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
           />
           {searching && (
             <>
-              <span role="status" className="shrink-0 text-xs text-muted tabular-nums">
-                {find.total > 0 ? t('ui.chat.searchPosition', { i: find.current + 1, n: find.total }) : t('ui.chat.searchNone')}
+              <span role="status" title={find.more ? t('ui.chat.searchMoreHint') : undefined} className="shrink-0 text-xs text-muted tabular-nums">
+                {find.total > 0
+                  ? t(find.more ? 'ui.chat.searchPositionMore' : 'ui.chat.searchPosition', { i: find.current + 1, n: find.total })
+                  : query === sq && !find.more
+                    ? t('ui.chat.searchNone')
+                    : ''}
               </span>
               <button
                 type="button"
@@ -754,7 +858,27 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
             )}
           </p>
         )}
-        {events.map(render)}
+        {first > 0 && (
+          <button
+            type="button"
+            data-testid="load-earlier"
+            onClick={loadEarlier}
+            className="min-h-11 self-center rounded-full bg-field px-4 text-sm font-semibold text-accent hover:brightness-95"
+          >
+            {t('ui.chat.loadEarlier', { n: first })}
+          </button>
+        )}
+        {shown.map((e, k) => render(e, first + k))}
+        {!following && (
+          <div data-testid="load-later" className="flex flex-wrap items-center justify-center gap-2 self-center">
+            <button type="button" onClick={loadLater} className="min-h-11 rounded-full bg-field px-4 text-sm font-semibold text-accent hover:brightness-95">
+              {t('ui.chat.loadLater', { n: count - end })}
+            </button>
+            <button type="button" onClick={goLatest} className="min-h-11 rounded-full bg-accent px-4 text-sm font-semibold text-accent-contrast hover:brightness-95">
+              {t('ui.chat.goLatest')}
+            </button>
+          </div>
+        )}
         {/* Claude Code writes the AskUserQuestion entry to the transcript only after the tool returns: while the
             hook waits for the app, the card comes from the hub's pending question. */}
         {session.pendingQuestion &&
@@ -765,7 +889,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
             ts: session.pendingQuestion.createdAt,
             toolUseId: session.pendingQuestion.toolUseId,
             questions: session.pendingQuestion.questions,
-          })}
+          }, count)}
         {queued.map((m) =>
           m.failed ? (
             <FailedBubble key={m.id} text={m.text} onRetry={() => onRetry?.(m.id)} />
@@ -888,7 +1012,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
       </div>
 
       <Composer key={session.sessionId} sessionId={session.sessionId} name={session.name} disabled={state === 'disconnected'}
-        blockedByQuestion={Boolean(session.pendingQuestion)} onSend={onSend} onUpload={onUpload}
+        blockedByQuestion={Boolean(session.pendingQuestion)} onSend={send} onUpload={onUpload}
         onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={!session.bgId && state !== 'disconnected'}
         controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />}

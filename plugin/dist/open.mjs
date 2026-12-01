@@ -19,8 +19,16 @@ function assertSessionId(sid) {
     throw new Error(`Invalid session id: ${JSON.stringify(sid)}`);
   }
 }
+var memo = null;
 function paths() {
-  const home = path.resolve(process.env.AI_CHAT_CENTER_HOME ?? path.join(os.homedir(), ".ai-chat-center"));
+  const raw = process.env.AI_CHAT_CENTER_HOME ?? path.join(os.homedir(), ".ai-chat-center");
+  const from = path.isAbsolute(raw) ? raw : `${process.cwd()}\0${raw}`;
+  if (memo?.from === from) return memo.value;
+  const value = build(path.resolve(raw));
+  memo = { from, value };
+  return value;
+}
+function build(home) {
   return {
     home,
     token: path.join(home, "token"),
@@ -66,7 +74,7 @@ function isAlive(pid) {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.18";
+var VERSION = "0.6.19";
 
 // src/core/healthProof.ts
 import crypto from "node:crypto";

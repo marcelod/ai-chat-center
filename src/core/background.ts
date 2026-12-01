@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { assertSessionId, paths } from './paths.js';
-import { ensureDir, FILE_MODE, readJson, removeFile, withFsRetry, writeJsonAtomic } from './fsAtomic.js';
+import { ensureDir, FILE_MODE, plainReader, removeFile, withFsRetry, writeJsonAtomic, type StateReader } from './fsAtomic.js';
 import {
   BACKGROUND_COLORS,
   BACKGROUND_GRADIENTS,
@@ -52,8 +52,8 @@ export function sniffImage(b: Buffer): ImageExt | null {
   return null;
 }
 
-export async function getBackground(sid: string): Promise<ChatBackground | null> {
-  const d = await readJson<unknown>(paths().backgroundFile(sid));
+export async function getBackground(sid: string, read: StateReader = plainReader): Promise<ChatBackground | null> {
+  const d = await read.json<unknown>(paths().backgroundFile(sid));
   if (isPlainObject(d) && d.kind === 'image') {
     return typeof d.file === 'string' && imageRe(sid).test(d.file) && Object.keys(d).length === 2 ? { kind: 'image', file: d.file } : null;
   }

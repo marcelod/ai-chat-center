@@ -15,8 +15,16 @@ function assertSessionId(sid) {
     throw new Error(`Invalid session id: ${JSON.stringify(sid)}`);
   }
 }
+var memo = null;
 function paths() {
-  const home = path.resolve(process.env.AI_CHAT_CENTER_HOME ?? path.join(os.homedir(), ".ai-chat-center"));
+  const raw = process.env.AI_CHAT_CENTER_HOME ?? path.join(os.homedir(), ".ai-chat-center");
+  const from = path.isAbsolute(raw) ? raw : `${process.cwd()}\0${raw}`;
+  if (memo?.from === from) return memo.value;
+  const value2 = build(path.resolve(raw));
+  memo = { from, value: value2 };
+  return value2;
+}
+function build(home) {
   return {
     home,
     token: path.join(home, "token"),
@@ -47,7 +55,7 @@ function paths() {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.18";
+var VERSION = "0.6.19";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -184,6 +192,11 @@ async function readJson(file) {
     return null;
   }
 }
+var plainReader = {
+  json: readJson,
+  text: (file) => fs2.readFile(file, "utf8").catch(() => null),
+  dir: (dir) => fs2.readdir(dir)
+};
 
 // src/core/logFile.ts
 var LOG_MAX_BYTES = 5 * 1024 * 1024;
@@ -536,8 +549,8 @@ async function markDisconnected(sid, reason) {
 // src/core/meta.ts
 var EFFORT_RE = /^[a-z]{1,16}$/;
 var MODE_RE = /^[a-zA-Z]{1,24}$/;
-async function readMeta(sid) {
-  const d = await readJson(paths().metaFile(sid));
+async function readMeta(sid, read = plainReader) {
+  const d = await read.json(paths().metaFile(sid));
   return d && typeof d === "object" && !Array.isArray(d) ? d : {};
 }
 async function setField(sid, key, value2, re) {
@@ -1116,6 +1129,11 @@ var en_default = {
       searchPlaceholder: "Search messages\u2026",
       searchNone: "No message found",
       searchPosition: "{i} of {n}",
+      searchPositionMore: "{i} of {n}+",
+      searchMoreHint: "More matches in messages not shown: \u2191 and \u2193 reach them",
+      loadEarlier: "Load earlier messages ({n} hidden)",
+      loadLater: "Load later messages ({n} hidden)",
+      goLatest: "Go to the latest",
       searchPrevious: "Previous",
       searchNext: "Next",
       controlsTerminal: "Available in background sessions: resume the session from the app",
@@ -1499,6 +1517,11 @@ var pt_BR_default = {
       searchPlaceholder: "Buscar mensagens\u2026",
       searchNone: "Nenhuma mensagem encontrada",
       searchPosition: "{i} de {n}",
+      searchPositionMore: "{i} de {n}+",
+      searchMoreHint: "H\xE1 mais em mensagens n\xE3o mostradas: \u2191 e \u2193 chegam a elas",
+      loadEarlier: "Carregar mensagens anteriores ({n} ocultas)",
+      loadLater: "Carregar mensagens seguintes ({n} ocultas)",
+      goLatest: "Ir para as mais recentes",
       searchPrevious: "Anterior",
       searchNext: "Pr\xF3xima",
       controlsTerminal: "Dispon\xEDvel em sess\xF5es em segundo plano: retome a sess\xE3o pelo app",

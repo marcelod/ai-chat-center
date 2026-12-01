@@ -5,7 +5,8 @@ import { SessionList } from './components/SessionList';
 import { ChatView } from './components/ChatView';
 import { NewSessionDialog } from './components/NewSessionDialog';
 import { StoppedSessionsDialog } from './components/StoppedSessionsDialog';
-import { useLiveSessions } from './useLiveSessions';
+import { useLiveSessions, type PendingMessage } from './useLiveSessions';
+import type { ChatEvent } from '@shared/types';
 import { useSystemNotifications } from './useSystemNotifications';
 import { useAppWindow } from './useAppWindow';
 import { useWindowSize } from './useWindowSize';
@@ -40,6 +41,10 @@ function Ended() {
     </main>
   );
 }
+
+/** The same empty lists every render, so what ChatView memoizes on them holds. */
+const NO_EVENTS: ChatEvent[] = [];
+const NO_PENDING: PendingMessage[] = [];
 
 function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const t = useT();
@@ -154,8 +159,8 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             initialSearch={hitSearch?.sid === selected.sessionId ? hitSearch.q : undefined}
             session={selected}
             hubVersion={data.hubVersion}
-            events={eventsById[selected.sessionId] ?? []}
-            pending={pending[selected.sessionId] ?? []}
+            events={eventsById[selected.sessionId] ?? NO_EVENTS}
+            pending={pending[selected.sessionId] ?? NO_PENDING}
             loading={loading}
             loadFailed={Boolean(loadFailed[selected.sessionId])}
             onReload={() => reload(selected.sessionId)}
