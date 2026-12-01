@@ -117,6 +117,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 ## A testar no uso
 
 - 0.6.18 (specs `docs/superpowers/specs/2026-12-01-queue-edit-design.md` e `2026-12-01-composer-history-design.md`):
+  - ✅ Testado pelo autor em 2026-12-01: com `sleep 60` rodando, o A foi editado e reenviado (chegou "AA"), o B foi cancelado (não chegou) e o C foi entregue junto no fim do turno.
   - Fila: com a sessão trabalhando (ex.: "rode `sleep 60` e depois diga ok"), mande A, B e C pelo app. Os três balões tracejados têm Editar e Cancelar.
   - Cancelar o A: o balão some e o Claude não recebe o A no fim do turno.
   - Editar o B: o texto vai para o campo com a faixa "Editando mensagem da fila". Deixe o turno terminar: o C é entregue e o B fica retido. Mude o texto e envie: o B volta para a fila e chega com o texto novo.
