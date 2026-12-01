@@ -22,6 +22,25 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 - macOS: `claude` num caminho com espaço quebra a detecção do processo; Safari antigo (<16.4) não carrega o app; `Library` servido pelo painel.
 - Linux/WSL: `/cc` diz que abriu a janela sem tela (SSH); lock depende de hard link (exFAT/SMB).
 
+### Editar e cancelar mensagem na fila
+
+Pedido em 2026-12-01 (era a ideia 14). Enquanto a sessão trabalha, a mensagem fica na fila (borda tracejada, "queued") até o fim do turno. Na bolha da fila: **Editar** (volta o texto para o campo ou edita no lugar) e **Cancelar** (tira da fila). As duas só valem enquanto o waiter não pegou a mensagem. Se ela já tiver sido entregue, o app avisa e mantém a mensagem como enviada. Cuidado: o waiter entrega todas as da fila juntas no fim do turno, então editar e entregar não podem acontecer ao mesmo tempo (a mesma trava do arquivo da fila).
+
+### Enviar agora, sem esperar o fim do turno
+
+Pedido em 2026-12-01. Caso de uso: o autor aperta Enter sem querer, ou lembra de algo logo depois, e o complemento muda o que o Claude vai fazer. Esperar o fim do turno faz o Claude trabalhar em cima da instrução incompleta. Pedido: um botão "Enviar agora" na bolha da fila e um atalho (ex.: Ctrl+Enter) que mandam a mensagem para dentro do turno em andamento.
+
+**Precisa de investigação antes:** hoje o waiter só entrega no fim do turno. Caminhos possíveis:
+- um hook `PostToolUse` que entrega a fila na próxima chamada de ferramenta (saída 2 chega ao Claude no meio do turno). Sem chamada de ferramenta, ela espera o fim do turno mesmo.
+- digitar pela sessão (como o `/model` já faz pelo attach): o Claude Code põe na fila dele e entrega no meio do turno, como no terminal.
+- interromper (Esc) e mandar: entrega na hora, mas corta o que estava em andamento.
+
+Manter a mesma regra de segurança: a mensagem continua assinada e com a chave.
+
+### Seta ↑ e ↓ para as últimas mensagens enviadas
+
+Pedido em 2026-12-01. No campo de mensagem, como no terminal: ↑ mostra a última mensagem que o autor mandou naquela conversa, ↑ de novo a anterior, ↓ volta até o campo vazio (ou o rascunho que estava sendo digitado). Só age quando o cursor está na primeira linha (↑) ou na última (↓), para não atrapalhar a edição de textos com várias linhas. Usar as mensagens enviadas pelo app e pelo terminal daquela conversa. Só na interface, sem mudança no hub.
+
 ### Instalação mais fácil no Windows
 
 Em avaliação pelo autor (2026-11-24).
@@ -66,7 +85,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 11. ✅ 0.6.7 **Respostas rápidas:** botões com mensagens frequentes ("pode seguir", "faz o commit", "resume o que falta").
 12. **Sugestão da próxima mensagem** (ver "A fazer").
 13. ✅ 0.6.2 **Diff dos arquivos editados**, com cores, em vez de só "Edit arquivo X".
-14. **Fila de mensagens visível:** ver o que foi mandado com a sessão ocupada, com opção de editar ou cancelar antes de ela ler.
+14. → Movida para "A fazer" em 2026-12-01 (editar e cancelar mensagem na fila).
 15. **Agendar uma mensagem:** por exemplo, "às 23:30 manda 'pode começar'".
 
 ### Avisos e visão geral
