@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ChatEvent, SessionView } from '@shared/types';
 import { formatTime, initials } from '../format';
 import { avatarStyle } from './backgrounds';
@@ -15,6 +15,7 @@ import type { BackgroundPreset } from '@shared/background';
 import { BackgroundPicker } from './BackgroundPicker';
 import { ChatBackground } from './ChatBackground';
 import { useCommandProgress } from '../useCommandProgress';
+import { sentHistory } from '../useMessageHistory';
 import { SessionControls } from './SessionControls';
 import { ContextMeter } from './ContextMeter';
 import { SidePanel, type PanelApi, type PanelItem } from './SidePanel';
@@ -571,6 +572,8 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
   const queued = pending.filter((m) => !reconciled.has(m.id));
   const queue = useQueueEdit(onQueue);
   const inEdit = new Set((session.editingAppMessages ?? []).map((m) => m.id));
+  // What ↑ recalls in the message field (`queued` follows from events and pending).
+  const history = useMemo(() => sentHistory(events, queued), [events, pending]);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -890,7 +893,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={!session.bgId && state !== 'disconnected'}
         controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
-        onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} />
+        onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history} />
     </section>
   );
   if (!panel || !fileLinks) return view;
