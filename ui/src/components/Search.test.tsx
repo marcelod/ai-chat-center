@@ -27,7 +27,7 @@ describe('search in a conversation', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Search in this conversation' }));
     await user.type(screen.getByRole('searchbox', { name: 'Search in this conversation' }), 'cobranca');
-    expect(screen.getByText('2 of 2')).toBeTruthy(); // starts at the newest occurrence
+    expect(await screen.findByText('2 of 2')).toBeTruthy(); // after the pause in typing; starts at the newest occurrence
     expect(screen.getByText('Mais alguma coisa?')).toBeTruthy(); // nothing is hidden
     await user.click(screen.getByRole('button', { name: 'Previous' }));
     expect(screen.getByText('1 of 2')).toBeTruthy();
