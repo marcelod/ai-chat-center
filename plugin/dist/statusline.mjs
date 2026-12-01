@@ -13,8 +13,16 @@ function assertSessionId(sid) {
     throw new Error(`Invalid session id: ${JSON.stringify(sid)}`);
   }
 }
+var memo = null;
 function paths() {
-  const home = path.resolve(process.env.AI_CHAT_CENTER_HOME ?? path.join(os.homedir(), ".ai-chat-center"));
+  const raw = process.env.AI_CHAT_CENTER_HOME ?? path.join(os.homedir(), ".ai-chat-center");
+  const from = path.isAbsolute(raw) ? raw : `${process.cwd()}\0${raw}`;
+  if (memo?.from === from) return memo.value;
+  const value = build(path.resolve(raw));
+  memo = { from, value };
+  return value;
+}
+function build(home) {
   return {
     home,
     token: path.join(home, "token"),
@@ -83,6 +91,11 @@ async function readJson(file) {
     return null;
   }
 }
+var plainReader = {
+  json: readJson,
+  text: (file) => fs.readFile(file, "utf8").catch(() => null),
+  dir: (dir) => fs.readdir(dir)
+};
 
 // src/core/usage.ts
 function toIso(v) {
@@ -118,8 +131,8 @@ async function recordUsage(u) {
   await writeJsonAtomic(paths().usageFile, u);
   return true;
 }
-async function readUsage() {
-  const d = await readJson(paths().usageFile);
+async function readUsage(read = plainReader) {
+  const d = await read.json(paths().usageFile);
   if (!d || typeof d !== "object" || typeof d.updatedAt !== "string" || Number.isNaN(Date.parse(d.updatedAt))) return null;
   const valid = (w) => {
     if (!w || typeof w !== "object") return void 0;
@@ -186,8 +199,8 @@ var MAX_CONTEXT_WINDOW = 1e8;
 var isContextWindow = (n) => typeof n === "number" && Number.isInteger(n) && n >= MIN_CONTEXT_WINDOW && n <= MAX_CONTEXT_WINDOW;
 
 // src/core/meta.ts
-async function readMeta(sid) {
-  const d = await readJson(paths().metaFile(sid));
+async function readMeta(sid, read = plainReader) {
+  const d = await read.json(paths().metaFile(sid));
   return d && typeof d === "object" && !Array.isArray(d) ? d : {};
 }
 async function writeField(sid, key, value) {

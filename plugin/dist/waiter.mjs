@@ -15,8 +15,16 @@ function assertSessionId(sid) {
     throw new Error(`Invalid session id: ${JSON.stringify(sid)}`);
   }
 }
+var memo = null;
 function paths() {
-  const home = path.resolve(process.env.AI_CHAT_CENTER_HOME ?? path.join(os.homedir(), ".ai-chat-center"));
+  const raw = process.env.AI_CHAT_CENTER_HOME ?? path.join(os.homedir(), ".ai-chat-center");
+  const from = path.isAbsolute(raw) ? raw : `${process.cwd()}\0${raw}`;
+  if (memo?.from === from) return memo.value;
+  const value = build(path.resolve(raw));
+  memo = { from, value };
+  return value;
+}
+function build(home) {
   return {
     home,
     token: path.join(home, "token"),
@@ -47,7 +55,7 @@ function paths() {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.18";
+var VERSION = "0.6.19";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -133,7 +141,7 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/waiter.ts
-import fs9 from "node:fs";
+import fs8 from "node:fs";
 
 // src/core/logFile.ts
 import fs3 from "node:fs";
@@ -181,6 +189,11 @@ async function readJson(file) {
     return null;
   }
 }
+var plainReader = {
+  json: readJson,
+  text: (file) => fs2.readFile(file, "utf8").catch(() => null),
+  dir: (dir) => fs2.readdir(dir)
+};
 
 // src/core/logFile.ts
 var LOG_MAX_BYTES = 5 * 1024 * 1024;
@@ -268,7 +281,6 @@ function repeatFilter(log, opts = {}) {
 }
 
 // src/core/registry.ts
-import fs8 from "node:fs/promises";
 import os2 from "node:os";
 import path7 from "node:path";
 
@@ -704,10 +716,10 @@ async function updateRegistration(sid, patch, opts = {}) {
 async function getRegistration(sid) {
   return readJson(regFile(sid));
 }
-async function listRegistrations() {
+async function listRegistrations(read = plainReader) {
   let names;
   try {
-    names = await fs8.readdir(paths().sessionsDir);
+    names = await read.dir(paths().sessionsDir);
   } catch (e) {
     if (e.code === "ENOENT") return [];
     throw e;
@@ -715,7 +727,7 @@ async function listRegistrations() {
   const out = [];
   for (const n of names) {
     if (!n.endsWith(".json")) continue;
-    const r = await readJson(path7.join(paths().sessionsDir, n));
+    const r = await read.json(path7.join(paths().sessionsDir, n));
     if (r) out.push(r);
   }
   return out;
@@ -867,8 +879,8 @@ var FAILED_LOOKUP_LOG_MS = 5 * 6e4;
 
 // src/core/meta.ts
 var MODE_RE = /^[a-zA-Z]{1,24}$/;
-async function readMeta(sid) {
-  const d = await readJson(paths().metaFile(sid));
+async function readMeta(sid, read = plainReader) {
+  const d = await read.json(paths().metaFile(sid));
   return d && typeof d === "object" && !Array.isArray(d) ? d : {};
 }
 async function setField(sid, key, value, re) {
@@ -912,14 +924,14 @@ async function liveStatus(sid) {
 }
 async function hasQueued(sid) {
   try {
-    return (await fs9.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
+    return (await fs8.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
   } catch {
     return false;
   }
 }
 async function inboxHasMessages(sid) {
   try {
-    return (await fs9.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
+    return (await fs8.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
   } catch (e) {
     if (e.code === "ENOENT") return false;
     throw e;
@@ -1209,7 +1221,7 @@ async function runWaiter(event, input, opts = {}) {
 }
 async function readLock(file) {
   try {
-    return await fs9.promises.readFile(file, "utf8");
+    return await fs8.promises.readFile(file, "utf8");
   } catch {
     return null;
   }
@@ -1226,7 +1238,7 @@ function releaseOwnLockSync(sid) {
   try {
     assertSessionId(sid);
     const lock = paths().waiterLock(sid);
-    if (lockPid(fs9.readFileSync(lock, "utf8")) === process.pid) fs9.rmSync(lock, { force: true });
+    if (lockPid(fs8.readFileSync(lock, "utf8")) === process.pid) fs8.rmSync(lock, { force: true });
   } catch {
   }
 }
