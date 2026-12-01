@@ -200,8 +200,8 @@ async function errorBody(res: Response): Promise<{ code?: string; detail?: strin
 }
 
 /** Messages that contain `q` in every conversation of the app (newest first). */
-export async function searchAll(q: string): Promise<SearchHit[]> {
-  return (await request<{ hits: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}`)).hits;
+export async function searchAll(q: string, signal?: AbortSignal): Promise<SearchHit[]> {
+  return (await request<{ hits: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}`, signal ? { signal } : undefined)).hits;
 }
 
 /** Messages the user often sends, offered as quick replies (spec 2026-11-27-suggested-quick-replies). */
