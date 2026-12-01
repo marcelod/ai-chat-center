@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ChatEvent, SessionView } from '@shared/types';
 import { formatTime, initials } from '../format';
 import { avatarStyle } from './backgrounds';
@@ -15,6 +15,7 @@ import type { BackgroundPreset } from '@shared/background';
 import { BackgroundPicker } from './BackgroundPicker';
 import { ChatBackground } from './ChatBackground';
 import { useCommandProgress } from '../useCommandProgress';
+import { sentHistory } from '../useMessageHistory';
 import { SessionControls } from './SessionControls';
 import { ContextMeter } from './ContextMeter';
 import { SidePanel, type PanelApi, type PanelItem } from './SidePanel';
@@ -566,6 +567,8 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
 
   const reconciled = new Set(events.flatMap((e) => (e.kind === 'user' && e.appMessageId ? [e.appMessageId] : [])));
   const queued = pending.filter((m) => !reconciled.has(m.id));
+  // What ↑ recalls in the message field (`queued` follows from events and pending).
+  const history = useMemo(() => sentHistory(events, queued), [events, pending]);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -868,7 +871,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
         blockedByQuestion={Boolean(session.pendingQuestion)} onSend={onSend} onUpload={onUpload}
         onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={!session.bgId && state !== 'disconnected'}
-        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />} />
+        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />} history={history} />
     </section>
   );
   if (!panel || !fileLinks) return view;

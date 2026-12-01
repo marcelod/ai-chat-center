@@ -7,6 +7,7 @@ import { PaperclipIcon, SendIcon } from './icons';
 import { PendingAttachments, type PendingFile } from './Attachments';
 import { classify, suggestions } from '../commands';
 import { QuickReplies } from './QuickReplies';
+import { useMessageHistory } from '../useMessageHistory';
 
 type Props = {
   sessionId: string;
@@ -32,6 +33,8 @@ type Props = {
   terminalHint?: boolean;
   /** Shown right of the keyboard hint (ChatView: model and effort, mode, plugin version). */
   controls?: React.ReactNode;
+  /** What the author sent in this conversation, oldest first (sentHistory): ↑ and ↓ walk it. */
+  history?: readonly string[];
 };
 /** A one-line message that names a slash command (`/compact`, `/rename x`): the hub's rule (bgSessions.isValidCommand). A path such as `/home/x` is text. */
 export const isSlashCommand = (text: string) => text.length <= 200 && /^\/[A-Za-z0-9][\w:.-]*( [^\n]*)?$/.test(text);
@@ -67,12 +70,14 @@ const statusOf = (e: unknown): number | undefined => {
 /** Two texts kept in one box, the older first, a blank line between them. */
 const joinText = (a: string, b: string) => (!a ? b : !b ? a : `${a}\n\n${b}`);
 
+const NO_HISTORY: readonly string[] = [];
+
 export const LINE_PX = 22;
 export const PAD_PX = 12;
 export const MAX_LINES = 8;
 export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
-export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls }: Props) {
+export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, history = NO_HISTORY }: Props) {
   const t = useT();
   const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
@@ -140,7 +145,9 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
     el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? 'auto' : 'hidden';
   }, []);
   useLayoutEffect(resize, [text, resize]);
-  useEffect(() => saveDraft(sessionId, text), [sessionId, text]);
+  const recall = useMessageHistory({ entries: history, text, setText, ref, resetKey: sessionId, lineHeight: LINE_PX, padding: PAD_PX });
+  // While a sent message is shown (↑), the draft kept for the conversation is the text typed before it.
+  useEffect(() => saveDraft(sessionId, recall.draftFor(text)), [sessionId, text, recall.draftFor]);
 
   // A width change (window resize, sidebar toggle) re-wraps the text: measure again.
   useEffect(() => {
@@ -354,6 +361,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
         return;
       }
     }
+    if (recall.onKeyDown(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void submit();
