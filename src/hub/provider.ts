@@ -11,7 +11,7 @@ import type { ChatEvent, LiveSession, ProviderChange, SessionsResponse, SessionV
 import { claudeConfigDir, getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, sameConfigDir, trustedKeys, updateRegistration, type Registration } from '../core/registry.js';
 import { findMovedTranscript, transcriptCwd } from './relocateTranscript.js';
 import { busyAge, clearBusy, isBusy } from '../core/busy.js';
-import { countUnsigned, enqueue, peek } from '../core/inbox.js';
+import { beginEdit, cancelQueued, countUnsigned, enqueue, peek, peekEditing, restoreEdited, resendEdited, type InboxMessage, type QueueResult } from '../core/inbox.js';
 import { getPending } from '../core/questions.js';
 import { getWaiting } from '../core/waiting.js';
 import { paths } from '../core/paths.js';
@@ -32,6 +32,11 @@ export interface Provider {
   send(sid: string, text: string): Promise<{ id: string }>;
   /** The session is being restarted (`claude respawn`): do not take its short absence for an exit. */
   expectRestart?(sid: string): void;
+  /** Queued message edit and cancel (spec 2026-12-01-queue-edit); 'gone' when the waiter took it first. */
+  editQueued?(sid: string, id: string): Promise<QueueResult<InboxMessage>>;
+  cancelQueued?(sid: string, id: string): Promise<QueueResult>;
+  restoreQueued?(sid: string, id: string): Promise<QueueResult>;
+  resendQueued?(sid: string, id: string, text: string): Promise<QueueResult<InboxMessage>>;
 }
 
 export class SessionDisconnectedError extends Error {
@@ -418,6 +423,7 @@ export class ClaudeCodeProvider implements Provider {
       if (!disconnected && live.ok && l?.status === 'idle') await this.dropStaleBusy(sid);
       const cwd = l?.cwd ?? reg.cwd;
       const queued = disconnected ? [] : await peek(sid);
+      const editing = disconnected ? [] : await peekEditing(sid);
       const originalName = l?.name || path.basename(cwd);
       const custom = await getDisplayName(sid);
       const view: SessionView & { _sort: number } = {
@@ -433,6 +439,8 @@ export class ClaudeCodeProvider implements Provider {
       if (await isPinned(sid)) view.pinned = true;
       if (waitingKind) view.waitingKind = waitingKind;
       if (pendingQuestion) view.pendingQuestion = pendingQuestion;
+      // Messages in edit are held back: shown (so a reload can send or put them back), never counted as stalled.
+      if (editing.length > 0) view.editingAppMessages = editing.map(({ id, text, createdAt }) => ({ id, text, createdAt }));
       if (state === 'idle' && (await this.deliveryStalled(sid, queued))) view.deliveryStalled = true;
       if (!disconnected && (await this.transcriptMissing(reg.transcriptPath, reg.connectedAt))) view.transcriptMissing = true;
       const unsigned = disconnected ? 0 : await countUnsigned(sid);
@@ -552,6 +560,7 @@ export class ClaudeCodeProvider implements Provider {
         s.originalName ?? null,
         s.lastEvent?.id ?? null,
         s.pendingAppMessageIds,
+        (s.editingAppMessages ?? []).map((m) => m.id),
         s.deliveryStalled ?? false,
         s.transcriptMissing ?? false,
         s.undeliveredUnsigned ?? 0,
@@ -592,5 +601,41 @@ export class ClaudeCodeProvider implements Provider {
       throw new SessionDisconnectedError(sid);
     }
     return { id: msg.id };
+  }
+
+  /** One edit, cancel, restore or resend at a time per session (two tabs acting on the same message). */
+  private queueOps = new Map<string, Promise<unknown>>();
+  private serial<T>(sid: string, op: () => Promise<T>): Promise<T> {
+    const prev = this.queueOps.get(sid) ?? Promise.resolve();
+    const next = prev.then(op, op);
+    const tail = next.catch(() => {});
+    this.queueOps.set(sid, tail);
+    void tail.then(() => {
+      if (this.queueOps.get(sid) === tail) this.queueOps.delete(sid);
+    });
+    return next;
+  }
+
+  /** Takes queued message `id` out of delivery for an edit (spec 2026-12-01-queue-edit). 'gone': delivered first. */
+  editQueued(sid: string, id: string): Promise<QueueResult<InboxMessage>> {
+    return this.serial(sid, () => beginEdit(sid, id));
+  }
+
+  /** Removes queued (or in edit) message `id`. 'gone': delivered first. */
+  cancelQueued(sid: string, id: string): Promise<QueueResult> {
+    return this.serial(sid, () => cancelQueued(sid, id));
+  }
+
+  /** Puts message `id` back in the queue unchanged. 'gone': it is no longer in edit. */
+  restoreQueued(sid: string, id: string): Promise<QueueResult> {
+    return this.serial(sid, () => restoreEdited(sid, id));
+  }
+
+  /** Queues message `id` again with the edited text, at its old place. Only for a connected session, like send. */
+  async resendQueued(sid: string, id: string, text: string): Promise<QueueResult<InboxMessage>> {
+    const reg = await getRegistration(sid);
+    if (!reg || !isActive(reg)) throw new SessionDisconnectedError(sid);
+    assertSameProtocol(reg);
+    return this.serial(sid, () => resendEdited(sid, id, text));
   }
 }
