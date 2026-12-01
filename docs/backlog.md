@@ -24,7 +24,7 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 
 ### Editar e cancelar mensagem na fila
 
-Pedido em 2026-12-01 (era a ideia 14). Enquanto a sessão trabalha, a mensagem fica na fila (borda tracejada, "queued") até o fim do turno. Na bolha da fila: **Editar** (volta o texto para o campo ou edita no lugar) e **Cancelar** (tira da fila). As duas só valem enquanto o waiter não pegou a mensagem. Se ela já tiver sido entregue, o app avisa e mantém a mensagem como enviada. Cuidado: o waiter entrega todas as da fila juntas no fim do turno, então editar e entregar não podem acontecer ao mesmo tempo (a mesma trava do arquivo da fila).
+Pedido em 2026-12-01 (era a ideia 14). Enquanto a sessão trabalha, a mensagem fica na fila (borda tracejada, "queued") até o fim do turno. Na bolha da fila: **Editar** (volta o texto para o campo ou edita no lugar) e **Cancelar** (tira da fila). As duas só valem enquanto o waiter não pegou a mensagem. Se ela já tiver sido entregue, o app avisa e mantém a mensagem como enviada. Cuidado: o waiter entrega todas as da fila juntas no fim do turno, então editar e entregar não podem acontecer ao mesmo tempo (a mesma trava do arquivo da fila). **Combinado com o autor (2026-12-01):** ao tocar em Editar, a mensagem sai da entrega na hora (fica "em edição", e o waiter não a entrega mesmo que o turno termine). Ela só volta para a fila quando o autor enviar de novo, com o texto editado, ou quando cancelar a edição, aí volta como estava, no mesmo lugar da fila. Se o turno terminar durante a edição, as outras mensagens da fila são entregues normalmente e esta espera.
 
 ### Enviar agora, sem esperar o fim do turno
 
