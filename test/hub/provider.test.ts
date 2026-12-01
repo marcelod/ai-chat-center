@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ClaudeCodeProvider, RESTART_GRACE_MS, SNAPSHOT_MS, SessionDisconnectedError, SessionProtocolError } from '../../src/hub/provider.js';
+import { TranscriptReader } from '../../src/hub/transcript/reader.js';
 import { PROTOCOL, VERSION } from '../../src/core/version.js';
 import { listLiveSessions } from '../../src/hub/status.js';
 import type { LiveSession } from '../../src/shared/types.js';
@@ -1211,5 +1212,25 @@ describe('provider: one list per poll', () => {
     release();
     await old;
     expect((await p.currentSessions()).connected[0].name).toBe('renamed');
+  });
+});
+
+describe('provider: an ended conversation is read from its end', () => {
+  it('shows the same last event and model as a full read, without reading the whole file', async () => {
+    const lines: string[] = [];
+    const at = (h: number, m: number) => new Date(Date.parse('2026-01-01T00:00:00Z') + h * 3600_000 + m * 60_000).toISOString();
+    for (let i = 0; i < 400; i++) {
+      lines.push(JSON.stringify({ type: 'user', uuid: `u${i}`, timestamp: at(i, 0), message: { role: 'user', content: `q${i} ${'x'.repeat(300)}` } }));
+      const model = i < 399 ? 'claude-opus-5-5' : 'claude-sonnet-5-5';
+      lines.push(JSON.stringify({ type: 'assistant', uuid: `a${i}`, timestamp: at(i, 1), message: { role: 'assistant', model, content: [{ type: 'text', text: `a${i} ${'y'.repeat(300)}` }] } }));
+    }
+    fs.writeFileSync(transcript, lines.join('\n') + '\n');
+    await reg();
+    await markDisconnected('s1', 'off');
+    const full = vi.spyOn(TranscriptReader.prototype, 'readNew');
+    const s = (await new ClaudeCodeProvider(async () => [], { isAlive: () => true }).listSessions()).connected[0];
+    expect(s.lastEvent).toMatchObject({ id: 'a399', kind: 'assistant' });
+    expect(s.model).toBe('Sonnet 5.5');
+    expect(full).not.toHaveBeenCalled(); // readTranscriptTail, not a whole-file read
   });
 });

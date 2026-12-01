@@ -17,6 +17,7 @@ import { getWaiting } from '../core/waiting.js';
 import { paths } from '../core/paths.js';
 import { runningSubagents, subagentsDir } from './subagents.js';
 import { TranscriptReader } from './transcript/reader.js';
+import { readTranscriptTail } from './transcript/tail.js';
 import { FileCache } from './fileCache.js';
 import { queryLiveSessions } from './status.js';
 import { PROTOCOL, VERSION } from '../core/version.js';
@@ -212,11 +213,10 @@ export class ClaudeCodeProvider implements Provider {
       await this.refresh(sid, existing);
       return existing.reader.all().at(-1); // poll evicts and caches it
     }
-    const tmp = new TranscriptReader(reg.transcriptPath, trustedKeys(reg));
-    await tmp.readNew();
-    const last = tmp.all().at(-1);
+    // An ended conversation: only its last event and model, from the end of the file (spec 2026-12-01-perf-hub).
+    const { last, model } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
     this.lastEvents.set(sid, last);
-    this.lastModels.set(sid, tmp.model());
+    this.lastModels.set(sid, model);
     return last;
   }
 
