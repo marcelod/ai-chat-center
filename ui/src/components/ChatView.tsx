@@ -326,6 +326,7 @@ function ResumePanel({ session, onResume }: { session: SessionView; onResume: ()
       </div>
       <button
         type="button"
+        data-resume
         onClick={() => void click()}
         disabled={resuming}
         className="min-h-11 shrink-0 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-contrast disabled:opacity-60"
@@ -581,8 +582,10 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
       const card = box.querySelector<HTMLElement>('fieldset:not([disabled]) input, fieldset:not([disabled]) button');
       const terminal = box.querySelector<HTMLElement>('[data-open-terminal]');
       const field = box.querySelector<HTMLElement>('textarea:not(:disabled)');
+      // An ended session (one Claude Code keeps stopped at "Needs input"): Retomar, then the reply.
+      const resume = box.querySelector<HTMLElement>('[data-resume]:not(:disabled)');
       // A permission is answered in the terminal; anything else in the message field.
-      const target = card ?? (waitingKindRef.current === 'permission' ? (terminal ?? field) : (field ?? terminal));
+      const target = card ?? (waitingKindRef.current === 'permission' ? (terminal ?? field) : (field ?? terminal)) ?? resume;
       if (target) target.focus();
       else if (++tries < 6) timer = setTimeout(attempt, 150);
       else (box.querySelector<HTMLElement>('[data-testid="waiting-banner"]') ?? box).focus();

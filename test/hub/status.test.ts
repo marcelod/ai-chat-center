@@ -49,7 +49,26 @@ describe('queryLiveSessions', () => {
   });
   it('a list of only stopped background sessions (no pid) is a working lookup with no live session', async () => {
     const run = async () => JSON.stringify([{ kind: 'background', sessionId: 's1', cwd: '/p', id: 'abcd1234', state: 'blocked' }]);
-    expect(await queryLiveSessions(run)).toEqual([]);
+    const list = await queryLiveSessions(run);
+    expect([...(list ?? [null])]).toEqual([]);
+    expect(list?.parked?.map((p) => p.sessionId)).toEqual(['s1']);
+  });
+  it('keeps background sessions stopped at blocked (no pid, no status) apart as parked, never as running', async () => {
+    const run = async () =>
+      JSON.stringify([
+        { id: 'ccc36a8c', cwd: '/m', kind: 'background', name: 'Teste', sessionId: 'p1', startedAt: 1, state: 'blocked' },
+        { id: 'aaaa1111', cwd: '/m', kind: 'background', name: 'gold', sessionId: 's2', pid: 7, status: 'busy', state: 'blocked' },
+        { id: 'bbbb2222', cwd: '/m', kind: 'background', name: 'done', sessionId: 'p3', state: 'done' },
+        { id: 'cccc3333', cwd: '/m', kind: 'background', name: 'odd', sessionId: 'p4', status: 'busy', state: 'blocked' },
+        // An older entry of a session that runs again (resumed): only the running one counts.
+        { id: 'dddd4444', cwd: '/m', kind: 'background', name: 'again', sessionId: 's2', state: 'blocked' },
+      ]);
+    const list = await queryLiveSessions(run);
+    expect(list?.map((l) => l.sessionId)).toEqual(['s2']);
+    expect(list?.parked).toEqual([{ cwd: '/m', kind: 'background', sessionId: 'p1', name: 'Teste', status: 'idle', state: 'blocked', stopped: true, bgId: 'ccc36a8c' }]);
+  });
+  it('no parked list when nothing is stopped at blocked', async () => {
+    expect((await queryLiveSessions(async () => JSON.stringify([good])))?.parked).toBeUndefined();
   });
   it('reports why a lookup failed, without the output or the error text', async () => {
     const reasons: string[] = [];

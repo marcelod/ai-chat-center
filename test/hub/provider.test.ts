@@ -1283,6 +1283,81 @@ describe('provider: overview panel fields (spec 2026-12-02-overview-panel)', () 
     expect(b.state).toBe('busy');
     expect(b.needsInput).toBeUndefined();
   });
+  // The `claude agents --json` shapes seen live with Claude Code 2.1.334 (2026-12-02 bug report).
+  const agents = (items: object[]) => () => queryLiveSessions(async () => JSON.stringify(items));
+  const parkedItem = (sid: string, name: string, id: string) => ({ id, cwd: '/home/u/proj', kind: 'background', name, sessionId: sid, startedAt: 1, state: 'blocked' });
+  it('a session ended in the app that Claude Code keeps stopped at blocked (no pid) waits for the author', async () => {
+    await reg();
+    await markDisconnected('s1', 'exited');
+    const r = await new ClaudeCodeProvider(agents([parkedItem('s1', 'Teste', 'ccc36a8c')])).listSessions();
+    expect(r.connected[0]).toMatchObject({ sessionId: 's1', state: 'disconnected', needsInput: true });
+    expect(r.others).toEqual([]); // not shown twice
+  });
+  it('a connected session stopped at blocked waits too until it is marked exited', async () => {
+    await reg();
+    const r = await new ClaudeCodeProvider(agents([parkedItem('s1', 'Teste', 'ccc36a8c')])).listSessions();
+    expect(r.connected[0]).toMatchObject({ state: 'idle', needsInput: true });
+  });
+  it('an unknown session stopped at blocked is listed with the others, marked stopped', async () => {
+    const r = await new ClaudeCodeProvider(agents([parkedItem('p2', 'meetaone-v4 prs 550 551', '5a87a3cb')])).listSessions();
+    expect(r.others).toEqual([{ cwd: '/home/u/proj', kind: 'background', sessionId: 'p2', name: 'meetaone-v4 prs 550 551', status: 'idle', state: 'blocked', stopped: true, bgId: '5a87a3cb' }]);
+  });
+  it('status busy wins over blocked: working (liveBusy), not waiting, even without the turn marker', async () => {
+    await reg();
+    const item = { id: 'abcdef12', cwd: '/home/u/proj', kind: 'background', name: 'gold excel 4', sessionId: 's1', pid: 1, status: 'busy', state: 'blocked' };
+    const s = (await new ClaudeCodeProvider(agents([item])).listSessions()).connected[0];
+    expect(s.state).toBe('idle'); // the prompt is free: the turn ended
+    expect(s.needsInput).toBeUndefined();
+    expect(s.liveBusy).toBe(true);
+  });
+  it('liveBusy only while Claude Code says busy; not with the turn marker (busy) or when idle', async () => {
+    await reg();
+    expect((await new ClaudeCodeProvider(async () => [live({ status: 'idle' })]).listSessions()).connected[0].liveBusy).toBeUndefined();
+    await setBusy('s1');
+    const b = (await new ClaudeCodeProvider(async () => [live({ status: 'busy' })]).listSessions()).connected[0];
+    expect(b.state).toBe('busy');
+    expect(b.liveBusy).toBeUndefined();
+  });
+  it('the whole live report: needsInput, liveBusy and the others as Claude Code sees them', async () => {
+    await reg('s1'); // gold excel 4
+    await reg('s2'); // Teste, ended in the app
+    await markDisconnected('s2', 'exited');
+    const r = await new ClaudeCodeProvider(
+      agents([
+        parkedItem('s2', 'Teste', 'ccc36a8c'),
+        parkedItem('p2', 'meetaone-v4 prs 550 551', '5a87a3cb'),
+        parkedItem('p3', 'ai-chat-center-session', '2b3afeef'),
+        { id: 'abcdef12', cwd: '/home/u/proj', kind: 'background', name: 'gold excel 4', sessionId: 's1', pid: 11, status: 'busy', state: 'blocked' },
+        { id: 'abcdef13', cwd: '/home/u/proj', kind: 'background', name: 'list-agents-command', sessionId: 'p4', pid: 12, status: 'idle', state: 'blocked' },
+        { id: 'abcdef14', cwd: '/home/u/proj', kind: 'background', name: 'ai-chat-center-connect', sessionId: 'p5', pid: 13, status: 'busy', state: 'working' },
+        { id: 'abcdef15', cwd: '/home/u/proj', kind: 'background', name: 'finished', sessionId: 'p6', pid: 14, status: 'idle', state: 'done' },
+      ]),
+    ).listSessions();
+    const byId = new Map(r.connected.map((s) => [s.sessionId, s]));
+    expect(byId.get('s1')).toMatchObject({ state: 'idle', liveBusy: true });
+    expect(byId.get('s1')?.needsInput).toBeUndefined();
+    expect(byId.get('s2')).toMatchObject({ state: 'disconnected', needsInput: true });
+    expect(r.others.map((o) => [o.sessionId, o.status, o.state ?? null, 'stopped' in o])).toEqual([
+      ['p4', 'idle', 'blocked', false],
+      ['p5', 'busy', 'working', false],
+      ['p6', 'idle', 'done', false],
+      ['p2', 'idle', 'blocked', true],
+      ['p3', 'idle', 'blocked', true],
+    ]);
+  });
+  it('a session reaching or leaving "stopped at blocked" is a change for the poll', async () => {
+    await reg();
+    await markDisconnected('s1', 'exited');
+    let items: object[] = [];
+    let t = Date.now();
+    const p = new ClaudeCodeProvider(() => queryLiveSessions(async () => JSON.stringify(items)), { now: () => t });
+    await p.poll();
+    expect((await p.poll()).map((c) => c.type)).toEqual([]);
+    items = [parkedItem('s1', 'Teste', 'ccc36a8c')];
+    t += 10 * 60_000; // past any lookup TTL
+    expect((await p.poll()).map((c) => c.type)).toContain('sessions');
+    expect((await p.listSessions()).connected[0].needsInput).toBe(true);
+  });
   it('busySince is the turn marker time in whole seconds, only while busy, stable across polls', async () => {
     await reg();
     await setBusy('s1');

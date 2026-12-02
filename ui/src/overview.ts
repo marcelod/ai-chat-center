@@ -1,4 +1,4 @@
-import type { LiveSession, SessionView } from '@shared/types';
+import type { OtherSession, SessionView } from '@shared/types';
 import { eventPreview } from './format';
 import { folderKey } from './groups';
 import type { T } from './i18n';
@@ -11,26 +11,32 @@ export type OverviewFilter = 'all' | OverviewState;
 
 export type OverviewRow =
   | { type: 'session'; key: string; s: SessionView; state: OverviewState; cwd: string; ts?: string }
-  | { type: 'other'; key: string; o: LiveSession; state: OverviewState; cwd: string; ts?: undefined };
+  | { type: 'other'; key: string; o: OtherSession; state: OverviewState; cwd: string; ts?: undefined };
 
 export type OverviewGroup = { key: string; path: string; rows: OverviewRow[] };
 
-/** Waiting: Claude Code's own signal or a prompt the app knows; working: a turn or subagents; the rest stopped. */
+/**
+ * Waiting: Claude Code's own signal (also for an ended session it keeps stopped at "Needs input") or a prompt the
+ * app knows; working: a turn, Claude Code's busy (a shell still runs) or subagents; the rest stopped.
+ */
 export function sessionState(s: SessionView): OverviewState {
-  if (s.state === 'waiting' || (s.needsInput && s.state === 'idle')) return 'waiting';
+  if (s.state === 'waiting' || (s.needsInput && (s.state === 'idle' || s.state === 'disconnected'))) return 'waiting';
   if (s.state === 'busy') return 'working';
-  if (s.state === 'idle' && (s.agentsWorking ?? 0) > 0) return 'working';
+  if (s.state === 'idle' && (s.liveBusy || (s.agentsWorking ?? 0) > 0)) return 'working';
   return 'stopped';
 }
 
-/** A running session not connected: its `claude agents` status, and `blocked` for a background one. */
-export function otherState(o: LiveSession): OverviewState {
+/**
+ * A session not connected: its `claude agents` status, and `blocked` for a background one (busy wins). One stopped
+ * at "Needs input" (no process) has status idle and state blocked: waiting.
+ */
+export function otherState(o: OtherSession): OverviewState {
   if (o.status === 'waiting' || (o.status === 'idle' && o.state === 'blocked')) return 'waiting';
   if (o.status === 'busy') return 'working';
   return 'stopped';
 }
 
-export function overviewRows(connected: SessionView[], others: LiveSession[]): OverviewRow[] {
+export function overviewRows(connected: SessionView[], others: OtherSession[]): OverviewRow[] {
   const known = new Set(connected.map((s) => s.sessionId));
   return [
     ...connected.map((s): OverviewRow => ({ type: 'session', key: s.sessionId, s, state: sessionState(s), cwd: s.cwd, ...(s.lastEvent ? { ts: s.lastEvent.ts } : {}) })),
@@ -47,7 +53,7 @@ export function countRows(rows: OverviewRow[]): OverviewCounts {
 }
 
 /** The footer badge: the same number as the "Waiting for you" filter. */
-export const waitingCount = (connected: SessionView[], others: LiveSession[]): number => countRows(overviewRows(connected, others)).waiting;
+export const waitingCount = (connected: SessionView[], others: OtherSession[]): number => countRows(overviewRows(connected, others)).waiting;
 
 const STATE_ORDER: Record<OverviewState, number> = { waiting: 0, working: 1, stopped: 2 };
 const time = (r: OverviewRow) => {

@@ -6045,7 +6045,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.6.22";
+var VERSION = "0.7.0";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -7773,6 +7773,16 @@ function toLive(x) {
   if (o.state === "done" || o.state === "working" || o.state === "blocked") live.state = o.state;
   return live;
 }
+function toParked(x) {
+  if (!x || typeof x !== "object") return null;
+  const o = x;
+  if (o.kind !== "background" || o.state !== "blocked" || typeof o.pid === "number") return null;
+  if (o.status === "busy" || o.status === "waiting") return null;
+  if (typeof o.sessionId !== "string" || !o.sessionId || typeof o.cwd !== "string") return null;
+  const p = { cwd: o.cwd, kind: "background", sessionId: o.sessionId, name: typeof o.name === "string" ? o.name : "", status: "idle", state: "blocked", stopped: true };
+  if (isBgId(o.id)) p.bgId = o.id;
+  return p;
+}
 function knownItem(x) {
   if (!x || typeof x !== "object") return false;
   const o = x;
@@ -7809,7 +7819,9 @@ async function queryLiveSessions(run = runClaudeAgentsJson, onFail) {
     onFail?.("unknown item shape");
     return null;
   }
-  return live;
+  const running = new Set(live.map((l) => l.sessionId));
+  const parked = parsed.map(toParked).filter((p) => p !== null && !running.has(p.sessionId));
+  return parked.length > 0 ? Object.assign(live, { parked }) : live;
 }
 var FAILED_LOOKUP_LOG_MS = 5 * 6e4;
 var LOOKUP_BACKOFF_MS = [5e3, 1e4, 2e4, 4e4, 6e4];
@@ -8067,13 +8079,13 @@ var ClaudeCodeProvider = class {
   async live(force = false, ttl = LIVE_TTL_MS) {
     const t = this.now();
     if (!force && this.liveCache && t >= this.liveCache.at && t - this.liveCache.at < ttl) {
-      return { list: this.liveCache.value, ok: true, fresh: false };
+      return { list: this.liveCache.value, parked: this.liveCache.value.parked ?? [], ok: true, fresh: false };
     }
     const value = await this.listLive();
-    if (value === null) return { list: this.lastGood ?? [], ok: false, fresh: false };
+    if (value === null) return { list: this.lastGood ?? [], parked: this.lastGood?.parked ?? [], ok: false, fresh: false };
     this.liveCache = { at: t, value };
     this.lastGood = value;
-    return { list: value, ok: true, fresh: true };
+    return { list: value, parked: value.parked ?? [], ok: true, fresh: true };
   }
   /** Cached reader of an active session; replaced when its transcript (resume) or keys change. */
   entry(reg) {
@@ -8324,6 +8336,7 @@ var ClaudeCodeProvider = class {
     const live = await this.live(false, await this.liveTtl(regs));
     this.files.forgetListings();
     const liveById = new Map(live.list.map((l) => [l.sessionId, l]));
+    const parkedIds = new Set(live.parked.map((p) => p.sessionId));
     const connected = [];
     const activeIds = /* @__PURE__ */ new Set();
     for (let reg of regs) {
@@ -8396,7 +8409,9 @@ var ClaudeCodeProvider = class {
       if (custom) view.originalName = originalName;
       if (await isPinned(sid, this.files)) view.pinned = true;
       if (waitingKind) view.waitingKind = waitingKind;
-      if (state === "idle" && l?.kind === "background" && l.state === "blocked") view.needsInput = true;
+      if (state === "idle" && l?.kind === "background" && l.state === "blocked" && l.status === "idle") view.needsInput = true;
+      if (!l && parkedIds.has(sid) && (state === "idle" || state === "disconnected")) view.needsInput = true;
+      if (state === "idle" && live.ok && l?.status === "busy") view.liveBusy = true;
       if (state === "busy" && busy !== null && busyAt !== null) view.busySince = new Date(Math.floor(busyAt / 1e3) * 1e3).toISOString();
       if (pendingQuestion) view.pendingQuestion = pendingQuestion;
       if (editing.length > 0) view.editingAppMessages = editing.map(({ id, text, createdAt }) => ({ id, text, createdAt }));
@@ -8444,7 +8459,8 @@ var ClaudeCodeProvider = class {
       if (hb) return 1;
       return b._sort - a._sort;
     });
-    const others = live.list.filter((l) => !activeIds.has(l.sessionId));
+    const shown = new Set(connected.map((s) => s.sessionId));
+    const others = [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))];
     const usage = await readUsage(this.files);
     const missing = this.listLive.claudeMissing?.() === true;
     const value = { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...usage ? { usage } : {}, ...missing ? { claudeMissing: true } : {} };
@@ -8516,6 +8532,7 @@ var ClaudeCodeProvider = class {
         s.state,
         s.waitingKind ?? null,
         s.needsInput ?? false,
+        s.liveBusy ?? false,
         s.busySince ?? null,
         s.pendingQuestion?.toolUseId ?? null,
         s.name,

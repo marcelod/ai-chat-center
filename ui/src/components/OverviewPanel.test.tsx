@@ -164,6 +164,39 @@ describe('OverviewPanel (spec 2026-12-02-overview-panel)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('busy or waiting on a dialog');
   });
 
+  it('a background session stopped at "Needs input" (no process): waiting, no Connect, how to resume it', async () => {
+    const user = userEvent.setup();
+    const parked = { cwd: '/home/me/meeta', kind: 'background' as const, bgId: 'cccccccc', sessionId: 'nc-parked', name: 'Teste', status: 'idle' as const, state: 'blocked' as const, stopped: true as const };
+    render(<Harness others={[parked]} onConnect={vi.fn()} />);
+    expect(row('other:nc-parked')).toHaveAttribute('data-state', 'waiting');
+    await user.click(within(row('other:nc-parked')).getByRole('button', { name: /^Teste, Waiting for you/ }));
+    const note = screen.getByTestId('other-note');
+    expect(note).toHaveTextContent('no process runs');
+    expect(within(note).queryByTestId('connect')).toBeNull();
+    expect(within(note).queryByTestId('attach-command')).toBeNull();
+  });
+
+  it('an ended session stopped at "Needs input" waits, with Reply; busy over blocked is Working', async () => {
+    const onReply = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Harness
+        connected={[
+          sv({ sessionId: 'parked', name: 'Teste', cwd: '/home/me/m', state: 'disconnected', needsInput: true, lastEvent: msg(30, 'Which one?') }),
+          sv({ sessionId: 'shell', name: 'gold excel 4', cwd: '/home/me/m', state: 'idle', liveBusy: true, lastEvent: msg(2) }),
+        ]}
+        others={[]}
+        onReply={onReply}
+      />,
+    );
+    expect(row('parked')).toHaveAttribute('data-state', 'waiting');
+    expect(within(row('parked')).getByRole('button', { name: /^Teste, Waiting for you, Which one\?/ })).toBeInTheDocument();
+    await user.click(within(row('parked')).getByRole('button', { name: 'Reply to Teste' }));
+    expect(onReply).toHaveBeenCalledWith('parked');
+    expect(row('shell')).toHaveAttribute('data-state', 'working');
+    expect(within(row('shell')).getByRole('button', { name: /^gold excel 4, Working,/ })).toBeInTheDocument();
+  });
+
   it('no Connect while the background session is busy or on a dialog', async () => {
     const user = userEvent.setup();
     render(<Harness others={[{ ...others[0], status: 'busy' }]} onConnect={vi.fn()} />);

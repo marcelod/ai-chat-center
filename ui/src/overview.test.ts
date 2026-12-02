@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { LiveSession, SessionView } from '@shared/types';
+import type { LiveSession, ParkedSession, SessionView } from '@shared/types';
 import { countRows, otherState, overviewGroups, overviewRows, rowSummary, sessionState, shortPath, sortRows, startsClosed, waitingCount } from './overview';
 import { formatAgo, formatDuration } from './format';
 import { translate } from './i18n';
@@ -29,6 +29,41 @@ describe('overview states (spec 2026-12-02-overview-panel)', () => {
     expect(otherState(lv({ sessionId: 'o', kind: 'background', state: 'blocked' }))).toBe('waiting');
     expect(otherState(lv({ sessionId: 'o', status: 'busy' }))).toBe('working');
     expect(otherState(lv({ sessionId: 'o', kind: 'background', state: 'done' }))).toBe('stopped');
+  });
+  it('an ended session Claude Code keeps stopped at "Needs input" waits; an ended one without it is stopped', () => {
+    expect(sessionState(sv({ sessionId: 'a', state: 'disconnected', needsInput: true }))).toBe('waiting');
+    expect(sessionState(sv({ sessionId: 'a', state: 'disconnected' }))).toBe('stopped');
+  });
+  it('Claude Code\'s busy wins over blocked: working (liveBusy), not waiting', () => {
+    expect(sessionState(sv({ sessionId: 'a', state: 'idle', liveBusy: true }))).toBe('working');
+    expect(otherState(lv({ sessionId: 'o', kind: 'background', status: 'busy', state: 'blocked' }))).toBe('working');
+  });
+  it('a session not connected stopped at "Needs input" (no process) waits', () => {
+    const p: ParkedSession = { cwd: '/home/me/a', kind: 'background', sessionId: 'p', name: 'Teste', status: 'idle', state: 'blocked', stopped: true };
+    expect(otherState(p)).toBe('waiting');
+  });
+  it('the live report of 2026-12-02: Claude Code\'s "5 awaiting input", and the badge says the same', () => {
+    const parked = (sessionId: string): ParkedSession => ({ cwd: '/home/me/m', kind: 'background', sessionId, name: sessionId, status: 'idle', state: 'blocked', stopped: true });
+    const connected = [
+      sv({ sessionId: 'teste', state: 'disconnected', needsInput: true }), // known, ended in the app
+      sv({ sessionId: 'gold', state: 'idle', liveBusy: true, bgId: 'abcdef12' }), // busy + blocked
+      sv({ sessionId: 'connect', state: 'busy', bgId: 'abcdef13' }),
+      sv({ sessionId: 'ended', state: 'disconnected' }),
+    ];
+    const others = [
+      parked('prs'),
+      parked('session'),
+      lv({ sessionId: 'list-agents', kind: 'background', status: 'idle', state: 'blocked' }),
+      lv({ sessionId: 'finished', kind: 'background', status: 'idle', state: 'done' }),
+      lv({ sessionId: 'term' }),
+    ];
+    const rows = overviewRows(connected, others);
+    expect(Object.fromEntries(rows.map((r) => [r.key.replace('other:', ''), r.state]))).toEqual({
+      teste: 'waiting', gold: 'working', connect: 'working', ended: 'stopped',
+      prs: 'waiting', session: 'waiting', 'list-agents': 'waiting', finished: 'stopped', term: 'stopped',
+    });
+    expect(countRows(rows)).toEqual({ all: 9, waiting: 4, working: 2, stopped: 3 });
+    expect(waitingCount(connected, others)).toBe(countRows(rows).waiting);
   });
   it('counts, and the badge equals the waiting filter (connected and not connected)', () => {
     const connected = [sv({ sessionId: 'a', state: 'waiting' }), sv({ sessionId: 'b', state: 'busy' }), sv({ sessionId: 'c' }), sv({ sessionId: 'd', needsInput: true })];

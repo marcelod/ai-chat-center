@@ -84,6 +84,16 @@ export type LiveSession = {
 };
 
 /**
+ * A background session Claude Code keeps stopped at "Needs input": `claude agents --json` lists it with
+ * `state: 'blocked'` and no pid (no status either). No process runs; replying in Claude Code resumes it, so the
+ * overview counts it as waiting (spec 2026-12-02-overview-panel, "Stopped at Needs input").
+ */
+export type ParkedSession = Omit<LiveSession, 'pid' | 'status' | 'state'> & { status: 'idle'; state: 'blocked'; stopped: true };
+
+/** A session not connected to the app: running (with a process), or parked at "Needs input" without one. */
+export type OtherSession = LiveSession | ParkedSession;
+
+/**
  * A background session Claude Code still lists but that no longer runs (stopped, or finished): what the app
  * offers to remove with `claude rm` (spec 2026-11-26-stop-respawn-rm).
  */
@@ -120,9 +130,15 @@ export type SessionView = {
   waitingKind?: 'permission' | 'input' | 'question';
   /**
    * An idle background session that Claude Code marks `blocked` ("Needs input": its turn ended asking the
-   * user something). Counted as waiting by the overview panel (spec 2026-12-02-overview-panel).
+   * user something), or an ended one Claude Code keeps stopped at `blocked` (no process: Retomar resumes it).
+   * Counted as waiting by the overview panel (spec 2026-12-02-overview-panel).
    */
   needsInput?: true;
+  /**
+   * Claude Code lists the session as busy (a shell or monitor still runs) though the hub's turn marker says the
+   * turn ended: idle for the prompt, "Working" on the overview, as on the `claude agents` screen.
+   */
+  liveBusy?: true;
   /** While busy: when the running turn started (the hub's turn marker, whole seconds). */
   busySince?: string;
   /** An AskUserQuestion the app can answer; only for an active session. */
@@ -206,8 +222,11 @@ export type Usage = { fiveHour?: UsageWindow; sevenDay?: UsageWindow; updatedAt:
 /** `hubVersion`: the AI Chat Center version the hub (and so the app) runs. */
 export type SessionsResponse = {
   connected: SessionView[];
-  /** Running sessions not connected to the app (interactive and background), from `claude agents`. */
-  others: LiveSession[];
+  /**
+   * Sessions not connected to the app, from `claude agents`: running ones (interactive and background) and
+   * background ones stopped at "Needs input" (no process).
+   */
+  others: OtherSession[];
   usage?: Usage;
   hubVersion?: string;
   /** The hub could not find the `claude` command: no session status, no background sessions. */
