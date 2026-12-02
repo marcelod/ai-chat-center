@@ -1,6 +1,6 @@
 # Pendências
 
-Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.6.23. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
+Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.7.0. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
 
 ## A fazer
 
@@ -30,7 +30,7 @@ Visto em 2026-12-02, depois da 0.6.21. O autor esperava a sugestão sempre no ap
 ### Conferir o que depende do Claude Code a cada atualização
 
 Pedido do autor em 2026-12-02: o app deve mostrar o que o Claude Code mostra, sem mudar o conceito, e com o tempo precisa de conferências periódicas do que pode quebrar quando a Anthropic mudar algo. Montar uma lista de checagem (e, onde der, um teste automático com a saída real) para rodar a cada versão nova do Claude Code:
-- `claude agents --json`: campos `kind`, `status` (idle/busy), `state` (done/working/blocked), `pid`, `id`; regras do painel geral (0.6.22–0.6.23) e da presença.
+- `claude agents --json`: campos `kind`, `status` (idle/busy), `state` (done/working/blocked), `pid`, `id`; regras do painel geral (0.6.22–0.7.0) e da presença.
 - Transcrição: `queued_command` (prompt e `task-notification`), `promptSource: "suggestion_accepted"`, formato das mensagens e do `/model`/`/effort`.
 - Hooks: `asyncRewake` entregando no meio do turno (enviar agora, 0.6.20), saída 2 do waiter, `SessionStart`/`Stop`/`UserPromptSubmit`.
 - Módulo `prompt.suggest` (interface "early access", 0.6.21) e `~/.claude/jobs/<id>/state.json` (`suggestedReply`, `tempo`).
@@ -108,7 +108,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## A testar no uso
 
-- 0.6.23 (rode `/cc` depois do `/reload-plugins`):
+- 0.7.0 (rode `/cc` depois do `/reload-plugins`):
   - Painel geral igual ao `claude agents`: sessões em segundo plano marcadas "Needs input" com o processo parado (ex.: Teste, meetaone-v4 prs 550 551, ai-chat-center-session) aparecem em "Esperando você"; uma sessão "busy" com pergunta na tela (ex.: gold excel 4) aparece em "Trabalhando". O número laranja é igual ao filtro e ao "awaiting input" do `claude agents` (menos as removidas do app).
   - "Responder" numa dessas sessões paradas abre a conversa com o foco em "Retomar"; ao retomar, a sessão volta conectada e dá para responder. Conferir se o `claude --bg --resume` reaproveita a sessão parada ou cria outra.
   - Sessão parada que o app não conhece: a nota explica como retomar pelo `claude agents`, sem botão Conectar.
@@ -305,7 +305,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 
 ## Feito
 
-- 0.6.23: Painel geral classifica como o `claude agents`: sessão em segundo plano "precisa de você" com o processo parado conta como esperando (e "Responder" leva ao "Retomar"); sessão ocupada com pergunta na tela conta como trabalhando.
+- 0.7.0 (Painel geral, a pedido do autor a versão do painel): o painel classifica como o `claude agents`: sessão em segundo plano "precisa de você" com o processo parado conta como esperando (e "Responder" leva ao "Retomar"); sessão ocupada com pergunta na tela conta como trabalhando.
 - 0.6.22: Painel geral (ícone no rodapé da lista com o número de sessões que esperam por você; resumo, filtros por estado, grupos por pasta, linhas com estado, última mensagem, chips e tempo; "Responder" nas que esperam; sessões não conectadas com "Conectar", que digita só `/ai-chat-center:cc` numa sessão em segundo plano parada; o hub passa o "precisa de você" do `claude agents` e o início do turno). Lista numerada (ou com `-`, `*`, `+`) colada na linha de texto de cima abre a lista no app e na exportação, como no terminal, em vez de virar parágrafo corrido; código, tabelas, títulos sublinhados e citações não mudam.
 - 0.6.21: sugestão da próxima mensagem do Claude Code aparece em cinza no campo vazio do app (Tab, → ou toque preenche sem enviar; digitar esconde), lida por um módulo do plugin no evento `prompt.suggest`, com o `suggestedReply` do `state.json` das sessões em segundo plano como reserva; mensagens mandadas a partir de uma sugestão aceita ganham "· sugestão". Investigação na spec.
 - 0.6.21 (também): indicador de versão compara as versões em vez de só ver que são diferentes; a sessão só é marcada como antiga (laranja) quando a versão dela é menor que a do hub; quando o hub é o antigo, ↻ discreto com a dica "rode /ai-chat-center:cc em qualquer sessão". `compareVersions` passou para `src/shared/version.ts`, usado pelos hooks e pelo app.
