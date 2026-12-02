@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SearchHit } from '@shared/search';
 import { MIN_QUERY } from '@shared/search';
-import type { LiveSession, SessionView, Usage } from '@shared/types';
+import type { LiveSession, OtherSession, SessionView, Usage } from '@shared/types';
 import { formatTime, initials, previewText } from '../format';
 import { useLang, useT, type T } from '../i18n';
 import { Logo } from './Logo';
@@ -15,7 +15,7 @@ import { toggleClosedGroup, useClosedGroups, useGroupByProject } from '../prefs'
 
 type Props = {
   connected: SessionView[];
-  others: LiveSession[];
+  others: OtherSession[];
   /** The account's rate-limit usage, when `/cc usage on` records it. */
   usage?: Usage;
   /** Version of the hub, shown in the settings menu. */
@@ -152,7 +152,7 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
   const t = useT();
   // The hub also lists background sessions not connected (for the overview panel); this section keeps the
   // interactive ones, whose hint ("/cc in the terminal") fits them.
-  const others = allOthers.filter((o) => o.kind === 'interactive');
+  const others = allOthers.filter((o): o is LiveSession => o.kind === 'interactive' && !('stopped' in o));
   const lang = useLang();
   const [query, setQuery] = useState('');
   const [showOthers, setShowOthers] = useState(false);

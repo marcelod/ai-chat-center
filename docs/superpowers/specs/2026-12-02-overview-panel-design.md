@@ -433,3 +433,33 @@ About 1 000–1 300 lines including tests. Hub ~60 lines plus ~150 of tests. UI:
 `OverviewPanel.tsx` ~350, footer and `App` wiring ~80, `ChatView`/`Composer`/`QuestionCard` focus ~40, `format.ts`
 ~20, ~35 keys × 2 locales, ~500 lines of tests. Then the version bump and the `plugin/dist` rebuild. One focused
 dev session.
+
+## Fix: states as Claude Code shows them (2026-12-02, after 0.6.22)
+
+Live report (Claude Code 2.1.334): the `claude agents` screen said "5 awaiting input"; the panel said 2 waiting,
+0 working. Two causes:
+
+1. **Stopped at "Needs input".** `claude agents --json` lists a background session that Claude Code keeps at
+   "Needs input" with `state: 'blocked'` and **no pid and no status**. `toLive` dropped it (no pid), so the app
+   saw a session it knew as ended, and did not list an unknown one at all.
+   - `queryLiveSessions` keeps them apart as `parked` (`LiveList = LiveSession[] & { parked?: ParkedSession[] }`),
+     never in the running list: presence, exit detection, resume and connect still see only running sessions.
+     An entry whose session id also runs (resumed) is not parked. A parked item has status idle, state blocked,
+     `stopped: true`; with a status of busy or waiting it is not parked. No extra lookup: same `claude agents`
+     call per cycle.
+   - A session the app lists (connected, or ended in the app) that is parked gets `needsInput` (state idle or
+     disconnected). The panel counts it as waiting, with "Responder". Its conversation shows "Retomar" (the
+     ended state is unchanged): Reply focuses that button. Retomar runs `claude --bg --resume <id> /cc`, which the
+     hub allows because no running entry has that session id; once the session reconnects the author replies in
+     the message field. Not checked live yet: whether Claude Code reuses the parked job or starts a new one (both
+     work for the app; a parked entry left behind with the same id is ignored while the session runs).
+   - An unknown parked session joins `others` (marked `stopped`) and shows as "Esperando você" with the chips
+     "não conectada" and "2º plano". Its note says no process runs, so the app cannot connect it: answer it on
+     the `claude agents` screen (that resumes it), then type /cc. No Connect button and no attach command.
+2. **Busy wins over blocked.** A background session Claude Code calls `status: 'busy'` and `state: 'blocked'`
+   (a shell still running after a turn that ended with a question) is "Working" there. The hub keeps the prompt
+   state idle when its turn marker says the turn ended, but no longer sets `needsInput` (only for status idle)
+   and sets `SessionView.liveBusy` (Claude Code says busy, the turn marker does not). The panel shows it as
+   "Trabalhando". `liveBusy` is in the poll signature; it changes when the shell starts or ends.
+
+The badge still comes from `waitingCount`, the same function as the "Esperando você" filter.

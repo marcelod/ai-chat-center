@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { LiveSession, SessionView } from '@shared/types';
+import type { OtherSession, SessionView } from '@shared/types';
 import { useT, type T } from '../i18n';
 import { formatAgo, formatDuration } from '../format';
 import {
@@ -29,7 +29,7 @@ export const INITIAL_OVERVIEW: OverviewView = { filter: 'all', groups: {} };
 
 type Props = {
   connected: SessionView[];
-  others: LiveSession[];
+  others: OtherSession[];
   unread: Record<string, number>;
   view: OverviewView;
   onView: (v: OverviewView) => void;
@@ -49,7 +49,7 @@ const FILTERS: OverviewFilter[] = ['all', 'waiting', 'working', 'stopped'];
 const FILTER_DOT: Record<OverviewState, string> = { waiting: 'bg-waiting', working: 'bg-busy', stopped: 'bg-idle' };
 
 function dotClass(r: OverviewRow): string {
-  if (r.type === 'session' && r.s.state === 'disconnected') return 'bg-disconnected';
+  if (r.type === 'session' && r.s.state === 'disconnected' && r.state === 'stopped') return 'bg-disconnected';
   return DOT[r.state];
 }
 
@@ -58,7 +58,7 @@ function pill(r: OverviewRow, t: T, now: number): { text: string; cls: string } 
   if (r.state === 'waiting') return { text: t('ui.overview.state.waiting'), cls: 'bg-warn-bg text-waiting-text' };
   if (r.state === 'working') {
     const busy = 'bg-busy-bg text-busy-text';
-    if (r.type === 'session' && r.s.state === 'idle') return { text: t('ui.overview.state.agents'), cls: busy };
+    if (r.type === 'session' && r.s.state === 'idle' && !r.s.liveBusy) return { text: t('ui.overview.state.agents'), cls: busy };
     if (r.type === 'session' && r.s.busySince) {
       return { text: t('ui.overview.state.workingFor', { d: formatDuration(now - Date.parse(r.s.busySince), t) }), cls: busy };
     }
@@ -113,10 +113,20 @@ function connectError(e: unknown): string {
   return 'ui.overview.connect.failed';
 }
 
-/** The note under a session not connected: how to connect it, and "Connect" for a background one at a free prompt. */
-function OtherNote({ o, onConnect }: { o: LiveSession; onConnect?: (bgId: string) => Promise<void> }) {
+/**
+ * The note under a session not connected: how to connect it, and "Connect" for a background one at a free prompt.
+ * One stopped at "Needs input" has no process to type /cc into: how to resume it in Claude Code instead.
+ */
+function OtherNote({ o, onConnect }: { o: OtherSession; onConnect?: (bgId: string) => Promise<void> }) {
   const t = useT();
   const [phase, setPhase] = useState<'idle' | 'sending' | 'sent' | { error: string }>('idle');
+  if ('stopped' in o) {
+    return (
+      <div data-testid="other-note" className="relative z-10 flex flex-col gap-2 px-4 pb-3 pl-[35px] text-[13px] text-muted">
+        <p>{t('ui.overview.stoppedHint')}</p>
+      </div>
+    );
+  }
   const bgId = o.kind === 'background' ? o.bgId : undefined;
   const canConnect = Boolean(bgId && onConnect && o.status === 'idle');
   const connect = async () => {
