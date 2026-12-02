@@ -87,7 +87,7 @@ left out of every list.
 
 ### 1. Which sessions the panel shows
 
-**Recommended:** every session the app knows plus the running ones `claude agents` lists that never connected.
+**Decided:** every session the app knows plus the running ones `claude agents` lists that never connected.
 Stopped background sessions are left out.
 
 - **Connected (active and ended):** full rows. A click opens the conversation, as in the list. An ended one opens
@@ -104,9 +104,9 @@ Stopped background sessions are left out.
   them would cost a `claude agents` spawn when the panel opens (0.14 s, 160 MB). The cleanup dialog already
   handles them. If the author wants them later, they would load on panel open only, never per cycle.
 
-A "Conectar" button that types `/ai-chat-center:cc` into a non-connected background session through `claude
-attach` would remove the manual step. It is left out here: it means a new endpoint that types into a session the
-app has no registration for, and it needs its own security review. (Open question 2.)
+**Decided by the author (2026-12-02):** a background session that is not connected also gets a **"Conectar"**
+button in its note. The button types `/ai-chat-center:cc` into the session (see "Connect" and "Security review"
+below). A terminal session gets only the note.
 
 ### 2. Does the hub already provide everything?
 
@@ -121,7 +121,7 @@ reads, no new spawns and no new endpoint.
    (its preview stays the last message), except that the footer count includes it.
    - Lag: when every session is idle, `claude agents` runs only every 30 s (`LIVE_IDLE_TTL_MS`). The turn end
      itself runs on the short TTL (a busy marker forces it), so the flag usually shows within 5 s.
-   - Interactive sessions have no such signal (open question 3).
+   - Interactive sessions have no such signal, and nothing stands in for it (decision 3).
 3. **`SessionView.busySince?: string`**: when `state === 'busy'`, the ISO time of the busy marker's mtime,
    floored to whole seconds. `provider.busyAge` already stats the marker every build, so it now keeps the mtime
    next to the age (refactor `busyAge` into one that returns `{ age, mtimeMs }`, or derive both from one stat).
@@ -167,7 +167,7 @@ costs the hub nothing.
   when focus is in `input, textarea, [role="menu"], [role="dialog"]`, or when a modal dialog is open (new session,
   cleanup). When it closes the panel it calls `preventDefault`. Filters are a `role="group"` of toggle buttons
   (`aria-pressed`). Group headers are buttons with `aria-expanded`. Each row's main button and its "Responder" are
-  separate tab stops. No global shortcut to open the panel (open question 5).
+  separate tab stops. No global shortcut to open the panel (decision 5).
 - **Focus:** on open, focus goes to the panel heading (`tabIndex={-1}`), which announces "Painel geral". On close it
   returns to the footer button, which is visible on desktop. On mobile it goes to the list footer button, or to the
   conversation when one is restored. A row opens its conversation and moves focus to the conversation region.
@@ -189,7 +189,7 @@ export type OverviewRow =
 - `waiting`: `s.state === 'waiting'` (question, permission, input) or `s.needsInput`. For others: `status ===
   'waiting'` or `state === 'blocked'`.
 - `working`: `s.state === 'busy'`, or `idle` with `agentsWorking > 0` (the list already shows that as activity;
-  open question 4). For others: `status === 'busy'`.
+  decision 4). For others: `status === 'busy'`.
 - `stopped`: everything else: `idle` (pill "Parada"), `disconnected` (pill "Encerrada"), idle others.
 - `summarize(rows)` returns the counts for the summary and filters. `waitingCount` is also the footer badge, built
   from the same function so the badge and the "Esperando você" filter always agree.
@@ -249,7 +249,7 @@ export type OverviewRow =
     `border-line`.
   - Chips (`bg-field text-muted rounded-md text-[11.5px]`): "2º plano" (`bgId`) or "terminal" (active without
     `bgId`); none for ended sessions. Context "◔ 54%" with the `ContextMeter` pie, which `ContextMeter.tsx` exports
-    as `ContextPie`, in `text-waiting-text` at 80% and above and `text-danger` at 90% and above, like the meter.
+    as `Pie`, in `text-waiting-text` at 80% and above and `text-danger` at 90% and above, like the meter.
     "agentes N" when `agentsWorking > 0` and not disconnected.
   - Time: "há X" from `lastEvent.ts` with a new `formatAgo` (`format.ts`): "agora" under 1 min, "N min", "N h",
     "N d". Full date in `title` and `<time dateTime>`.
@@ -262,7 +262,7 @@ export type OverviewRow =
 ### "Responder"
 
 `Shell.onReply(id)` = `openSession(id)` plus a one-shot focus request (`{ sid, n }`, like `hitSearch`) passed to
-`ChatView` as `focusReply`. `ChatView` handles it once, after the first render of that session:
+`ChatView` as `focusRequest` (`{ kind: 'reply' | 'view', n }`; a row asks `view`). `ChatView` handles it once, after the first render of that session:
 
 - a pending question with `answersFromApp`: focus the first control of `QuestionCard`;
 - a question without answers from the app, or a permission: focus the "Abrir terminal" button when there is one,
@@ -336,7 +336,7 @@ UI (`ui/src`, inside `<LangProvider lang="en">`):
   icon). A row opens its conversation and closes the panel. A list selection while the panel is open closes it.
   Mobile (narrow `matchMedia`): the panel is full screen and the back arrow returns to the list. Unread grows for
   the previous conversation while the panel is open.
-- `ChatView.test.tsx`: `focusReply` focuses the composer, the question card (answers on) or the terminal button
+- `ChatViewFocus.test.tsx`: `focusRequest` focuses the composer, the question card (answers on) or the terminal button
   (permission), only once.
 - `i18n.test.ts` already enforces the same keys in both languages.
 
@@ -356,24 +356,74 @@ few seconds; hub CPU unchanged with the panel open (compare with the 0.6.19 numb
 - **Dark badge contrast** (`#fb923c` with dark text) must be checked against the light-mode white-on-orange.
 - **Side panel lost on return** (as on any switch today).
 
-## Open questions for the author
+## Connect (a background session that is not connected)
 
-1. Should the panel show running sessions that never connected (recommended: yes, with a "não conectada" chip and
-   a note on click), and should they count in "Esperando você" and in the footer badge (recommended: yes, so the
-   badge always equals the filter)?
-2. Should non-connected background sessions get a "Conectar" button (types `/ai-chat-center:cc` through `claude
-   attach`)? Recommended: a later item, with its own security review.
-3. Should `blocked` background sessions count as "Esperando você" (recommended: yes, this is what `claude agents`
-   calls "Needs input")? And should anything stand in for it on terminal sessions, such as a last reply ending in
-   "?" (recommended: no, it is a guess)?
-4. Is an idle session with subagents still working "Trabalhando" (recommended) or "Parada"?
-5. Should there be a keyboard shortcut to open the panel? Recommended: not in this version.
-6. Should ended sessions appear (under "Paradas" with an "Encerrada" pill, recommended) or only running ones, as
-   in `claude agents`?
+`POST /api/background/<bgId>/connect` sits behind the usual token, Origin and Host checks and has no body. Its
+steps:
+
+1. Check `bgId` against `isBgId` (8 lowercase hex characters). Anything else gets 400.
+2. Return 501 on Windows, as `/command` does.
+3. Run a fresh `claude agents` lookup. A failed lookup gets 503 (`claude-missing` when `claude` is not found).
+4. Look for the session: it must be listed with `kind: background` and this `bgId`. Otherwise 404.
+5. Check its `sessionId` with `assertSessionId`. If it has an **active** registration, return 409
+   `already-connected`. An ended registration may connect again.
+6. Require `status === 'idle'`. `busy` (a turn is running) and `waiting` (a permission or question dialog, where
+   typed text would answer the dialog) get 409 `busy`. `blocked` with status `idle` is allowed: Claude Code says
+   that when a turn has ended with a question in its text, and the prompt is free.
+7. Allow one connect at a time per session, plus a 15 s cooldown (`CONNECT_COOLDOWN_MS`). A second request gets 429
+   `connecting`. A failed typing lifts the cooldown.
+8. Call `type(bgId, RESUME_PROMPT)`. The text is the constant `/ai-chat-center:cc` and never comes from the
+   request. A failure gets 502 `type-failed`; the log line is redacted with `redactAppSecrets`.
+
+When `/cc` runs, the session registers as it would from the terminal. The next poll moves it from `others` to
+`connected`, and the row becomes a normal connected row. `/cc` may also ask the open app window to show the session
+(`useAppWindow`), which closes the panel on that conversation. The UI shows "Conectando…", then "/cc digitado…",
+or a fixed error message per status (busy, already connected, under way, Windows, `claude` not found, failure).
+
+## Security review
+
+**Threat.** Anyone holding the app token (a compromised app page or hub, or the token leaking) could connect any of
+the user's running background sessions. A connected session then takes signed app messages as the user's input.
+
+**Same power as today.** The token already gives that power: "Nova sessão" starts sessions with `/cc`, "Retomar"
+resumes ended ones with `/cc`, and `/command` types slash commands, including a bare `/cc`, into connected
+background sessions. This route adds no new kind of action. It only reaches background sessions that the hub
+already lists but that were never connected.
+
+**Mitigations.**
+- The route can type exactly one fixed string, `RESUME_PROMPT`. There is no request body and no user text. The
+  `/cc` settings (`answers`, `window`, `usage`, `off`) cannot be typed: the 0.6.13 rule still covers `/command`, and
+  this route has no argument to carry them.
+- The id is validated as 8 hex characters. `scriptArgs` validates it again before the util-linux shell line.
+- The session must be listed by `claude agents` as a running background session of the hub's own config directory.
+- The route refuses a busy session and a session on a dialog, so the keystrokes never answer a permission or
+  question prompt.
+- One connect at a time per session, and a 15 s cooldown.
+- Fixed error messages: the output of `claude attach` goes only to the hub log, redacted.
+- No change to signatures, keys, tokens or `PROTOCOL`. The session gets its own per-connection key when `/cc`
+  registers it.
+
+**Residual risk.** A session that turns busy between the lookup and the typing would receive `/ai-chat-center:cc`
+as a queued prompt. That is harmless: the same command runs at the end of the turn.
+
+## Decisions (author, 2026-12-02)
+
+1. Running sessions that never connected are shown and **count** in "Esperando você" and in the orange badge. The
+   badge always equals the filter: both use `waitingCount`/`countRows`.
+2. "Conectar" for non-connected **background** sessions ships in this version (see above). Terminal sessions get
+   only the "/cc no terminal" note.
+3. "Esperando você" covers Claude Code's `blocked` signal for background sessions and the question, permission or
+   input prompts the app already knows. Nothing is guessed for terminal sessions.
+4. An idle session with subagents working is "Trabalhando", with the "agentes N" chip and the pill "Agentes
+   trabalhando".
+5. No keyboard shortcut.
+6. Ended sessions appear under "Paradas" with the "Encerrada" pill. A click opens the conversation with "Retomar".
+7. "Agrupar por pasta" is a panel-only setting, on by default (`acc.overviewFlat` stores the opposite choice), and
+   separate from the list's "Agrupar por projeto".
 
 ## Not covered
 
-PRs, a "Conectar" action for non-connected sessions, stopped background sessions, a search inside the panel, a
+PRs, connecting terminal sessions from the app, stopped background sessions, a search inside the panel, a
 keyboard shortcut to open it, URL/history integration, the waiting time of interactive sessions, scheduling (idea
 15) and per-session usage (idea 18).
 
