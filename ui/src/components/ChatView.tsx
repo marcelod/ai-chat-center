@@ -37,7 +37,8 @@ type Props = {
   /** The conversation could not be read from the hub: an error line with "Try again" (onReload). */
   loadFailed?: boolean;
   onReload?: () => void;
-  onSend: (text: string) => Promise<void>;
+  /** `now` (spec 2026-12-02-send-now): Ctrl/⌘+Enter, delivered into the running turn. */
+  onSend: (text: string, opts?: { now?: boolean }) => Promise<void>;
   /** Uploads a file attached in the composer (see Composer). */
   onUpload?: (file: File) => Promise<string>;
   onRetry?: (id: string) => void;
@@ -625,9 +626,9 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
     setRange({ first: f, end: e >= count || count - f <= MAX_SPAN ? null : e });
   };
   /** A message sent while an old part is shown: back to the latest, where it appears. */
-  const send = (text: string) => {
+  const send = (text: string, opts?: { now?: boolean }) => {
     if (!following) goLatest();
-    return onSend(text);
+    return opts?.now ? onSend(text, opts) : onSend(text);
   };
 
   // Search in this conversation (spec 2026-11-25-app-batch): null while the search bar is closed. It runs once
@@ -684,6 +685,8 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
   const queued = pending.filter((m) => !reconciled.has(m.id));
   const queue = useQueueEdit(onQueue);
   const inEdit = new Set((session.editingAppMessages ?? []).map((m) => m.id));
+  // Marked "send now" at the hub (spec 2026-12-02-send-now), maybe from another tab.
+  const nowIds = new Set((session.pendingAppMessages ?? []).filter((m) => m.now).map((m) => m.id));
   // What ↑ recalls in the message field (`queued` follows from events and pending).
   const history = useMemo(() => sentHistory(events, queued), [events, pending]);
 
@@ -898,9 +901,11 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
               key={m.id}
               text={m.text}
               editing={inEdit.has(m.id) || queue.editing?.id === m.id}
+              now={m.now || nowIds.has(m.id)}
               actionsDisabled={queue.busy || state === 'disconnected'}
               onEdit={onQueue && queue.editing?.id !== m.id ? () => queue.startEdit(m.id) : undefined}
               onCancel={onQueue && queue.editing?.id !== m.id ? () => queue.cancel(m.id) : undefined}
+              onSendNow={onQueue?.now && queue.editing?.id !== m.id && !inEdit.has(m.id) && !(m.now || nowIds.has(m.id)) ? () => queue.sendNow(m.id) : undefined}
             />
           ),
         )}

@@ -7,15 +7,20 @@ export type QueueActions = {
   edit: (id: string) => Promise<string>;
   /** Removes it from the queue. Rejects with a 409 `already-delivered`. */
   cancel: (id: string) => Promise<void>;
-  /** Queues it again with the new text. Rejects with a 409 `not-editing` (or `session-disconnected`). */
-  resend: (id: string, text: string) => Promise<void>;
+  /** Queues it again with the new text (`now`: send now). Rejects with a 409 `not-editing` (or `session-disconnected`). */
+  resend: (id: string, text: string, opts?: { now?: boolean }) => Promise<void>;
   /** Puts it back unchanged. */
   restore: (id: string) => Promise<void>;
+  /**
+   * Marks it "send now" (spec 2026-12-02-send-now): delivered into the running turn. Rejects with a 409
+   * `already-delivered` or `editing`.
+   */
+  now?: (id: string) => Promise<void>;
 };
 
 /** The message in the composer: its text without the attachment lines, which are kept as they were. */
 export type QueueEdit = { id: string; text: string; paths: string[] };
-export type QueueNotice = 'alreadyDelivered' | 'notEditing' | 'disconnected' | 'failed';
+export type QueueNotice = 'alreadyDelivered' | 'notEditing' | 'inEdit' | 'disconnected' | 'failed';
 
 const codeOf = (e: unknown): string | undefined => {
   const c = (e as { code?: unknown } | null)?.code;
@@ -23,7 +28,10 @@ const codeOf = (e: unknown): string | undefined => {
 };
 const noticeOf = (e: unknown): QueueNotice => {
   const c = codeOf(e);
-  return c === 'already-delivered' ? 'alreadyDelivered' : c === 'not-editing' ? 'notEditing' : c === 'session-disconnected' ? 'disconnected' : 'failed';
+  if (c === 'already-delivered') return 'alreadyDelivered';
+  if (c === 'not-editing') return 'notEditing';
+  if (c === 'editing') return 'inEdit';
+  return c === 'session-disconnected' ? 'disconnected' : 'failed';
 };
 
 /** Edit and cancel of queued messages for one conversation: which one is in the composer, and what went wrong. */
@@ -68,14 +76,25 @@ export function useQueueEdit(actions: QueueActions | undefined) {
     [actions, run],
   );
 
-  /** Sends the edited text; rejects (the composer keeps the text) when the hub refused. */
+  /** Marks a queued message "send now" (spec 2026-12-02-send-now). */
+  const sendNow = useCallback(
+    (id: string) =>
+      void run(async () => {
+        if (!actions?.now) return;
+        await actions.now(id);
+      }),
+    [actions, run],
+  );
+
+  /** Sends the edited text (`now`: send now); rejects (the composer keeps the text) when the hub refused. */
   const sendEdit = useCallback(
-    async (text: string) => {
+    async (text: string, opts: { now?: boolean } = {}) => {
       const cur = editingRef.current;
       if (!cur || !actions) return;
       setNotice(null);
       try {
-        await actions.resend(cur.id, withAttachments(text, cur.paths));
+        const body = withAttachments(text, cur.paths);
+        await (opts.now ? actions.resend(cur.id, body, { now: true }) : actions.resend(cur.id, body));
       } catch (e) {
         setNotice(noticeOf(e));
         throw e;
@@ -94,5 +113,5 @@ export function useQueueEdit(actions: QueueActions | undefined) {
   }, [actions]);
 
   const names = editing ? editing.paths.map(attachmentDisplayName) : [];
-  return { editing, names, notice, busy, startEdit, cancel, sendEdit, cancelEdit, dismiss: () => setNotice(null) };
+  return { editing, names, notice, busy, startEdit, cancel, sendNow, sendEdit, cancelEdit, dismiss: () => setNotice(null) };
 }
