@@ -43,6 +43,7 @@ function build(home) {
     namesFile: (sid) => (assertSessionId(sid), path.join(home, "names", `${sid}.json`)),
     pinsFile: (sid) => (assertSessionId(sid), path.join(home, "pins", `${sid}.json`)),
     metaFile: (sid) => (assertSessionId(sid), path.join(home, "meta", `${sid}.json`)),
+    suggestionFile: (sid) => (assertSessionId(sid), path.join(home, "suggestions", `${sid}.json`)),
     backgroundsDir: path.join(home, "backgrounds"),
     backgroundFile: (sid) => (assertSessionId(sid), path.join(home, "backgrounds", `${sid}.json`)),
     presenceFile: path.join(home, "app-presence.json"),
@@ -55,7 +56,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.20";
+var VERSION = "0.6.21";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1100,6 +1101,10 @@ var en_default = {
         terminal: "terminal",
         app: "app"
       },
+      fromSuggestion: {
+        word: "suggestion",
+        title: "Sent from Claude Code's suggestion (Tab in the terminal)"
+      },
       actionsOne: "{n} action",
       actionsMany: "{n} actions",
       running: "running\u2026",
@@ -1194,6 +1199,9 @@ var en_default = {
       disconnectedPlaceholder: "Session disconnected",
       hint: "Enter sends \xB7 Shift+Enter adds a line \xB7 while Claude is busy, messages are queued \xB7 Ctrl+Enter (\u2318+Enter on Mac) sends now, into the running turn",
       disconnectedHint: "This session is disconnected. Type /cc in its terminal to reconnect.",
+      suggestionHint: "Tab, \u2192 or a tap uses Claude Code's suggestion \xB7 Esc hides it",
+      suggestionTake: "Use this suggestion",
+      suggestionLabel: "Claude Code suggests: {text}. Press Tab to use it.",
       send: "Send",
       sendDisconnected: "This session is disconnected",
       sendOlderVersion: "This session runs an older version of AI Chat Center. Restart it (exit and `claude --resume`) to send messages from the app.",
@@ -1488,6 +1496,10 @@ var pt_BR_default = {
         terminal: "terminal",
         app: "app"
       },
+      fromSuggestion: {
+        word: "sugest\xE3o",
+        title: "Enviada a partir da sugest\xE3o do Claude Code (Tab no terminal)"
+      },
       actionsOne: "{n} a\xE7\xE3o",
       actionsMany: "{n} a\xE7\xF5es",
       running: "executando\u2026",
@@ -1582,6 +1594,9 @@ var pt_BR_default = {
       disconnectedPlaceholder: "Sess\xE3o desconectada",
       hint: "Enter envia \xB7 Shift+Enter quebra a linha \xB7 enquanto o Claude trabalha, as mensagens ficam na fila \xB7 Ctrl+Enter (\u2318+Enter no Mac) envia agora, no turno em andamento",
       disconnectedHint: "Esta sess\xE3o est\xE1 desconectada. Digite /cc no terminal dela para reconectar.",
+      suggestionHint: "Tab, \u2192 ou um toque usa a sugest\xE3o do Claude Code \xB7 Esc esconde",
+      suggestionTake: "Usar esta sugest\xE3o",
+      suggestionLabel: "Sugest\xE3o do Claude Code: {text}. Aperte Tab para usar.",
       send: "Enviar",
       sendDisconnected: "Esta sess\xE3o est\xE1 desconectada",
       sendOlderVersion: "Esta sess\xE3o roda uma vers\xE3o mais antiga do AI Chat Center. Reinicie-a (saia e rode `claude --resume`) para enviar mensagens pelo app.",
