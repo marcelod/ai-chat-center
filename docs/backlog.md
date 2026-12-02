@@ -27,6 +27,14 @@ Sobrou do item do indicador de versão (corrigido na 0.6.21): o primeiro hook de
 
 Visto em 2026-12-02, depois da 0.6.21. O autor esperava a sugestão sempre no app, mas o Claude Code só a gera com a janela do terminal em foco, numa sessão em segundo plano com a tela conectada (`claude attach`), ou quando o turno termina com uma pergunta; depois de 8 turnos sem ninguém digitando no terminal, só os turnos 16, 32… ganham sugestão. Avaliar se compensa: abrir as sessões do app sempre em segundo plano, manter uma tela conectada por baixo (custa um processo `claude` por conversa e gera recaps extras) ou sugerir `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`.
 
+### Lista numerada vira parágrafo corrido no app
+
+Visto em 2026-12-02 (prints do autor). Uma resposta tinha uma linha em negrito ("**Sobras dentro de "A fazer"**") e, logo na linha seguinte, sem linha em branco, uma lista numerada que começava em 5. O terminal mostra a lista certa, um item por linha. O app junta tudo num parágrafo só: "…"A fazer" 5. Revisão geral: … 6. Revisão geral: …". A primeira lista, que começava em 1, saiu certa.
+
+Causa conferida: o app usa `react-markdown` com `remark-gfm` (`ui/src/components/Markdown.tsx:69`), que segue o CommonMark. Lá, uma lista numerada só interrompe um parágrafo se começar em 1, e uma quebra de linha simples vira espaço. O renderizador do Claude Code é mais tolerante, e as respostas do Claude são escritas para ele.
+
+Correção sugerida: deixar o app tolerante como o terminal. Fora dos blocos de código, inserir uma linha em branco antes de uma linha que começa um item de lista (`N.`, `N)`, `-`, `*`, `+`) quando a linha anterior é texto, ou usar um plugin remark que faça o mesmo. Avaliar também se uma quebra simples deve virar `<br>` (`remark-breaks`), como no terminal. Aplicar igual em `PrintConversation.tsx` (exportar em PDF). Teste com o texto do print: lista começando em 5 depois de uma linha em negrito, e uma lista colada a um parágrafo.
+
 ### Instalação mais fácil no Windows
 
 Em avaliação pelo autor (2026-11-24).
