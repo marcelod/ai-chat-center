@@ -4,7 +4,7 @@ import { errorText, logLine, repeatFilter } from '../core/logFile.js';
 import { codeStamp, getRegistration, isActive, listRegistrations, markDisconnected, sameConfigDir, stampedByThisCode, updateRegistration } from '../core/registry.js';
 import { clearBusy, clearBusyIfOlder, isBusy } from '../core/busy.js';
 import { lookupClaudePid, type PidLookup } from './claudePid.js';
-import { drain, sweepClaimed } from '../core/inbox.js';
+import { drain, lastNowMessage, sweepClaimed } from '../core/inbox.js';
 import { clearWaiting } from '../core/waiting.js';
 import { acquireLockContent, releaseLock, touchLock, lockPid, isAlive as pidAlive } from '../core/lock.js';
 import { wrapMessages } from '../core/protocol.js';
@@ -198,7 +198,8 @@ async function sessionSwitch(
  * `stop` (a turn just ended) first clears the busy marker and the waiting state; `start` and `prompt`
  * never do (SessionStart can fire mid-turn; a prompt starts a turn). None drains while a busy marker
  * exists, except one left by an interrupted turn: with messages queued, a marker older than 10 s is
- * dropped once `claude agents` reports the session idle. One waiter per session (the lock): a prompt
+ * dropped once `claude agents` reports the session idle. And except "send now" (spec 2026-12-02-send-now):
+ * during a turn, the queue up to the last message marked so is delivered into the running turn. One waiter per session (the lock): a prompt
  * waiter that finds the previous turn's waiter still waiting simply exits.
  */
 export async function runWaiter(event: WaiterEvent, input: WaiterInput, opts: WaiterOptions = {}): Promise<WaiterResult> {
@@ -413,10 +414,14 @@ export async function runWaiter(event: WaiterEvent, input: WaiterInput, opts: Wa
           await adopt(fresh);
           continue;
         }
-        if (Date.now() < settleUntil) {
-          // a prompt waiter: let the prompt hook set the busy marker first
-        } else if ((await isBusy(sid)) && !(await dropStaleBusy())) {
-          // a turn is running
+        // A prompt waiter that just started lets the prompt hook set the busy marker first; while a turn runs,
+        // nothing is drained. Except "send now" (spec 2026-12-02-send-now): the queue up to the last message
+        // marked so is delivered at once, and Claude Code injects it into the running turn after the current
+        // tool call. Only WHEN changes: the same claim, signature and replay checks apply below.
+        const turnRunning = Date.now() < settleUntil || ((await isBusy(sid)) && !(await dropStaleBusy()));
+        const upTo = turnRunning ? await lastNowMessage(sid) : null;
+        if (turnRunning && upTo === null) {
+          // wait for the turn to end
         } else {
           if (await lockLost()) return NOTHING; // again, right before draining
           // Only what the hub signed is delivered. Anything else (written by an older hub that did not sign,
@@ -464,6 +469,7 @@ export async function runWaiter(event: WaiterEvent, input: WaiterInput, opts: Wa
                   logError(e);
                 }
               },
+              upTo === null ? {} : { upTo },
             );
             if (unsigned > 0) {
               logError(`kept ${unsigned} unsigned or invalid message(s) aside (not delivered) in the inbox of session ${sid}`);
@@ -485,6 +491,12 @@ export async function runWaiter(event: WaiterEvent, input: WaiterInput, opts: Wa
           if (msgs.length > 0) {
             // Drained messages are gone from disk: delivery must not depend on anything else.
             const result: WaiterResult = { exitCode: 2, stderr: wrapMessages(msgs, reg.key) };
+            // Mid-turn ("send now"), the turn goes on: its busy marker and waiting state stay as they are (the
+            // prompt hook that runs for the injected message refreshes both).
+            if (turnRunning) {
+              logError(`delivered ${msgs.length} "send now" message(s) into the running turn of session ${sid}`);
+              return result;
+            }
             try {
               await clear(sid);
             } catch (e) {

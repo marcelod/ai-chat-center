@@ -115,8 +115,11 @@ export type SessionView = {
   pendingQuestion?: PendingQuestion;
   lastEvent?: ChatEvent;
   pendingAppMessageIds: string[];
-  /** The same queued messages with their text, so the app can show them after a reload or in another tab. */
-  pendingAppMessages?: { id: string; text: string; createdAt: string }[];
+  /**
+   * The same queued messages with their text, so the app can show them after a reload or in another tab. `now`:
+   * marked "send now" (spec 2026-12-02-send-now), delivered into the running turn at Claude's next step.
+   */
+  pendingAppMessages?: { id: string; text: string; createdAt: string; now?: true }[];
   /**
    * Queued messages taken out of delivery while the author edits them (spec 2026-12-01-queue-edit): held back
    * until sent again or put back. Absent when none.

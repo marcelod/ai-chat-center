@@ -69,6 +69,13 @@ export function userTexts(line: string, keys: string[]): { text: string; ts: num
 
   if (entry.type === 'attachment') {
     const a = entry.attachment;
+    // An app message delivered during the turn ("send now", spec 2026-12-02-send-now): the trusted blocks only.
+    if (isRecord(a) && a.type === 'queued_command' && a.commandMode === 'task-notification' && typeof a.prompt === 'string' && a.prompt.includes(APP_MARK)) {
+      return unwrapMessages(a.prompt, keys)
+        .map((m) => typed(m.text))
+        .filter((t): t is string => t !== null)
+        .map((text) => ({ text, ts, queued: true as const }));
+    }
     if (!isRecord(a) || a.type !== 'queued_command' || a.commandMode !== 'prompt' || a.humanTurn !== true || a.isMeta === true) return [];
     const raw = promptText(a.prompt);
     const t = raw === null ? null : typed(raw);

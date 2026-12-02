@@ -56,7 +56,12 @@ describe('plugin/commands/cc.md answers from the app', () => {
     );
     // Claude cannot check the ON/OFF state in a session connected after it changed; the hook enforces it.
     expect(body).not.toContain('When answering questions from the app is ON');
-    expect(body).toContain('(the Stop, SessionStart or UserPromptSubmit hook feedback that wakes this session)');
+    expect(body).toContain('(the Stop, SessionStart or UserPromptSubmit hook feedback that wakes this session;');
+  });
+  it('says a "send now" message can arrive in the middle of a turn, still as waiter feedback (spec 2026-12-02-send-now)', () => {
+    const body = md.slice(md.indexOf(`If the context says "${CONNECTED}"`));
+    expect(body).toMatch(/hook feedback that wakes this session; with "send now" in the app it can also arrive in the middle of a turn, after a tool call/);
+    expect(body).toMatch(/\(2\) its marker carries the exact key/);
   });
   it('the off branch matches only the bare argument, not "answers off"', () => {
     expect(md).toContain('If the argument below is exactly `off` (and nothing else): ');

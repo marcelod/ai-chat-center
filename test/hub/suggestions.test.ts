@@ -66,6 +66,13 @@ describe('userTexts', () => {
     expect(userTexts(app('commit it', 'evil'), ['k1'])).toEqual([]);
   });
 
+  it('takes a trusted app message delivered during the turn (spec 2026-12-02-send-now), as a queued one', () => {
+    const note = (key: string) =>
+      queued(`<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\n${wrapMessages([{ id: 'mx', text: 'use the other file', createdAt: iso(DAY) }], key)}\n</system-reminder>`, iso(DAY), { commandMode: 'task-notification', humanTurn: undefined });
+    expect(userTexts(note('k1'), ['k1'])).toEqual([{ text: 'use the other file', ts: Date.parse(iso(DAY)), queued: true }]);
+    expect(userTexts(note('evil'), ['k1'])).toEqual([]);
+  });
+
   it('leaves out hook and system text, commands, tool results, images, agents and meta entries', () => {
     const none = [
       user('<command-name>/clear</command-name>\n<command-args></command-args>'),

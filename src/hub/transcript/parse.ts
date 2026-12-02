@@ -245,6 +245,11 @@ export class TranscriptParser {
   private toAgentCalls = new Map<string, ToAgentEvent>();
   /** Queued prompts already shown, to skip a later identical user entry. */
   private queued: { text: string; at: number }[] = [];
+  /**
+   * Ids of the app messages already shown. A delivery can be recorded more than once: as the queued
+   * task-notification and as the user entry of the turn it then starts (spec 2026-12-02-send-now).
+   */
+  private appShown = new Set<string>();
   /** The last `!` command, for the output entry that follows it. */
   private lastShell: string | null = null;
   /** `message.model` of the latest main-thread assistant entry (synthetic ones ignored). */
@@ -323,8 +328,15 @@ export class TranscriptParser {
     this.contextTokens = isTokenCount(m.postTokens) ? m.postTokens : undefined;
   }
 
-  /** A prompt the user typed while Claude was busy is recorded only as a queued_command attachment. */
+  /**
+   * A prompt the user typed while Claude was busy is recorded only as a queued_command attachment. So is an app
+   * message the waiter delivered during the turn ("send now", spec 2026-12-02-send-now): hook feedback queued
+   * as a task-notification, with the same keyed blocks as the end-of-turn delivery.
+   */
   private attachment(uuid: string, ts: string, a: unknown): ChatEvent[] {
+    if (isRecord(a) && a.type === 'queued_command' && a.commandMode === 'task-notification' && typeof a.prompt === 'string') {
+      return this.opts.sidechain ? [] : this.appMessages(uuid, ts, a.prompt);
+    }
     if (!isRecord(a) || a.type !== 'queued_command' || a.commandMode !== 'prompt') return [];
     if (a.isMeta === true || a.humanTurn !== true) return [];
     const parts = promptParts(a.prompt);
@@ -336,6 +348,20 @@ export class TranscriptParser {
     this.queued.push({ text: text.trim(), at: Date.parse(ts) || 0 });
     const n = Math.max(images, pasted);
     return [{ kind: 'user', id: uuid, ts, ...body(text), origin: 'terminal', ...(n ? { images: n } : {}) }];
+  }
+
+  /** The app messages (keyed blocks) in `content`, each shown once. */
+  private appMessages(uuid: string, ts: string, content: string): ChatEvent[] {
+    const msgs = unwrapMessages(content, this.keys).filter((m) => !this.appShown.has(m.id));
+    if (msgs.length === 0) return [];
+    for (const m of msgs) this.appShown.add(m.id);
+    this.open = null;
+    return withIndex(
+      msgs.map((m): ChatEvent => ({
+        kind: 'user', id: uuid, ts, ...body(m.text), origin: 'app', appMessageId: m.id,
+      })),
+      uuid,
+    );
   }
 
   private takeQueued(text: string, ts: string): boolean {
@@ -417,16 +443,7 @@ export class TranscriptParser {
     }
     if (typeof content !== 'string') return [];
 
-    const msgs = this.opts.sidechain ? [] : unwrapMessages(content, this.keys);
-    if (msgs.length > 0) {
-      this.open = null;
-      return withIndex(
-        msgs.map((m): ChatEvent => ({
-          kind: 'user', id: uuid, ts, ...body(m.text), origin: 'app', appMessageId: m.id,
-        })),
-        uuid,
-      );
-    }
+    if (!this.opts.sidechain && unwrapMessages(content, this.keys).length > 0) return this.appMessages(uuid, ts, content);
 
     const cmd = /<command-name>\s*(\/[^<\s]+)\s*<\/command-name>/.exec(content)?.[1];
     if (cmd) {
