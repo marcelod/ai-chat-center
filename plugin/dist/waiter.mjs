@@ -56,7 +56,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.21";
+var VERSION = "0.6.22";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts

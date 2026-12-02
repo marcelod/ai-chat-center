@@ -1,6 +1,6 @@
 # Pendências
 
-Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.6.21. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
+Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.6.22. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
 
 ## A fazer
 
@@ -26,14 +26,6 @@ Sobrou do item do indicador de versão (corrigido na 0.6.21): o primeiro hook de
 ### Sugestão aparecer mais vezes no app
 
 Visto em 2026-12-02, depois da 0.6.21. O autor esperava a sugestão sempre no app, mas o Claude Code só a gera com a janela do terminal em foco, numa sessão em segundo plano com a tela conectada (`claude attach`), ou quando o turno termina com uma pergunta; depois de 8 turnos sem ninguém digitando no terminal, só os turnos 16, 32… ganham sugestão. Avaliar se compensa: abrir as sessões do app sempre em segundo plano, manter uma tela conectada por baixo (custa um processo `claude` por conversa e gera recaps extras) ou sugerir `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`.
-
-### Lista numerada vira parágrafo corrido no app
-
-Visto em 2026-12-02 (prints do autor). Uma resposta tinha uma linha em negrito ("**Sobras dentro de "A fazer"**") e, logo na linha seguinte, sem linha em branco, uma lista numerada que começava em 5. O terminal mostra a lista certa, um item por linha. O app junta tudo num parágrafo só: "…"A fazer" 5. Revisão geral: … 6. Revisão geral: …". A primeira lista, que começava em 1, saiu certa.
-
-Causa conferida: o app usa `react-markdown` com `remark-gfm` (`ui/src/components/Markdown.tsx:69`), que segue o CommonMark. Lá, uma lista numerada só interrompe um parágrafo se começar em 1, e uma quebra de linha simples vira espaço. O renderizador do Claude Code é mais tolerante, e as respostas do Claude são escritas para ele.
-
-Correção sugerida: deixar o app tolerante como o terminal. Fora dos blocos de código, inserir uma linha em branco antes de uma linha que começa um item de lista (`N.`, `N)`, `-`, `*`, `+`) quando a linha anterior é texto, ou usar um plugin remark que faça o mesmo. Avaliar também se uma quebra simples deve virar `<br>` (`remark-breaks`), como no terminal. Aplicar igual em `PrintConversation.tsx` (exportar em PDF). Teste com o texto do print: lista começando em 5 depois de uma linha em negrito, e uma lista colada a um parágrafo.
 
 ### Instalação mais fácil no Windows
 
@@ -104,6 +96,13 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
 ## A testar no uso
+
+- 0.6.22:
+  - Pedir ao Claude uma resposta com uma linha em negrito e, logo abaixo, sem linha em branco, uma lista que começa em 5 ("**Próximos passos:**", "5. faz X", "6. faz Y"): o app mostra a lista numerada 5, 6. O mesmo com "texto" seguido de "- a", "- b".
+  - Um bloco de código com "texto" e "5. x" continua igual.
+  - Exportar → PDF mostra as mesmas listas.
+  - Reabrir a conversa do print ("Sobras dentro de \"A fazer\""): a lista aparece certa.
+  - Decisão pendente do autor: quebra simples de linha virar quebra no app (remark-breaks), como no terminal. Recomendação: deixar desligado (ganha em "frase:⏎link" e "**Rótulo:** valor" em linhas seguidas, perde em texto quebrado à mão, que fica serrilhado).
 
 - 0.6.21 (spec `docs/superpowers/specs/2026-12-02-next-message-suggestion-design.md`; rode `/cc` depois do `/reload-plugins`):
   - O módulo novo do plugin carrega pela instalação de sempre (só foi testado com `--plugin-dir`): `claude --debug` sem erro de módulo e `~/.ai-chat-center/logs/suggestion-module.log` sem erros.
@@ -279,6 +278,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 
 ## Feito
 
+- 0.6.22: lista numerada (ou com `-`, `*`, `+`) colada na linha de texto de cima abre a lista no app e na exportação, como no terminal, em vez de virar parágrafo corrido; código, tabelas, títulos sublinhados e citações não mudam.
 - 0.6.21: sugestão da próxima mensagem do Claude Code aparece em cinza no campo vazio do app (Tab, → ou toque preenche sem enviar; digitar esconde), lida por um módulo do plugin no evento `prompt.suggest`, com o `suggestedReply` do `state.json` das sessões em segundo plano como reserva; mensagens mandadas a partir de uma sugestão aceita ganham "· sugestão". Investigação na spec.
 - 0.6.21 (também): indicador de versão compara as versões em vez de só ver que são diferentes; a sessão só é marcada como antiga (laranja) quando a versão dela é menor que a do hub; quando o hub é o antigo, ↻ discreto com a dica "rode /ai-chat-center:cc em qualquer sessão". `compareVersions` passou para `src/shared/version.ts`, usado pelos hooks e pelo app.
 - 0.6.20: "Enviar agora" na bolha da fila e Ctrl+Enter (⌘+Enter no Mac) no campo: a mensagem chega ao Claude no meio do turno, depois do passo em andamento, pelo mesmo waiter e com a mesma assinatura e chave (a marca "agora" é um arquivo vazio ao lado da mensagem; a fila até ela é entregue em ordem). Investigação ao vivo dos quatro caminhos (hook `PostToolUse`, digitar pela sessão, Esc e mandar, waiter do turno) na spec.
