@@ -1,6 +1,6 @@
 # Pendências
 
-Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.6.22. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
+Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.6.23. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
 
 ## A fazer
 
@@ -96,6 +96,11 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
 ## A testar no uso
+
+- 0.6.23 (rode `/cc` depois do `/reload-plugins`):
+  - Painel geral igual ao `claude agents`: sessões em segundo plano marcadas "Needs input" com o processo parado (ex.: Teste, meetaone-v4 prs 550 551, ai-chat-center-session) aparecem em "Esperando você"; uma sessão "busy" com pergunta na tela (ex.: gold excel 4) aparece em "Trabalhando". O número laranja é igual ao filtro e ao "awaiting input" do `claude agents` (menos as removidas do app).
+  - "Responder" numa dessas sessões paradas abre a conversa com o foco em "Retomar"; ao retomar, a sessão volta conectada e dá para responder. Conferir se o `claude --bg --resume` reaproveita a sessão parada ou cria outra.
+  - Sessão parada que o app não conhece: a nota explica como retomar pelo `claude agents`, sem botão Conectar.
 
 - 0.6.22 (spec do painel `docs/superpowers/specs/2026-12-02-overview-panel-design.md`; rode `/cc` depois do `/reload-plugins` para o hub trocar):
   - Painel geral, botão: ícone de grade no rodapé da lista, ao lado do uso de 5 horas (sozinho sem `usage on`, e também na lista recolhida). Ao passar o mouse, "Painel geral". Número laranja com as sessões que esperam por você; some em zero.
@@ -289,6 +294,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 
 ## Feito
 
+- 0.6.23: Painel geral classifica como o `claude agents`: sessão em segundo plano "precisa de você" com o processo parado conta como esperando (e "Responder" leva ao "Retomar"); sessão ocupada com pergunta na tela conta como trabalhando.
 - 0.6.22: Painel geral (ícone no rodapé da lista com o número de sessões que esperam por você; resumo, filtros por estado, grupos por pasta, linhas com estado, última mensagem, chips e tempo; "Responder" nas que esperam; sessões não conectadas com "Conectar", que digita só `/ai-chat-center:cc` numa sessão em segundo plano parada; o hub passa o "precisa de você" do `claude agents` e o início do turno). Lista numerada (ou com `-`, `*`, `+`) colada na linha de texto de cima abre a lista no app e na exportação, como no terminal, em vez de virar parágrafo corrido; código, tabelas, títulos sublinhados e citações não mudam.
 - 0.6.21: sugestão da próxima mensagem do Claude Code aparece em cinza no campo vazio do app (Tab, → ou toque preenche sem enviar; digitar esconde), lida por um módulo do plugin no evento `prompt.suggest`, com o `suggestedReply` do `state.json` das sessões em segundo plano como reserva; mensagens mandadas a partir de uma sugestão aceita ganham "· sugestão". Investigação na spec.
 - 0.6.21 (também): indicador de versão compara as versões em vez de só ver que são diferentes; a sessão só é marcada como antiga (laranja) quando a versão dela é menor que a do hub; quando o hub é o antigo, ↻ discreto com a dica "rode /ai-chat-center:cc em qualquer sessão". `compareVersions` passou para `src/shared/version.ts`, usado pelos hooks e pelo app.

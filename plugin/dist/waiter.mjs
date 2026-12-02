@@ -56,7 +56,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.22";
+var VERSION = "0.6.23";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -880,6 +880,16 @@ function toLive(x) {
   if (o.state === "done" || o.state === "working" || o.state === "blocked") live.state = o.state;
   return live;
 }
+function toParked(x) {
+  if (!x || typeof x !== "object") return null;
+  const o = x;
+  if (o.kind !== "background" || o.state !== "blocked" || typeof o.pid === "number") return null;
+  if (o.status === "busy" || o.status === "waiting") return null;
+  if (typeof o.sessionId !== "string" || !o.sessionId || typeof o.cwd !== "string") return null;
+  const p = { cwd: o.cwd, kind: "background", sessionId: o.sessionId, name: typeof o.name === "string" ? o.name : "", status: "idle", state: "blocked", stopped: true };
+  if (isBgId(o.id)) p.bgId = o.id;
+  return p;
+}
 function knownItem(x) {
   if (!x || typeof x !== "object") return false;
   const o = x;
@@ -916,7 +926,9 @@ async function queryLiveSessions(run = runClaudeAgentsJson, onFail) {
     onFail?.("unknown item shape");
     return null;
   }
-  return live;
+  const running = new Set(live.map((l) => l.sessionId));
+  const parked = parsed.map(toParked).filter((p) => p !== null && !running.has(p.sessionId));
+  return parked.length > 0 ? Object.assign(live, { parked }) : live;
 }
 var FAILED_LOOKUP_LOG_MS = 5 * 6e4;
 
