@@ -122,3 +122,13 @@ describe('hooks.json', () => {
     expect((r.error as NodeJS.ErrnoException | undefined)?.code).toBe('ENOENT');
   });
 });
+
+// Spec 2026-12-02-next-message-suggestion: one hooks module beside the command hooks, the bundle that
+// scripts/build.mjs writes from src/mod/suggestion.ts, named relative to hooks.json.
+describe('hooks.json modules', () => {
+  it('lists the suggestion module from plugin/dist, and nothing else', () => {
+    const raw = JSON.parse(fs.readFileSync('plugin/hooks/hooks.json', 'utf8')) as { modules?: unknown };
+    expect(raw.modules).toEqual(['../dist/suggestion.mjs']);
+    expect(fs.readFileSync('scripts/build.mjs', 'utf8')).toContain("suggestion: path.join(root, 'src/mod/suggestion.ts')");
+  });
+});

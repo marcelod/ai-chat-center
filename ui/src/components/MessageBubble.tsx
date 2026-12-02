@@ -34,7 +34,13 @@ export function UserBubble({ event }: { event: User }) {
         <span role="img" aria-label={label} title={label} className="flex">
           <Icon width={13} height={13} />
         </span>
-        {t(`ui.chat.originWord.${event.origin}`)} · {formatTime(event.ts, lang, t)}
+        {t(`ui.chat.originWord.${event.origin}`)}
+        {event.fromSuggestion && (
+          <span data-testid="from-suggestion" title={t('ui.chat.fromSuggestion.title')}>
+            {' '}· {t('ui.chat.fromSuggestion.word')}
+          </span>
+        )}{' '}
+        · {formatTime(event.ts, lang, t)}
       </p>
     </div>
   );

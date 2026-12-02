@@ -28,6 +28,8 @@ export interface Paths {
   pinsFile: (sid: string) => string;
   /** Per-session info recorded by the hooks: effort level (see meta.ts). */
   metaFile: (sid: string) => string;
+  /** Claude Code's next-message suggestion, written by the plugin's hooks module (src/mod/suggestion.ts). */
+  suggestionFile: (sid: string) => string;
   /** Per-session background settings and uploaded background images (see background.ts). */
   backgroundsDir: string;
   backgroundFile: (sid: string) => string;
@@ -84,6 +86,7 @@ function build(home: string): Paths {
     namesFile: (sid) => (assertSessionId(sid), path.join(home, 'names', `${sid}.json`)),
     pinsFile: (sid) => (assertSessionId(sid), path.join(home, 'pins', `${sid}.json`)),
     metaFile: (sid) => (assertSessionId(sid), path.join(home, 'meta', `${sid}.json`)),
+    suggestionFile: (sid) => (assertSessionId(sid), path.join(home, 'suggestions', `${sid}.json`)),
     backgroundsDir: path.join(home, 'backgrounds'),
     backgroundFile: (sid) => (assertSessionId(sid), path.join(home, 'backgrounds', `${sid}.json`)),
     presenceFile: path.join(home, 'app-presence.json'),
