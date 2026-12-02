@@ -7,7 +7,7 @@ import { readUsage } from '../core/usage.js';
 import { getBackground } from '../core/background.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { ChatEvent, LiveSession, ProviderChange, SessionsResponse, SessionView } from '../shared/types.js';
+import type { ChatEvent, LiveSession, OtherSession, ParkedSession, ProviderChange, SessionsResponse, SessionView } from '../shared/types.js';
 import { claudeConfigDir, getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, sameConfigDir, trustedKeys, updateRegistration, type Registration } from '../core/registry.js';
 import { findMovedTranscript, transcriptCwd } from './relocateTranscript.js';
 import { busyAge, busySince, clearBusy } from '../core/busy.js';
@@ -19,7 +19,7 @@ import { runningSubagents, subagentsDir } from './subagents.js';
 import { TranscriptReader } from './transcript/reader.js';
 import { readTranscriptTail } from './transcript/tail.js';
 import { FileCache } from './fileCache.js';
-import { queryLiveSessions } from './status.js';
+import { queryLiveSessions, type LiveList } from './status.js';
 import { PROTOCOL, VERSION } from '../core/version.js';
 import { createClaudeProcessCheck } from '../hooks/parentClaude.js';
 import { resumeView } from './resumeState.js';
@@ -39,9 +39,9 @@ function lastUserTime(events: readonly ChatEvent[]): number | undefined {
 export type { LiveSession, SessionView, ProviderChange };
 
 export interface Provider {
-  listSessions(): Promise<{ connected: SessionView[]; others: LiveSession[] }>;
+  listSessions(): Promise<{ connected: SessionView[]; others: OtherSession[] }>;
   /** The list the last poll built while it is recent, else a new one (GET /api/sessions; spec 2026-12-01-perf-hub). */
-  currentSessions?(): Promise<{ connected: SessionView[]; others: LiveSession[] }>;
+  currentSessions?(): Promise<{ connected: SessionView[]; others: OtherSession[] }>;
   /** Something may have changed through the hub (a POST): the next currentSessions builds the list anew. */
   invalidateSessions?(): void;
   /** `diffs: false` skips the line diffs (the search only needs text); a live session's cached reader keeps them. */
@@ -137,7 +137,8 @@ export type ProviderOptions = {
 type Entry = { reader: TranscriptReader; read: boolean; /** Ids already sent by the reader this one replaced. */ seen?: Set<string> };
 /** A registration after the moved-transcript check; `exists`: the transcript is there (null: unknown, not ENOENT). */
 type Located = { reg: Registration; exists: boolean | null };
-type Live = { list: LiveSession[]; ok: boolean; fresh: boolean };
+/** `parked`: background sessions stopped at "Needs input" (no process), never part of `list`. */
+type Live = { list: LiveSession[]; parked: ParkedSession[]; ok: boolean; fresh: boolean };
 
 export class ClaudeCodeProvider implements Provider {
   private readers = new Map<string, Entry>(); // active sessions only
@@ -147,11 +148,11 @@ export class ClaudeCodeProvider implements Provider {
   private misses = new Map<string, { connectedAt: string; count: number }>();
   /** Sessions being restarted (`claude respawn`): until when their absence is not an exit. */
   private restarting = new Map<string, number>();
-  private liveCache: { at: number; value: LiveSession[] } | null = null;
+  private liveCache: { at: number; value: LiveList } | null = null;
   private agentCounts = new Map<string, { at: number; n: number }>();
   /** Per session: when the last search for its moved transcript ran, and how long to wait before the next. */
   private relocateTries = new Map<string, { at: number; wait: number }>();
-  private lastGood: LiveSession[] | null = null;
+  private lastGood: LiveList | null = null;
   private lastSignature: string | null = null;
   /** The small state files, read again only when they change. */
   private readonly files: FileCache;
@@ -165,7 +166,7 @@ export class ClaudeCodeProvider implements Provider {
   private readonly alive: (pid: number) => boolean;
 
   constructor(
-    private readonly listLive: () => Promise<LiveSession[] | null> = queryLiveSessions,
+    private readonly listLive: () => Promise<LiveList | null> = queryLiveSessions,
     opts: ProviderOptions = {},
   ) {
     this.now = opts.now ?? Date.now;
@@ -177,13 +178,13 @@ export class ClaudeCodeProvider implements Provider {
   private async live(force = false, ttl = LIVE_TTL_MS): Promise<Live> {
     const t = this.now();
     if (!force && this.liveCache && t >= this.liveCache.at && t - this.liveCache.at < ttl) {
-      return { list: this.liveCache.value, ok: true, fresh: false };
+      return { list: this.liveCache.value, parked: this.liveCache.value.parked ?? [], ok: true, fresh: false };
     }
     const value = await this.listLive();
-    if (value === null) return { list: this.lastGood ?? [], ok: false, fresh: false }; // never cache a failure
+    if (value === null) return { list: this.lastGood ?? [], parked: this.lastGood?.parked ?? [], ok: false, fresh: false }; // never cache a failure
     this.liveCache = { at: t, value };
     this.lastGood = value;
-    return { list: value, ok: true, fresh: true };
+    return { list: value, parked: value.parked ?? [], ok: true, fresh: true };
   }
 
   /** Cached reader of an active session; replaced when its transcript (resume) or keys change. */
@@ -468,6 +469,7 @@ export class ClaudeCodeProvider implements Provider {
     // The lookup may have taken a while: markers and queues are looked at anew from here.
     this.files.forgetListings();
     const liveById = new Map(live.list.map((l) => [l.sessionId, l]));
+    const parkedIds = new Set(live.parked.map((p) => p.sessionId));
     const connected: (SessionView & { _sort: number })[] = [];
     const activeIds = new Set<string>();
 
@@ -549,8 +551,12 @@ export class ClaudeCodeProvider implements Provider {
       if (custom) view.originalName = originalName;
       if (await isPinned(sid, this.files)) view.pinned = true;
       if (waitingKind) view.waitingKind = waitingKind;
-      // Claude Code's "Needs input" (spec 2026-12-02-overview-panel): only for an idle background session.
-      if (state === 'idle' && l?.kind === 'background' && l.state === 'blocked') view.needsInput = true;
+      // Claude Code's "Needs input" (spec 2026-12-02-overview-panel): only for an idle background session. Its
+      // `busy` wins over `blocked` (a shell still runs after a turn that ended with a question): working, as on
+      // the `claude agents` screen. A session stopped at `blocked` (no process) waits too, connected or ended.
+      if (state === 'idle' && l?.kind === 'background' && l.state === 'blocked' && l.status === 'idle') view.needsInput = true;
+      if (!l && parkedIds.has(sid) && (state === 'idle' || state === 'disconnected')) view.needsInput = true;
+      if (state === 'idle' && live.ok && l?.status === 'busy') view.liveBusy = true;
       // Whole seconds: the value stays the same from one build to the next until a new turn rewrites the marker.
       if (state === 'busy' && busy !== null && busyAt !== null) view.busySince = new Date(Math.floor(busyAt / 1000) * 1000).toISOString();
       if (pendingQuestion) view.pendingQuestion = pendingQuestion;
@@ -603,8 +609,10 @@ export class ClaudeCodeProvider implements Provider {
     });
 
     // Running sessions not connected, both kinds (the overview panel shows the background ones too; the list
-    // keeps its interactive-only section).
-    const others = live.list.filter((l) => !activeIds.has(l.sessionId));
+    // keeps its interactive-only section). Then the background ones stopped at "Needs input" (no process) that
+    // the app does not already list, connected or ended.
+    const shown = new Set(connected.map((s) => s.sessionId));
+    const others: OtherSession[] = [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))];
     const usage = await readUsage(this.files);
     const missing = (this.listLive as Partial<{ claudeMissing(): boolean }>).claudeMissing?.() === true;
     const value: SessionsResponse = { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...(usage ? { usage } : {}), ...(missing ? { claudeMissing: true as const } : {}) };
@@ -682,6 +690,7 @@ export class ClaudeCodeProvider implements Provider {
         s.state,
         s.waitingKind ?? null,
         s.needsInput ?? false,
+        s.liveBusy ?? false,
         s.busySince ?? null,
         s.pendingQuestion?.toolUseId ?? null,
         s.name,

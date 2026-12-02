@@ -26,8 +26,7 @@ import { CHALLENGE_RE, healthProof } from '../core/healthProof.js';
 import { createPairing } from './pairing.js';
 import { AttachmentTooLargeError, storeAttachment } from '../core/attachments.js';
 import { MAX_ATTACHMENT_BYTES } from '../shared/attachments.js';
-import type { LiveSession } from '../shared/types.js';
-import { queryLiveSessions, queryStoppedBackground } from './status.js';
+import { queryLiveSessions, queryStoppedBackground, type LiveList } from './status.js';
 import type { StoppedBackground } from '../shared/types.js';
 import {
   CommandUnsupportedError,
@@ -75,7 +74,7 @@ export interface HubOptions {
   now?: () => number;
   /** For tests: background sessions (spec 2026-11-24-background-sessions). Defaults: the real commands. */
   bg?: {
-    listLive?: () => Promise<LiveSession[] | null>;
+    listLive?: () => Promise<LiveList | null>;
     resume?: (reg: Registration) => Promise<ResumeResult>;
     type?: (id: string, text: string) => Promise<void>;
     start?: (s: NewSession) => Promise<StartResult>;
