@@ -1,4 +1,4 @@
-{ "hooks": {
+{ "modules": ["../dist/suggestion.mjs"], "hooks": {
   "SessionStart": [
     { "matcher": "startup|resume", "hooks": [
       { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/waiter.mjs", "start"], "asyncRewake": true, "timeout": 86400 } ] },
