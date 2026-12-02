@@ -10,10 +10,9 @@ import { newChallenge, proofMatches } from '../core/healthProof.js';
 import { ClaudeCodeProvider } from './provider.js';
 import { acquireLock, releaseLock, isAlive } from '../core/lock.js';
 import { isActive, listRegistrations, pruneRegistrations, type Registration } from '../core/registry.js';
-import type { LiveSession } from '../shared/types.js';
 import { createHub } from './server.js';
 import { installSecret } from '../core/secret.js';
-import { loggedLiveLookup } from './status.js';
+import { loggedLiveLookup, type LiveList } from './status.js';
 import os from 'node:os';
 import { claudeDirs, findClaude, withClaudeDirs } from '../core/claudePath.js';
 
@@ -52,7 +51,7 @@ export interface StartHubOptions {
   /** How often exits are detected in the background. Default EXIT_CHECK_MS. */
   exitCheckMs?: number;
   /** Live session lookup (tests). Default: `claude agents`. */
-  listLive?: () => Promise<LiveSession[] | null>;
+  listLive?: () => Promise<LiveList | null>;
   /** Called once when the hub has been idle for idleMs. Default (main): close and exit. */
   onIdle?: () => void;
   /** How often the hub checks that hub.json still names it. Default 60 s. */

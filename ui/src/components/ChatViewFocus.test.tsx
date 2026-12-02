@@ -36,6 +36,14 @@ describe('ChatView focusRequest', () => {
     render(view({ ...base, needsInput: true }, { kind: 'reply', n: 1 }));
     await waitFor(() => expect(document.activeElement?.tagName).toBe('TEXTAREA'));
   });
+  it('reply: "Resume" for an ended session Claude Code keeps stopped at "Needs input"', async () => {
+    render(
+      <LangProvider lang="en">
+        <ChatView session={{ ...base, state: 'disconnected', needsInput: true }} events={[]} pending={[]} loading={false} onSend={vi.fn(async () => {})} onBack={() => {}} onResume={vi.fn(async () => {})} focusRequest={{ kind: 'reply', n: 1 }} />
+      </LangProvider>,
+    );
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-resume'));
+  });
   it('reply: the first option of a question the app may answer', async () => {
     render(view({ ...base, state: 'waiting', waitingKind: 'question', pendingQuestion: question }, { kind: 'reply', n: 1 }, { answersFromApp: true, events: [qEvent] }));
     await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/Alpha/));

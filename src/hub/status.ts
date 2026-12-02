@@ -1,8 +1,14 @@
 import { runClaudeAgentsJson } from '../core/claudeAgents.js';
-import type { LiveSession, StoppedBackground } from '../shared/types.js';
+import type { LiveSession, ParkedSession, StoppedBackground } from '../shared/types.js';
 import { isBgId } from './bgSessions.js';
 
-export type { LiveSession };
+export type { LiveSession, ParkedSession };
+
+/**
+ * The running sessions of a lookup. `parked`: the background sessions Claude Code keeps stopped at "Needs
+ * input" (no process), kept apart so that nothing reads them as running.
+ */
+export type LiveList = LiveSession[] & { parked?: ParkedSession[] };
 
 function toLive(x: unknown): LiveSession | null {
   if (!x || typeof x !== 'object') return null;
@@ -24,6 +30,21 @@ function toLive(x: unknown): LiveSession | null {
   // "Needs input" of the `claude agents` screen. Unknown values are dropped.
   if (o.state === 'done' || o.state === 'working' || o.state === 'blocked') live.state = o.state;
   return live;
+}
+
+/**
+ * A background session with no process that Claude Code still marks `blocked` (its "Needs input"): seen live
+ * without a status or a pid. A status of busy or waiting is not a stopped session: left out.
+ */
+function toParked(x: unknown): ParkedSession | null {
+  if (!x || typeof x !== 'object') return null;
+  const o = x as Record<string, unknown>;
+  if (o.kind !== 'background' || o.state !== 'blocked' || typeof o.pid === 'number') return null;
+  if (o.status === 'busy' || o.status === 'waiting') return null;
+  if (typeof o.sessionId !== 'string' || !o.sessionId || typeof o.cwd !== 'string') return null;
+  const p: ParkedSession = { cwd: o.cwd, kind: 'background', sessionId: o.sessionId, name: typeof o.name === 'string' ? o.name : '', status: 'idle', state: 'blocked', stopped: true };
+  if (isBgId(o.id)) p.bgId = o.id;
+  return p;
 }
 
 /** An item of the known `claude agents` shape, running or not (a stopped background session has no pid). */
@@ -51,7 +72,7 @@ function commandFailure(e: unknown): string {
 export async function queryLiveSessions(
   run: () => Promise<string> = runClaudeAgentsJson,
   onFail?: (reason: string) => void,
-): Promise<LiveSession[] | null> {
+): Promise<LiveList | null> {
   let out: string;
   try {
     out = await run();
@@ -76,7 +97,10 @@ export async function queryLiveSessions(
     onFail?.('unknown item shape');
     return null;
   }
-  return live;
+  // A session that runs again (resumed) is not parked, even if an older entry of it still is.
+  const running = new Set(live.map((l) => l.sessionId));
+  const parked = parsed.map(toParked).filter((p): p is ParkedSession => p !== null && !running.has(p.sessionId));
+  return parked.length > 0 ? Object.assign(live, { parked }) : live;
 }
 
 export interface LoggedLookupOptions {
@@ -93,7 +117,7 @@ export const FAILED_LOOKUP_LOG_MS = 5 * 60_000;
 export const LOOKUP_BACKOFF_MS = [5000, 10_000, 20_000, 40_000, 60_000];
 
 /** The hub's lookup: also says whether the last one failed because `claude` was not found (ENOENT). */
-export type LiveLookup = (() => Promise<LiveSession[] | null>) & { claudeMissing(): boolean };
+export type LiveLookup = (() => Promise<LiveList | null>) & { claudeMissing(): boolean };
 
 /**
  * queryLiveSessions that logs failed lookups, at most once per `everyMs`, with the count held back. After a
