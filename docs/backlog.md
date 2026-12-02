@@ -27,6 +27,17 @@ Sobrou do item do indicador de versão (corrigido na 0.6.21): o primeiro hook de
 
 Visto em 2026-12-02, depois da 0.6.21. O autor esperava a sugestão sempre no app, mas o Claude Code só a gera com a janela do terminal em foco, numa sessão em segundo plano com a tela conectada (`claude attach`), ou quando o turno termina com uma pergunta; depois de 8 turnos sem ninguém digitando no terminal, só os turnos 16, 32… ganham sugestão. Avaliar se compensa: abrir as sessões do app sempre em segundo plano, manter uma tela conectada por baixo (custa um processo `claude` por conversa e gera recaps extras) ou sugerir `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`.
 
+### Conferir o que depende do Claude Code a cada atualização
+
+Pedido do autor em 2026-12-02: o app deve mostrar o que o Claude Code mostra, sem mudar o conceito, e com o tempo precisa de conferências periódicas do que pode quebrar quando a Anthropic mudar algo. Montar uma lista de checagem (e, onde der, um teste automático com a saída real) para rodar a cada versão nova do Claude Code:
+- `claude agents --json`: campos `kind`, `status` (idle/busy), `state` (done/working/blocked), `pid`, `id`; regras do painel geral (0.6.22–0.6.23) e da presença.
+- Transcrição: `queued_command` (prompt e `task-notification`), `promptSource: "suggestion_accepted"`, formato das mensagens e do `/model`/`/effort`.
+- Hooks: `asyncRewake` entregando no meio do turno (enviar agora, 0.6.20), saída 2 do waiter, `SessionStart`/`Stop`/`UserPromptSubmit`.
+- Módulo `prompt.suggest` (interface "early access", 0.6.21) e `~/.claude/jobs/<id>/state.json` (`suggestedReply`, `tempo`).
+- `claude logs`/`claude attach` (tela da sessão, comandos digitados, "Conectar") e o filtro do token.
+- `claude --bg`, `--resume`, `stop`, `respawn`, `rm`.
+Ideia: guardar amostras reais anonimizadas de cada formato em `test/fixtures/claude-code/<versão>/` e um roteiro curto em `docs/testing/` para conferir ao vivo.
+
 ### Instalação mais fácil no Windows
 
 Em avaliação pelo autor (2026-11-24).
