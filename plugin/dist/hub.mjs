@@ -5705,7 +5705,7 @@ async function withLock(file, waitMs, fn) {
 // src/core/inbox.ts
 var counter = 0;
 var isRace = (e) => ["ENOENT", "EPERM", "EBUSY"].includes(e.code ?? "");
-async function enqueue(sid, text) {
+async function enqueue(sid, text, opts = {}) {
   const dir = paths().inboxDir(sid);
   await ensureDir(dir);
   const now = Date.now();
@@ -5713,15 +5713,20 @@ async function enqueue(sid, text) {
   counter = (counter + 1) % 1e6;
   const name = `${String(now).padStart(15, "0")}-${String(counter).padStart(6, "0")}-${msg.id}.msg`;
   const tmp = path6.join(dir, `.${msg.id}.tmp`);
+  const mark = path6.join(dir, `${name}${NOW_MARK}`);
   try {
+    if (opts.now) await fs7.writeFile(mark, "", { mode: FILE_MODE });
     await fs7.writeFile(tmp, JSON.stringify(msg), { encoding: "utf8", mode: FILE_MODE });
     await withFsRetry(() => fs7.rename(tmp, path6.join(dir, name)));
   } catch (e) {
     await fs7.rm(tmp, { force: true });
+    if (opts.now) await fs7.rm(mark, { force: true }).catch(() => {
+    });
     throw e;
   }
   return msg;
 }
+var NOW_MARK = ".now";
 var CLAIM_MARK = ".claim";
 async function removeMarker(marker) {
   try {
@@ -5740,7 +5745,7 @@ async function clearInbox(sid) {
     throw e;
   }
   for (const n of names) {
-    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX)) continue;
+    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX) && !n.endsWith(`.msg${NOW_MARK}`)) continue;
     try {
       await withFsRetry(() => fs7.rm(path6.join(dir, n), { force: true }));
     } catch (e) {
@@ -5805,13 +5810,24 @@ async function cancelQueued(sid, id) {
   if (editing) {
     try {
       await withFsRetry(() => fs7.unlink(editing));
+      await removeMarker(`${editing.slice(0, -".editing".length)}${NOW_MARK}`);
       return { ok: true, value: void 0 };
     } catch (e) {
       if (isRace(e)) return GONE;
       throw e;
     }
   }
-  return withClaim(sid, id, (file) => withFsRetry(() => fs7.unlink(file)));
+  return withClaim(sid, id, async (file) => {
+    await withFsRetry(() => fs7.unlink(file));
+    await removeMarker(`${file}${NOW_MARK}`);
+  });
+}
+async function markNow(sid, id) {
+  if (await findById(sid, id, EDITING_SUFFIX)) return { ok: false, reason: "editing" };
+  return withClaim(sid, id, async (file) => {
+    await fs7.access(file);
+    await fs7.writeFile(`${file}${NOW_MARK}`, "", { mode: FILE_MODE });
+  });
 }
 async function restoreEdited(sid, id) {
   const editing = await findById(sid, id, EDITING_SUFFIX);
@@ -5824,14 +5840,17 @@ async function restoreEdited(sid, id) {
     throw e;
   }
 }
-async function resendEdited(sid, id, text) {
+async function resendEdited(sid, id, text, opts = {}) {
   const editing = await findById(sid, id, EDITING_SUFFIX);
   if (!editing) return GONE;
   const msg = await signMessage(sid, { id, text, createdAt: (/* @__PURE__ */ new Date()).toISOString() });
   const tmp = path6.join(path6.dirname(editing), `.${id}-${crypto6.randomUUID()}.tmp`);
+  const mark = `${editing.slice(0, -".editing".length)}${NOW_MARK}`;
   try {
     await fs7.writeFile(tmp, JSON.stringify(msg), { encoding: "utf8", mode: FILE_MODE });
     await fs7.access(editing);
+    if (opts.now) await fs7.writeFile(mark, "", { mode: FILE_MODE });
+    else await removeMarker(mark);
     await withFsRetry(() => fs7.rename(tmp, editing));
     await withFsRetry(() => fs7.rename(editing, editing.slice(0, -".editing".length)));
     return { ok: true, value: msg };
@@ -5851,12 +5870,13 @@ async function inboxState(sid, read) {
   } catch {
     return { queued: [], editing: [], unsigned: 0 };
   }
+  const marked = new Set(names.filter((n) => n.endsWith(`.msg${NOW_MARK}`)).map((n) => n.slice(0, -NOW_MARK.length)));
   const load = async (suffix) => {
     const out = [];
     for (const n of names) {
       if (!n.endsWith(suffix)) continue;
       const m = await read.json(path6.join(dir, n));
-      if (m) out.push(m);
+      if (m) out.push(suffix === ".msg" && marked.has(n) ? { ...m, now: true } : m);
     }
     return out;
   };
@@ -6020,7 +6040,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.6.19";
+var VERSION = "0.6.20";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -6636,6 +6656,11 @@ var TranscriptParser = class {
   toAgentCalls = /* @__PURE__ */ new Map();
   /** Queued prompts already shown, to skip a later identical user entry. */
   queued = [];
+  /**
+   * Ids of the app messages already shown. A delivery can be recorded more than once: as the queued
+   * task-notification and as the user entry of the turn it then starts (spec 2026-12-02-send-now).
+   */
+  appShown = /* @__PURE__ */ new Set();
   /** The last `!` command, for the output entry that follows it. */
   lastShell = null;
   /** `message.model` of the latest main-thread assistant entry (synthetic ones ignored). */
@@ -6705,8 +6730,15 @@ var TranscriptParser = class {
     this.lastCompact = { at: ts, ...trigger ? { trigger } : {} };
     this.contextTokens = isTokenCount(m.postTokens) ? m.postTokens : void 0;
   }
-  /** A prompt the user typed while Claude was busy is recorded only as a queued_command attachment. */
+  /**
+   * A prompt the user typed while Claude was busy is recorded only as a queued_command attachment. So is an app
+   * message the waiter delivered during the turn ("send now", spec 2026-12-02-send-now): hook feedback queued
+   * as a task-notification, with the same keyed blocks as the end-of-turn delivery.
+   */
   attachment(uuid, ts, a) {
+    if (isRecord(a) && a.type === "queued_command" && a.commandMode === "task-notification" && typeof a.prompt === "string") {
+      return this.opts.sidechain ? [] : this.appMessages(uuid, ts, a.prompt);
+    }
     if (!isRecord(a) || a.type !== "queued_command" || a.commandMode !== "prompt") return [];
     if (a.isMeta === true || a.humanTurn !== true) return [];
     const parts = promptParts(a.prompt);
@@ -6718,6 +6750,24 @@ var TranscriptParser = class {
     this.queued.push({ text: text.trim(), at: Date.parse(ts) || 0 });
     const n = Math.max(images, pasted);
     return [{ kind: "user", id: uuid, ts, ...body(text), origin: "terminal", ...n ? { images: n } : {} }];
+  }
+  /** The app messages (keyed blocks) in `content`, each shown once. */
+  appMessages(uuid, ts, content) {
+    const msgs = unwrapMessages(content, this.keys).filter((m) => !this.appShown.has(m.id));
+    if (msgs.length === 0) return [];
+    for (const m of msgs) this.appShown.add(m.id);
+    this.open = null;
+    return withIndex(
+      msgs.map((m) => ({
+        kind: "user",
+        id: uuid,
+        ts,
+        ...body(m.text),
+        origin: "app",
+        appMessageId: m.id
+      })),
+      uuid
+    );
   }
   takeQueued(text, ts) {
     const at = Date.parse(ts) || 0;
@@ -6793,21 +6843,7 @@ var TranscriptParser = class {
       return out;
     }
     if (typeof content !== "string") return [];
-    const msgs = this.opts.sidechain ? [] : unwrapMessages(content, this.keys);
-    if (msgs.length > 0) {
-      this.open = null;
-      return withIndex(
-        msgs.map((m) => ({
-          kind: "user",
-          id: uuid,
-          ts,
-          ...body(m.text),
-          origin: "app",
-          appMessageId: m.id
-        })),
-        uuid
-      );
-    }
+    if (!this.opts.sidechain && unwrapMessages(content, this.keys).length > 0) return this.appMessages(uuid, ts, content);
     const cmd = /<command-name>\s*(\/[^<\s]+)\s*<\/command-name>/.exec(content)?.[1];
     if (cmd) {
       const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(content)?.[1]?.trim();
@@ -8289,7 +8325,7 @@ var ClaudeCodeProvider = class {
         cwd,
         state,
         pendingAppMessageIds: queued.map((m) => m.id),
-        pendingAppMessages: queued.map(({ id, text, createdAt }) => ({ id, text, createdAt })),
+        pendingAppMessages: queued.map(({ id, text, createdAt, now }) => ({ id, text, createdAt, ...now ? { now } : {} })),
         _sort: Date.parse(reg.connectedAt) || 0
       };
       if (custom) view.originalName = originalName;
@@ -8412,6 +8448,7 @@ var ClaudeCodeProvider = class {
         s.originalName ?? null,
         s.lastEvent?.id ?? null,
         s.pendingAppMessageIds,
+        (s.pendingAppMessages ?? []).filter((m) => m.now).map((m) => m.id),
         (s.editingAppMessages ?? []).map((m) => m.id),
         s.deliveryStalled ?? false,
         s.transcriptMissing ?? false,
@@ -8435,16 +8472,18 @@ var ClaudeCodeProvider = class {
     }
     return changes;
   }
-  async send(sid, text) {
+  async send(sid, text, opts = {}) {
     const reg = await getRegistration(sid);
     if (!reg || !isActive(reg)) throw new SessionDisconnectedError(sid);
     assertSameProtocol(reg);
-    const msg = await enqueue(sid, text);
+    const msg = await enqueue(sid, text, { now: opts.now === true });
     const again = await getRegistration(sid);
     if (!again || !isActive(again)) {
       const dir = paths().inboxDir(sid);
       try {
-        for (const n of await fs16.readdir(dir)) if (n.endsWith(`-${msg.id}.msg`)) await fs16.rm(path14.join(dir, n), { force: true });
+        for (const n of await fs16.readdir(dir)) {
+          if (n.endsWith(`-${msg.id}.msg`) || n.endsWith(`-${msg.id}.msg${NOW_MARK}`)) await fs16.rm(path14.join(dir, n), { force: true });
+        }
       } catch {
       }
       throw new SessionDisconnectedError(sid);
@@ -8477,11 +8516,18 @@ var ClaudeCodeProvider = class {
     return this.serial(sid, () => restoreEdited(sid, id));
   }
   /** Queues message `id` again with the edited text, at its old place. Only for a connected session, like send. */
-  async resendQueued(sid, id, text) {
+  async resendQueued(sid, id, text, opts = {}) {
     const reg = await getRegistration(sid);
     if (!reg || !isActive(reg)) throw new SessionDisconnectedError(sid);
     assertSameProtocol(reg);
-    return this.serial(sid, () => resendEdited(sid, id, text));
+    return this.serial(sid, () => resendEdited(sid, id, text, { now: opts.now === true }));
+  }
+  /**
+   * Marks queued message `id` "send now" (spec 2026-12-02-send-now): the waiter delivers it into the running
+   * turn. 'gone': delivered (or being delivered) first; 'editing': in edit.
+   */
+  sendQueuedNow(sid, id) {
+    return this.serial(sid, () => markNow(sid, id));
   }
 };
 
@@ -9459,6 +9505,9 @@ function userTexts(line, keys) {
   if (!Number.isFinite(ts)) return [];
   if (entry.type === "attachment") {
     const a = entry.attachment;
+    if (isRecord2(a) && a.type === "queued_command" && a.commandMode === "task-notification" && typeof a.prompt === "string" && a.prompt.includes(APP_MARK)) {
+      return unwrapMessages(a.prompt, keys).map((m) => typed(m.text)).filter((t3) => t3 !== null).map((text) => ({ text, ts, queued: true }));
+    }
     if (!isRecord2(a) || a.type !== "queued_command" || a.commandMode !== "prompt" || a.humanTurn !== true || a.isMeta === true) return [];
     const raw2 = promptText(a.prompt);
     const t2 = raw2 === null ? null : typed(raw2);
@@ -10083,7 +10132,7 @@ data: ${JSON.stringify(c)}
       req.resume();
       throw new HttpError(404, "not found");
     }
-    const qm = /^\/api\/sessions\/([^/]+)\/messages\/([^/]+?)(?:\/(edit|cancel|restore))?$/.exec(p);
+    const qm = /^\/api\/sessions\/([^/]+)\/messages\/([^/]+?)(?:\/(edit|cancel|restore|now))?$/.exec(p);
     if (qm) {
       let sid;
       let id;
@@ -10101,7 +10150,9 @@ data: ${JSON.stringify(c)}
       }
       const action = qm[3];
       const gone = (r, code2) => {
-        if (!r.ok) throw new HttpError(409, code2 === "already-delivered" ? "already delivered" : "not in edit", code2);
+        if (r.ok) return;
+        if (r.reason === "editing") throw new HttpError(409, "in edit", "editing");
+        throw new HttpError(409, code2 === "already-delivered" ? "already delivered" : "not in edit", code2);
       };
       if (action !== void 0 && method === "POST") {
         req.resume();
@@ -10118,12 +10169,17 @@ data: ${JSON.stringify(c)}
           gone(await provider.restoreQueued(sid, id), "not-editing");
           return sendJson(res, 200, { ok: true });
         }
+        if (action === "now" && provider.sendQueuedNow) {
+          gone(await provider.sendQueuedNow(sid, id), "already-delivered");
+          return sendJson(res, 200, { ok: true });
+        }
       }
       if (action === void 0 && method === "PUT" && provider.resendQueued) {
         const body2 = await readJsonBody(req, MAX_MESSAGE_BODY);
         const text = body2 && typeof body2 === "object" ? body2.text : void 0;
         if (typeof text !== "string" || text.trim() === "" || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, "invalid text");
-        gone(await provider.resendQueued(sid, id, text), "not-editing");
+        const now2 = Boolean(body2 && typeof body2 === "object" && body2.now === true);
+        gone(await (now2 ? provider.resendQueued(sid, id, text, { now: now2 }) : provider.resendQueued(sid, id, text)), "not-editing");
         return sendJson(res, 202, { id });
       }
       req.resume();
@@ -10379,7 +10435,8 @@ data: ${JSON.stringify(c)}
         const body2 = await readJsonBody(req, MAX_MESSAGE_BODY);
         const text = body2 && typeof body2 === "object" ? body2.text : void 0;
         if (typeof text !== "string" || text.trim() === "" || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, "invalid text");
-        const { id } = await provider.send(sid, text);
+        const now2 = Boolean(body2 && typeof body2 === "object" && body2.now === true);
+        const { id } = await (now2 ? provider.send(sid, text, { now: now2 }) : provider.send(sid, text));
         return sendJson(res, 202, { id });
       }
     }
