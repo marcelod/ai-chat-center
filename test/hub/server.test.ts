@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { createHub, WINDOW_FRESH_MS, type HubOptions } from '../../src/hub/server.js';
+import { createHub, CONNECT_COOLDOWN_MS, WINDOW_FRESH_MS, type HubOptions } from '../../src/hub/server.js';
 import { isResuming, resetResumeStates, resumeView } from '../../src/hub/resumeState.js';
 import type { LiveSession } from '../../src/shared/types.js';
 import { SessionDisconnectedError, SessionProtocolError, type Provider } from '../../src/hub/provider.js';
@@ -1259,6 +1259,77 @@ describe('command endpoint (background sessions)', () => {
     hub = undefined;
     const f = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type: async () => { throw new Error('the session prompt did not show'); }, platform: 'linux' } });
     expect((await post(f, { text: '/compact' })).status).toBe(502);
+  });
+});
+
+describe('connect endpoint (overview panel, spec 2026-12-02-overview-panel)', () => {
+  const post = (u: URL, id = '5e1b5e9b', headers: Record<string, string> = auth) => req(u, `/api/background/${id}/connect`, { method: 'POST', headers });
+  const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'background', bgId: '5e1b5e9b', sessionId: 's9', name: 'n', status: 'idle', ...over });
+  it('200 types the bare /cc (and nothing else) into a running background session that is not connected', async () => {
+    const type = vi.fn(async () => {});
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive({ state: 'blocked' })], type, platform: 'linux' } });
+    expect((await post(u)).status).toBe(200);
+    expect(type).toHaveBeenCalledWith('5e1b5e9b', '/ai-chat-center:cc');
+  });
+  it('401 without the token; 400 for an invalid id; 404 for an unknown or interactive session', async () => {
+    const type = vi.fn(async () => {});
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive(), bgLive({ kind: 'interactive', bgId: undefined, sessionId: 's8' })], type, platform: 'linux' } });
+    expect((await post(u, '5e1b5e9b', {})).status).toBe(401);
+    for (const id of ['5E1B5E9B', '5e1b5e9', 'x;rm -rf', '..']) expect((await post(u, encodeURIComponent(id))).status, id).not.toBe(200);
+    expect((await post(u, '5e1b5e9')).status).toBe(400);
+    expect((await post(u, '00000000')).status).toBe(404);
+    expect(type).not.toHaveBeenCalled();
+  });
+  it('409 when already connected, busy or waiting on a dialog; 501 on Windows', async () => {
+    const type = vi.fn(async () => {});
+    let list: LiveSession[] = [bgLive({ status: 'busy' })];
+    const u = await start(fakeProvider(), { bg: { listLive: async () => list, type, platform: 'linux' } });
+    expect((await post(u)).status).toBe(409);
+    list = [bgLive({ status: 'waiting' })];
+    expect((await post(u)).status).toBe(409);
+    await register({ sessionId: 's9', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42 });
+    list = [bgLive()];
+    const r = await post(u);
+    expect(r.status).toBe(409);
+    expect(JSON.parse(r.body).code).toBe('already-connected');
+    expect(type).not.toHaveBeenCalled();
+    await hub!.close();
+    hub = undefined;
+    const w = await start(fakeProvider(), { bg: { listLive: async () => [bgLive({ sessionId: 's7' })], type, platform: 'win32' } });
+    expect((await post(w)).status).toBe(501);
+  });
+  it('an ended registration may connect again', async () => {
+    const type = vi.fn(async () => {});
+    await register({ sessionId: 's9', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42 });
+    await markDisconnected('s9', 'exited');
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type, platform: 'linux' } });
+    expect((await post(u)).status).toBe(200);
+  });
+  it('one at a time and a cooldown per session; a failure is 502 and lifts the cooldown', async () => {
+    let t = 1_000_000;
+    let release!: () => void;
+    const type = vi.fn(() => new Promise<void>((r) => (release = r)));
+    const u = await start(fakeProvider(), { now: () => t, bg: { listLive: async () => [bgLive()], type, platform: 'linux' } });
+    const first = post(u);
+    await vi.waitFor(() => expect(type).toHaveBeenCalledTimes(1));
+    expect((await post(u)).status).toBe(429);
+    release();
+    expect((await first).status).toBe(200);
+    expect((await post(u)).status).toBe(429);
+    t += CONNECT_COOLDOWN_MS;
+    const again = post(u);
+    await vi.waitFor(() => expect(type).toHaveBeenCalledTimes(2));
+    release();
+    expect((await again).status).toBe(200);
+    await hub!.close();
+    hub = undefined;
+    const fail = vi.fn(async () => {
+      throw new Error('the session prompt did not show');
+    });
+    const f = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type: fail, platform: 'linux' } });
+    expect((await post(f)).status).toBe(502);
+    expect((await post(f)).status).toBe(502);
+    expect(fail).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from './api';
 import type { Language } from './api';
 import { SessionList } from './components/SessionList';
@@ -13,6 +13,8 @@ import { useWindowSize } from './useWindowSize';
 import { useCollapsedList } from './useCollapsedList';
 import { LangProvider, useLang, useT } from './i18n';
 import { exportConversation } from './components/PrintConversation';
+import { INITIAL_OVERVIEW, OverviewPanel, type OverviewView } from './components/OverviewPanel';
+import { waitingCount } from './overview';
 
 function NoToken() {
   const t = useT();
@@ -52,7 +54,46 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const [answersFromApp, setAnswersFromApp] = useState(false);
   const [collapsed, toggleCollapsed] = useCollapsedList();
   const live = useLiveSessions();
-  const { data, eventsById, pending, unread, selectedId, select, send, retry, error, loading, loadFailed, reload } = live;
+  const { data, eventsById, pending, unread, selectedId, select: selectSession, send, retry, error, loading, loadFailed, reload } = live;
+  /**
+   * The overview panel (spec 2026-12-02-overview-panel), in place of the conversation: open with the conversation
+   * to go back to. Opening it leaves the conversation (so its new replies count as unread).
+   */
+  const [overview, setOverview] = useState<{ returnTo: string | null } | null>(null);
+  const [overviewView, setOverviewView] = useState<OverviewView>(INITIAL_OVERVIEW);
+  /** Focus for the conversation opened from the panel (a row: the conversation; "Reply": the reply control). */
+  const [focusRequest, setFocusRequest] = useState<{ sid: string; kind: 'reply' | 'view'; n: number } | null>(null);
+  const overviewButton = useRef<HTMLElement | null>(null);
+  /** Any selection (list, search hit, notification, /cc, a new session) shows a conversation: the panel closes. */
+  const select = useCallback(
+    (id: string | null) => {
+      setOverview(null);
+      setFocusRequest(null);
+      selectSession(id);
+    },
+    [selectSession],
+  );
+  const openOverview = () => {
+    overviewButton.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setOverview({ returnTo: selectedId });
+    selectSession(null);
+  };
+  const closeOverview = () => {
+    const back = overview?.returnTo;
+    setOverview(null);
+    selectSession(back && data.connected.some((s) => s.sessionId === back) ? back : null);
+    // Back to the button that opened the panel (the list footer), once it shows again.
+    const btn = overviewButton.current;
+    setTimeout(() => {
+      const target = btn?.isConnected && btn.offsetParent !== null ? btn : document.querySelector<HTMLElement>('[data-testid="overview-button"]');
+      target?.focus();
+    }, 0);
+  };
+  const openFromOverview = (sid: string, kind: 'reply' | 'view') => {
+    select(sid);
+    setFocusRequest({ sid, kind, n: Date.now() });
+  };
+  const waiting = useMemo(() => waitingCount(data.connected, data.others), [data.connected, data.others]);
   const panel = useMemo(() => (selectedId ? api.panelApi(selectedId) : undefined), [selectedId]);
   const { editQueued, cancelQueued, resendQueued, restoreQueued, sendQueuedNow } = live;
   const queueActions = useMemo(
@@ -128,7 +169,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
         className={`h-full w-full shrink-0 border-r border-line md:block ${
           collapsed ? 'md:w-[72px]' : 'md:w-[360px]'
         } ${
-          selectedId ? 'hidden' : 'block'
+          selectedId || overview ? 'hidden' : 'block'
         }`}
       >
         <SessionList
@@ -151,10 +192,28 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             setHitSearch((h) => ({ sid: hit.sessionId, q, n: (h?.n ?? 0) + 1 }));
             select(hit.sessionId);
           }}
+          onOverview={() => (overview ? closeOverview() : openOverview())}
+          overviewOpen={overview !== null}
+          waitingCount={waiting}
         />
       </aside>
-      <main className={`min-w-0 flex-1 flex-col ${selectedId ? 'flex' : 'hidden md:flex'}`}>
-        {selected ? (
+      <main className={`min-w-0 flex-1 flex-col ${selectedId || overview ? 'flex' : 'hidden md:flex'}`}>
+        {overview ? (
+          <OverviewPanel
+            connected={data.connected}
+            others={data.others}
+            unread={unread.counts}
+            view={overviewView}
+            onView={setOverviewView}
+            onOpen={(sid) => openFromOverview(sid, 'view')}
+            onReply={(sid) => openFromOverview(sid, 'reply')}
+            onClose={closeOverview}
+            onConnect={async (bgId) => {
+              await api.connectBackground(bgId);
+              await live.refresh();
+            }}
+          />
+        ) : selected ? (
           <ChatView
             key={hitSearch?.sid === selected.sessionId ? `${selected.sessionId}:${hitSearch.n}` : selected.sessionId}
             initialSearch={hitSearch?.sid === selected.sessionId ? hitSearch.q : undefined}
@@ -206,6 +265,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
               exportConversation(format, { ...selected, name }, all, lang);
             }}
             panel={panel}
+            focusRequest={focusRequest?.sid === selected.sessionId ? focusRequest : undefined}
             onBack={() => select(null)}
           />
         ) : (

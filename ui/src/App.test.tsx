@@ -23,6 +23,7 @@ vi.mock('./api', () => ({
   getBackgroundImage: vi.fn(async () => null),
   listFolders: vi.fn(async () => []),
   newSession: vi.fn(async () => ({})),
+  connectBackground: vi.fn(async () => {}),
   WINDOW_FOCUS_EVENT: 'acc:window-focus',
 }));
 
@@ -155,6 +156,76 @@ describe('App', () => {
     await user.click(screen.getByText('site').closest('button') as HTMLElement);
     await user.click(screen.getByText('billing-api').closest('button') as HTMLElement);
     expect(screen.queryByRole('searchbox', { name: 'Search in this conversation' })).not.toBeInTheDocument();
+  });
+
+  describe('overview panel (spec 2026-12-02-overview-panel)', () => {
+    const button = () => screen.getByTestId('overview-button');
+    it('the footer button counts the waiting sessions and swaps the conversation for the panel and back', async () => {
+      const user = userEvent.setup();
+      render(<App />);
+      await screen.findByText('billing-api');
+      expect(button()).toHaveAccessibleName('Overview, 2 waiting for you');
+      expect(screen.getByTestId('overview-count')).toHaveTextContent('2');
+      await user.click(screen.getByText('billing-api').closest('button') as HTMLElement);
+      expect(await screen.findByRole('region', { name: 'billing-api' })).toBeInTheDocument();
+      await user.click(button());
+      expect(screen.getByTestId('overview')).toBeInTheDocument();
+      expect(button()).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByRole('region', { name: 'billing-api' })).not.toBeInTheDocument();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByTestId('overview')).not.toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'billing-api' })).toBeInTheDocument();
+      await user.click(button());
+      await user.click(button());
+      expect(screen.queryByTestId('overview')).not.toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'billing-api' })).toBeInTheDocument();
+    });
+    it('a row opens its conversation; a list selection closes the panel too', async () => {
+      const user = userEvent.setup();
+      render(<App />);
+      await screen.findByText('billing-api');
+      await user.click(button());
+      // On a phone the panel takes the whole screen: the list is hidden below md, the main pane shown.
+      expect(document.querySelector('aside')).toHaveClass('hidden');
+      expect(screen.getByTestId('overview').closest('main')).toHaveClass('flex');
+      await user.click(document.querySelector('[data-open="s2"]') as HTMLElement);
+      expect(screen.queryByTestId('overview')).not.toBeInTheDocument();
+      expect(await screen.findByRole('region', { name: 'site' })).toHaveFocus();
+      await user.click(button());
+      await user.click(document.querySelector('[data-session="s1"]') as HTMLElement);
+      expect(screen.queryByTestId('overview')).not.toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'billing-api' })).toBeInTheDocument();
+    });
+    it('the conversation left for the panel counts new replies as unread', async () => {
+      let push: (c: ProviderChange) => void = () => {};
+      vi.mocked(api.openStream).mockImplementation((cb) => {
+        push = cb;
+        return () => {};
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click((await screen.findByText('billing-api')).closest('button') as HTMLElement);
+      await user.click(button());
+      act(() => push({ type: 'events', sessionId: 's1', events: [{ kind: 'assistant', id: 'n1', ts: new Date(Date.now() + 5000).toISOString(), text: 'Done!' }] }));
+      const row = document.querySelector('[data-session="s1"]') as HTMLElement;
+      expect(within(row).getByText('1 unread')).toBeInTheDocument();
+    });
+    it('Connect on a background session not connected calls the hub', async () => {
+      vi.mocked(api.getSessions).mockResolvedValue({
+        ...sessions,
+        others: [...sessions.others, { pid: 9, cwd: '/home/me/bg', kind: 'background', bgId: 'abcdef12', sessionId: 'b1', name: 'bg one', status: 'idle' }],
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await screen.findByText('billing-api');
+      // The list's "Other open sessions" keeps the interactive ones only.
+      expect(screen.getByRole('button', { name: /Other open sessions \(3\)/ })).toBeInTheDocument();
+      await user.click(button());
+      await user.click(document.querySelector('[data-group="/home/me/bg"]') as HTMLElement);
+      await user.click(document.querySelector('[data-open="other:b1"]') as HTMLElement);
+      await user.click(screen.getByTestId('connect'));
+      expect(api.connectBackground).toHaveBeenCalledWith('abcdef12');
+    });
   });
 
   it('missing token shows instructions', () => {

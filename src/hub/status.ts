@@ -20,6 +20,9 @@ function toLive(x: unknown): LiveSession | null {
     status: o.status === 'busy' || o.status === 'waiting' ? o.status : 'idle',
   };
   if (o.kind === 'background' && isBgId(o.id)) live.bgId = o.id;
+  // Claude Code's own judgement of a background session (spec 2026-12-02-overview-panel): `blocked` is the
+  // "Needs input" of the `claude agents` screen. Unknown values are dropped.
+  if (o.state === 'done' || o.state === 'working' || o.state === 'blocked') live.state = o.state;
   return live;
 }
 

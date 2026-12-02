@@ -38,6 +38,7 @@ import {
   type BgAction,
   isSessionName,
   isValidCommand,
+  RESUME_PROMPT,
   resumeInBackground,
   startInBackground,
   typeCommand,
@@ -202,6 +203,12 @@ async function readJsonBody(req: http.IncomingMessage, max = MAX_BODY): Promise<
   }
 }
 
+/**
+ * After a connect typed into a background session, how long another one for the same session is refused: the
+ * session needs a few seconds to run /cc and register, and a second /cc typed meanwhile would only repeat it.
+ */
+export const CONNECT_COOLDOWN_MS = 15_000;
+
 export async function createHub(
   opts: HubOptions,
 ): Promise<{ url: string; clients(): number; windows(): number; close(): Promise<void>; server: http.Server }> {
@@ -263,6 +270,8 @@ export async function createHub(
   /** Sessions with a command being typed: one at a time each. */
   const typing = new Set<string>();
   const now = opts.now ?? Date.now;
+  /** Connect from the overview panel: background short id -> when it was last typed (see CONNECT_COOLDOWN_MS). */
+  const connectTries = new Map<string, number>();
   /** App pages alive: page id -> last ping. Map keeps insertion order (oldest first). */
   const windows = new Map<string, number>();
   /** The last "show this session" request from /cc, for the open pages to pick up on their next ping. */
@@ -563,6 +572,46 @@ export async function createHub(
       const list = await listStopped();
       if (list === null) throw new HttpError(503, 'could not list background sessions');
       return sendJson(res, 200, { sessions: list });
+    }
+    const bgConnect = /^\/api\/background\/([^/]+)\/connect$/.exec(p);
+    if (bgConnect && method === 'POST') {
+      // Connects a running background session that never ran /cc (spec 2026-12-02-overview-panel): types the
+      // fixed RESUME_PROMPT (a bare /cc, never text from the request) through `claude attach`.
+      req.resume();
+      const id = bgConnect[1];
+      if (!isBgId(id)) throw new HttpError(400, 'invalid background session id');
+      if (bgPlatform === 'win32') throw new HttpError(501, 'not available on Windows yet');
+      const live = await listLive();
+      if (live === null) throw liveFailed();
+      const l = live.find((x) => x.kind === 'background' && x.bgId === id);
+      if (!l) throw new HttpError(404, 'no such background session');
+      try {
+        assertSessionId(l.sessionId);
+      } catch {
+        throw new HttpError(404, 'no such background session');
+      }
+      const reg = await getRegistration(l.sessionId);
+      if (reg && isActive(reg)) throw new HttpError(409, 'already connected', 'already-connected');
+      // Only at a free prompt: not mid-turn and not on a permission or question dialog (typed text would answer
+      // it). `blocked` with status idle is a turn that ended asking something: the prompt is free.
+      if (l.status !== 'idle') throw new HttpError(409, 'session is busy', 'busy');
+      const key = `bg:${id}`;
+      const last = connectTries.get(id);
+      if (typing.has(key) || (last !== undefined && now() - last < CONNECT_COOLDOWN_MS)) throw new HttpError(429, 'connect already under way', 'connecting');
+      for (const [k, at] of connectTries) if (now() - at >= CONNECT_COOLDOWN_MS) connectTries.delete(k);
+      typing.add(key);
+      connectTries.set(id, now());
+      try {
+        await type(id, RESUME_PROMPT);
+      } catch (e) {
+        connectTries.delete(id);
+        if (e instanceof CommandUnsupportedError) throw new HttpError(501, 'not available on Windows yet');
+        log(`connect of ${id} failed: ${redactAppSecrets((e as Error).message)}`);
+        throw new HttpError(502, 'could not type the command', 'type-failed');
+      } finally {
+        typing.delete(key);
+      }
+      return sendJson(res, 200, { ok: true });
     }
     const bgRm = /^\/api\/background\/([^/]+)\/rm$/.exec(p);
     if (bgRm && method === 'POST') {

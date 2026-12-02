@@ -13,12 +13,12 @@ export function formatTokens(n: number, lang = 'en'): string {
   return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(m)}M`;
 }
 
-type Level = 'normal' | 'warn' | 'danger';
-const levelOf = (pct: number): Level => (pct >= 90 ? 'danger' : pct >= 80 ? 'warn' : 'normal');
-const LEVEL_CLS: Record<Level, string> = { normal: 'text-muted', warn: 'font-semibold text-waiting-text', danger: 'font-semibold text-danger' };
+export type Level = 'normal' | 'warn' | 'danger';
+export const levelOf = (pct: number): Level => (pct >= 90 ? 'danger' : pct >= 80 ? 'warn' : 'normal');
+export const LEVEL_CLS: Record<Level, string> = { normal: 'text-muted', warn: 'font-semibold text-waiting-text', danger: 'font-semibold text-danger' };
 
 /** A circle that fills clockwise from the top. */
-function Pie({ pct }: { pct: number }) {
+export function Pie({ pct }: { pct: number }) {
   const r = 3.5;
   const c = 2 * Math.PI * r;
   return (

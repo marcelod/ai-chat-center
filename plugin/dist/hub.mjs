@@ -5902,8 +5902,12 @@ async function isBusy(sid) {
   }
 }
 async function busyAge(sid, now = Date.now()) {
+  const at = await busySince(sid);
+  return at === null ? null : now - at;
+}
+async function busySince(sid) {
   try {
-    return now - (await fs8.stat(paths().busyFile(sid))).mtimeMs;
+    return (await fs8.stat(paths().busyFile(sid))).mtimeMs;
   } catch {
     return null;
   }
@@ -6041,7 +6045,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.6.21";
+var VERSION = "0.6.22";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -7766,6 +7770,7 @@ function toLive(x) {
     status: o.status === "busy" || o.status === "waiting" ? o.status : "idle"
   };
   if (o.kind === "background" && isBgId(o.id)) live.bgId = o.id;
+  if (o.state === "done" || o.state === "working" || o.state === "blocked") live.state = o.state;
   return live;
 }
 function knownItem(x) {
@@ -8215,7 +8220,12 @@ var ClaudeCodeProvider = class {
   }
   /** The turn marker's age (busy.ts), null when absent; its folder's listing spares a failed stat per idle session. */
   async busyAge(sid) {
-    return await this.files.has(paths().busyFile(sid)) ? busyAge(sid, this.now()) : null;
+    const at = await this.busyStart(sid);
+    return at === null ? null : this.now() - at;
+  }
+  /** When the turn marker was written (epoch ms), null when absent; one stat, as busyAge. */
+  async busyStart(sid) {
+    return await this.files.has(paths().busyFile(sid)) ? busySince(sid) : null;
   }
   /**
    * A turn ended by Esc or an error fires no Stop hook, so its busy marker stays; with a background task
@@ -8349,7 +8359,8 @@ var ClaudeCodeProvider = class {
         turnEndedAt = e.reader.turnEndedAt();
         lastUserAt = lastUserTime(e.reader.all());
       }
-      let busy = disconnected ? null : await this.busyAge(sid);
+      const busyAt = disconnected ? null : await this.busyStart(sid);
+      let busy = busyAt === null ? null : this.now() - busyAt;
       if (turnEndedAt !== void 0) busy = await this.dropEndedBusy(sid, turnEndedAt, busy);
       const waiting = disconnected ? null : await getWaiting(sid, this.files);
       const pendingQuestion = disconnected ? null : await getPending(sid, this.files);
@@ -8385,6 +8396,8 @@ var ClaudeCodeProvider = class {
       if (custom) view.originalName = originalName;
       if (await isPinned(sid, this.files)) view.pinned = true;
       if (waitingKind) view.waitingKind = waitingKind;
+      if (state === "idle" && l?.kind === "background" && l.state === "blocked") view.needsInput = true;
+      if (state === "busy" && busy !== null && busyAt !== null) view.busySince = new Date(Math.floor(busyAt / 1e3) * 1e3).toISOString();
       if (pendingQuestion) view.pendingQuestion = pendingQuestion;
       if (editing.length > 0) view.editingAppMessages = editing.map(({ id, text, createdAt }) => ({ id, text, createdAt }));
       if (state === "idle" && await this.deliveryStalled(sid, queued)) view.deliveryStalled = true;
@@ -8431,7 +8444,7 @@ var ClaudeCodeProvider = class {
       if (hb) return 1;
       return b._sort - a._sort;
     });
-    const others = live.list.filter((l) => l.kind === "interactive" && !activeIds.has(l.sessionId));
+    const others = live.list.filter((l) => !activeIds.has(l.sessionId));
     const usage = await readUsage(this.files);
     const missing = this.listLive.claudeMissing?.() === true;
     const value = { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...usage ? { usage } : {}, ...missing ? { claudeMissing: true } : {} };
@@ -8502,6 +8515,8 @@ var ClaudeCodeProvider = class {
         s.sessionId,
         s.state,
         s.waitingKind ?? null,
+        s.needsInput ?? false,
+        s.busySince ?? null,
         s.pendingQuestion?.toolUseId ?? null,
         s.name,
         s.originalName ?? null,
@@ -9784,6 +9799,7 @@ async function readJsonBody(req, max = MAX_BODY) {
     throw new HttpError(400, "invalid JSON");
   }
 }
+var CONNECT_COOLDOWN_MS = 15e3;
 async function createHub(opts) {
   const { provider, token, staticDir } = opts;
   const pollMs = opts.pollMs ?? 500;
@@ -9827,6 +9843,7 @@ async function createHub(opts) {
   const screenOf = opts.bg?.screen ?? ((bgId, configDir) => readScreen(bgId, { configDir, platform: bgPlatform }));
   const typing = /* @__PURE__ */ new Set();
   const now = opts.now ?? Date.now;
+  const connectTries = /* @__PURE__ */ new Map();
   const windows = /* @__PURE__ */ new Map();
   let focus = null;
   const liveWindows = () => {
@@ -10098,6 +10115,42 @@ data: ${JSON.stringify(c)}
       const list = await listStopped();
       if (list === null) throw new HttpError(503, "could not list background sessions");
       return sendJson(res, 200, { sessions: list });
+    }
+    const bgConnect = /^\/api\/background\/([^/]+)\/connect$/.exec(p);
+    if (bgConnect && method === "POST") {
+      req.resume();
+      const id = bgConnect[1];
+      if (!isBgId(id)) throw new HttpError(400, "invalid background session id");
+      if (bgPlatform === "win32") throw new HttpError(501, "not available on Windows yet");
+      const live = await listLive();
+      if (live === null) throw liveFailed();
+      const l = live.find((x) => x.kind === "background" && x.bgId === id);
+      if (!l) throw new HttpError(404, "no such background session");
+      try {
+        assertSessionId(l.sessionId);
+      } catch {
+        throw new HttpError(404, "no such background session");
+      }
+      const reg = await getRegistration(l.sessionId);
+      if (reg && isActive(reg)) throw new HttpError(409, "already connected", "already-connected");
+      if (l.status !== "idle") throw new HttpError(409, "session is busy", "busy");
+      const key = `bg:${id}`;
+      const last = connectTries.get(id);
+      if (typing.has(key) || last !== void 0 && now() - last < CONNECT_COOLDOWN_MS) throw new HttpError(429, "connect already under way", "connecting");
+      for (const [k, at] of connectTries) if (now() - at >= CONNECT_COOLDOWN_MS) connectTries.delete(k);
+      typing.add(key);
+      connectTries.set(id, now());
+      try {
+        await type(id, RESUME_PROMPT);
+      } catch (e) {
+        connectTries.delete(id);
+        if (e instanceof CommandUnsupportedError) throw new HttpError(501, "not available on Windows yet");
+        log(`connect of ${id} failed: ${redactAppSecrets(e.message)}`);
+        throw new HttpError(502, "could not type the command", "type-failed");
+      } finally {
+        typing.delete(key);
+      }
+      return sendJson(res, 200, { ok: true });
     }
     const bgRm = /^\/api\/background\/([^/]+)\/rm$/.exec(p);
     if (bgRm && method === "POST") {

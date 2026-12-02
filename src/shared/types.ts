@@ -76,6 +76,11 @@ export type LiveSession = {
   status: 'busy' | 'idle' | 'waiting';
   /** Short id of a background session (`claude attach <id>`); only for kind background. */
   bgId?: string;
+  /**
+   * Claude Code's state of a background session (`claude agents --json`): `blocked` is its "Needs input"
+   * (spec 2026-12-02-overview-panel). Absent for interactive sessions.
+   */
+  state?: 'done' | 'working' | 'blocked';
 };
 
 /**
@@ -113,6 +118,13 @@ export type SessionView = {
   background?: ChatBackground;
   state: 'busy' | 'idle' | 'waiting' | 'disconnected';
   waitingKind?: 'permission' | 'input' | 'question';
+  /**
+   * An idle background session that Claude Code marks `blocked` ("Needs input": its turn ended asking the
+   * user something). Counted as waiting by the overview panel (spec 2026-12-02-overview-panel).
+   */
+  needsInput?: true;
+  /** While busy: when the running turn started (the hub's turn marker, whole seconds). */
+  busySince?: string;
   /** An AskUserQuestion the app can answer; only for an active session. */
   pendingQuestion?: PendingQuestion;
   lastEvent?: ChatEvent;
@@ -194,6 +206,7 @@ export type Usage = { fiveHour?: UsageWindow; sevenDay?: UsageWindow; updatedAt:
 /** `hubVersion`: the AI Chat Center version the hub (and so the app) runs. */
 export type SessionsResponse = {
   connected: SessionView[];
+  /** Running sessions not connected to the app (interactive and background), from `claude agents`. */
   others: LiveSession[];
   usage?: Usage;
   hubVersion?: string;

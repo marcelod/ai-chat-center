@@ -6,6 +6,7 @@ import { useT } from '../i18n';
 import { FILE_HREF, fileTargetOf, fileKind, localLinkPath, remarkFileLinks, resolveRelative } from '../filePaths';
 import { useFileLinksContext } from '../fileLinks';
 import { CodeBlock } from './CodeBlock';
+import { remarkOpenLists } from '../markdownLists';
 
 const urlTransform = (url: string) => (url.startsWith(FILE_HREF) ? url : defaultUrlTransform(url));
 
@@ -62,11 +63,11 @@ const components: Components = {
 
 /**
  * The Markdown of messages and of Markdown files: GitHub flavour, no raw HTML (react-markdown drops it), no
- * image loaded from anywhere, and cited files as links to the side panel. `linkBase`: the file whose
- * relative links are relative to it. Memoized: a parent re-render with the same text does not parse it again.
+ * image loaded from anywhere, cited files as links to the side panel, and lists glued to the line above opened as
+ * the terminal shows them. `linkBase`: the file whose relative links are relative to it. Memoized: a parent re-render with the same text does not parse it again.
  */
 export const MarkdownText = memo(function MarkdownText({ text, linkBase }: { text: string; linkBase?: string }) {
-  const remarkPlugins = useMemo<NonNullable<Options['remarkPlugins']>>(() => [remarkGfm, [remarkFileLinks, { linkBase }]], [linkBase]);
+  const remarkPlugins = useMemo<NonNullable<Options['remarkPlugins']>>(() => [remarkGfm, remarkOpenLists, [remarkFileLinks, { linkBase }]], [linkBase]);
   return (
     <LinkBaseContext.Provider value={linkBase}>
       <Markdown remarkPlugins={remarkPlugins} urlTransform={urlTransform} skipHtml components={components}>

@@ -1,6 +1,6 @@
 # Pendências
 
-Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.6.21. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
+Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.6.22. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
 
 ## A fazer
 
@@ -26,14 +26,6 @@ Sobrou do item do indicador de versão (corrigido na 0.6.21): o primeiro hook de
 ### Sugestão aparecer mais vezes no app
 
 Visto em 2026-12-02, depois da 0.6.21. O autor esperava a sugestão sempre no app, mas o Claude Code só a gera com a janela do terminal em foco, numa sessão em segundo plano com a tela conectada (`claude attach`), ou quando o turno termina com uma pergunta; depois de 8 turnos sem ninguém digitando no terminal, só os turnos 16, 32… ganham sugestão. Avaliar se compensa: abrir as sessões do app sempre em segundo plano, manter uma tela conectada por baixo (custa um processo `claude` por conversa e gera recaps extras) ou sugerir `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`.
-
-### Lista numerada vira parágrafo corrido no app
-
-Visto em 2026-12-02 (prints do autor). Uma resposta tinha uma linha em negrito ("**Sobras dentro de "A fazer"**") e, logo na linha seguinte, sem linha em branco, uma lista numerada que começava em 5. O terminal mostra a lista certa, um item por linha. O app junta tudo num parágrafo só: "…"A fazer" 5. Revisão geral: … 6. Revisão geral: …". A primeira lista, que começava em 1, saiu certa.
-
-Causa conferida: o app usa `react-markdown` com `remark-gfm` (`ui/src/components/Markdown.tsx:69`), que segue o CommonMark. Lá, uma lista numerada só interrompe um parágrafo se começar em 1, e uma quebra de linha simples vira espaço. O renderizador do Claude Code é mais tolerante, e as respostas do Claude são escritas para ele.
-
-Correção sugerida: deixar o app tolerante como o terminal. Fora dos blocos de código, inserir uma linha em branco antes de uma linha que começa um item de lista (`N.`, `N)`, `-`, `*`, `+`) quando a linha anterior é texto, ou usar um plugin remark que faça o mesmo. Avaliar também se uma quebra simples deve virar `<br>` (`remark-breaks`), como no terminal. Aplicar igual em `PrintConversation.tsx` (exportar em PDF). Teste com o texto do print: lista começando em 5 depois de uma linha em negrito, e uma lista colada a um parágrafo.
 
 ### Instalação mais fácil no Windows
 
@@ -81,10 +73,10 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ### Avisos e visão geral
 16. ★ ✅ 0.6.7 **Notificação do sistema:** quando uma sessão termina o turno, pede permissão ou faz uma pergunta, mesmo com o app minimizado.
-17. **Painel geral:** todas as sessões numa grade, com estado, tempo trabalhando e uso de contexto.
+17. ✅ 0.6.22 **Painel geral:** todas as sessões numa grade, com estado, tempo trabalhando e uso de contexto.
     - Pedido do autor (2026-12-02), com print da tela do `claude agents`: uma visão parecida no app, aberta por um botão. A tela do `claude agents` agrupa por pasta e, em cada linha, mostra o nome, o estado ("Done", "Working", "Needs input"), um resumo de uma linha, PRs e há quanto tempo; no topo, "3 awaiting input · 1 working · 13 completed". O autor quer ver uma maquete antes de mandar para o dev.
     - O `claude agents --json` (2.1.334) traz só `cwd`, `name`, `kind` (interactive/background), `status` (idle/busy), `state` (done/working/blocked), `startedAt` e os ids. O resumo de cada linha pode vir da última mensagem que o app já tem; PRs não vêm no JSON (ficam para depois).
-    - Maquete (2026-12-02), aguardando a opinião do autor: https://claude.ai/artifact/LdnddNQ2wdip2XJaCx4sJT. O desenho tem um botão de grade no topo da lista, ao lado do +, com ponto laranja quando alguma sessão espera. O painel abre no lugar da conversa, com filtros por estado (Todas, Esperando você, Trabalhando, Paradas), grupos por pasta (só paradas começam fechados) e linhas com nome, estado, resumo, chips (2º plano/terminal, contexto, agentes) e tempo. As que esperam têm fundo laranja e o botão "Responder". No celular, abre em tela cheia com linhas de duas linhas.
+    - Maquete aprovada (2026-12-02): https://claude.ai/artifact/LdnddNQ2wdip2XJaCx4sJT. O desenho tem um botão de grade no topo da lista, ao lado do +, com ponto laranja quando alguma sessão espera. O painel abre no lugar da conversa, com filtros por estado (Todas, Esperando você, Trabalhando, Paradas), grupos por pasta (só paradas começam fechados) e linhas com nome, estado, resumo, chips (2º plano/terminal, contexto, agentes) e tempo. As que esperam têm fundo laranja e o botão "Responder". No celular, abre em tela cheia com linhas de duas linhas.
     - Combinado com o autor (2026-12-02): o botão não vai para o topo da lista (o logo e o nome "AI Chat Center" continuam inteiros). Ele fica no rodapé da lista, ao lado do uso de 5 horas, só com o ícone de grade, sem texto. O nome "Painel geral" aparece ao passar o mouse (`title` e `aria-label`). Uma contagem laranja mostra quantas sessões esperam. A maquete foi atualizada com essa escolha.
 18. **Uso e custo por sessão:** tokens, contexto ocupado (a pizza da 0.6.7 já mostra o da conversa) e o histórico do uso de 5 horas.
 19. ✅ 0.6.8 **Agrupar sessões por projeto ou pasta** na lista. Desenho combinado com o autor (2026-11-27):
@@ -104,6 +96,24 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
 ## A testar no uso
+
+- 0.6.22 (spec do painel `docs/superpowers/specs/2026-12-02-overview-panel-design.md`; rode `/cc` depois do `/reload-plugins` para o hub trocar):
+  - Painel geral, botão: ícone de grade no rodapé da lista, ao lado do uso de 5 horas (sozinho sem `usage on`, e também na lista recolhida). Ao passar o mouse, "Painel geral". Número laranja com as sessões que esperam por você; some em zero.
+  - Abrir e voltar: com uma conversa aberta, o ícone troca a conversa pelo painel; Esc, o X ou o ícone de novo voltam para a mesma conversa. Resposta que chega nela com o painel aberto aparece como não lida.
+  - Resumo e filtros: "N esperando você · N trabalhando · N paradas"; cada filtro mostra só as suas linhas. Grupos só com paradas começam fechados. Desligar "Agrupar por pasta" do painel não muda o "Agrupar por projeto" da lista.
+  - Esperando você: numa sessão em segundo plano, pedir algo que termine com uma pergunta. Em até ~5 s (até 30 s se tudo estava parado) a linha fica laranja com "Esperando você", a pergunta e "Responder"; "Responder" abre a conversa com o campo (ou a primeira opção da pergunta, ou "Abrir no terminal" numa permissão) em foco.
+  - Trabalhando: durante um turno, "Trabalhando N min"; com subagentes rodando depois do turno, "Agentes trabalhando" e o chip "agentes N".
+  - Encerrada: aparece em "Paradas" com a marca "Encerrada"; o clique abre a conversa com "Retomar".
+  - Sessão de terminal sem `/cc`: aparece com "não conectada"; o clique mostra a dica de digitar /cc no terminal.
+  - Conectar: `claude --bg -n teste "olá"` numa pasta qualquer, esperar parar, abrir a linha no painel → `claude attach <id>` (com copiar) e "Conectar". Clicar → "Conectando…", depois "/cc digitado…", e a linha vira conversa normal. Com a sessão trabalhando não há botão. Depois, `claude rm <id>`.
+  - Celular: painel em tela cheia, linhas em duas linhas, seta de voltar. "Responder" só aparece na largura de computador.
+  - Temas claro e escuro (linhas laranja, etiquetas, filtro ativo, número) e conversa com fundo antes e depois do painel (não conferido no navegador).
+  - CPU do hub com o painel aberto igual à da 0.6.19.
+  - Pedir ao Claude uma resposta com uma linha em negrito e, logo abaixo, sem linha em branco, uma lista que começa em 5 ("**Próximos passos:**", "5. faz X", "6. faz Y"): o app mostra a lista numerada 5, 6. O mesmo com "texto" seguido de "- a", "- b".
+  - Um bloco de código com "texto" e "5. x" continua igual.
+  - Exportar → PDF mostra as mesmas listas.
+  - Reabrir a conversa do print ("Sobras dentro de \"A fazer\""): a lista aparece certa.
+  - Decisão pendente do autor: quebra simples de linha virar quebra no app (remark-breaks), como no terminal. Recomendação: deixar desligado (ganha em "frase:⏎link" e "**Rótulo:** valor" em linhas seguidas, perde em texto quebrado à mão, que fica serrilhado).
 
 - 0.6.21 (spec `docs/superpowers/specs/2026-12-02-next-message-suggestion-design.md`; rode `/cc` depois do `/reload-plugins`):
   - O módulo novo do plugin carrega pela instalação de sempre (só foi testado com `--plugin-dir`): `claude --debug` sem erro de módulo e `~/.ai-chat-center/logs/suggestion-module.log` sem erros.
@@ -279,6 +289,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 
 ## Feito
 
+- 0.6.22: Painel geral (ícone no rodapé da lista com o número de sessões que esperam por você; resumo, filtros por estado, grupos por pasta, linhas com estado, última mensagem, chips e tempo; "Responder" nas que esperam; sessões não conectadas com "Conectar", que digita só `/ai-chat-center:cc` numa sessão em segundo plano parada; o hub passa o "precisa de você" do `claude agents` e o início do turno). Lista numerada (ou com `-`, `*`, `+`) colada na linha de texto de cima abre a lista no app e na exportação, como no terminal, em vez de virar parágrafo corrido; código, tabelas, títulos sublinhados e citações não mudam.
 - 0.6.21: sugestão da próxima mensagem do Claude Code aparece em cinza no campo vazio do app (Tab, → ou toque preenche sem enviar; digitar esconde), lida por um módulo do plugin no evento `prompt.suggest`, com o `suggestedReply` do `state.json` das sessões em segundo plano como reserva; mensagens mandadas a partir de uma sugestão aceita ganham "· sugestão". Investigação na spec.
 - 0.6.21 (também): indicador de versão compara as versões em vez de só ver que são diferentes; a sessão só é marcada como antiga (laranja) quando a versão dela é menor que a do hub; quando o hub é o antigo, ↻ discreto com a dica "rode /ai-chat-center:cc em qualquer sessão". `compareVersions` passou para `src/shared/version.ts`, usado pelos hooks e pelo app.
 - 0.6.20: "Enviar agora" na bolha da fila e Ctrl+Enter (⌘+Enter no Mac) no campo: a mensagem chega ao Claude no meio do turno, depois do passo em andamento, pelo mesmo waiter e com a mesma assinatura e chave (a marca "agora" é um arquivo vazio ao lado da mensagem; a fila até ela é entregue em ordem). Investigação ao vivo dos quatro caminhos (hook `PostToolUse`, digitar pela sessão, Esc e mandar, waiter do turno) na spec.

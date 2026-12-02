@@ -22,7 +22,8 @@ function Bar({ pct }: { pct: number }) {
 }
 
 /** The account's 5-hour usage at the bottom of the conversation list; a click opens the details. */
-export function UsageMeter({ usage, collapsed = false }: { usage?: Usage; collapsed?: boolean }) {
+/** `embedded`: inside the list footer next to the overview button, which draws the top border. */
+export function UsageMeter({ usage, collapsed = false, embedded = false }: { usage?: Usage; collapsed?: boolean; embedded?: boolean }) {
   const t = useT();
   const lang = useLang();
   const [now, setNow] = useState(Date.now);
@@ -57,7 +58,7 @@ export function UsageMeter({ usage, collapsed = false }: { usage?: Usage; collap
   const seven = usage.sevenDay && current(usage.sevenDay, now);
 
   return (
-    <div ref={root} className="relative border-t border-line">
+    <div ref={root} className={`relative ${embedded ? (collapsed ? 'w-full' : 'min-w-0 flex-1') : 'border-t border-line'}`}>
       <button
         type="button"
         aria-expanded={open}
