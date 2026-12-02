@@ -100,6 +100,8 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## A testar no uso
 
+Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso do dia a dia, sem roteiro de teste à parte. Ajustes entram aqui conforme aparecerem.
+
 - 0.6.20 (spec `docs/superpowers/specs/2026-12-02-send-now-design.md`; rode `/cc` depois do `/reload-plugins` para o hub e o texto do `/cc` trocarem):
   - ✅ Testado pelo autor em 2026-12-02 (sessão de terminal): durante 10 `sleep 6`, CODE-1 a CODE-5 chegaram no meio do turno, cada um logo depois do passo em andamento (um deles com duas linhas), e o turno seguiu até o fim.
   - Sessão de terminal: pedir algo longo com ferramentas (ex.: "rode `sleep 6` dez vezes, uma por vez; se chegar uma palavra CODE-, rode `echo SEEN <palavra>` e continue"). Durante o turno, mandar pelo app com Ctrl+Enter: chega no próximo passo, sem esperar o fim.
