@@ -1022,7 +1022,8 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={!session.bgId && state !== 'disconnected'}
         controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
-        onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history} />
+        onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history}
+        suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined} />
     </section>
   );
   if (!panel || !fileLinks) return view;

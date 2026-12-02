@@ -196,6 +196,10 @@
         "terminal": "terminal",
         "app": "app"
       },
+      "fromSuggestion": {
+        "word": "sugestão",
+        "title": "Enviada a partir da sugestão do Claude Code (Tab no terminal)"
+      },
       "actionsOne": "{n} ação",
       "actionsMany": "{n} ações",
       "running": "executando…",
@@ -290,6 +294,9 @@
       "disconnectedPlaceholder": "Sessão desconectada",
       "hint": "Enter envia · Shift+Enter quebra a linha · enquanto o Claude trabalha, as mensagens ficam na fila · Ctrl+Enter (⌘+Enter no Mac) envia agora, no turno em andamento",
       "disconnectedHint": "Esta sessão está desconectada. Digite /cc no terminal dela para reconectar.",
+      "suggestionHint": "Tab, → ou um toque usa a sugestão do Claude Code · Esc esconde",
+      "suggestionTake": "Usar esta sugestão",
+      "suggestionLabel": "Sugestão do Claude Code: {text}. Aperte Tab para usar.",
       "send": "Enviar",
       "sendDisconnected": "Esta sessão está desconectada",
       "sendOlderVersion": "Esta sessão roda uma versão mais antiga do AI Chat Center. Reinicie-a (saia e rode `claude --resume`) para enviar mensagens pelo app.",

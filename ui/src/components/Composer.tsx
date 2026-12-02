@@ -45,6 +45,11 @@ type Props = {
   onEditCancel?: () => void;
   /** What the author sent in this conversation, oldest first (sentHistory): ↑ and ↓ walk it. */
   history?: readonly string[];
+  /**
+   * Claude Code's next-message suggestion (spec 2026-12-02-next-message-suggestion): shown as grey text in
+   * the empty field; Tab, → or a tap on it fills the field (never sends). Untrusted text, shown as text only.
+   */
+  suggestion?: string;
 };
 /** A one-line message that names a slash command (`/compact`, `/rename x`): the hub's rule (bgSessions.isValidCommand). A path such as `/home/x` is text. */
 export const isSlashCommand = (text: string) => text.length <= 200 && /^\/[A-Za-z0-9][\w:.-]*( [^\n]*)?$/.test(text);
@@ -87,7 +92,7 @@ export const PAD_PX = 12;
 export const MAX_LINES = 8;
 export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
-export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, edit = null, onEditSend, onEditCancel, history = NO_HISTORY }: Props) {
+export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion }: Props) {
   const t = useT();
   const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
@@ -109,6 +114,12 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
   const menu = onCommand && !disabled && menuOff !== text ? suggestions(text, { screen: Boolean(onScreenCommand) }) : [];
   const showTerminalHint = terminalHint && !onCommand && !disabled && asText === null && suggestions(text).length > 0;
   const menuId = `${sessionId}-commands`;
+  // The suggestion as grey text in the empty field (spec 2026-12-02-next-message-suggestion). Esc puts it
+  // away until Claude Code proposes another one.
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const ghost =
+    suggestion && suggestion !== dismissed && text === '' && !edit && !disabled && !uploading && files.length === 0 && asText === null ? suggestion : null;
+  const ghostId = `${sessionId}-suggestion`;
   const picker = useRef<HTMLInputElement>(null);
   const filesRef = useRef(files);
   filesRef.current = files;
@@ -376,7 +387,28 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
     setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, '')} ${reply}` : reply));
     ref.current?.focus();
   };
+  /** Puts the suggestion in the field, caret at the end; the user sends it with Enter (or edits it first). */
+  const takeSuggestion = () => {
+    if (!ghost) return;
+    setText(ghost);
+    const el = ref.current;
+    el?.focus();
+    setTimeout(() => el?.setSelectionRange(ghost.length, ghost.length), 0);
+  };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Only with the field empty (no command list then): Tab or → takes the suggestion, Esc puts it away.
+    if (ghost && !e.nativeEvent.isComposing && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === 'Tab' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        takeSuggestion();
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDismissed(ghost);
+        return;
+      }
+    }
     if (menu.length > 0 && !e.nativeEvent.isComposing) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -572,9 +604,29 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
           aria-controls={menu.length > 0 ? menuId : undefined}
           aria-activedescendant={menu.length > 0 ? `${menuId}-${Math.min(pick, menu.length - 1)}` : undefined}
           aria-autocomplete={onCommand ? 'list' : undefined}
-          placeholder={blockedByQuestion ? t('ui.composer.answerPlaceholder') : disabled ? t('ui.composer.disconnectedPlaceholder') : t('ui.composer.placeholder', { name })}
+          aria-describedby={ghost ? ghostId : undefined}
+          placeholder={ghost ? '' : blockedByQuestion ? t('ui.composer.answerPlaceholder') : disabled ? t('ui.composer.disconnectedPlaceholder') : t('ui.composer.placeholder', { name })}
           className="block min-h-[46px] w-full resize-none rounded-xl border border-field-border bg-surface px-3.5 py-3 text-[15px] text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/30 disabled:bg-field"
         />
+        {ghost && (
+          <>
+            {/* Drawn over the empty field like a placeholder; the text itself takes a tap (mobile has no Tab). */}
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-start overflow-hidden rounded-xl border border-transparent px-3.5 py-3 text-[15px]">
+              <span
+                data-testid="composer-suggestion"
+                title={t('ui.composer.suggestionTake')}
+                onClick={takeSuggestion}
+                style={{ lineHeight: `${LINE_PX}px` }}
+                className="pointer-events-auto min-w-0 cursor-pointer truncate text-muted"
+              >
+                {ghost}
+              </span>
+            </div>
+            <span id={ghostId} className="sr-only">
+              {t('ui.composer.suggestionLabel', { text: ghost })}
+            </span>
+          </>
+        )}
         </div>
         <button
           type="button"
@@ -591,9 +643,15 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
       ) : (
         <div className="mt-2 flex min-w-0 items-center gap-2">
           <QuickReplies disabled={disabled || uploading} onPick={pickQuickReply} />
-          <p className="min-w-0 flex-1 truncate text-[11.5px] text-muted" title={t('ui.composer.hint')}>
-            {t('ui.composer.hint')}
-          </p>
+          {ghost ? (
+            <p data-testid="suggestion-hint" className="min-w-0 flex-1 truncate text-[11.5px] text-muted" title={t('ui.composer.suggestionHint')}>
+              {t('ui.composer.suggestionHint')}
+            </p>
+          ) : (
+            <p className="min-w-0 flex-1 truncate text-[11.5px] text-muted" title={t('ui.composer.hint')}>
+              {t('ui.composer.hint')}
+            </p>
+          )}
           {controls}
         </div>
       )}
