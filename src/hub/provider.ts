@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { ChatEvent, LiveSession, ProviderChange, SessionsResponse, SessionView } from '../shared/types.js';
 import { claudeConfigDir, getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, sameConfigDir, trustedKeys, updateRegistration, type Registration } from '../core/registry.js';
 import { findMovedTranscript, transcriptCwd } from './relocateTranscript.js';
-import { busyAge, clearBusy } from '../core/busy.js';
+import { busyAge, busySince, clearBusy } from '../core/busy.js';
 import { beginEdit, cancelQueued, enqueue, inboxState, markNow, NOW_MARK, restoreEdited, resendEdited, type InboxMessage, type QueueResult } from '../core/inbox.js';
 import { getPending } from '../core/questions.js';
 import { getWaiting } from '../core/waiting.js';
@@ -348,7 +348,13 @@ export class ClaudeCodeProvider implements Provider {
 
   /** The turn marker's age (busy.ts), null when absent; its folder's listing spares a failed stat per idle session. */
   private async busyAge(sid: string): Promise<number | null> {
-    return (await this.files.has(paths().busyFile(sid))) ? busyAge(sid, this.now()) : null;
+    const at = await this.busyStart(sid);
+    return at === null ? null : this.now() - at;
+  }
+
+  /** When the turn marker was written (epoch ms), null when absent; one stat, as busyAge. */
+  private async busyStart(sid: string): Promise<number | null> {
+    return (await this.files.has(paths().busyFile(sid))) ? busySince(sid) : null;
   }
 
   /**
@@ -501,7 +507,8 @@ export class ClaudeCodeProvider implements Provider {
         lastUserAt = lastUserTime(e.reader.all());
       }
       // The turn marker, read once for the three uses below.
-      let busy = disconnected ? null : await this.busyAge(sid);
+      const busyAt = disconnected ? null : await this.busyStart(sid);
+      let busy = busyAt === null ? null : this.now() - busyAt;
       if (turnEndedAt !== undefined) busy = await this.dropEndedBusy(sid, turnEndedAt, busy);
 
       const waiting = disconnected ? null : await getWaiting(sid, this.files);
@@ -542,6 +549,10 @@ export class ClaudeCodeProvider implements Provider {
       if (custom) view.originalName = originalName;
       if (await isPinned(sid, this.files)) view.pinned = true;
       if (waitingKind) view.waitingKind = waitingKind;
+      // Claude Code's "Needs input" (spec 2026-12-02-overview-panel): only for an idle background session.
+      if (state === 'idle' && l?.kind === 'background' && l.state === 'blocked') view.needsInput = true;
+      // Whole seconds: the value stays the same from one build to the next until a new turn rewrites the marker.
+      if (state === 'busy' && busy !== null && busyAt !== null) view.busySince = new Date(Math.floor(busyAt / 1000) * 1000).toISOString();
       if (pendingQuestion) view.pendingQuestion = pendingQuestion;
       // Messages in edit are held back: shown (so a reload can send or put them back), never counted as stalled.
       if (editing.length > 0) view.editingAppMessages = editing.map(({ id, text, createdAt }) => ({ id, text, createdAt }));
@@ -591,7 +602,9 @@ export class ClaudeCodeProvider implements Provider {
       return b._sort - a._sort;
     });
 
-    const others = live.list.filter((l) => l.kind === 'interactive' && !activeIds.has(l.sessionId));
+    // Running sessions not connected, both kinds (the overview panel shows the background ones too; the list
+    // keeps its interactive-only section).
+    const others = live.list.filter((l) => !activeIds.has(l.sessionId));
     const usage = await readUsage(this.files);
     const missing = (this.listLive as Partial<{ claudeMissing(): boolean }>).claudeMissing?.() === true;
     const value: SessionsResponse = { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...(usage ? { usage } : {}), ...(missing ? { claudeMissing: true as const } : {}) };
@@ -668,6 +681,8 @@ export class ClaudeCodeProvider implements Provider {
         s.sessionId,
         s.state,
         s.waitingKind ?? null,
+        s.needsInput ?? false,
+        s.busySince ?? null,
         s.pendingQuestion?.toolUseId ?? null,
         s.name,
         s.originalName ?? null,

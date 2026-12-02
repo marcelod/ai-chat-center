@@ -50,6 +50,12 @@ export const readGroupByProject = groupByProject.read;
 export const saveGroupByProject = groupByProject.save;
 export const useGroupByProject = groupByProject.use;
 
+// "Group by folder" in the overview panel (spec 2026-12-02-overview-panel): on by default, so the stored key is
+// the opposite choice. Separate from the list's "Group by project".
+const overviewFlat = booleanPref('acc.overviewFlat');
+export const saveOverviewFlat = overviewFlat.save;
+export const useOverviewFlat = overviewFlat.use;
+
 // "Wrap lines" in the side panel's code view (spec 2026-11-27-side-panel-leftovers). Off by default.
 const codeWrap = booleanPref('acc.codeWrap');
 export const saveCodeWrap = codeWrap.save;

@@ -6,7 +6,7 @@ import { formatTime, initials, previewText } from '../format';
 import { useLang, useT, type T } from '../i18n';
 import { Logo } from './Logo';
 import { avatarStyle } from './backgrounds';
-import { ChevronIcon, PanelIcon, PinIcon, SearchIcon } from './icons';
+import { ChevronIcon, GridIcon, PanelIcon, PinIcon, SearchIcon } from './icons';
 import { SettingsMenu } from './SettingsMenu';
 import { UsageMeter } from './UsageMeter';
 import type { Language } from '../api';
@@ -37,6 +37,11 @@ type Props = {
   /** The signal aborts the request when the query changes (spec 2026-12-01-perf-search). */
   onSearch?: (q: string, signal?: AbortSignal) => Promise<SearchHit[]>;
   onOpenHit?: (hit: SearchHit, q: string) => void;
+  /** Opens or closes the overview panel (spec 2026-12-02-overview-panel); absent: no button. */
+  onOverview?: () => void;
+  overviewOpen?: boolean;
+  /** Sessions waiting for the author (the panel's "Waiting for you" count), shown on the button. */
+  waitingCount?: number;
 };
 
 /** Pause after the last key before searching the messages. */
@@ -113,8 +118,41 @@ function GroupHeader({ item: { group, open }, unread }: { item: GroupItem; unrea
   );
 }
 
-export function SessionList({ connected, others, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit }: Props) {
+/** The footer's grid button: opens the overview panel; the orange count is how many sessions wait (hidden at 0). */
+function OverviewButton({ open, count, collapsed, onClick }: { open: boolean; count: number; collapsed: boolean; onClick: () => void }) {
   const t = useT();
+  const label = count > 0 ? t('ui.overview.openWaiting', { n: count }) : t('ui.overview.open');
+  return (
+    <button
+      type="button"
+      data-testid="overview-button"
+      aria-label={label}
+      aria-pressed={open}
+      title={t('ui.overview.open')}
+      onClick={onClick}
+      className={`relative my-2 flex h-10 w-11 shrink-0 items-center justify-center rounded-[10px] ${collapsed ? '' : 'ml-3'} ${
+        open ? 'bg-selected text-accent ring-2 ring-inset ring-accent' : 'text-muted hover:bg-field'
+      }`}
+    >
+      <GridIcon width={18} height={18} />
+      {count > 0 && (
+        <span
+          aria-hidden="true"
+          data-testid="overview-count"
+          className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-waiting px-1 text-[10.5px] font-bold text-accent-contrast ring-2 ring-surface"
+        >
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0 }: Props) {
+  const t = useT();
+  // The hub also lists background sessions not connected (for the overview panel); this section keeps the
+  // interactive ones, whose hint ("/cc in the terminal") fits them.
+  const others = allOthers.filter((o) => o.kind === 'interactive');
   const lang = useLang();
   const [query, setQuery] = useState('');
   const [showOthers, setShowOthers] = useState(false);
@@ -362,7 +400,14 @@ export function SessionList({ connected, others, usage, hubVersion, unread, sele
         </section>
       )}
 
-      <UsageMeter usage={usage} collapsed={collapsed} />
+      {onOverview ? (
+        <div className={`flex border-t border-line ${collapsed ? 'flex-col items-center' : 'items-center gap-1'}`}>
+          <OverviewButton open={overviewOpen} count={waitingCount} collapsed={collapsed} onClick={onOverview} />
+          <UsageMeter usage={usage} collapsed={collapsed} embedded />
+        </div>
+      ) : (
+        <UsageMeter usage={usage} collapsed={collapsed} />
+      )}
     </div>
   );
 }

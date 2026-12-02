@@ -79,6 +79,12 @@ type Props = {
   /** For tests: the clock of the subagent times. */
   now?: () => number;
   onBack: () => void;
+  /**
+   * Where the focus goes once the conversation shows (spec 2026-12-02-overview-panel): `reply` to the control that
+   * answers it (the question, "Open in a terminal" for a permission, the message field), `view` to the
+   * conversation itself. `n` makes each request new.
+   */
+  focusRequest?: { kind: 'reply' | 'view'; n: number };
 };
 
 const NEAR_BOTTOM = 80;
@@ -225,7 +231,7 @@ const statusOf = (e: unknown): number | undefined => {
 };
 
 /** `claude attach <id>` for a background session, with a copy button (spec 2026-11-24-background-sessions). */
-function AttachCommand({ id, bullet = true }: { id: string; bullet?: boolean }) {
+export function AttachCommand({ id, bullet = true }: { id: string; bullet?: boolean }) {
   const t = useT();
   const cmd = `claude attach ${id}`;
   const [copied, setCopied] = useState(false);
@@ -276,6 +282,7 @@ function OpenTerminalButton({ onOpen }: { onOpen: () => void }) {
     <button
       type="button"
       onClick={onOpen}
+      data-open-terminal
       className="min-h-11 shrink-0 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-ink hover:bg-field"
     >
       {t('ui.chatMenu.openTerminal')}
@@ -547,11 +554,42 @@ export const EventRow = memo(function EventRow({ event: e, pendingQuestion, answ
   }
 });
 
-export function ChatView({ hubVersion, initialSearch, session, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const root = useRef<HTMLElement>(null);
+  const waitingKindRef = useRef(session.waitingKind);
+  waitingKindRef.current = session.state === 'waiting' ? session.waitingKind : undefined;
+  // A focus request from the overview panel, handled once. The question card may turn interactive a moment later
+  // (answers from the app are read after it shows): a few tries, then the best target found.
+  const focusN = focusRequest?.n;
+  const focusKind = focusRequest?.kind;
+  useEffect(() => {
+    if (focusN === undefined) return;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = () => {
+      const box = root.current;
+      if (!box) return;
+      if (focusKind === 'view') {
+        box.focus();
+        return;
+      }
+      // Only the pending question's card has enabled fieldsets (when the app may answer it): its first option.
+      const card = box.querySelector<HTMLElement>('fieldset:not([disabled]) input, fieldset:not([disabled]) button');
+      const terminal = box.querySelector<HTMLElement>('[data-open-terminal]');
+      const field = box.querySelector<HTMLElement>('textarea:not(:disabled)');
+      // A permission is answered in the terminal; anything else in the message field.
+      const target = card ?? (waitingKindRef.current === 'permission' ? (terminal ?? field) : (field ?? terminal));
+      if (target) target.focus();
+      else if (++tries < 6) timer = setTimeout(attempt, 150);
+      else (box.querySelector<HTMLElement>('[data-testid="waiting-banner"]') ?? box).focus();
+    };
+    timer = setTimeout(attempt, 0);
+    return () => clearTimeout(timer);
+  }, [focusN, focusKind]);
   const { state } = session;
   const [override, setOverride] = useState<{ base: string; name: string } | null>(null);
   const shownName = override && override.base === session.name ? override.name : session.name;
@@ -733,7 +771,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
   };
 
   const view = (
-    <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col" aria-label={shownName}>
+    <section ref={root} tabIndex={-1} className="flex h-full min-h-0 min-w-0 flex-1 flex-col outline-none" aria-label={shownName}>
       <header className="flex items-center gap-3 border-b border-line bg-surface px-3 py-3 md:px-5">
         <button
           type="button"
@@ -970,6 +1008,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
         {state === 'waiting' && (
           <div
             data-testid="waiting-banner"
+            tabIndex={-1}
             className="flex items-start gap-3 self-stretch rounded-xl border border-banner-border bg-banner-bg p-3.5 text-waiting-text"
           >
             <WarningIcon className="mt-0.5 shrink-0" />

@@ -415,6 +415,14 @@ export async function rmStoppedBackground(bgId: string): Promise<void> {
   await request<unknown>(`/api/background/${encodeURIComponent(bgId)}/rm`, { method: 'POST' });
 }
 /**
+ * Connects a running background session that never ran /cc: the hub types the bare /cc into it (spec
+ * 2026-12-02-overview-panel). Rejects with ApiError: 409 busy or already connected, 429 under way, 501 Windows,
+ * 502 the prompt did not show.
+ */
+export async function connectBackground(bgId: string): Promise<void> {
+  await request<unknown>(`/api/background/${encodeURIComponent(bgId)}/connect`, { method: 'POST' });
+}
+/**
  * Types a slash command into a background session. Rejects with ApiError: 409 busy, 501 Windows, 404 not a
  * background session. Like sendMessage, never POSTs to a server that cannot prove it is the hub.
  */
