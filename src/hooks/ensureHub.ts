@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { paths } from '../core/paths.js';
 import { isAlive as pidAlive } from '../core/lock.js';
 import { VERSION } from '../core/version.js';
+import { compareVersions } from '../shared/version.js';
 import { newChallenge, proofMatches } from '../core/healthProof.js';
 
 /** Answer of `GET /api/health?challenge=…`; trusted only once `proof` checks out against the token on disk. */
@@ -127,21 +128,7 @@ function readHub(): { port: number; token: string; pid: number | null } | null {
 /** The token goes in the fragment: never sent in a request, and the UI clears it from the address bar. */
 const urlOf = (h: { port: number; token: string }) => `http://127.0.0.1:${h.port}/#token=${h.token}`;
 
-/** Semver order of `a` vs `b` (major.minor.patch; a pre-release sorts before its release). NaN if either is unparsable. */
-export function compareVersions(a: string, b: string): number {
-  const parse = (v: string) => /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(v.trim());
-  const x = parse(a);
-  const y = parse(b);
-  if (!x || !y) return NaN;
-  for (let i = 1; i <= 3; i++) {
-    const d = Number(x[i]) - Number(y[i]);
-    if (d !== 0) return Math.sign(d);
-  }
-  if (x[4] === y[4]) return 0;
-  if (x[4] === undefined) return 1;
-  if (y[4] === undefined) return -1;
-  return x[4] < y[4] ? -1 : 1;
-}
+export { compareVersions };
 
 /**
  * Returns the hub URL, starting the hub if it is not answering (or replacing one of an OLDER version;

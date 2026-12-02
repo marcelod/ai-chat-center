@@ -41,6 +41,7 @@ function build(home) {
     namesFile: (sid) => (assertSessionId(sid), path.join(home, "names", `${sid}.json`)),
     pinsFile: (sid) => (assertSessionId(sid), path.join(home, "pins", `${sid}.json`)),
     metaFile: (sid) => (assertSessionId(sid), path.join(home, "meta", `${sid}.json`)),
+    suggestionFile: (sid) => (assertSessionId(sid), path.join(home, "suggestions", `${sid}.json`)),
     backgroundsDir: path.join(home, "backgrounds"),
     backgroundFile: (sid) => (assertSessionId(sid), path.join(home, "backgrounds", `${sid}.json`)),
     presenceFile: path.join(home, "app-presence.json"),

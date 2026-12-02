@@ -465,3 +465,111 @@ describe('Composer attachments', () => {
     expect(chips()).toHaveLength(0);
   });
 });
+
+// Spec 2026-12-02-next-message-suggestion: Claude Code's suggestion as grey text in the empty field.
+describe('Composer next-message suggestion', () => {
+  let k = 0;
+  function mountS(props: Partial<Parameters<typeof Composer>[0]> = {}) {
+    const onSend = vi.fn(async () => {});
+    const sid = `sg${++k}`;
+    const ui = (p: Partial<Parameters<typeof Composer>[0]>) => (
+      <LangProvider lang="en">
+        <Composer sessionId={sid} name="x" disabled={false} onSend={onSend} suggestion="run the tests" {...props} {...p} />
+      </LangProvider>
+    );
+    const r = render(ui({}));
+    return { onSend, rerender: (p: Partial<Parameters<typeof Composer>[0]>) => r.rerender(ui(p)) };
+  }
+  const ghost = () => screen.queryByTestId('composer-suggestion');
+
+  it('shows the suggestion in the empty field, as text, described for screen readers, with its hint', () => {
+    mountS({ suggestion: '<b>run</b> the tests' });
+    expect(ghost()?.textContent).toBe('<b>run</b> the tests');
+    expect(ghost()?.querySelector('b')).toBeNull();
+    expect(box().placeholder).toBe('');
+    const desc = document.getElementById(box().getAttribute('aria-describedby')!);
+    expect(desc?.textContent).toBe('Claude Code suggests: <b>run</b> the tests. Press Tab to use it.');
+    expect(screen.getByTestId('suggestion-hint').textContent).toMatch(/Tab/);
+  });
+
+  it('Tab fills the field without sending; Enter then sends it', async () => {
+    const { onSend } = mountS();
+    const user = userEvent.setup();
+    box().focus();
+    await user.keyboard('{Tab}');
+    expect(box().value).toBe('run the tests');
+    expect(document.activeElement).toBe(box());
+    expect(onSend).not.toHaveBeenCalled();
+    expect(ghost()).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(onSend).toHaveBeenCalledWith('run the tests');
+  });
+
+  it('→ fills the field too, and a tap (click) on the grey text', async () => {
+    mountS();
+    const user = userEvent.setup();
+    box().focus();
+    await user.keyboard('{ArrowRight}');
+    expect(box().value).toBe('run the tests');
+    await user.clear(box());
+    await user.click(ghost()!);
+    expect(box().value).toBe('run the tests');
+  });
+
+  it('typing hides it (and the usual hint is back); emptying the field brings it back; Esc puts it away', async () => {
+    mountS();
+    const user = userEvent.setup();
+    await user.type(box(), 'n');
+    expect(ghost()).toBeNull();
+    expect(screen.queryByTestId('suggestion-hint')).toBeNull();
+    expect(box().placeholder).toBe('Message x…');
+    await user.keyboard('{Tab}'); // an ordinary Tab now: nothing filled
+    expect(box().value).toBe('n');
+    await user.clear(box());
+    expect(ghost()).not.toBeNull();
+    box().focus();
+    await user.keyboard('{Escape}');
+    expect(ghost()).toBeNull();
+    expect(box().value).toBe('');
+  });
+
+  it('without a suggestion the field is as before: placeholder, no description, Tab leaves the field', async () => {
+    mountS({ suggestion: undefined });
+    expect(ghost()).toBeNull();
+    expect(box().placeholder).toBe('Message x…');
+    expect(box().getAttribute('aria-describedby')).toBeNull();
+    const user = userEvent.setup();
+    box().focus();
+    await user.keyboard('{Tab}');
+    expect(box().value).toBe('');
+    expect(document.activeElement).not.toBe(box());
+  });
+
+  it('↑ still recalls the last message sent', async () => {
+    mountS({ history: ['earlier message'] });
+    const user = userEvent.setup();
+    box().focus();
+    await user.keyboard('{ArrowUp}');
+    expect(box().value).toBe('earlier message');
+    expect(ghost()).toBeNull();
+  });
+
+  it('not shown while a queued message is in edit, nor in a disabled field', () => {
+    const { rerender } = mountS({ edit: { key: 'm1', text: 'queued text' }, onEditSend: vi.fn(async () => {}), onEditCancel: vi.fn() });
+    expect(ghost()).toBeNull();
+    expect(box().value).toBe('queued text');
+    rerender({ edit: null, disabled: true });
+    expect(ghost()).toBeNull();
+    rerender({ edit: null, disabled: false, blockedByQuestion: true });
+    expect(ghost()).toBeNull();
+  });
+
+  it('Tab in the `/` command list keeps completing the command', async () => {
+    mountS({ onCommand: vi.fn(async () => {}) });
+    const user = userEvent.setup();
+    await user.type(box(), '/comp');
+    expect(ghost()).toBeNull();
+    await user.keyboard('{Tab}');
+    expect(box().value).toBe('/compact '); // the completed name, ready for its argument
+  });
+});

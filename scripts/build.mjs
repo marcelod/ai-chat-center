@@ -34,6 +34,21 @@ await build({
   logLevel: 'info',
 });
 
+// The hooks module (`modules` in plugin/hooks/hooks.json) runs inside Claude Code, in an environment with no
+// Node and no `require`: a plain ES module, platform neutral, without the banner above. Spec
+// 2026-12-02-next-message-suggestion.
+await build({
+  entryPoints: { suggestion: path.join(root, 'src/mod/suggestion.ts') },
+  outdir: dist,
+  bundle: true,
+  platform: 'neutral',
+  format: 'esm',
+  target: 'es2022',
+  outExtension: { '.js': '.mjs' },
+  legalComments: 'eof',
+  logLevel: 'info',
+});
+
 // Always a production build, even when invoked under vitest (NODE_ENV=test would bundle React's dev build).
 // Run the Vite build through npm's own entry point (no shell, works on Windows).
 const npmCli = process.env.npm_execpath;

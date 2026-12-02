@@ -208,7 +208,7 @@ export async function pruneRegistrations(maxAgeMs: number, now = Date.now()): Pr
     await clearDelivered(sid);
     await removeFile(paths().pinsFile(sid)).catch(() => {});
     await clearBackground(sid).catch(() => {});
-    for (const f of [paths().metaFile(sid), paths().turnFile(sid), paths().namesFile(sid)]) await removeFile(f).catch(() => {});
+    for (const f of [paths().metaFile(sid), paths().turnFile(sid), paths().namesFile(sid), paths().suggestionFile(sid)]) await removeFile(f).catch(() => {});
     await fs.rm(paths().questionsDir(sid), { recursive: true, force: true }).catch(() => {});
     // Only a lock whose waiter is gone: a live one exits by itself once it sees the session ended.
     await removeStaleLock(paths().waiterLock(sid)).catch(() => {});

@@ -37,6 +37,16 @@ describe('plugin bundle', () => {
     for (const f of ['hook.js', 'waiter.js', 'hub.js']) expect(fs.existsSync(path.join(dist, f)), f).toBe(false);
   });
 
+  // Spec 2026-12-02-next-message-suggestion: the hooks module runs inside Claude Code, with no Node and no
+  // `require`, and `claude plugin validate` wants `register` declared at the top of the file.
+  it('suggestion.mjs is a plain ES module with no Node import and a top-level register function', async () => {
+    const src = fs.readFileSync(path.join(dist, 'suggestion.mjs'), 'utf8');
+    expect(src).not.toMatch(/\brequire\(|from ['"]node:|import\(/);
+    expect(src).toMatch(/^function register\(/m);
+    const mod = (await import(path.join(dist, 'suggestion.mjs'))) as { register?: unknown };
+    expect(typeof mod.register).toBe('function');
+  });
+
   it('hook.mjs prompt-submit is silent for an unconnected session', () => {
     const r = run('hook.mjs', ['prompt-submit'], tmpHome());
     expect(r.status).toBe(0);

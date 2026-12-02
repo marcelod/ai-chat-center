@@ -39,6 +39,8 @@ export type ChatEvent =
       attachmentPaths?: string[];
       /** A `!` shell-mode command typed in the terminal (its output follows as an actions item). */
       shell?: true;
+      /** Typed by taking Claude Code's next-message suggestion in the terminal (`promptSource: "suggestion_accepted"`). */
+      fromSuggestion?: true;
     }
   | { kind: 'assistant'; id: string; ts: string; text: string }
   /** A message from a teammate or a subagent of the session (not typed by the user): who sent it and what it says. */
@@ -150,6 +152,12 @@ export type SessionView = {
    * background after the turn ended; absent when none.
    */
   agentsWorking?: number;
+  /**
+   * Claude Code's next-message suggestion (the dim text in its prompt box after a turn), newer than the last
+   * user message; only for an idle session with nothing queued (spec 2026-12-02-next-message-suggestion).
+   * Untrusted display text.
+   */
+  suggestion?: string;
   /** The app asked to resume this ended session and it has not reconnected yet. */
   resuming?: true;
   /** Why the last resume from the app failed (output of `claude --bg`, or a timeout). */
