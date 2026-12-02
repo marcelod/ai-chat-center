@@ -46,8 +46,14 @@ export async function isBusy(sid: string): Promise<boolean> {
 
 /** Age of the marker in ms, or null when absent. */
 export async function busyAge(sid: string, now = Date.now()): Promise<number | null> {
+  const at = await busySince(sid);
+  return at === null ? null : now - at;
+}
+
+/** When the marker was written (its mtime, epoch ms), or null when absent: the start of the running turn. */
+export async function busySince(sid: string): Promise<number | null> {
   try {
-    return now - (await fs.stat(paths().busyFile(sid))).mtimeMs;
+    return (await fs.stat(paths().busyFile(sid))).mtimeMs;
   } catch {
     return null;
   }

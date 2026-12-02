@@ -131,3 +131,18 @@ describe('loggedLiveLookup', () => {
     expect(runs).toBe(15);
   });
 });
+
+describe('queryLiveSessions: state of background sessions (spec 2026-12-02-overview-panel)', () => {
+  it('keeps done, working and blocked; drops other values and has none for interactive sessions', async () => {
+    const list = await queryLiveSessions(async () =>
+      JSON.stringify([
+        { pid: 1, cwd: '/a', kind: 'interactive', sessionId: 's0', name: 'i', status: 'idle' },
+        { pid: 2, id: '11111111', cwd: '/a', kind: 'background', sessionId: 's1', name: 'b', status: 'idle', state: 'blocked' },
+        { pid: 3, id: '22222222', cwd: '/a', kind: 'background', sessionId: 's2', name: 'b', status: 'busy', state: 'working' },
+        { pid: 4, id: '33333333', cwd: '/a', kind: 'background', sessionId: 's3', name: 'b', status: 'idle', state: 'done' },
+        { pid: 5, id: '44444444', cwd: '/a', kind: 'background', sessionId: 's4', name: 'b', status: 'idle', state: 'weird' },
+      ]),
+    );
+    expect(list!.map((l) => l.state)).toEqual([undefined, 'blocked', 'working', 'done', undefined]);
+  });
+});

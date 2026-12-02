@@ -431,12 +431,14 @@ describe('provider', () => {
     await removePending('s1', 'tu1');
     expect((await p.poll()).map((c) => c.type)).toEqual(['sessions']);
   });
-  it('others lists unregistered interactive sessions only', async () => {
+  it('others lists the running sessions not connected, interactive and background (spec 2026-12-02-overview-panel)', async () => {
     await reg();
     const p = new ClaudeCodeProvider(async () => [
-      live(), live({ sessionId: 's2' }), live({ sessionId: 's3', kind: 'background' }),
+      live(), live({ sessionId: 's2' }), live({ sessionId: 's3', kind: 'background', bgId: 'abcdef12', state: 'blocked' }),
     ]);
-    expect((await p.listSessions()).others.map((o) => o.sessionId)).toEqual(['s2']);
+    const others = (await p.listSessions()).others;
+    expect(others.map((o) => o.sessionId)).toEqual(['s2', 's3']);
+    expect(others[1]).toMatchObject({ bgId: 'abcdef12', state: 'blocked' });
   });
   it('send enqueues and reports pending', async () => {
     await reg();
@@ -1251,5 +1253,52 @@ describe('provider: an ended conversation is read from its end', () => {
     expect(s.lastEvent).toMatchObject({ id: 'a399', kind: 'assistant' });
     expect(s.model).toBe('Sonnet 5.5');
     expect(full).not.toHaveBeenCalled(); // readTranscriptTail, not a whole-file read
+  });
+});
+
+describe('provider: overview panel fields (spec 2026-12-02-overview-panel)', () => {
+  const bg = (o: Partial<LiveSession> = {}) => live({ kind: 'background', bgId: 'abcdef12', status: 'idle', ...o });
+  it('needsInput for an idle background session Claude Code marks blocked', async () => {
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [bg({ state: 'blocked' })]);
+    const s = (await p.listSessions()).connected[0];
+    expect(s.state).toBe('idle');
+    expect(s.needsInput).toBe(true);
+  });
+  it('no needsInput when done, for an interactive session, or when waiting or busy', async () => {
+    await reg();
+    let list: LiveSession[] = [bg({ state: 'done' })];
+    const p = new ClaudeCodeProvider(async () => list, { now: () => Date.now() });
+    expect((await p.listSessions()).connected[0].needsInput).toBeUndefined();
+    list = [live({ status: 'idle', state: 'blocked' })];
+    p.invalidateSessions();
+    expect((await new ClaudeCodeProvider(async () => list).listSessions()).connected[0].needsInput).toBeUndefined();
+    list = [bg({ status: 'waiting', state: 'blocked' })];
+    const w = (await new ClaudeCodeProvider(async () => list).listSessions()).connected[0];
+    expect(w.state).toBe('waiting');
+    expect(w.needsInput).toBeUndefined();
+    await setBusy('s1');
+    list = [bg({ status: 'busy', state: 'blocked' })];
+    const b = (await new ClaudeCodeProvider(async () => list).listSessions()).connected[0];
+    expect(b.state).toBe('busy');
+    expect(b.needsInput).toBeUndefined();
+  });
+  it('busySince is the turn marker time in whole seconds, only while busy, stable across polls', async () => {
+    await reg();
+    await setBusy('s1');
+    const t = new Date('2026-12-02T10:00:00.750Z');
+    fs.utimesSync(paths().busyFile('s1'), t, t);
+    let status: LiveSession['status'] = 'busy';
+    const p = new ClaudeCodeProvider(async () => [live({ status })]);
+    expect((await p.poll()).map((c) => c.type)).toContain('sessions');
+    const s = (await p.listSessions()).connected[0];
+    expect(s.busySince).toBe('2026-12-02T10:00:00.000Z');
+    expect((await p.poll()).map((c) => c.type)).toEqual([]);
+    const t2 = new Date('2026-12-02T10:05:00.000Z');
+    fs.utimesSync(paths().busyFile('s1'), t2, t2);
+    expect((await p.poll()).map((c) => c.type)).toEqual(['sessions']);
+    status = 'idle';
+    const p2 = new ClaudeCodeProvider(async () => [live({ status })]);
+    expect((await p2.listSessions()).connected[0].busySince).toBeUndefined();
   });
 });
