@@ -23,6 +23,18 @@ import { queryLiveSessions } from './status.js';
 import { PROTOCOL, VERSION } from '../core/version.js';
 import { createClaudeProcessCheck } from '../hooks/parentClaude.js';
 import { resumeView } from './resumeState.js';
+import { currentSuggestion } from './nextSuggestion.js';
+
+/** Epoch ms of the last user message among the events (the turn a suggestion must be newer than). */
+function lastUserTime(events: readonly ChatEvent[]): number | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i]!;
+    if (ev.kind !== 'user') continue;
+    const t = Date.parse(ev.ts);
+    if (Number.isFinite(t)) return t;
+  }
+  return undefined;
+}
 
 export type { LiveSession, SessionView, ProviderChange };
 
@@ -475,6 +487,7 @@ export class ClaudeCodeProvider implements Provider {
       let rawModel: string | undefined;
       let effortCommand: string | undefined;
       let turnEndedAt: string | undefined;
+      let lastUserAt: number | undefined;
       if (disconnected) {
         lastEvent = await this.lastEventOf(reg);
         rawModel = this.lastModels.get(sid) ?? this.readers.get(sid)?.reader.model();
@@ -485,6 +498,7 @@ export class ClaudeCodeProvider implements Provider {
         rawModel = e.reader.model();
         effortCommand = e.reader.effortCommand();
         turnEndedAt = e.reader.turnEndedAt();
+        lastUserAt = lastUserTime(e.reader.all());
       }
       // The turn marker, read once for the three uses below.
       let busy = disconnected ? null : await this.busyAge(sid);
@@ -556,6 +570,11 @@ export class ClaudeCodeProvider implements Provider {
       if (!disconnected) {
         const n = await this.agentsWorking(reg);
         if (n > 0) view.agentsWorking = n;
+      }
+      if (state === 'idle' && queued.length === 0 && editing.length === 0) {
+        const configDir = reg.configDir ? path.resolve(reg.configDir) : claudeConfigDir();
+        const suggestion = await currentSuggestion({ sessionId: sid, lastUserAt, configDir, ...(view.bgId ? { bgId: view.bgId } : {}) }, this.files);
+        if (suggestion) view.suggestion = suggestion;
       }
       Object.assign(view, resumeView(sid, disconnected ? null : reg.connectedAt, this.now()));
       connected.push(view);
@@ -670,6 +689,7 @@ export class ClaudeCodeProvider implements Provider {
         s.resuming ?? false,
         s.resumeError ?? null,
         s.agentsWorking ?? 0,
+        s.suggestion ?? null,
       ]),
     });
     if (signature !== this.lastSignature) {

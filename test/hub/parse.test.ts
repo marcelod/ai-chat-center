@@ -577,3 +577,18 @@ describe('TranscriptParser: app messages delivered during the turn', () => {
     expect(p.push(note('a3', block('m2', 'next')))).toMatchObject([{ appMessageId: 'm2' }]);
   });
 });
+
+// Spec 2026-12-02-next-message-suggestion: a prompt taken from Claude Code's suggestion (Tab in the terminal).
+describe('TranscriptParser: prompt taken from the suggestion', () => {
+  const entry = (uuid: string, content: unknown, extra: Record<string, unknown> = {}) => ({
+    type: 'user', uuid, timestamp: '2026-12-02T10:00:00Z', message: { role: 'user', content }, ...extra,
+  });
+  it('marks the user message whose entry has promptSource "suggestion_accepted"', () => {
+    const p = new TranscriptParser();
+    const [a] = p.push(entry('u1', 'yes, go on', { promptSource: 'suggestion_accepted' }));
+    expect(a).toMatchObject({ kind: 'user', text: 'yes, go on', origin: 'terminal', fromSuggestion: true });
+    const [b] = p.push(entry('u2', 'typed', { promptSource: 'typed' }));
+    expect(b).toMatchObject({ kind: 'user', text: 'typed' });
+    expect((b as { fromSuggestion?: true }).fromSuggestion).toBeUndefined();
+  });
+});

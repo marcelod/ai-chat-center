@@ -315,7 +315,10 @@ export class TranscriptParser {
     }
     if (entry.type === 'user' && entry.isMeta !== true) {
       if (entry.isCompactSummary === true) return [{ kind: 'notice', id: uuid, ts, code: 'compacted' }];
-      return this.user(uuid, ts, message.content, entry.toolUseResult);
+      const evs = this.user(uuid, ts, message.content, entry.toolUseResult);
+      // Taken from Claude Code's next-message suggestion in the terminal (Tab): the bubble says so.
+      if (entry.promptSource !== 'suggestion_accepted') return evs;
+      return evs.map((e) => (e.kind === 'user' && e.origin === 'terminal' && !e.shell ? { ...e, fromSuggestion: true as const } : e));
     }
     return [];
   }
