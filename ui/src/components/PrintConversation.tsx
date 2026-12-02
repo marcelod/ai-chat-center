@@ -3,16 +3,19 @@ import { flushSync } from 'react-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ChatEvent, SessionView } from '@shared/types';
+import { remarkOpenLists } from '../markdownLists';
 import { buildExport, exportFileName, exportMarkdown, stamp, type ExportDoc } from '../exportConversation';
 import { translate, type T } from '../i18n';
 import type { Language } from '../api';
 
 export type ExportFormat = 'md' | 'pdf';
 
-/** Markdown for print: GitHub flavour, no raw HTML, no image loaded (its text instead). */
+const printPlugins = [remarkGfm, remarkOpenLists];
+
+/** Markdown for print: GitHub flavour, no raw HTML, no image loaded (its text instead), glued lists opened. */
 function PrintMarkdown({ text }: { text: string }) {
   return (
-    <Markdown remarkPlugins={[remarkGfm]} skipHtml components={{ img: ({ alt }) => <span className="img">{`🖼 ${alt ?? ''}`}</span> }}>
+    <Markdown remarkPlugins={printPlugins} skipHtml components={{ img: ({ alt }) => <span className="img">{`🖼 ${alt ?? ''}`}</span> }}>
       {text}
     </Markdown>
   );
