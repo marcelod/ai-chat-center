@@ -691,8 +691,12 @@ async function isBusy(sid) {
   }
 }
 async function busyAge(sid, now = Date.now()) {
+  const at = await busySince(sid);
+  return at === null ? null : now - at;
+}
+async function busySince(sid) {
   try {
-    return now - (await fs7.stat(paths().busyFile(sid))).mtimeMs;
+    return (await fs7.stat(paths().busyFile(sid))).mtimeMs;
   } catch {
     return null;
   }
@@ -873,6 +877,7 @@ function toLive(x) {
     status: o.status === "busy" || o.status === "waiting" ? o.status : "idle"
   };
   if (o.kind === "background" && isBgId(o.id)) live.bgId = o.id;
+  if (o.state === "done" || o.state === "working" || o.state === "blocked") live.state = o.state;
   return live;
 }
 function knownItem(x) {
