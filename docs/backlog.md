@@ -19,14 +19,13 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 - macOS: `claude` num caminho com espaço quebra a detecção do processo; Safari antigo (<16.4) não carrega o app; `Library` servido pelo painel.
 - Linux/WSL: `/cc` diz que abriu a janela sem tela (SSH); lock depende de hard link (exFAT/SMB).
 
-### Indicador de versão acusa a sessão nova quando o antigo é o hub
+### Hub trocar de versão sem `/cc`
 
-Visto em 2026-12-01 depois do merge da 0.6.18. As sessões que já rodaram o código novo mostram "plugin 0.6.18 ↻" em laranja, com a dica "versão antiga: rode /reload-plugins e /ai-chat-center:cc". Mas a versão antiga era a do hub: ele seguia na 0.6.17, porque só troca de versão quando alguém roda `/cc` (`ensureHub` só é chamado no `/cc` e no atalho). A comparação em `VersionInfo` (`ui/src/components/ChatView.tsx`) só vê que são diferentes, não qual é a mais nova.
+Sobrou do item do indicador de versão (corrigido na 0.6.21): o primeiro hook de uma versão mais nova (não só o `/cc`) reinicia o hub, para o merge na `main` chegar ao app sem passo manual. Cuidado com a janela antiga que fica vazia depois da troca, já tratada na 0.6.9.
 
-Correção sugerida:
-- comparar as versões: se a da sessão for maior que a do hub, a dica diz que o app precisa ser atualizado ("rode /ai-chat-center:cc em qualquer sessão"), ou o próprio app oferece um botão para reiniciar o hub;
-- melhor ainda: o primeiro hook de uma versão mais nova (não só o `/cc`) reinicia o hub, para o merge na `main` chegar ao app sem passo manual. Cuidado com a janela antiga que fica vazia depois da troca, já tratada na 0.6.9;
-- só marcar a sessão como antiga quando a versão dela for menor que a do hub.
+### Sugestão aparecer mais vezes no app
+
+Visto em 2026-12-02, depois da 0.6.21. O autor esperava a sugestão sempre no app, mas o Claude Code só a gera com a janela do terminal em foco, numa sessão em segundo plano com a tela conectada (`claude attach`), ou quando o turno termina com uma pergunta; depois de 8 turnos sem ninguém digitando no terminal, só os turnos 16, 32… ganham sugestão. Avaliar se compensa: abrir as sessões do app sempre em segundo plano, manter uma tela conectada por baixo (custa um processo `claude` por conversa e gera recaps extras) ou sugerir `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`.
 
 ### Instalação mais fácil no Windows
 
@@ -100,10 +99,15 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
   - Aceitar uma sugestão com Tab no terminal: a bolha no app mostra "· sugestão".
   - Sessão em segundo plano: terminar um turno com pergunta ("posso seguir?") mostra a sugestão (pelo módulo ou pelo `state.json`). Medir com o tempo com que frequência aparece.
   - Nenhuma sugestão velha depois de um turno mandado pelo app ou de um Esc. Texto cinza nos temas claro e escuro, sobre fundo de conversa, e com reticências quando longo.
+  - Para testar com mais sugestões, abrir a sessão com `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1` (desliga o limite de turnos sem ninguém no terminal, mas não a regra do foco). Para ver se o módulo gravou algo: `ls ~/.ai-chat-center/suggestions/`.
   - Limites do Claude Code, não do app: no terminal só com a janela em foco; em segundo plano só com a tela conectada ou em turnos que terminam com pergunta; nunca no primeiro turno nem no modo de planejamento. Depois de cada atualização do Claude Code, rodar `claude plugin validate plugin` (a interface de módulos é "early access").
   - Windows: caminhos e `USERPROFILE` no módulo.
 
 Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso do dia a dia, sem roteiro de teste à parte. Ajustes entram aqui conforme aparecerem.
+
+- 0.6.21 (indicador de versão; rode `/cc` depois do `/reload-plugins` para o hub trocar):
+  - Sessão com plugin mais novo que o hub (ex.: `/reload-plugins` numa sessão sem rodar `/cc`): "plugin 0.6.x ↻" em cinza, sem negrito; a dica diz "o app está desatualizado: rode /ai-chat-center:cc em qualquer sessão". Rodar `/cc` em qualquer sessão: o ↻ some.
+  - Sessão com plugin mais antigo que o hub: "plugin 0.6.x ↻" em laranja, com a dica "versão antiga: rode /reload-plugins e /ai-chat-center:cc", como antes.
 
 - 0.6.20 (spec `docs/superpowers/specs/2026-12-02-send-now-design.md`; rode `/cc` depois do `/reload-plugins` para o hub e o texto do `/cc` trocarem):
   - ✅ Testado pelo autor em 2026-12-02 (sessão de terminal): durante 10 `sleep 6`, CODE-1 a CODE-5 chegaram no meio do turno, cada um logo depois do passo em andamento (um deles com duas linhas), e o turno seguiu até o fim.
@@ -264,6 +268,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 ## Feito
 
 - 0.6.21: sugestão da próxima mensagem do Claude Code aparece em cinza no campo vazio do app (Tab, → ou toque preenche sem enviar; digitar esconde), lida por um módulo do plugin no evento `prompt.suggest`, com o `suggestedReply` do `state.json` das sessões em segundo plano como reserva; mensagens mandadas a partir de uma sugestão aceita ganham "· sugestão". Investigação na spec.
+- 0.6.21 (também): indicador de versão compara as versões em vez de só ver que são diferentes; a sessão só é marcada como antiga (laranja) quando a versão dela é menor que a do hub; quando o hub é o antigo, ↻ discreto com a dica "rode /ai-chat-center:cc em qualquer sessão". `compareVersions` passou para `src/shared/version.ts`, usado pelos hooks e pelo app.
 - 0.6.20: "Enviar agora" na bolha da fila e Ctrl+Enter (⌘+Enter no Mac) no campo: a mensagem chega ao Claude no meio do turno, depois do passo em andamento, pelo mesmo waiter e com a mesma assinatura e chave (a marca "agora" é um arquivo vazio ao lado da mensagem; a fila até ela é entregue em ordem). Investigação ao vivo dos quatro caminhos (hook `PostToolUse`, digitar pela sessão, Esc e mandar, waiter do turno) na spec.
 - 0.6.19 (rodada de desempenho): busca entre conversas guarda o texto das encerradas (0,7–1,5 s → 11–50 ms depois da primeira) e o app cancela a consulta anterior; conversa longa desenha só as últimas 200 mensagens com "carregar anteriores" e bolhas que não mudam não são redesenhadas (4000 eventos: abrir 1,5–1,8 s → ~65 ms; novidade de outra sessão 49 → <1 ms), e a busca na conversa acha as antigas; hub relê arquivos pequenos só quando mudam e monta a lista uma vez por ciclo (CPU 3,9% → 1,9%, memória 164 → 94 MB, leituras por ciclo 106 → 2,3); partida lê só o fim das conversas encerradas (222 → 118 MB lidos; primeira lista 1,5 → 0,95 s).
 - 0.6.18: editar e cancelar mensagem na fila (Editar tira a mensagem da entrega na hora, usando a mesma trava do waiter; ela só volta ao ser enviada de novo, com nova assinatura e no mesmo lugar da fila, ou ao cancelar a edição; já entregue, o app avisa); ↑ e ↓ no campo de mensagem trazem as mensagens enviadas naquela conversa, do app e do terminal.

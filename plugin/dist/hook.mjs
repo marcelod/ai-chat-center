@@ -713,6 +713,22 @@ import path9 from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
+// src/shared/version.ts
+function compareVersions2(a, b) {
+  const parse2 = (v) => /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(v.trim());
+  const x = parse2(a);
+  const y = parse2(b);
+  if (!x || !y) return NaN;
+  for (let i = 1; i <= 3; i++) {
+    const d = Number(x[i]) - Number(y[i]);
+    if (d !== 0) return Math.sign(d);
+  }
+  if (x[4] === y[4]) return 0;
+  if (x[4] === void 0) return 1;
+  if (y[4] === void 0) return -1;
+  return x[4] < y[4] ? -1 : 1;
+}
+
 // src/core/healthProof.ts
 import crypto5 from "node:crypto";
 var newChallenge = () => crypto5.randomBytes(16).toString("hex");
@@ -787,20 +803,6 @@ function readHub() {
   }
 }
 var urlOf = (h) => `http://127.0.0.1:${h.port}/#token=${h.token}`;
-function compareVersions2(a, b) {
-  const parse2 = (v) => /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(v.trim());
-  const x = parse2(a);
-  const y = parse2(b);
-  if (!x || !y) return NaN;
-  for (let i = 1; i <= 3; i++) {
-    const d = Number(x[i]) - Number(y[i]);
-    if (d !== 0) return Math.sign(d);
-  }
-  if (x[4] === y[4]) return 0;
-  if (x[4] === void 0) return 1;
-  if (y[4] === void 0) return -1;
-  return x[4] < y[4] ? -1 : 1;
-}
 async function ensureHub(opts = {}) {
   const health = opts.health ?? checkHealth;
   const identify = opts.identify ?? identifyHub;
@@ -1146,6 +1148,7 @@ var en_default = {
       pluginVersion: "Plugin version in this session",
       pluginVersionValue: "plugin {v}",
       versionOld: "old version: run /reload-plugins and /ai-chat-center:cc",
+      versionHubOld: "the app is out of date: run /ai-chat-center:cc in any session",
       claudeVersion: "Claude Code version",
       claudeVersionValue: "Claude Code {v}",
       switchModel: "Switch model",
@@ -1541,6 +1544,7 @@ var pt_BR_default = {
       pluginVersion: "Vers\xE3o do plugin nesta sess\xE3o",
       pluginVersionValue: "plugin {v}",
       versionOld: "vers\xE3o antiga: rode /reload-plugins e /ai-chat-center:cc",
+      versionHubOld: "o app est\xE1 desatualizado: rode /ai-chat-center:cc em qualquer sess\xE3o",
       claudeVersion: "Vers\xE3o do Claude Code",
       claudeVersionValue: "Claude Code {v}",
       switchModel: "Trocar modelo",

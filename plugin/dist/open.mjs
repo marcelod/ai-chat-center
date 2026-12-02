@@ -77,6 +77,22 @@ function isAlive(pid) {
 // src/core/version.ts
 var VERSION = "0.6.21";
 
+// src/shared/version.ts
+function compareVersions(a, b) {
+  const parse2 = (v) => /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(v.trim());
+  const x = parse2(a);
+  const y = parse2(b);
+  if (!x || !y) return NaN;
+  for (let i = 1; i <= 3; i++) {
+    const d = Number(x[i]) - Number(y[i]);
+    if (d !== 0) return Math.sign(d);
+  }
+  if (x[4] === y[4]) return 0;
+  if (x[4] === void 0) return 1;
+  if (y[4] === void 0) return -1;
+  return x[4] < y[4] ? -1 : 1;
+}
+
 // src/core/healthProof.ts
 import crypto from "node:crypto";
 var newChallenge = () => crypto.randomBytes(16).toString("hex");
@@ -151,20 +167,6 @@ function readHub() {
   }
 }
 var urlOf = (h) => `http://127.0.0.1:${h.port}/#token=${h.token}`;
-function compareVersions(a, b) {
-  const parse2 = (v) => /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(v.trim());
-  const x = parse2(a);
-  const y = parse2(b);
-  if (!x || !y) return NaN;
-  for (let i = 1; i <= 3; i++) {
-    const d = Number(x[i]) - Number(y[i]);
-    if (d !== 0) return Math.sign(d);
-  }
-  if (x[4] === y[4]) return 0;
-  if (x[4] === void 0) return 1;
-  if (y[4] === void 0) return -1;
-  return x[4] < y[4] ? -1 : 1;
-}
 async function ensureHub(opts = {}) {
   const health = opts.health ?? checkHealth;
   const identify = opts.identify ?? identifyHub;
