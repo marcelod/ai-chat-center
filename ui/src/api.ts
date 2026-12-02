@@ -288,8 +288,11 @@ export async function verifyHub(): Promise<HubCheck> {
 
 export const getSessions = () => request<SessionsResponse>('/api/sessions');
 export const getEvents = (id: string) => request<ChatEvent[]>(`/api/sessions/${encodeURIComponent(id)}/events`);
-/** Never POSTs to a server that cannot prove it is the hub (see verifyHub). */
-export async function sendMessage(id: string, text: string): Promise<{ id: string }> {
+/**
+ * Never POSTs to a server that cannot prove it is the hub (see verifyHub). `now` (spec 2026-12-02-send-now): the
+ * message is delivered into the running turn, at Claude's next step, instead of when the turn ends.
+ */
+export async function sendMessage(id: string, text: string, opts: { now?: boolean } = {}): Promise<{ id: string }> {
   const check = await verifyHub();
   if (check === 'mismatch') {
     dropToken();
@@ -298,7 +301,7 @@ export async function sendMessage(id: string, text: string): Promise<{ id: strin
   if (check === 'unreachable') throw new ApiError(0);
   return request<{ id: string }>(`/api/sessions/${encodeURIComponent(id)}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ text }),
+    body: JSON.stringify(opts.now ? { text, now: true } : { text }),
   });
 }
 // A queued message (spec 2026-12-01-queue-edit). A 409 with code `already-delivered` (edit, cancel) or
@@ -316,15 +319,22 @@ export const cancelQueued = async (sid: string, id: string): Promise<void> => {
 export const restoreQueued = async (sid: string, id: string): Promise<void> => {
   await request<unknown>(queuedPath(sid, id, '/restore'), { method: 'POST' });
 };
-/** Queues a message in edit again with its new text. Like sendMessage, never sent to a server that is not the hub. */
-export async function resendQueued(sid: string, id: string, text: string): Promise<void> {
+/**
+ * Marks a queued message "send now" (spec 2026-12-02-send-now). A 409 `already-delivered` (taken first) or
+ * `editing` (in edit).
+ */
+export const sendQueuedNow = async (sid: string, id: string): Promise<void> => {
+  await request<unknown>(queuedPath(sid, id, '/now'), { method: 'POST' });
+};
+/** Queues a message in edit again with its new text (`now`: send now). Like sendMessage, never sent to a server that is not the hub. */
+export async function resendQueued(sid: string, id: string, text: string, opts: { now?: boolean } = {}): Promise<void> {
   const check = await verifyHub();
   if (check === 'mismatch') {
     dropToken();
     throw new ApiError(401);
   }
   if (check === 'unreachable') throw new ApiError(0);
-  await request<unknown>(queuedPath(sid, id), { method: 'PUT', body: JSON.stringify({ text }) });
+  await request<unknown>(queuedPath(sid, id), { method: 'PUT', body: JSON.stringify(opts.now ? { text, now: true } : { text }) });
 }
 /**
  * Uploads one file for the session's next message; resolves to its absolute path on the hub machine.

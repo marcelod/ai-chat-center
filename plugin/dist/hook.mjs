@@ -55,7 +55,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.19";
+var VERSION = "0.6.20";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -453,6 +453,7 @@ async function withLock(file, waitMs, fn) {
 
 // src/core/inbox.ts
 var isRace = (e) => ["ENOENT", "EPERM", "EBUSY"].includes(e.code ?? "");
+var NOW_MARK = ".now";
 var CLAIM_MARK = ".claim";
 var UNSIGNED = ".unsigned";
 async function clearInbox(sid) {
@@ -465,7 +466,7 @@ async function clearInbox(sid) {
     throw e;
   }
   for (const n of names) {
-    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX)) continue;
+    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX) && !n.endsWith(`.msg${NOW_MARK}`)) continue;
     try {
       await withFsRetry(() => fs6.rm(path6.join(dir, n), { force: true }));
     } catch (e) {
@@ -1106,7 +1107,7 @@ var en_default = {
       done: "done",
       notDelivered: "not delivered",
       queued: "queued \u2014 delivered when Claude finishes",
-      queue: { edit: "Edit", cancel: "Cancel", editing: "being edited \u2014 not delivered until you send it again", editingBanner: "Editing queued message: it stays out of delivery until you send it", cancelEdit: "Cancel edit", attachmentsKept: "Attachments kept: {names}", alreadyDelivered: "This message was already delivered.", notEditing: "This message is no longer being edited: it was sent or put back in another window.", failed: "Couldn't change the queued message. Try again.", dismiss: "Close" },
+      queue: { edit: "Edit", cancel: "Cancel", editing: "being edited \u2014 not delivered until you send it again", editingBanner: "Editing queued message: it stays out of delivery until you send it", cancelEdit: "Cancel edit", attachmentsKept: "Attachments kept: {names}", alreadyDelivered: "This message was already delivered.", notEditing: "This message is no longer being edited: it was sent or put back in another window.", failed: "Couldn't change the queued message. Try again.", dismiss: "Close", sendNow: "Send now", sendNowTitle: "Deliver it during the current turn, at Claude's next step", now: "sending now \u2014 arrives at Claude's next step (or when the turn ends, if Claude isn't using tools)", inEdit: "This message is being edited: send it again to deliver it." },
       connectedAt: "Connected to AI Chat Center \xB7 {time}",
       disconnectedAt: "Disconnected \xB7 {time}",
       typing: "Claude is working",
@@ -1191,7 +1192,7 @@ var en_default = {
       placeholder: "Message {name}\u2026",
       answerPlaceholder: "Answer the question above",
       disconnectedPlaceholder: "Session disconnected",
-      hint: "Enter sends \xB7 Shift+Enter adds a line \xB7 while Claude is busy, messages are queued",
+      hint: "Enter sends \xB7 Shift+Enter adds a line \xB7 while Claude is busy, messages are queued \xB7 Ctrl+Enter (\u2318+Enter on Mac) sends now, into the running turn",
       disconnectedHint: "This session is disconnected. Type /cc in its terminal to reconnect.",
       send: "Send",
       sendDisconnected: "This session is disconnected",
@@ -1494,7 +1495,7 @@ var pt_BR_default = {
       done: "conclu\xEDda",
       notDelivered: "n\xE3o entregue",
       queued: "na fila \u2014 entregue quando o Claude terminar",
-      queue: { edit: "Editar", cancel: "Cancelar", editing: "em edi\xE7\xE3o \u2014 s\xF3 \xE9 entregue quando voc\xEA enviar de novo", editingBanner: "Editando mensagem da fila: ela s\xF3 \xE9 entregue quando voc\xEA enviar", cancelEdit: "Cancelar edi\xE7\xE3o", attachmentsKept: "Anexos mantidos: {names}", alreadyDelivered: "Esta mensagem j\xE1 foi entregue.", notEditing: "Esta mensagem n\xE3o est\xE1 mais em edi\xE7\xE3o: foi enviada ou voltou para a fila em outra janela.", failed: "N\xE3o foi poss\xEDvel alterar a mensagem da fila. Tente de novo.", dismiss: "Fechar" },
+      queue: { edit: "Editar", cancel: "Cancelar", editing: "em edi\xE7\xE3o \u2014 s\xF3 \xE9 entregue quando voc\xEA enviar de novo", editingBanner: "Editando mensagem da fila: ela s\xF3 \xE9 entregue quando voc\xEA enviar", cancelEdit: "Cancelar edi\xE7\xE3o", attachmentsKept: "Anexos mantidos: {names}", alreadyDelivered: "Esta mensagem j\xE1 foi entregue.", notEditing: "Esta mensagem n\xE3o est\xE1 mais em edi\xE7\xE3o: foi enviada ou voltou para a fila em outra janela.", failed: "N\xE3o foi poss\xEDvel alterar a mensagem da fila. Tente de novo.", dismiss: "Fechar", sendNow: "Enviar agora", sendNowTitle: "Entregar durante o turno em andamento, no pr\xF3ximo passo do Claude", now: "enviando agora \u2014 chega no pr\xF3ximo passo do Claude (ou no fim do turno, se ele n\xE3o estiver usando ferramentas)", inEdit: "Esta mensagem est\xE1 em edi\xE7\xE3o: envie de novo para entreg\xE1-la." },
       connectedAt: "Conectada ao AI Chat Center \xB7 {time}",
       disconnectedAt: "Desconectada \xB7 {time}",
       typing: "Claude est\xE1 trabalhando",
@@ -1579,7 +1580,7 @@ var pt_BR_default = {
       placeholder: "Mensagem para {name}\u2026",
       answerPlaceholder: "Responda a pergunta acima",
       disconnectedPlaceholder: "Sess\xE3o desconectada",
-      hint: "Enter envia \xB7 Shift+Enter quebra a linha \xB7 enquanto o Claude trabalha, as mensagens ficam na fila",
+      hint: "Enter envia \xB7 Shift+Enter quebra a linha \xB7 enquanto o Claude trabalha, as mensagens ficam na fila \xB7 Ctrl+Enter (\u2318+Enter no Mac) envia agora, no turno em andamento",
       disconnectedHint: "Esta sess\xE3o est\xE1 desconectada. Digite /cc no terminal dela para reconectar.",
       send: "Enviar",
       sendDisconnected: "Esta sess\xE3o est\xE1 desconectada",

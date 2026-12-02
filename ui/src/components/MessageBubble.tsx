@@ -45,23 +45,33 @@ export function UserBubble({ event }: { event: User }) {
  * 2026-12-01-queue-edit). `onEdit` / `onCancel` add the Edit and Cancel buttons (left out while this very
  * message is in the composer).
  */
-export function QueuedBubble({ text: raw, editing = false, onEdit, onCancel, actionsDisabled = false }: { text: string; editing?: boolean; onEdit?: () => void; onCancel?: () => void; actionsDisabled?: boolean }) {
+/**
+ * A queued app message. `now` (spec 2026-12-02-send-now): marked "send now", it goes into the running turn at
+ * Claude's next step; `onSendNow` marks it so.
+ */
+export function QueuedBubble({ text: raw, editing = false, now = false, onEdit, onCancel, onSendNow, actionsDisabled = false }: { text: string; editing?: boolean; now?: boolean; onEdit?: () => void; onCancel?: () => void; onSendNow?: () => void; actionsDisabled?: boolean }) {
   const t = useT();
   const { text, attachments } = splitAttachments(raw);
   return (
     <div
       data-bubble="queued"
       data-editing={editing ? 'true' : undefined}
+      data-now={now && !editing ? 'true' : undefined}
       className={`max-w-[560px] self-end rounded-[14px_14px_4px_14px] border border-dashed border-queued-border bg-queued-bg px-3.5 py-2.5 text-[15px] ${editing ? 'opacity-70' : ''}`}
     >
       {text && <p className="whitespace-pre-wrap break-words">{text}</p>}
       <SentAttachments names={attachments} />
       <p className="mt-1 flex items-center justify-end gap-1 text-[11px] text-bubble-meta">
         <ClockIcon width={13} height={13} />
-        {t(editing ? 'ui.chat.queue.editing' : 'ui.chat.queued')}
+        {t(editing ? 'ui.chat.queue.editing' : now ? 'ui.chat.queue.now' : 'ui.chat.queued')}
       </p>
-      {(onEdit || onCancel) && (
-        <p className="flex items-center justify-end gap-1 text-[12px]">
+      {(onEdit || onCancel || onSendNow) && (
+        <p className="flex flex-wrap items-center justify-end gap-1 text-[12px]">
+          {onSendNow && (
+            <button type="button" disabled={actionsDisabled} onClick={onSendNow} title={t('ui.chat.queue.sendNowTitle')} className="min-h-11 rounded-lg px-3 font-semibold underline disabled:opacity-40">
+              {t('ui.chat.queue.sendNow')}
+            </button>
+          )}
           {onEdit && (
             <button type="button" disabled={actionsDisabled} onClick={onEdit} className="min-h-11 rounded-lg px-3 font-semibold underline disabled:opacity-40">
               {t('ui.chat.queue.edit')}

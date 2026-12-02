@@ -1,6 +1,6 @@
 # Pendências
 
-Itens combinados e deixados para depois. Estado em 2026-12-01, versão 0.6.19. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
+Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.6.20. Só o autor usa o app por enquanto: priorizar o que atrapalha o uso diário.
 
 ## A fazer
 
@@ -18,17 +18,6 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 - Windows: `usage on` roda a linha de status original pelo cmd.exe; pasta UNC cai em `%windir%`; tela e comandos aparecem sem funcionar (o hub não informa a plataforma); pastas `c:\x` e `C:\x` listadas duas vezes; `AppData` servido pelo painel quando a sessão está na home.
 - macOS: `claude` num caminho com espaço quebra a detecção do processo; Safari antigo (<16.4) não carrega o app; `Library` servido pelo painel.
 - Linux/WSL: `/cc` diz que abriu a janela sem tela (SSH); lock depende de hard link (exFAT/SMB).
-
-### Enviar agora, sem esperar o fim do turno
-
-Pedido em 2026-12-01. Caso de uso: o autor aperta Enter sem querer, ou lembra de algo logo depois, e o complemento muda o que o Claude vai fazer. Esperar o fim do turno faz o Claude trabalhar em cima da instrução incompleta. Pedido: um botão "Enviar agora" na bolha da fila e um atalho (ex.: Ctrl+Enter) que mandam a mensagem para dentro do turno em andamento.
-
-**Precisa de investigação antes:** hoje o waiter só entrega no fim do turno. Caminhos possíveis:
-- um hook `PostToolUse` que entrega a fila na próxima chamada de ferramenta (saída 2 chega ao Claude no meio do turno). Sem chamada de ferramenta, ela espera o fim do turno mesmo.
-- digitar pela sessão (como o `/model` já faz pelo attach): o Claude Code põe na fila dele e entrega no meio do turno, como no terminal.
-- interromper (Esc) e mandar: entrega na hora, mas corta o que estava em andamento.
-
-Manter a mesma regra de segurança: a mensagem continua assinada e com a chave.
 
 ### Indicador de versão acusa a sessão nova quando o antigo é o hub
 
@@ -110,6 +99,15 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
 ## A testar no uso
+
+- 0.6.20 (spec `docs/superpowers/specs/2026-12-02-send-now-design.md`; rode `/cc` depois do `/reload-plugins` para o hub e o texto do `/cc` trocarem):
+  - Sessão de terminal: pedir algo longo com ferramentas (ex.: "rode `sleep 6` dez vezes, uma por vez; se chegar uma palavra CODE-, rode `echo SEEN <palavra>` e continue"). Durante o turno, mandar pelo app com Ctrl+Enter: chega no próximo passo, sem esperar o fim.
+  - Mandar com Enter (fica na fila) e tocar em "Enviar agora" na bolha: a bolha mostra "enviando agora…" e a mensagem chega no próximo passo.
+  - Enter normal seguido de Ctrl+Enter: as duas chegam juntas, em ordem.
+  - Claude respondendo sem usar ferramentas: a mensagem "agora" chega logo que o turno termina.
+  - Editar e Cancelar continuam funcionando; mensagem em edição nunca é entregue.
+  - O mesmo roteiro numa sessão em segundo plano aberta pelo app; uma pergunta (AskUserQuestion) depois de um "agora" vai para o app.
+  - Não testado ainda: macOS e Windows; "agora" com diálogo de permissão, pergunta aberta ou subagente rodando, ou durante um único comando longo (a mensagem espera aquele passo acabar); sessões conectadas antes da 0.6.20 (têm o texto antigo do `/cc`).
 
 - 0.6.19 (rodada de desempenho; rode `/cc` depois do `/reload-plugins` para o hub trocar):
   - Busca entre conversas: a primeira leva ~1 s; as seguintes aparecem quase na hora, com os mesmos resultados de antes. Digitando rápido, nunca aparece o resultado de uma palavra antiga.
@@ -259,6 +257,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## Feito
 
+- 0.6.20: "Enviar agora" na bolha da fila e Ctrl+Enter (⌘+Enter no Mac) no campo: a mensagem chega ao Claude no meio do turno, depois do passo em andamento, pelo mesmo waiter e com a mesma assinatura e chave (a marca "agora" é um arquivo vazio ao lado da mensagem; a fila até ela é entregue em ordem). Investigação ao vivo dos quatro caminhos (hook `PostToolUse`, digitar pela sessão, Esc e mandar, waiter do turno) na spec.
 - 0.6.19 (rodada de desempenho): busca entre conversas guarda o texto das encerradas (0,7–1,5 s → 11–50 ms depois da primeira) e o app cancela a consulta anterior; conversa longa desenha só as últimas 200 mensagens com "carregar anteriores" e bolhas que não mudam não são redesenhadas (4000 eventos: abrir 1,5–1,8 s → ~65 ms; novidade de outra sessão 49 → <1 ms), e a busca na conversa acha as antigas; hub relê arquivos pequenos só quando mudam e monta a lista uma vez por ciclo (CPU 3,9% → 1,9%, memória 164 → 94 MB, leituras por ciclo 106 → 2,3); partida lê só o fim das conversas encerradas (222 → 118 MB lidos; primeira lista 1,5 → 0,95 s).
 - 0.6.18: editar e cancelar mensagem na fila (Editar tira a mensagem da entrega na hora, usando a mesma trava do waiter; ela só volta ao ser enviada de novo, com nova assinatura e no mesmo lugar da fila, ou ao cancelar a edição; já entregue, o app avisa); ↑ e ↓ no campo de mensagem trazem as mensagens enviadas naquela conversa, do app e do terminal.
 - 0.6.17 (Bloco A da revisão de 2026-11-27): sessão não fica "trabalhando" para sempre depois de um Esc ou erro com tarefa em segundo plano (o hub vê o fim do turno na transcrição e limpa o marcador); retomar não troca mais o pid conhecido por nulo quando o `claude agents` falha; sessão encerrada com a transcrição sumida é procurada cada vez menos (10 s, 20 s, 40 s… até 1 h); o app esquece as sessões removidas (`acc.lastSeen` e conversa na memória da aba) e só grava o `acc.lastSeen` quando ele muda; hub fecha as conexões também no Node 18.0–18.1; 4 chaves de tradução sem uso removidas.

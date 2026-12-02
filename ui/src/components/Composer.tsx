@@ -14,7 +14,8 @@ type Props = {
   name: string;
   disabled: boolean;
   blockedByQuestion?: boolean;
-  onSend: (text: string) => Promise<void>;
+  /** `now` (spec 2026-12-02-send-now): sent with Ctrl+Enter (⌘+Enter), delivered into the running turn. */
+  onSend: (text: string, opts?: { now?: boolean }) => Promise<void>;
   /** Uploads one file to the hub and resolves to its absolute path. Without it, nothing can be attached. */
   onUpload?: (file: File) => Promise<string>;
   /**
@@ -40,7 +41,7 @@ type Props = {
    */
   edit?: { key: string; text: string; note?: string; allowEmpty?: boolean } | null;
   /** Rejects when the hub refused: the text stays in the box. */
-  onEditSend?: (text: string) => Promise<void>;
+  onEditSend?: (text: string, opts?: { now?: boolean }) => Promise<void>;
   onEditCancel?: () => void;
   /** What the author sent in this conversation, oldest first (sentHistory): ↑ and ↓ walk it. */
   history?: readonly string[];
@@ -221,13 +222,13 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
     setText((cur) => joinText(f.text, cur));
   };
 
-  const deliver = async (body: string, retry = false) => {
+  const deliver = async (body: string, retry = false, now = false) => {
     if (retry) {
       failureRef.current = null;
       setFailure(null);
     } else clearFailure();
     try {
-      await onSend(body);
+      await (now ? onSend(body, { now: true }) : onSend(body));
     } catch (e) {
       if (!mounted.current) {
         keepAsDraft(body);
@@ -261,12 +262,14 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
     }
   };
 
-  const submit = async () => {
+  /** `now`: Ctrl+Enter (⌘+Enter), "send now" (spec 2026-12-02-send-now); an idle session gets it as usual. */
+  const submit = async (now = false) => {
     const typed = text.trim();
     if (edit && onEditSend) {
       if ((!typed && !edit.allowEmpty) || disabled) return;
       if (typed.length > MAX_MESSAGE_TEXT) return setTooLong(true);
-      await onEditSend(typed).catch(() => {}); // the caller says why; the text stays in the box
+      // the caller says why it failed; the text stays in the box
+      await (now ? onEditSend(typed, { now: true }) : onEditSend(typed)).catch(() => {});
       return;
     }
     const batch = filesRef.current;
@@ -294,7 +297,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
     if (batch.length === 0 || !onUpload) {
       if (!typed) return;
       setText('');
-      void deliver(typed);
+      void deliver(typed, false, now);
       return;
     }
     // Upload first; the text and the files stay in the box until every file is on the hub.
@@ -325,7 +328,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
     if (!mounted.current) {
       // Switched chat during the upload: the message still goes to its session; its text is no draft anymore.
       if (loadDraft(sessionId).trim() === typed) saveDraft(sessionId, '');
-      void onSend(body).catch(() => keepAsDraft(body));
+      void (now ? onSend(body, { now: true }) : onSend(body)).catch(() => keepAsDraft(body));
       return;
     }
     setUploading(false);
@@ -334,7 +337,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
     filesRef.current = [];
     setFiles([]);
     setText('');
-    void deliver(body);
+    void deliver(body, false, now);
   };
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -403,7 +406,8 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
     if (!edit && recall.onKeyDown(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      void submit();
+      // Ctrl+Enter, or ⌘+Enter on macOS: send now, into the running turn (spec 2026-12-02-send-now).
+      void submit(e.ctrlKey || e.metaKey);
     }
   };
 

@@ -13,7 +13,7 @@ import { putPending, removePending } from '../../src/core/questions.js';
 import { setPinned } from '../../src/core/pins.js';
 import { setDisplayName } from '../../src/core/names.js';
 import { setEffort } from '../../src/core/meta.js';
-import { peek } from '../../src/core/inbox.js';
+import { drain, peek } from '../../src/core/inbox.js';
 import { paths } from '../../src/core/paths.js';
 import { tmpDir } from '../helpers/tmp.js';
 import { failResume, resetResumeStates, startResume } from '../../src/hub/resumeState.js';
@@ -777,6 +777,25 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
     await p.editQueued('s1', m.id);
     await markDisconnected('s1', 'off');
     await expect(p.resendQueued('s1', m.id, 'y')).rejects.toBeInstanceOf(SessionDisconnectedError);
+  });
+  // Spec 2026-12-02-send-now.
+  it('send now: a message sent or marked "now" is flagged in the list, and the flag is a sessions change', async () => {
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live({ status: 'busy' })]);
+    const { id: a } = await p.send('s1', 'first');
+    const { id: b } = await p.send('s1', 'second', { now: true });
+    await p.poll();
+    let v = (await p.listSessions()).connected[0];
+    expect(v.pendingAppMessages?.map((m) => [m.id, m.now ?? false])).toEqual([[a, false], [b, true]]);
+    expect(await p.sendQueuedNow('s1', a)).toEqual({ ok: true, value: undefined });
+    expect(await p.poll()).toContainEqual({ type: 'sessions' });
+    v = (await p.listSessions()).connected[0];
+    expect(v.pendingAppMessages?.every((m) => m.now)).toBe(true);
+    // in edit: refused with 'editing'; delivered: 'gone'
+    expect((await p.editQueued('s1', a)).ok).toBe(true);
+    expect(await p.sendQueuedNow('s1', a)).toEqual({ ok: false, reason: 'editing' });
+    await drain('s1');
+    expect(await p.sendQueuedNow('s1', b)).toEqual({ ok: false, reason: 'gone' });
   });
   describe('session info', () => {
     const modelLine = (uuid: string, model: string) =>

@@ -14,6 +14,7 @@ vi.mock('./api', () => ({
   cancelQueued: vi.fn(),
   resendQueued: vi.fn(),
   restoreQueued: vi.fn(),
+  sendQueuedNow: vi.fn(),
 }));
 
 import * as api from './api';
@@ -157,6 +158,35 @@ describe('useLiveSessions', () => {
     vi.mocked(api.cancelQueued).mockResolvedValue();
     await act(async () => result.current.cancelQueued('s1', 'm1'));
     expect(result.current.pending.s1).toEqual([]);
+  });
+
+  // Spec 2026-12-02-send-now.
+  it('send now: a new message and a queued one are marked now', async () => {
+    vi.mocked(api.sendMessage).mockResolvedValue({ id: 'm1' });
+    vi.mocked(api.getSessions).mockResolvedValue(withPending(['m1']));
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.data.connected).toHaveLength(2));
+    await act(async () => result.current.send('s1', 'hi', { now: true }));
+    expect(api.sendMessage).toHaveBeenLastCalledWith('s1', 'hi', { now: true });
+    expect(result.current.pending.s1).toEqual([expect.objectContaining({ id: 'm1', now: true })]);
+    vi.mocked(api.sendMessage).mockResolvedValue({ id: 'm2' });
+    await act(async () => result.current.send('s1', 'later'));
+    expect(api.sendMessage).toHaveBeenLastCalledWith('s1', 'later');
+    expect(result.current.pending.s1[1].now).toBeUndefined();
+    vi.mocked(api.sendQueuedNow).mockResolvedValue();
+    await act(async () => result.current.sendQueuedNow('s1', 'm2'));
+    expect(api.sendQueuedNow).toHaveBeenCalledWith('s1', 'm2');
+    expect(result.current.pending.s1[1].now).toBe(true);
+  });
+
+  it('send now: a message the hub lists as now is adopted with the mark', async () => {
+    const listed: SessionsResponse = {
+      ...sessions,
+      connected: [{ ...sessions.connected[0], state: 'busy', pendingAppMessageIds: ['q9'], pendingAppMessages: [{ id: 'q9', text: 'x', createdAt: '2026-01-01T10:00:00Z', now: true }] }, sessions.connected[1]],
+    };
+    vi.mocked(api.getSessions).mockResolvedValue(listed);
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.pending.s1).toEqual([expect.objectContaining({ id: 'q9', now: true })]));
   });
 
   it('pending clears when user event arrives', async () => {

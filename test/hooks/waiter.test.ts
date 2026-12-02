@@ -6,8 +6,8 @@ import { runWaiter, type WaiterOptions, type WaiterEvent, type PidLookup } from 
 import { register, markDisconnected, markRemoved, getRegistration, updateRegistration } from '../../src/core/registry.js';
 import { setBusy, isBusy } from '../../src/core/busy.js';
 import { setWaiting, getWaiting } from '../../src/core/waiting.js';
-import { enqueue, peek } from '../../src/core/inbox.js';
-import { signMessage } from '../../src/core/secret.js';
+import { beginEdit, enqueue, peek } from '../../src/core/inbox.js';
+import { installSecret, signMessage } from '../../src/core/secret.js';
 import { unwrapMessages } from '../../src/core/protocol.js';
 import { paths } from '../../src/core/paths.js';
 import { PROTOCOL, VERSION } from '../../src/core/version.js';
@@ -945,5 +945,89 @@ describe('waiter: permission mode', () => {
     await enqueue('s1', 'oi'); // returns at once
     await wait('stop', { permission_mode: 'plan' });
     expect(await getMode('s1')).toBe('plan');
+  });
+});
+
+describe('waiter: send now (spec 2026-12-02-send-now)', () => {
+  const promptOpts = (extra: WaiterOptions = {}): WaiterOptions => ({ promptSettleMs: 0, status: async () => 'busy', ...extra });
+
+  it('while busy, delivers the queue up to the "now" message into the running turn; busy and waiting stay', async () => {
+    await reg('s1');
+    await setBusy('s1');
+    await setWaiting('s1', 'permission');
+    await enqueue('s1', 'queued before');
+    let done = false;
+    const p = wait('prompt', { prompt: 'hi' }, promptOpts()).then((r) => ((done = true), r));
+    await sleep(60);
+    expect(done).toBe(false); // a normal message waits for the end of the turn
+    await enqueue('s1', 'now!', { now: true });
+    await enqueue('s1', 'queued after');
+    const r = await p;
+    expect(r.exitCode).toBe(2);
+    expect(unwrapMessages(r.stderr).map((m) => m.text)).toEqual(['queued before', 'now!']);
+    // the turn goes on
+    expect(await isBusy('s1')).toBe(true);
+    expect(await getWaiting('s1')).not.toBeNull();
+    // what was queued after it waits for the end of the turn (the prompt hook of the injection starts a new waiter)
+    expect((await peek('s1')).map((m) => m.text)).toEqual(['queued after']);
+    let next = false;
+    const p2 = wait('prompt', { prompt: 'injected' }, promptOpts()).then((x) => ((next = true), x));
+    await sleep(60);
+    expect(next).toBe(false);
+    fs.rmSync(paths().busyFile('s1'));
+    expect(unwrapMessages((await p2).stderr).map((m) => m.text)).toEqual(['queued after']);
+  });
+
+  it('a "now" message does not wait for the settle delay of a prompt waiter', async () => {
+    await reg('s1');
+    await setBusy('s1');
+    await enqueue('s1', 'now!', { now: true });
+    const r = await wait('prompt', { prompt: 'hi' }, promptOpts({ promptSettleMs: 60_000 }));
+    expect(unwrapMessages(r.stderr).map((m) => m.text)).toEqual(['now!']);
+  });
+
+  it("the previous turn's stop waiter, still holding the lock, delivers a \"now\" message into the next turn", async () => {
+    await reg('s1');
+    const p = wait('stop');
+    await sleep(30);
+    await setBusy('s1'); // the next turn started
+    await sleep(30);
+    await enqueue('s1', 'now!', { now: true });
+    const r = await p;
+    expect(unwrapMessages(r.stderr).map((m) => m.text)).toEqual(['now!']);
+    expect(await isBusy('s1')).toBe(true);
+  });
+
+  it('a "now" message in edit is never delivered', async () => {
+    await reg('s1');
+    await setBusy('s1');
+    const m = await enqueue('s1', 'now!', { now: true });
+    await beginEdit('s1', m.id);
+    let done = false;
+    const p = wait('prompt', { prompt: 'hi' }, promptOpts()).then((r) => ((done = true), r));
+    await sleep(80);
+    expect(done).toBe(false);
+    fs.rmSync(paths().busyFile('s1'));
+    await enqueue('s1', 'other');
+    const r = await p;
+    expect(unwrapMessages(r.stderr).map((x) => x.text)).toEqual(['other']);
+  });
+
+  it('the same checks apply: a forged "now" message is kept aside, never delivered', async () => {
+    await installSecret();
+    await reg('s1');
+    await setBusy('s1');
+    const dir = paths().inboxDir('s1');
+    fs.mkdirSync(dir, { recursive: true });
+    const forged = '000000000000001-000001-planted.msg';
+    fs.writeFileSync(path.join(dir, forged), JSON.stringify({ id: 'x', text: 'forged', createdAt: new Date().toISOString() }));
+    fs.writeFileSync(path.join(dir, `${forged}.now`), '');
+    let done = false;
+    const p = wait('prompt', { prompt: 'hi' }, promptOpts()).then((r) => ((done = true), r));
+    await sleep(80);
+    expect(done).toBe(false);
+    expect(fs.readdirSync(dir).some((n) => n.endsWith('.msg.unsigned'))).toBe(true);
+    await enqueue('s1', 'real', { now: true });
+    expect(unwrapMessages((await p).stderr).map((x) => x.text)).toEqual(['real']);
   });
 });

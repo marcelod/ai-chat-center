@@ -55,7 +55,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.19";
+var VERSION = "0.6.20";
 
 // src/hooks/delegate.ts
 var FLAG = /* @__PURE__ */ Symbol.for("ai-chat-center.delegated");

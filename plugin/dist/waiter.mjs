@@ -55,7 +55,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.6.19";
+var VERSION = "0.6.20";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -466,6 +466,25 @@ async function withLock(file, waitMs, fn) {
 
 // src/core/inbox.ts
 var isRace = (e) => ["ENOENT", "EPERM", "EBUSY"].includes(e.code ?? "");
+var NOW_MARK = ".now";
+async function lastNowMessage(sid) {
+  const dir = paths().inboxDir(sid);
+  let names;
+  try {
+    names = await fs6.readdir(dir);
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+  const queued = new Set(names.filter((n) => n.endsWith(".msg")));
+  let last = null;
+  for (const n of names) {
+    if (!n.endsWith(`.msg${NOW_MARK}`)) continue;
+    const base = n.slice(0, -NOW_MARK.length);
+    if (queued.has(base) && (last === null || base > last)) last = base;
+  }
+  return last === null ? null : path6.join(dir, last);
+}
 async function list(sid) {
   const dir = paths().inboxDir(sid);
   try {
@@ -498,10 +517,13 @@ async function removeMarker(marker) {
   }
 }
 var UNSIGNED = ".unsigned";
-async function drain(sid, judge = () => "deliver", record) {
+async function drain(sid, judge = () => "deliver", record, opts = {}) {
   const out = [];
   const toDelete = [];
-  for (const f of await list(sid)) {
+  const nowMarks = [];
+  const upTo = opts.upTo === void 0 ? null : path6.basename(opts.upTo);
+  const files = (await list(sid)).filter((f) => upTo === null || path6.basename(f) <= upTo);
+  for (const f of files) {
     const claimed = `${f}.claimed-${Date.now()}-${crypto4.randomUUID()}`;
     const marker = `${f}${CLAIM_MARK}`;
     try {
@@ -533,6 +555,7 @@ async function drain(sid, judge = () => "deliver", record) {
       continue;
     }
     const verdict = m === "malformed" ? "drop" : await judge(m);
+    nowMarks.push(`${f}${NOW_MARK}`);
     if (verdict === "unsigned") {
       try {
         await withFsRetry(() => fs6.rename(claimed, `${f}${UNSIGNED}`));
@@ -551,6 +574,7 @@ async function drain(sid, judge = () => "deliver", record) {
     } catch {
     }
   }
+  for (const mark of nowMarks) await removeMarker(mark);
   return out;
 }
 async function markerOwnerAlive(marker) {
@@ -572,7 +596,20 @@ async function sweepClaimed(sid, maxAgeMs, delivered = /* @__PURE__ */ new Set()
   let swept = 0;
   const now = Date.now();
   let judge;
+  const present = new Set(names);
   for (const n of names) {
+    if (n.endsWith(`.msg${NOW_MARK}`)) {
+      const base = n.slice(0, -NOW_MARK.length);
+      if (present.has(base) || present.has(`${base}.editing`)) continue;
+      const marker = path6.join(dir, n);
+      try {
+        if (now - (await fs6.stat(marker)).mtimeMs <= Math.min(maxAgeMs, MARKER_STALE_MS)) continue;
+        await withFsRetry(() => fs6.rm(marker, { force: true }));
+        swept++;
+      } catch {
+      }
+      continue;
+    }
     if (n.endsWith(`.msg${CLAIM_MARK}`)) {
       const marker = path6.join(dir, n);
       try {
@@ -618,7 +655,7 @@ async function clearInbox(sid) {
     throw e;
   }
   for (const n of names) {
-    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX)) continue;
+    if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX) && !n.endsWith(`.msg${NOW_MARK}`)) continue;
     try {
       await withFsRetry(() => fs6.rm(path6.join(dir, n), { force: true }));
     } catch (e) {
@@ -1140,8 +1177,9 @@ async function runWaiter(event, input, opts = {}) {
           await adopt(fresh);
           continue;
         }
-        if (Date.now() < settleUntil) {
-        } else if (await isBusy(sid) && !await dropStaleBusy()) {
+        const turnRunning = Date.now() < settleUntil || await isBusy(sid) && !await dropStaleBusy();
+        const upTo = turnRunning ? await lastNowMessage(sid) : null;
+        if (turnRunning && upTo === null) {
         } else {
           if (await lockLost()) return NOTHING;
           const queued = await inboxHasMessages(sid);
@@ -1181,7 +1219,8 @@ async function runWaiter(event, input, opts = {}) {
                 } catch (e) {
                   logError(e);
                 }
-              }
+              },
+              upTo === null ? {} : { upTo }
             );
             if (unsigned > 0) {
               logError(`kept ${unsigned} unsigned or invalid message(s) aside (not delivered) in the inbox of session ${sid}`);
@@ -1201,6 +1240,10 @@ async function runWaiter(event, input, opts = {}) {
           }
           if (msgs.length > 0) {
             const result = { exitCode: 2, stderr: wrapMessages(msgs, reg.key) };
+            if (turnRunning) {
+              logError(`delivered ${msgs.length} "send now" message(s) into the running turn of session ${sid}`);
+              return result;
+            }
             try {
               await clear(sid);
             } catch (e) {
