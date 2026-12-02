@@ -10,6 +10,7 @@ import { Composer } from './Composer';
 import { BackIcon, ChevronIcon, SearchIcon, WarningIcon } from './icons';
 import { eventHits, useDebounced, useFindInChat } from '../useFindInChat';
 import { MIN_QUERY } from '@shared/search';
+import { compareVersions } from '@shared/version';
 import { ChatMenu } from './ChatMenu';
 import type { BackgroundPreset } from '@shared/background';
 import { BackgroundPicker } from './BackgroundPicker';
@@ -119,23 +120,30 @@ function InfoPart({ label, value, glyph, cls }: { label: string; value: string; 
   );
 }
 
-/** The session's plugin version, discreet (Claude Code's is in its title); flagged when it differs from the hub's. */
+/**
+ * The session's plugin version, discreet (Claude Code's is in its title). Flagged when it differs from the hub's,
+ * with the fix for whichever side is older: the session (reload the plugin) or the hub (run /cc anywhere).
+ */
 function VersionInfo({ session, hubVersion }: { session: SessionView; hubVersion?: string }) {
   const t = useT();
   const { pluginVersion, claudeVersion } = session;
   if (!pluginVersion) return null;
-  const stale = Boolean(hubVersion && pluginVersion !== hubVersion);
+  const order = hubVersion ? compareVersions(pluginVersion, hubVersion) : 0;
+  const stale = order < 0;
+  const hubOld = order > 0;
+  const hint = stale ? t('ui.chat.versionOld') : hubOld ? t('ui.chat.versionHubOld') : '';
   const claude = claudeVersion ? ` · ${t('ui.chat.claudeVersionValue', { v: claudeVersion })}` : '';
   return (
     <span
       data-testid="version-info"
       data-stale={stale ? 'true' : undefined}
-      title={(stale ? t('ui.chat.versionOld') : t('ui.chat.pluginVersion')) + claude}
+      data-hub-old={hubOld ? 'true' : undefined}
+      title={(hint || t('ui.chat.pluginVersion')) + claude}
       className={`shrink-0 whitespace-nowrap text-[11px] ${stale ? 'font-semibold text-waiting-text' : 'text-muted'}`}
     >
       {t('ui.chat.pluginVersionValue', { v: pluginVersion })}
-      {stale && <span aria-hidden="true"> ↻</span>}
-      <span className="sr-only">{stale ? ` · ${t('ui.chat.versionOld')}` : ''}{claude}</span>
+      {hint && <span aria-hidden="true"> ↻</span>}
+      <span className="sr-only">{hint ? ` · ${hint}` : ''}{claude}</span>
     </span>
   );
 }

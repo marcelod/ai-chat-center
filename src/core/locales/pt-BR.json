@@ -237,6 +237,7 @@
       "pluginVersion": "Versão do plugin nesta sessão",
       "pluginVersionValue": "plugin {v}",
       "versionOld": "versão antiga: rode /reload-plugins e /ai-chat-center:cc",
+      "versionHubOld": "o app está desatualizado: rode /ai-chat-center:cc em qualquer sessão",
       "claudeVersion": "Versão do Claude Code",
       "claudeVersionValue": "Claude Code {v}",
       "switchModel": "Trocar modelo",

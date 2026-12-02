@@ -237,6 +237,7 @@
       "pluginVersion": "Plugin version in this session",
       "pluginVersionValue": "plugin {v}",
       "versionOld": "old version: run /reload-plugins and /ai-chat-center:cc",
+      "versionHubOld": "the app is out of date: run /ai-chat-center:cc in any session",
       "claudeVersion": "Claude Code version",
       "claudeVersionValue": "Claude Code {v}",
       "switchModel": "Switch model",

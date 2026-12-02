@@ -27,12 +27,39 @@ describe('versions in the bar under the message field', () => {
     expect(box.textContent).toContain('plugin 0.6.1');
   });
 
-  it('flags a plugin different from the hub with the fix', () => {
+  it('flags a plugin older than the hub with the fix', () => {
     chat(session({ pluginVersion: '0.5.0' }), '0.6.1', 'pt-BR');
     const stale = screen.getByTestId('version-info');
     expect(stale).toHaveAttribute('data-stale', 'true');
+    expect(stale).not.toHaveAttribute('data-hub-old');
     expect(stale.textContent).toContain('↻');
+    expect(stale.className).toContain('text-waiting-text');
     expect(stale.getAttribute('title')).toContain('versão antiga: rode /reload-plugins e /ai-chat-center:cc');
+  });
+
+  it('compares as versions, not as text: 0.6.9 is older than 0.6.10', () => {
+    chat(session({ pluginVersion: '0.6.9' }), '0.6.10');
+    expect(screen.getByTestId('version-info')).toHaveAttribute('data-stale', 'true');
+  });
+
+  it('when the hub is the older one, the session is not called old and the hint is to run /cc', () => {
+    chat(session({ pluginVersion: '0.6.18' }), '0.6.17', 'pt-BR');
+    const box = screen.getByTestId('version-info');
+    expect(box).not.toHaveAttribute('data-stale');
+    expect(box).toHaveAttribute('data-hub-old', 'true');
+    expect(box.textContent).toContain('↻');
+    expect(box.className).toContain('text-muted');
+    expect(box.className).not.toContain('text-waiting-text');
+    const title = box.getAttribute('title') ?? '';
+    expect(title).toContain('rode /ai-chat-center:cc em qualquer sessão');
+    expect(title).not.toContain('versão antiga');
+  });
+
+  it('no flag when either version cannot be read', () => {
+    chat(session({ pluginVersion: 'dev' }), '0.6.1');
+    const box = screen.getByTestId('version-info');
+    expect(box).not.toHaveAttribute('data-stale');
+    expect(box).not.toHaveAttribute('data-hub-old');
   });
 
   it('nothing when the session has no version', () => {
