@@ -664,8 +664,9 @@ export async function createHub(
       req.resume();
       throw new HttpError(404, 'not found');
     }
-    // A queued app message (spec 2026-12-01-queue-edit): POST edit|cancel|restore, PUT the edited text.
-    const qm = /^\/api\/sessions\/([^/]+)\/messages\/([^/]+?)(?:\/(edit|cancel|restore))?$/.exec(p);
+    // A queued app message (spec 2026-12-01-queue-edit): POST edit|cancel|restore, PUT the edited text; POST now
+    // (spec 2026-12-02-send-now).
+    const qm = /^\/api\/sessions\/([^/]+)\/messages\/([^/]+?)(?:\/(edit|cancel|restore|now))?$/.exec(p);
     if (qm) {
       let sid: string;
       let id: string;
@@ -682,8 +683,10 @@ export async function createHub(
         throw new HttpError(404, 'not found');
       }
       const action = qm[3];
-      const gone = (r: { ok: boolean }, code: string) => {
-        if (!r.ok) throw new HttpError(409, code === 'already-delivered' ? 'already delivered' : 'not in edit', code);
+      const gone = (r: { ok: true } | { ok: false; reason: string }, code: string) => {
+        if (r.ok) return;
+        if (r.reason === 'editing') throw new HttpError(409, 'in edit', 'editing');
+        throw new HttpError(409, code === 'already-delivered' ? 'already delivered' : 'not in edit', code);
       };
       if (action !== undefined && method === 'POST') {
         req.resume();
@@ -700,12 +703,17 @@ export async function createHub(
           gone(await provider.restoreQueued(sid, id), 'not-editing');
           return sendJson(res, 200, { ok: true });
         }
+        if (action === 'now' && provider.sendQueuedNow) {
+          gone(await provider.sendQueuedNow(sid, id), 'already-delivered');
+          return sendJson(res, 200, { ok: true });
+        }
       }
       if (action === undefined && method === 'PUT' && provider.resendQueued) {
-        const body = (await readJsonBody(req, MAX_MESSAGE_BODY)) as { text?: unknown } | null;
+        const body = (await readJsonBody(req, MAX_MESSAGE_BODY)) as { text?: unknown; now?: unknown } | null;
         const text = body && typeof body === 'object' ? body.text : undefined;
         if (typeof text !== 'string' || text.trim() === '' || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, 'invalid text');
-        gone(await provider.resendQueued(sid, id, text), 'not-editing');
+        const now = Boolean(body && typeof body === 'object' && body.now === true);
+        gone(await (now ? provider.resendQueued(sid, id, text, { now }) : provider.resendQueued(sid, id, text)), 'not-editing');
         return sendJson(res, 202, { id });
       }
       req.resume();
@@ -981,10 +989,12 @@ export async function createHub(
       }
       if (m[2] === 'events' && method === 'GET') return sendJson(res, 200, await provider.events(sid));
       if (m[2] === 'messages' && method === 'POST') {
-        const body = (await readJsonBody(req, MAX_MESSAGE_BODY)) as { text?: unknown } | null;
+        const body = (await readJsonBody(req, MAX_MESSAGE_BODY)) as { text?: unknown; now?: unknown } | null;
         const text = body && typeof body === 'object' ? body.text : undefined;
         if (typeof text !== 'string' || text.trim() === '' || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, 'invalid text');
-        const { id } = await provider.send(sid, text);
+        // `now: true` (spec 2026-12-02-send-now): delivered into the running turn, not at its end.
+        const now = Boolean(body && typeof body === 'object' && body.now === true);
+        const { id } = await (now ? provider.send(sid, text, { now }) : provider.send(sid, text));
         return sendJson(res, 202, { id });
       }
     }

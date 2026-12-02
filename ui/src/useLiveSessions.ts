@@ -12,6 +12,8 @@ export type PendingMessage = {
   failed?: boolean;
   /** When a session list fetched while idle after the send first lacked this id (starts the grace window). */
   leftAt?: number;
+  /** Sent or marked "send now" (spec 2026-12-02-send-now): delivered into the running turn. */
+  now?: boolean;
 };
 
 /** After the id leaves pendingAppMessageIds the matching user event normally arrives within this window. */
@@ -192,7 +194,10 @@ export function useLiveSessions() {
           // A message in edit (spec 2026-12-01-queue-edit) is shown too: it is still the author's, held back.
           const add = [...(s.pendingAppMessages ?? []), ...(s.editingAppMessages ?? [])].filter((m) => !known.has(m.id));
           if (add.length === 0) continue;
-          next = { ...next, [s.sessionId]: [...(next[s.sessionId] ?? []), ...add.map((m) => ({ id: m.id, text: m.text, ts: m.createdAt }))] };
+          next = {
+            ...next,
+            [s.sessionId]: [...(next[s.sessionId] ?? []), ...add.map((m) => ({ id: m.id, text: m.text, ts: m.createdAt, ...('now' in m && m.now ? { now: true } : {}) }))],
+          };
         }
         return next;
       }),
@@ -462,16 +467,17 @@ export function useLiveSessions() {
   );
   selectRef.current = select;
 
+  /** `now` (spec 2026-12-02-send-now): delivered into the running turn instead of at its end. */
   const send = useCallback(
-    async (sid: string, text: string) => {
-      const { id } = await api.sendMessage(sid, text);
+    async (sid: string, text: string, opts: { now?: boolean } = {}) => {
+      const { id } = await (opts.now ? api.sendMessage(sid, text, { now: true }) : api.sendMessage(sid, text));
       if (appIds(eventsRef.current[sid] ?? []).has(id)) return;
       const failed = dataRef.current.connected.find((s) => s.sessionId === sid)?.state === 'disconnected';
       // Audit R4-L1: a sessions refresh may have adopted this id (queued at the hub) before the POST answered.
       updatePending((p) =>
         p[sid]?.some((m) => m.id === id)
           ? p
-          : { ...p, [sid]: [...(p[sid] ?? []), { id, text, ts: new Date().toISOString(), ...(failed ? { failed: true } : {}) }] },
+          : { ...p, [sid]: [...(p[sid] ?? []), { id, text, ts: new Date().toISOString(), ...(failed ? { failed: true } : {}), ...(opts.now ? { now: true } : {}) }] },
       );
     },
     [updatePending],
@@ -504,11 +510,19 @@ export function useLiveSessions() {
     },
     [cancelGrace, updatePending],
   );
-  /** Queues message `id` again with the edited text (same place in the queue). */
+  /** Queues message `id` again with the edited text (same place in the queue); `now`: send now. */
   const resendQueued = useCallback(
-    async (sid: string, id: string, text: string) => {
-      await api.resendQueued(sid, id, text);
-      patchPending(sid, id, { text, ts: new Date().toISOString(), leftAt: undefined });
+    async (sid: string, id: string, text: string, opts: { now?: boolean } = {}) => {
+      await (opts.now ? api.resendQueued(sid, id, text, { now: true }) : api.resendQueued(sid, id, text));
+      patchPending(sid, id, { text, ts: new Date().toISOString(), leftAt: undefined, now: opts.now === true });
+    },
+    [patchPending],
+  );
+  /** Marks queued message `id` "send now" (spec 2026-12-02-send-now): delivered into the running turn. */
+  const sendQueuedNow = useCallback(
+    async (sid: string, id: string) => {
+      await api.sendQueuedNow(sid, id);
+      patchPending(sid, id, { now: true });
     },
     [patchPending],
   );
@@ -546,5 +560,5 @@ export function useLiveSessions() {
     [refresh, select],
   );
 
-  return { data, eventsById, pending, unread, selectedId, select, send, retry, editQueued, cancelQueued, resendQueued, restoreQueued, remove, refresh, error, loading, loadFailed, reload };
+  return { data, eventsById, pending, unread, selectedId, select, send, retry, editQueued, cancelQueued, resendQueued, restoreQueued, sendQueuedNow, remove, refresh, error, loading, loadFailed, reload };
 }

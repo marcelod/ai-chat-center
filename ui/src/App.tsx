@@ -54,18 +54,19 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const live = useLiveSessions();
   const { data, eventsById, pending, unread, selectedId, select, send, retry, error, loading, loadFailed, reload } = live;
   const panel = useMemo(() => (selectedId ? api.panelApi(selectedId) : undefined), [selectedId]);
-  const { editQueued, cancelQueued, resendQueued, restoreQueued } = live;
+  const { editQueued, cancelQueued, resendQueued, restoreQueued, sendQueuedNow } = live;
   const queueActions = useMemo(
     () =>
       selectedId
         ? {
             edit: (id: string) => editQueued(selectedId, id),
             cancel: (id: string) => cancelQueued(selectedId, id),
-            resend: (id: string, text: string) => resendQueued(selectedId, id, text),
+            resend: (id: string, text: string, opts?: { now?: boolean }) => resendQueued(selectedId, id, text, opts),
             restore: (id: string) => restoreQueued(selectedId, id),
+            now: (id: string) => sendQueuedNow(selectedId, id),
           }
         : undefined,
-    [selectedId, editQueued, cancelQueued, resendQueued, restoreQueued],
+    [selectedId, editQueued, cancelQueued, resendQueued, restoreQueued, sendQueuedNow],
   );
   const selected = data.connected.find((s) => s.sessionId === selectedId);
   useAppWindow(select);
@@ -164,7 +165,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             loading={loading}
             loadFailed={Boolean(loadFailed[selected.sessionId])}
             onReload={() => reload(selected.sessionId)}
-            onSend={(text) => send(selected.sessionId, text)}
+            onSend={(text, opts) => send(selected.sessionId, text, opts)}
             onUpload={(file) => api.uploadAttachment(selected.sessionId, file)}
             onRetry={(id) => void retry(selected.sessionId, id)}
             onQueue={queueActions}

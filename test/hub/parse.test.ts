@@ -543,3 +543,37 @@ describe('TranscriptParser: app attachments', () => {
     expect(push(p, 'plain', 'c')).toEqual([{ kind: 'user', id: 'c', ts: 't', text: 'plain', origin: 'terminal' }]);
   });
 });
+
+// Spec 2026-12-02-send-now: an app message delivered during the turn is recorded only as a queued
+// task-notification (Claude Code 2.1.333), sometimes followed by a user entry with the same block.
+describe('TranscriptParser: app messages delivered during the turn', () => {
+  const K = 'k'.repeat(32);
+  const block = (id: string, text: string, key = K) =>
+    `<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "UserPromptSubmit": [AI Chat Center message id=${id} key=${key}]\n${text}\n[/AI Chat Center message]\n</system-reminder>`;
+  const note = (uuid: string, prompt: string, extra: Record<string, unknown> = {}) => ({
+    type: 'attachment', uuid, timestamp: 't',
+    attachment: { type: 'queued_command', commandMode: 'task-notification', prompt, origin: { kind: 'task-notification' } },
+    ...extra,
+  });
+  it('a keyed block in a queued task-notification is an app message', () => {
+    const p = new TranscriptParser([K]);
+    expect(p.push(note('a1', block('m1', 'stop, use the other file')))).toEqual([
+      { kind: 'user', id: 'a1', ts: 't', text: 'stop, use the other file', origin: 'app', appMessageId: 'm1' },
+    ]);
+  });
+  it('a block with another key, or in a sidechain, is not; a plain task-notification is nothing', () => {
+    const p = new TranscriptParser([K]);
+    expect(p.push(note('a1', block('m1', 'x', 'wrong')))).toEqual([]);
+    expect(p.push(note('a2', block('m2', 'x'), { isSidechain: true }))).toEqual([]);
+    expect(new TranscriptParser([K], { sidechain: true }).push(note('a3', block('m3', 'x')))).toEqual([]);
+    expect(p.push(note('a4', '<task-notification>\n<summary>Background command done</summary>\n</task-notification>'))).toEqual([]);
+  });
+  it('the same message recorded again (a user entry, a second notification) is shown once', () => {
+    const p = new TranscriptParser([K]);
+    expect(p.push({ type: 'user', uuid: 'u1', timestamp: 't', message: { content: block('m1', 'hi') } })).toHaveLength(1);
+    expect(p.push(note('a1', block('m1', 'hi')))).toEqual([]);
+    expect(p.push(note('a2', block('m1', 'hi')))).toEqual([]);
+    expect(p.push({ type: 'user', uuid: 'u2', timestamp: 't', message: { content: block('m1', 'hi') } })).toEqual([]);
+    expect(p.push(note('a3', block('m2', 'next')))).toMatchObject([{ appMessageId: 'm2' }]);
+  });
+});

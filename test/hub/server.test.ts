@@ -1739,4 +1739,43 @@ describe('queued message routes', () => {
     expect((await req(u, `/api/sessions/s1/messages/${ID}/other`, { method: 'POST', headers: auth })).status).toBe(404);
     expect(p.editQueued).not.toHaveBeenCalled();
   });
+
+  // Spec 2026-12-02-send-now.
+  describe('send now', () => {
+    const nowProvider = (over: Partial<Provider> = {}) =>
+      queueProvider({ sendQueuedNow: vi.fn(async () => ({ ok: true as const, value: undefined })), ...over });
+    it('POST …/now marks a queued message; needs the token and a uuid', async () => {
+      const p = nowProvider();
+      const u = await start(p);
+      expect((await req(u, `/api/sessions/s1/messages/${ID}/now`, { method: 'POST' })).status).toBe(401);
+      expect((await req(u, `/api/sessions/s1/messages/abc/now`, { method: 'POST', headers: auth })).status).toBe(404);
+      expect((await req(u, `/api/sessions/..%2Fx/messages/${ID}/now`, { method: 'POST', headers: auth })).status).toBe(404);
+      expect((await req(u, `/api/sessions/s1/messages/${ID}/now`, { method: 'GET', headers: auth })).status).toBe(404);
+      expect(p.sendQueuedNow).not.toHaveBeenCalled();
+      const r = await req(u, `/api/sessions/s1/messages/${ID}/now`, { method: 'POST', headers: auth });
+      expect(r.status).toBe(200);
+      expect(p.sendQueuedNow).toHaveBeenCalledWith('s1', ID);
+    });
+    it('409 already-delivered when the waiter took it, 409 editing when it is in edit', async () => {
+      let reason: 'gone' | 'editing' = 'gone';
+      const u = await start(nowProvider({ sendQueuedNow: async () => ({ ok: false as const, reason }) }));
+      const r1 = await req(u, `/api/sessions/s1/messages/${ID}/now`, { method: 'POST', headers: auth });
+      expect(r1.status).toBe(409);
+      expect(JSON.parse(r1.body).code).toBe('already-delivered');
+      reason = 'editing';
+      const r2 = await req(u, `/api/sessions/s1/messages/${ID}/now`, { method: 'POST', headers: auth });
+      expect(r2.status).toBe(409);
+      expect(JSON.parse(r2.body).code).toBe('editing');
+    });
+    it('a new message with now: true, and a resend with now: true, pass it on; anything else is a normal send', async () => {
+      const p = nowProvider();
+      const u = await start(p);
+      expect((await req(u, '/api/sessions/s1/messages', { method: 'POST', headers: json, body: JSON.stringify({ text: 'hi', now: true }) })).status).toBe(202);
+      expect(p.send).toHaveBeenLastCalledWith('s1', 'hi', { now: true });
+      expect((await req(u, '/api/sessions/s1/messages', { method: 'POST', headers: json, body: JSON.stringify({ text: 'hi', now: 'yes' }) })).status).toBe(202);
+      expect(p.send).toHaveBeenLastCalledWith('s1', 'hi');
+      expect((await req(u, `/api/sessions/s1/messages/${ID}`, { method: 'PUT', headers: json, body: JSON.stringify({ text: 'new', now: true }) })).status).toBe(202);
+      expect(p.resendQueued).toHaveBeenLastCalledWith('s1', ID, 'new', { now: true });
+    });
+  });
 });

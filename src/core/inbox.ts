@@ -17,7 +17,11 @@ let counter = 0;
 // ENOENT: already taken by another drain. EPERM/EBUSY: Windows races on a file being deleted/opened.
 const isRace = (e: unknown) => ['ENOENT', 'EPERM', 'EBUSY'].includes((e as NodeJS.ErrnoException).code ?? '');
 
-export async function enqueue(sid: string, text: string): Promise<InboxMessage> {
+/**
+ * Queues a signed message. `now` (spec 2026-12-02-send-now): its "send now" marker is written first, so the
+ * message is never seen queued without it (a waiter only reads a marker whose `.msg` exists).
+ */
+export async function enqueue(sid: string, text: string, opts: { now?: boolean } = {}): Promise<InboxMessage> {
   const dir = paths().inboxDir(sid);
   await ensureDir(dir);
   const now = Date.now();
@@ -25,14 +29,49 @@ export async function enqueue(sid: string, text: string): Promise<InboxMessage> 
   counter = (counter + 1) % 1_000_000;
   const name = `${String(now).padStart(15, '0')}-${String(counter).padStart(6, '0')}-${msg.id}.msg`;
   const tmp = path.join(dir, `.${msg.id}.tmp`); // never ends in .msg
+  const mark = path.join(dir, `${name}${NOW_MARK}`);
   try {
+    if (opts.now) await fs.writeFile(mark, '', { mode: FILE_MODE });
     await fs.writeFile(tmp, JSON.stringify(msg), { encoding: 'utf8', mode: FILE_MODE });
     await withFsRetry(() => fs.rename(tmp, path.join(dir, name)));
   } catch (e) {
     await fs.rm(tmp, { force: true });
+    if (opts.now) await fs.rm(mark, { force: true }).catch(() => {});
     throw e;
   }
   return msg;
+}
+
+/**
+ * Suffix of the "send now" marker of a queued `<name>.msg` (spec 2026-12-02-send-now): an empty file the hub
+ * writes. While a turn runs, the waiter delivers the queue up to the last message that has one, instead of
+ * waiting for the turn to end. It carries nothing: it only changes WHEN an already queued, signed message is
+ * taken; every check of the drain still applies. Never listed (it does not end in `.msg`); removed by the
+ * drain that judges its message, by cancel, by clearInbox, and as an orphan by sweepClaimed.
+ */
+export const NOW_MARK = '.now';
+
+/**
+ * Full path of the last queued message (queue order) marked "send now", or null when none is. A marker whose
+ * message is not queued (in edit, already taken) does not count.
+ */
+export async function lastNowMessage(sid: string): Promise<string | null> {
+  const dir = paths().inboxDir(sid);
+  let names: string[];
+  try {
+    names = await fs.readdir(dir);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+  const queued = new Set(names.filter((n) => n.endsWith('.msg')));
+  let last: string | null = null;
+  for (const n of names) {
+    if (!n.endsWith(`.msg${NOW_MARK}`)) continue;
+    const base = n.slice(0, -NOW_MARK.length);
+    if (queued.has(base) && (last === null || base > last)) last = base;
+  }
+  return last === null ? null : path.join(dir, last);
 }
 
 async function list(sid: string): Promise<string[]> {
@@ -120,10 +159,17 @@ export async function drain(
   sid: string,
   judge: (m: InboxMessage) => Verdict | Promise<Verdict> = () => 'deliver',
   record?: (delivered: InboxMessage[]) => Promise<void>,
+  opts: { upTo?: string } = {},
 ): Promise<InboxMessage[]> {
   const out: InboxMessage[] = [];
   const toDelete: string[] = [];
-  for (const f of await list(sid)) {
+  /** "Send now" markers of the messages judged here: removed with them. */
+  const nowMarks: string[] = [];
+  // `upTo` (a "send now" drain during a turn, spec 2026-12-02-send-now): only the queue up to and including
+  // that message, in queue order; what was queued after it waits for the end of the turn.
+  const upTo = opts.upTo === undefined ? null : path.basename(opts.upTo);
+  const files = (await list(sid)).filter((f) => upTo === null || path.basename(f) <= upTo);
+  for (const f of files) {
     const claimed = `${f}.claimed-${Date.now()}-${crypto.randomUUID()}`;
     // Exclusive marker first (O_EXCL is atomic everywhere): Windows renames through an open handle, so two
     // drains renaming the same file could both succeed (the second moving the first one's claimed file)
@@ -161,6 +207,7 @@ export async function drain(
       continue;
     }
     const verdict: Verdict = m === 'malformed' ? 'drop' : await judge(m);
+    nowMarks.push(`${f}${NOW_MARK}`);
     if (verdict === 'unsigned') {
       try {
         await withFsRetry(() => fs.rename(claimed, `${f}${UNSIGNED}`));
@@ -180,6 +227,7 @@ export async function drain(
       /* delivered anyway; sweepClaimed removes the leftover */
     }
   }
+  for (const mark of nowMarks) await removeMarker(mark);
   return out;
 }
 
@@ -232,7 +280,23 @@ export async function sweepClaimed(
   let swept = 0;
   const now = Date.now();
   let judge: ((m: InboxMessage) => boolean) | null | undefined;
+  const present = new Set(names);
   for (const n of names) {
+    if (n.endsWith(`.msg${NOW_MARK}`)) {
+      // A "send now" marker whose message is neither queued nor in edit (taken, cancelled), once it is old
+      // enough not to be one that enqueue is writing right now.
+      const base = n.slice(0, -NOW_MARK.length);
+      if (present.has(base) || present.has(`${base}.editing`)) continue;
+      const marker = path.join(dir, n);
+      try {
+        if (now - (await fs.stat(marker)).mtimeMs <= Math.min(maxAgeMs, MARKER_STALE_MS)) continue;
+        await withFsRetry(() => fs.rm(marker, { force: true }));
+        swept++;
+      } catch {
+        /* next time */
+      }
+      continue;
+    }
     if (n.endsWith(`.msg${CLAIM_MARK}`)) {
       const marker = path.join(dir, n);
       try {
@@ -282,7 +346,7 @@ export async function clearInbox(sid: string): Promise<void> {
     throw e;
   }
   for (const n of names) {
-    if (!n.endsWith('.msg') && !n.endsWith('.tmp') && !n.includes('.msg.claimed-') && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX)) continue;
+    if (!n.endsWith('.msg') && !n.endsWith('.tmp') && !n.includes('.msg.claimed-') && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX) && !n.endsWith(`.msg${NOW_MARK}`)) continue;
     try {
       await withFsRetry(() => fs.rm(path.join(dir, n), { force: true }));
     } catch (e) {
@@ -303,8 +367,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** A message id as enqueue makes it (a uuid): never a path. */
 export const isMessageId = (id: string): boolean => UUID_RE.test(id);
 
-/** Outcome of an edit, cancel, restore or resend. 'gone': not there any more (the drain took it first, say). */
-export type QueueResult<T = void> = { ok: true; value: T } | { ok: false; reason: 'gone' };
+/**
+ * Outcome of an edit, cancel, restore, resend or "send now". 'gone': not there any more (the drain took it
+ * first, say). 'editing': the message is in edit (markNow only).
+ */
+export type QueueResult<T = void> = { ok: true; value: T } | { ok: false; reason: 'gone' | 'editing' };
 const GONE = { ok: false, reason: 'gone' } as const;
 
 /** The file of message `id` whose name ends with `suffix` (`.msg`, `.msg.editing`), or null. */
@@ -375,13 +442,30 @@ export async function cancelQueued(sid: string, id: string): Promise<QueueResult
   if (editing) {
     try {
       await withFsRetry(() => fs.unlink(editing));
+      await removeMarker(`${editing.slice(0, -'.editing'.length)}${NOW_MARK}`);
       return { ok: true, value: undefined };
     } catch (e) {
       if (isRace(e)) return GONE;
       throw e;
     }
   }
-  return withClaim(sid, id, (file) => withFsRetry(() => fs.unlink(file)));
+  return withClaim(sid, id, async (file) => {
+    await withFsRetry(() => fs.unlink(file));
+    await removeMarker(`${file}${NOW_MARK}`);
+  });
+}
+
+/**
+ * Marks queued message `id` "send now" (spec 2026-12-02-send-now): the waiter delivers it, with the messages
+ * queued before it, during the running turn (at Claude's next step). Done under the drain's claim marker, so
+ * the message is either marked while still queued or 'gone' (a drain took it). 'editing': it is in edit.
+ */
+export async function markNow(sid: string, id: string): Promise<QueueResult> {
+  if (await findById(sid, id, EDITING_SUFFIX)) return { ok: false, reason: 'editing' };
+  return withClaim(sid, id, async (file) => {
+    await fs.access(file); // still queued (ENOENT: a drain renamed it before the marker was ours)
+    await fs.writeFile(`${file}${NOW_MARK}`, '', { mode: FILE_MODE });
+  });
 }
 
 /** Cancels the edit of message `id`: back in the queue exactly as it was, at its old place (its old name). */
@@ -403,15 +487,19 @@ export async function restoreEdited(sid: string, id: string): Promise<QueueResul
  * resume): a long edit must not make the message look stale. The signed content first replaces the editing
  * file (atomic rename), then that file goes back to its .msg name, so a crash never leaves two copies.
  */
-export async function resendEdited(sid: string, id: string, text: string): Promise<QueueResult<InboxMessage>> {
+export async function resendEdited(sid: string, id: string, text: string, opts: { now?: boolean } = {}): Promise<QueueResult<InboxMessage>> {
   const editing = await findById(sid, id, EDITING_SUFFIX);
   if (!editing) return GONE;
   const msg = await signMessage(sid, { id, text, createdAt: new Date().toISOString() });
   const tmp = path.join(path.dirname(editing), `.${id}-${crypto.randomUUID()}.tmp`); // never ends in .msg
+  // The resend decides "send now" anew (spec 2026-12-02-send-now): set with `now`, dropped without it.
+  const mark = `${editing.slice(0, -'.editing'.length)}${NOW_MARK}`;
   try {
     await fs.writeFile(tmp, JSON.stringify(msg), { encoding: 'utf8', mode: FILE_MODE });
     // Renaming over a file another request just moved away would create it anew: it must still be there.
     await fs.access(editing);
+    if (opts.now) await fs.writeFile(mark, '', { mode: FILE_MODE });
+    else await removeMarker(mark);
     await withFsRetry(() => fs.rename(tmp, editing));
     await withFsRetry(() => fs.rename(editing, editing.slice(0, -'.editing'.length)));
     return { ok: true, value: msg };
@@ -445,7 +533,7 @@ export async function peekEditing(sid: string): Promise<InboxMessage[]> {
  * ones in edit (as peekEditing) and the count kept aside as unsigned (as countUnsigned). For the hub's cached
  * reader; a message that cannot be read is skipped.
  */
-export async function inboxState(sid: string, read: StateReader): Promise<{ queued: InboxMessage[]; editing: InboxMessage[]; unsigned: number }> {
+export async function inboxState(sid: string, read: StateReader): Promise<{ queued: (InboxMessage & { now?: true })[]; editing: InboxMessage[]; unsigned: number }> {
   const dir = paths().inboxDir(sid);
   let names: string[];
   try {
@@ -453,12 +541,14 @@ export async function inboxState(sid: string, read: StateReader): Promise<{ queu
   } catch {
     return { queued: [], editing: [], unsigned: 0 };
   }
+  // Queued messages marked "send now" (spec 2026-12-02-send-now).
+  const marked = new Set(names.filter((n) => n.endsWith(`.msg${NOW_MARK}`)).map((n) => n.slice(0, -NOW_MARK.length)));
   const load = async (suffix: string) => {
-    const out: InboxMessage[] = [];
+    const out: (InboxMessage & { now?: true })[] = [];
     for (const n of names) {
       if (!n.endsWith(suffix)) continue;
       const m = await read.json<InboxMessage>(path.join(dir, n));
-      if (m) out.push(m);
+      if (m) out.push(suffix === '.msg' && marked.has(n) ? { ...m, now: true } : m);
     }
     return out;
   };

@@ -11,7 +11,7 @@ import type { ChatEvent, LiveSession, ProviderChange, SessionsResponse, SessionV
 import { claudeConfigDir, getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, sameConfigDir, trustedKeys, updateRegistration, type Registration } from '../core/registry.js';
 import { findMovedTranscript, transcriptCwd } from './relocateTranscript.js';
 import { busyAge, clearBusy } from '../core/busy.js';
-import { beginEdit, cancelQueued, enqueue, inboxState, restoreEdited, resendEdited, type InboxMessage, type QueueResult } from '../core/inbox.js';
+import { beginEdit, cancelQueued, enqueue, inboxState, markNow, NOW_MARK, restoreEdited, resendEdited, type InboxMessage, type QueueResult } from '../core/inbox.js';
 import { getPending } from '../core/questions.js';
 import { getWaiting } from '../core/waiting.js';
 import { paths } from '../core/paths.js';
@@ -35,14 +35,17 @@ export interface Provider {
   /** `diffs: false` skips the line diffs (the search only needs text); a live session's cached reader keeps them. */
   events(sid: string, opts?: { diffs?: boolean }): Promise<ChatEvent[]>;
   poll(): Promise<ProviderChange[]>;
-  send(sid: string, text: string): Promise<{ id: string }>;
+  /** `now`: marked "send now" (spec 2026-12-02-send-now): delivered into the running turn, not at its end. */
+  send(sid: string, text: string, opts?: { now?: boolean }): Promise<{ id: string }>;
   /** The session is being restarted (`claude respawn`): do not take its short absence for an exit. */
   expectRestart?(sid: string): void;
   /** Queued message edit and cancel (spec 2026-12-01-queue-edit); 'gone' when the waiter took it first. */
   editQueued?(sid: string, id: string): Promise<QueueResult<InboxMessage>>;
   cancelQueued?(sid: string, id: string): Promise<QueueResult>;
   restoreQueued?(sid: string, id: string): Promise<QueueResult>;
-  resendQueued?(sid: string, id: string, text: string): Promise<QueueResult<InboxMessage>>;
+  resendQueued?(sid: string, id: string, text: string, opts?: { now?: boolean }): Promise<QueueResult<InboxMessage>>;
+  /** Marks a queued message "send now" (spec 2026-12-02-send-now); 'gone' when taken, 'editing' when in edit. */
+  sendQueuedNow?(sid: string, id: string): Promise<QueueResult>;
 }
 
 export class SessionDisconnectedError extends Error {
@@ -519,7 +522,7 @@ export class ClaudeCodeProvider implements Provider {
         cwd,
         state,
         pendingAppMessageIds: queued.map((m) => m.id),
-        pendingAppMessages: queued.map(({ id, text, createdAt }) => ({ id, text, createdAt })),
+        pendingAppMessages: queued.map(({ id, text, createdAt, now }) => ({ id, text, createdAt, ...(now ? { now } : {}) })),
         _sort: Date.parse(reg.connectedAt) || 0,
       };
       if (custom) view.originalName = originalName;
@@ -651,6 +654,7 @@ export class ClaudeCodeProvider implements Provider {
         s.originalName ?? null,
         s.lastEvent?.id ?? null,
         s.pendingAppMessageIds,
+        (s.pendingAppMessages ?? []).filter((m) => m.now).map((m) => m.id),
         (s.editingAppMessages ?? []).map((m) => m.id),
         s.deliveryStalled ?? false,
         s.transcriptMissing ?? false,
@@ -675,17 +679,19 @@ export class ClaudeCodeProvider implements Provider {
     return changes;
   }
 
-  async send(sid: string, text: string): Promise<{ id: string }> {
+  async send(sid: string, text: string, opts: { now?: boolean } = {}): Promise<{ id: string }> {
     const reg = await getRegistration(sid);
     if (!reg || !isActive(reg)) throw new SessionDisconnectedError(sid);
     assertSameProtocol(reg);
-    const msg = await enqueue(sid, text);
+    const msg = await enqueue(sid, text, { now: opts.now === true });
     const again = await getRegistration(sid);
     if (!again || !isActive(again)) {
       // Disconnected while enqueuing: take the message back so it is not delivered to a later session.
       const dir = paths().inboxDir(sid);
       try {
-        for (const n of await fs.readdir(dir)) if (n.endsWith(`-${msg.id}.msg`)) await fs.rm(path.join(dir, n), { force: true });
+        for (const n of await fs.readdir(dir)) {
+          if (n.endsWith(`-${msg.id}.msg`) || n.endsWith(`-${msg.id}.msg${NOW_MARK}`)) await fs.rm(path.join(dir, n), { force: true });
+        }
       } catch {
         /* inbox already gone */
       }
@@ -723,10 +729,18 @@ export class ClaudeCodeProvider implements Provider {
   }
 
   /** Queues message `id` again with the edited text, at its old place. Only for a connected session, like send. */
-  async resendQueued(sid: string, id: string, text: string): Promise<QueueResult<InboxMessage>> {
+  async resendQueued(sid: string, id: string, text: string, opts: { now?: boolean } = {}): Promise<QueueResult<InboxMessage>> {
     const reg = await getRegistration(sid);
     if (!reg || !isActive(reg)) throw new SessionDisconnectedError(sid);
     assertSameProtocol(reg);
-    return this.serial(sid, () => resendEdited(sid, id, text));
+    return this.serial(sid, () => resendEdited(sid, id, text, { now: opts.now === true }));
+  }
+
+  /**
+   * Marks queued message `id` "send now" (spec 2026-12-02-send-now): the waiter delivers it into the running
+   * turn. 'gone': delivered (or being delivered) first; 'editing': in edit.
+   */
+  sendQueuedNow(sid: string, id: string): Promise<QueueResult> {
+    return this.serial(sid, () => markNow(sid, id));
   }
 }
