@@ -72,6 +72,26 @@ Pedido do autor em 2026-12-03: além do claro e do escuro, outros temas. Exemplo
 
 Base: as cores do app já são variáveis CSS (`--c-*` em `ui/src/index.css`, um bloco para o claro e outro para o escuro). Cada tema novo é mais um bloco com as mesmas variáveis, mais uma escolha nas configurações (hoje há claro/escuro/sistema). Cuidados: as regras `.md` do `index.css` (código, tabelas), o realce de código do painel lateral, as cores do diff, o fundo por conversa e o véu de 76%, o contraste das etiquetas (laranja de "esperando", âmbar de "trabalhando") e a impressão e o PDF, que continuam claros.
 
+### Modo terminal: o Claude Code de verdade no meio do app
+
+Pedido do autor em 2026-12-03. Em avaliação. Ele quer poder escolher, por conversa, entre:
+- o **modo chat** de hoje: bolhas, mensagens entregues pelo hook e pelo waiter;
+- um **modo terminal**: a área do meio do app, a conversa e o campo de mensagem, vira o próprio Claude Code rodando, com o prompt dele, como no terminal.
+
+Motivo: evitar os problemas do caminho pelo hook. A fila, a entrega no fim do turno, as aprovações que só dão no terminal, a sugestão que não aparece e os comandos que só mostram na tela deixariam de existir nesse modo, porque seria a tela real.
+
+É possível, só nas sessões em segundo plano. Para elas, o hub já roda `claude attach <id>` por ~2 s para mandar comandos (com `script` no Linux e no macOS) e já lê a tela com `@xterm/headless`. O modo terminal manteria esse `claude attach` aberto e passaria a tela ao app por uma conexão contínua (WebSocket ou SSE + POST), desenhada com o xterm.js no navegador. As teclas do app vão direto para o terminal.
+
+Limites e decisões:
+- **Sessões abertas num terminal não dá:** elas não aceitam `attach`. Para essas, o app poderia oferecer "abrir em segundo plano", que faz o `--resume` como o Retomar.
+- **Segurança, decisão do autor:** com o terminal no app, quem tem o token do app aprova permissões, coisa hoje proibida de propósito (ideia 20). Em troca, o terminal embutido é o mesmo que digitar no terminal da máquina. Pesar junto com a ideia 21 (celular na rede): fora do `127.0.0.1`, isso teria de ficar desligado ou pedir confirmação.
+- **Custo:** um processo `claude attach` (~160 MB?) por conversa aberta no modo terminal, enquanto ela estiver na tela. Fechar ao trocar de conversa.
+- **Windows:** não tem `script`. Precisa do node-pty (~30 MB nativo; hoje só é dependência de desenvolvimento), que já foi adiado na 0.5.0.
+- **O que se perde no modo terminal:** busca, exportar, painel lateral pelos links, respostas rápidas, notificações por evento (o hub ainda lê a transcrição, então a lista e o painel geral seguem funcionando). Um botão troca de volta para o modo chat a qualquer hora.
+- **Relação com outras ideias:** substitui em parte a tela da sessão (0.6.7–0.6.8, só leitura) e o botão "Abrir no terminal" (item acima). Pode ser a resposta para "Sugestão aparecer mais vezes", porque com a tela conectada o Claude Code gera sugestões.
+
+Primeiro passo sugerido: uma investigação curta na sessão de dev, para medir o atraso das teclas e da tela pelo hub, a memória do `attach`, o tamanho da janela, o redimensionamento e a cor, e o comportamento com dois `attach` ao mesmo tempo. Parar para a aprovação do autor antes de implementar.
+
 ### Instalação mais fácil no Windows
 
 Em avaliação pelo autor (2026-11-24).
