@@ -54,6 +54,12 @@ O que existe hoje (conferido em `ui/src/components/ChatView.tsx:1020-1050`): a f
 
 A confirmar com o autor: em que tipo de sessão faltou o botão. Se foi numa de segundo plano, é bug (a faixa ou o botão não apareceram: conferir `waitingKind` e o `openTerminal`). Se foi numa de terminal, a ideia seria trazer para a frente a janela do terminal onde a sessão roda. É bem mais difícil: o hub precisaria achar a janela pelo pid, com `wmctrl`/`xdotool` no X11, sem caminho geral no Wayland, e outro caminho no Windows e no macOS. Nesse caso, avaliar antes de prometer.
 
+Resposta do autor (2026-12-03): não lembra o tipo de sessão; viu uma ou duas vezes. Ele quer o botão sempre que precisar ir ao terminal, em dois casos:
+- **Pedido de permissão:** o caso principal, a confirmação que ainda só dá para fazer no terminal. Nas sessões em segundo plano a faixa já tem o botão; conferir se a faixa aparece mesmo nesses momentos (o `claude agents` precisa mostrar `blocked` e o `waitingKind` ser `permission`).
+- **O Claude pede algo no terminal pelo texto:** por exemplo, "rode isto no terminal", ou "responda no terminal" quando uma mensagem do app não vale como aprovação (regra do `/cc`). Nesse caso não há estado de espera nem faixa, então hoje nada aparece.
+
+Sugestão: nas sessões em segundo plano, deixar "Abrir no terminal" sempre à mão, perto do campo de mensagem (hoje só no ⋮ e na faixa). Opcionalmente, destacar o botão quando a última resposta do Claude pede algo "no terminal" (detecção simples pelo texto, nos dois idiomas). Nas sessões de terminal, continua valendo a dificuldade de trazer a janela para a frente.
+
 ### Explorador de arquivos no painel lateral
 
 Pedido do autor em 2026-12-03. No menu ⋮ da conversa, uma opção nova ("Arquivos" ou "Explorar pasta") abre no painel direito uma árvore da pasta da sessão: pastas que abrem e fecham e arquivos que, ao clicar, abrem no próprio painel, com o visualizador que já existe (Markdown, código com realce, imagem, PDF).
