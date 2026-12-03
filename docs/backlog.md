@@ -74,7 +74,7 @@ Base: as cores do app já são variáveis CSS (`--c-*` em `ui/src/index.css`, um
 
 ### Modo terminal: o Claude Code de verdade no meio do app
 
-Pedido do autor em 2026-12-03. Em avaliação. Ele quer poder escolher, por conversa, entre:
+Pedido do autor em 2026-12-03. Em avaliação. Investigação feita: números, desenho e roteiro de teste em `docs/superpowers/specs/2026-12-03-terminal-mode-design.md` (proposta, espera o OK do autor e a decisão da ideia 20). Ele quer poder escolher, por conversa, entre:
 - o **modo chat** de hoje: bolhas, mensagens entregues pelo hook e pelo waiter;
 - um **modo terminal**: a área do meio do app, a conversa e o campo de mensagem, vira o próprio Claude Code rodando, com o prompt dele, como no terminal.
 
