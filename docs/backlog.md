@@ -108,6 +108,8 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## A testar no uso
 
+- Windows (CI da 0.7.0): o teste do `FileCache` falhou uma vez porque a pasta da fila ainda não mostrava a mensagem nova no `stat` logo depois da escrita. O teste agora espera o `stat` mudar. No uso, conferir no Windows se uma mensagem nova da fila aparece no app em poucos segundos; se demorar até ~10 s, é essa folga do NTFS (a conferência periódica do cache cobre e então desliga o cache naquele hub).
+
 - 0.7.0 (rode `/cc` depois do `/reload-plugins`):
   - Painel geral igual ao `claude agents`: sessões em segundo plano marcadas "Needs input" com o processo parado (ex.: Teste, meetaone-v4 prs 550 551, ai-chat-center-session) aparecem em "Esperando você"; uma sessão "busy" com pergunta na tela (ex.: gold excel 4) aparece em "Trabalhando". O número laranja é igual ao filtro e ao "awaiting input" do `claude agents` (menos as removidas do app).
   - "Responder" numa dessas sessões paradas abre a conversa com o foco em "Retomar"; ao retomar, a sessão volta conectada e dá para responder. Conferir se o `claude --bg --resume` reaproveita a sessão parada ou cria outra.

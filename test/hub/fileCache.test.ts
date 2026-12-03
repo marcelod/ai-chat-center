@@ -73,7 +73,14 @@ describe('FileCache', () => {
     fs.writeFileSync(path.join(d, 'a.msg'), '{}');
     const c = cache();
     expect(await c.dir(d)).toEqual(['a.msg']);
+    const before = fs.statSync(d);
     fs.writeFileSync(path.join(d, 'b.msg'), '{}');
+    // The cache sees a new entry through the folder's stat. On Windows (NTFS) that stat can move a moment
+    // after the write; in the hub the VERIFY_MS check covers that gap. Wait for it here, as a build would.
+    await vi.waitFor(() => {
+      const st = fs.statSync(d);
+      expect(st.mtimeMs !== before.mtimeMs || st.ctimeMs !== before.ctimeMs || st.size !== before.size).toBe(true);
+    }, { timeout: 5000, interval: 10 });
     c.sweep();
     later();
     expect((await c.dir(d)).sort()).toEqual(['a.msg', 'b.msg']);
