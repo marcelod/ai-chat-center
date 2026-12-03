@@ -38,6 +38,34 @@ Pedido do autor em 2026-12-02: o app deve mostrar o que o Claude Code mostra, se
 - `claude --bg`, `--resume`, `stop`, `respawn`, `rm`.
 Ideia: guardar amostras reais anonimizadas de cada formato em `test/fixtures/claude-code/<versão>/` e um roteiro curto em `docs/testing/` para conferir ao vivo.
 
+### Lista do `/`: a seta passa do que está visível e a lista não acompanha
+
+Visto pelo autor em 2026-12-03 (0.7.0), bug. Ao digitar `/` no campo, ↑/↓ andam pela lista de comandos, mas depois do último item visível a escolha continua, e a lista não rola para mostrar o item escolhido. O autor pode mandar mais detalhes.
+
+Causa provável, conferida no código: a lista é uma caixa com altura máxima e rolagem (`max-h-72 overflow-y-auto`, `ui/src/components/Composer.tsx:572`), e nada rola o item ativo para dentro da área visível (não há `scrollIntoView`).
+
+Correção sugerida: ao mudar o item ativo, chamar `scrollIntoView({ block: 'nearest' })` nele, e também dar `aria-activedescendant` para leitores de tela. Teste: com mais comandos do que cabem, ↓ até passar do último visível e conferir que a lista rola; ↑ de volta ao topo; a lista começa no topo a cada abertura.
+
+### Botão "Abrir no terminal" quando a sessão espera aprovação
+
+Pedido do autor em 2026-12-03: quando a sessão precisa do terminal para aprovar algo, o app já deve mostrar o botão para abrir o terminal.
+
+O que existe hoje (conferido em `ui/src/components/ChatView.tsx:1020-1050`): a faixa "O Claude está esperando você aprovar uma ação no terminal" já mostra "Abrir no terminal", mas só nas sessões em segundo plano (com `bgId`). Nas sessões abertas num terminal, a faixa mostra só o texto: não há o que abrir, porque a sessão já roda numa janela de terminal e o `claude attach` só serve para as de segundo plano.
+
+A confirmar com o autor: em que tipo de sessão faltou o botão. Se foi numa de segundo plano, é bug (a faixa ou o botão não apareceram: conferir `waitingKind` e o `openTerminal`). Se foi numa de terminal, a ideia seria trazer para a frente a janela do terminal onde a sessão roda. É bem mais difícil: o hub precisaria achar a janela pelo pid, com `wmctrl`/`xdotool` no X11, sem caminho geral no Wayland, e outro caminho no Windows e no macOS. Nesse caso, avaliar antes de prometer.
+
+### Explorador de arquivos no painel lateral
+
+Pedido do autor em 2026-12-03. No menu ⋮ da conversa, uma opção nova ("Arquivos" ou "Explorar pasta") abre no painel direito uma árvore da pasta da sessão: pastas que abrem e fecham e arquivos que, ao clicar, abrem no próprio painel, com o visualizador que já existe (Markdown, código com realce, imagem, PDF).
+
+Base que já existe: o painel lateral (`SidePanel.tsx`, com pilha e "Voltar"), as regras do hub sobre o que pode ser servido (sem arquivos ocultos da home nem nomes de segredo, desde a 0.6.10) e o `FolderBrowser.tsx` do diálogo de nova sessão. Cuidados: listar a pasta pelo hub com as mesmas regras do painel; esconder `.git` e `node_modules` (ou mostrar recolhidos); pastas grandes carregam aos poucos; usar a pasta do worktree quando a sessão estiver num; Windows e macOS (`AppData`, `Library`, já citados na revisão geral).
+
+### Mais temas
+
+Pedido do autor em 2026-12-03: além do claro e do escuro, outros temas. Exemplos dados: Dracula, um com visual de terminal (fundo preto, texto em fonte mono, verde ou âmbar) e outro claro. Mais uns 3 a escolher: por exemplo Solarized claro, Nord e um de alto contraste. Os temas devem ser originais ou de paletas de licença aberta: Dracula, Solarized e Nord são MIT.
+
+Base: as cores do app já são variáveis CSS (`--c-*` em `ui/src/index.css`, um bloco para o claro e outro para o escuro). Cada tema novo é mais um bloco com as mesmas variáveis, mais uma escolha nas configurações (hoje há claro/escuro/sistema). Cuidados: as regras `.md` do `index.css` (código, tabelas), o realce de código do painel lateral, as cores do diff, o fundo por conversa e o véu de 76%, o contraste das etiquetas (laranja de "esperando", âmbar de "trabalhando") e a impressão e o PDF, que continuam claros.
+
 ### Instalação mais fácil no Windows
 
 Em avaliação pelo autor (2026-11-24).
