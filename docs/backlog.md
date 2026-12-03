@@ -38,6 +38,60 @@ Pedido do autor em 2026-12-02: o app deve mostrar o que o Claude Code mostra, se
 - `claude --bg`, `--resume`, `stop`, `respawn`, `rm`.
 Ideia: guardar amostras reais anonimizadas de cada formato em `test/fixtures/claude-code/<versão>/` e um roteiro curto em `docs/testing/` para conferir ao vivo.
 
+### Lista do `/`: a seta passa do que está visível e a lista não acompanha
+
+Visto pelo autor em 2026-12-03 (0.7.0), bug. Ao digitar `/` no campo, ↑/↓ andam pela lista de comandos, mas depois do último item visível a escolha continua, e a lista não rola para mostrar o item escolhido. O autor pode mandar mais detalhes.
+
+Causa provável, conferida no código: a lista é uma caixa com altura máxima e rolagem (`max-h-72 overflow-y-auto`, `ui/src/components/Composer.tsx:572`), e nada rola o item ativo para dentro da área visível (não há `scrollIntoView`).
+
+Correção sugerida: ao mudar o item ativo, chamar `scrollIntoView({ block: 'nearest' })` nele, e também dar `aria-activedescendant` para leitores de tela. Teste: com mais comandos do que cabem, ↓ até passar do último visível e conferir que a lista rola; ↑ de volta ao topo; a lista começa no topo a cada abertura.
+
+### Botão "Abrir no terminal" quando a sessão espera aprovação
+
+Pedido do autor em 2026-12-03: quando a sessão precisa do terminal para aprovar algo, o app já deve mostrar o botão para abrir o terminal.
+
+O que existe hoje (conferido em `ui/src/components/ChatView.tsx:1020-1050`): a faixa "O Claude está esperando você aprovar uma ação no terminal" já mostra "Abrir no terminal", mas só nas sessões em segundo plano (com `bgId`). Nas sessões abertas num terminal, a faixa mostra só o texto: não há o que abrir, porque a sessão já roda numa janela de terminal e o `claude attach` só serve para as de segundo plano.
+
+A confirmar com o autor: em que tipo de sessão faltou o botão. Se foi numa de segundo plano, é bug (a faixa ou o botão não apareceram: conferir `waitingKind` e o `openTerminal`). Se foi numa de terminal, a ideia seria trazer para a frente a janela do terminal onde a sessão roda. É bem mais difícil: o hub precisaria achar a janela pelo pid, com `wmctrl`/`xdotool` no X11, sem caminho geral no Wayland, e outro caminho no Windows e no macOS. Nesse caso, avaliar antes de prometer.
+
+Resposta do autor (2026-12-03): não lembra o tipo de sessão; viu uma ou duas vezes. Ele quer o botão sempre que precisar ir ao terminal, em dois casos:
+- **Pedido de permissão:** o caso principal, a confirmação que ainda só dá para fazer no terminal. Nas sessões em segundo plano a faixa já tem o botão; conferir se a faixa aparece mesmo nesses momentos (o `claude agents` precisa mostrar `blocked` e o `waitingKind` ser `permission`).
+- **O Claude pede algo no terminal pelo texto:** por exemplo, "rode isto no terminal", ou "responda no terminal" quando uma mensagem do app não vale como aprovação (regra do `/cc`). Nesse caso não há estado de espera nem faixa, então hoje nada aparece.
+
+Sugestão: nas sessões em segundo plano, deixar "Abrir no terminal" sempre à mão, perto do campo de mensagem (hoje só no ⋮ e na faixa). Opcionalmente, destacar o botão quando a última resposta do Claude pede algo "no terminal" (detecção simples pelo texto, nos dois idiomas). Nas sessões de terminal, continua valendo a dificuldade de trazer a janela para a frente.
+
+### Explorador de arquivos no painel lateral
+
+Pedido do autor em 2026-12-03. No menu ⋮ da conversa, uma opção nova ("Arquivos" ou "Explorar pasta") abre no painel direito uma árvore da pasta da sessão: pastas que abrem e fecham e arquivos que, ao clicar, abrem no próprio painel, com o visualizador que já existe (Markdown, código com realce, imagem, PDF).
+
+Base que já existe: o painel lateral (`SidePanel.tsx`, com pilha e "Voltar"), as regras do hub sobre o que pode ser servido (sem arquivos ocultos da home nem nomes de segredo, desde a 0.6.10) e o `FolderBrowser.tsx` do diálogo de nova sessão. Cuidados: listar a pasta pelo hub com as mesmas regras do painel; esconder `.git` e `node_modules` (ou mostrar recolhidos); pastas grandes carregam aos poucos; usar a pasta do worktree quando a sessão estiver num; Windows e macOS (`AppData`, `Library`, já citados na revisão geral).
+
+### Mais temas
+
+Pedido do autor em 2026-12-03: além do claro e do escuro, outros temas. Exemplos dados: Dracula, um com visual de terminal (fundo preto, texto em fonte mono, verde ou âmbar) e outro claro. Mais uns 3 a escolher: por exemplo Solarized claro, Nord e um de alto contraste. Os temas devem ser originais ou de paletas de licença aberta: Dracula, Solarized e Nord são MIT.
+
+Base: as cores do app já são variáveis CSS (`--c-*` em `ui/src/index.css`, um bloco para o claro e outro para o escuro). Cada tema novo é mais um bloco com as mesmas variáveis, mais uma escolha nas configurações (hoje há claro/escuro/sistema). Cuidados: as regras `.md` do `index.css` (código, tabelas), o realce de código do painel lateral, as cores do diff, o fundo por conversa e o véu de 76%, o contraste das etiquetas (laranja de "esperando", âmbar de "trabalhando") e a impressão e o PDF, que continuam claros.
+
+### Modo terminal: o Claude Code de verdade no meio do app
+
+Pedido do autor em 2026-12-03. Em avaliação. Ele quer poder escolher, por conversa, entre:
+- o **modo chat** de hoje: bolhas, mensagens entregues pelo hook e pelo waiter;
+- um **modo terminal**: a área do meio do app, a conversa e o campo de mensagem, vira o próprio Claude Code rodando, com o prompt dele, como no terminal.
+
+Motivo: evitar os problemas do caminho pelo hook. A fila, a entrega no fim do turno, as aprovações que só dão no terminal, a sugestão que não aparece e os comandos que só mostram na tela deixariam de existir nesse modo, porque seria a tela real.
+
+É possível, só nas sessões em segundo plano. Para elas, o hub já roda `claude attach <id>` por ~2 s para mandar comandos (com `script` no Linux e no macOS) e já lê a tela com `@xterm/headless`. O modo terminal manteria esse `claude attach` aberto e passaria a tela ao app por uma conexão contínua (WebSocket ou SSE + POST), desenhada com o xterm.js no navegador. As teclas do app vão direto para o terminal.
+
+Limites e decisões:
+- **Sessões abertas num terminal não dá:** elas não aceitam `attach`. Para essas, o app poderia oferecer "abrir em segundo plano", que faz o `--resume` como o Retomar.
+- **Segurança, decisão do autor:** com o terminal no app, quem tem o token do app aprova permissões, coisa hoje proibida de propósito (ideia 20). Em troca, o terminal embutido é o mesmo que digitar no terminal da máquina. Pesar junto com a ideia 21 (celular na rede): fora do `127.0.0.1`, isso teria de ficar desligado ou pedir confirmação.
+- **Custo:** um processo `claude attach` (~160 MB?) por conversa aberta no modo terminal, enquanto ela estiver na tela. Fechar ao trocar de conversa.
+- **Windows:** não tem `script`. Precisa do node-pty (~30 MB nativo; hoje só é dependência de desenvolvimento), que já foi adiado na 0.5.0.
+- **O que se perde no modo terminal:** busca, exportar, painel lateral pelos links, respostas rápidas, notificações por evento (o hub ainda lê a transcrição, então a lista e o painel geral seguem funcionando). Um botão troca de volta para o modo chat a qualquer hora.
+- **Relação com outras ideias:** substitui em parte a tela da sessão (0.6.7–0.6.8, só leitura) e o botão "Abrir no terminal" (item acima). Pode ser a resposta para "Sugestão aparecer mais vezes", porque com a tela conectada o Claude Code gera sugestões.
+
+Primeiro passo sugerido: uma investigação curta na sessão de dev, para medir o atraso das teclas e da tela pelo hub, a memória do `attach`, o tamanho da janela, o redimensionamento e a cor, e o comportamento com dois `attach` ao mesmo tempo. Parar para a aprovação do autor antes de implementar.
+
 ### Instalação mais fácil no Windows
 
 Em avaliação pelo autor (2026-11-24).
