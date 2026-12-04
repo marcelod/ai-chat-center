@@ -244,6 +244,10 @@ describe('system folders of the home (AppData, Library)', () => {
     const proj = path.join(home, 'Library', 'CloudStorage', 'proj');
     const roots: FileRoots = { base: proj, roots: [proj], home, platform: 'darwin' };
     expect((await readSessionFile('README.md', roots)).data.toString()).toBe('# cloud');
+    // Another root inside ~/Library does not open the rest of it to a session in the home.
+    const both: FileRoots = { base: home, roots: [home, proj], home, platform: 'darwin' };
+    expect(await code(readSessionFile(path.join('Library', 'Roaming', 'Code', 'settings.json'), both))).toBe('private');
+    expect((await readSessionFile(path.join(proj, 'README.md'), both)).kind).toBe('markdown');
   });
 });
 

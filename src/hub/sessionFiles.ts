@@ -146,9 +146,11 @@ async function context(r: FileRoots): Promise<Ctx> {
 function assertNotPrivate(p: string, ctx: Ctx, which: 'given' | 'real'): void {
   if (insideAny(ctx.open, p, which)) return;
   if (isPrivate(p, ctx.homes)) throw new SessionFileError('private');
-  // A session whose own folder is inside ~/Library (iCloud Drive, CloudStorage) still opens its files.
+  // A session whose own folder is inside ~/Library (iCloud Drive, CloudStorage) still opens its files: only
+  // a file inside a root that is itself inside the system folder.
   const sys = systemFolderOf(p, ctx);
-  if (sys && !ctx.roots.some((r) => isInside(sys, r.given) || isInside(sys, r.real))) throw new SessionFileError('private');
+  const own = (root: string) => isInside(sys!, root) && isInside(root, p);
+  if (sys && !ctx.roots.some((r) => own(r.given) || own(r.real))) throw new SessionFileError('private');
 }
 
 const insideAny = (roots: Root[], p: string, which: 'given' | 'real' | 'both') =>
