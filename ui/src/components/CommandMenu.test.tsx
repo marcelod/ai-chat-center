@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LangProvider } from '../i18n';
 import { Composer } from './Composer';
 import { classify, suggestions } from '../commands';
@@ -112,5 +112,59 @@ describe('command list in the composer', () => {
     composer(undefined, undefined, false);
     await userEvent.setup().type(screen.getByRole('textbox'), '/');
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+});
+
+describe('command list scrolling (backlog: the arrow goes past what is visible)', () => {
+  // jsdom has no layout and no scrollIntoView: record which element is asked to come into view.
+  let scrolled: { text: string; opts: unknown }[];
+  const original = Element.prototype.scrollIntoView;
+  beforeEach(() => {
+    scrolled = [];
+    Element.prototype.scrollIntoView = function (this: Element, opts?: unknown) {
+      scrolled.push({ text: this.textContent ?? '', opts });
+    } as typeof Element.prototype.scrollIntoView;
+  });
+  afterEach(() => {
+    Element.prototype.scrollIntoView = original;
+  });
+  const selected = () => screen.getByRole('option', { selected: true });
+  const last = () => scrolled[scrolled.length - 1];
+
+  it('↓ past the last visible item scrolls the active one into view; ↑ back to the top too', async () => {
+    composer();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox'), '/');
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+    expect(selected()).toHaveTextContent('/ai-chat-center:cc');
+    expect(last().text).toBe(selected().textContent);
+    expect(last().opts).toEqual({ block: 'nearest' });
+    await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}');
+    expect(selected()).toHaveTextContent('/compact');
+    expect(last().text).toBe(selected().textContent);
+  });
+
+  it('filtering by typing keeps the active item in view', async () => {
+    composer();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox'), '/');
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}'); // /reload-plugins
+    scrolled = [];
+    await user.type(screen.getByRole('textbox'), 'r');
+    expect(screen.getAllByRole('option').map((o) => o.querySelector('span')?.textContent)).toEqual(['/rename', '/reload-plugins']);
+    expect(scrolled.length).toBeGreaterThan(0);
+    expect(last().text).toBe(selected().textContent);
+  });
+
+  it('the list starts at the top each time it opens', async () => {
+    composer();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox'), '/');
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+    await user.keyboard('{Backspace}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await user.type(screen.getByRole('textbox'), '/');
+    expect(selected()).toHaveTextContent('/compact');
+    expect(screen.getByRole('listbox').scrollTop).toBe(0);
   });
 });

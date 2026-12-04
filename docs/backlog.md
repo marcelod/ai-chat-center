@@ -39,14 +39,6 @@ Pedido do autor em 2026-12-02: o app deve mostrar o que o Claude Code mostra, se
 - `claude --bg`, `--resume`, `stop`, `respawn`, `rm`.
 Ideia: guardar amostras reais anonimizadas de cada formato em `test/fixtures/claude-code/<versão>/` e um roteiro curto em `docs/testing/` para conferir ao vivo.
 
-### Lista do `/`: a seta passa do que está visível e a lista não acompanha
-
-Visto pelo autor em 2026-12-03 (0.7.0), bug. Ao digitar `/` no campo, ↑/↓ andam pela lista de comandos, mas depois do último item visível a escolha continua, e a lista não rola para mostrar o item escolhido. O autor pode mandar mais detalhes.
-
-Causa provável, conferida no código: a lista é uma caixa com altura máxima e rolagem (`max-h-72 overflow-y-auto`, `ui/src/components/Composer.tsx:572`), e nada rola o item ativo para dentro da área visível (não há `scrollIntoView`).
-
-Correção sugerida: ao mudar o item ativo, chamar `scrollIntoView({ block: 'nearest' })` nele, e também dar `aria-activedescendant` para leitores de tela. Teste: com mais comandos do que cabem, ↓ até passar do último visível e conferir que a lista rola; ↑ de volta ao topo; a lista começa no topo a cada abertura.
-
 ### Botão "Abrir no terminal" quando a sessão espera aprovação
 
 Pedido do autor em 2026-12-03: quando a sessão precisa do terminal para aprovar algo, o app já deve mostrar o botão para abrir o terminal.
@@ -155,6 +147,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## A testar no uso
 
+- 0.8.3 (lista do `/`): numa sessão em segundo plano, digite `/` no campo. ↓ até o último comando: a lista rola junto e o item escolhido fica sempre visível e destacado; ↑ de volta ao primeiro: a lista volta ao topo. Com o item escolhido lá embaixo, digite para filtrar (ex.: `/re`): o item destacado continua visível. Apague o `/` e digite de novo: a lista reabre no primeiro comando.
 - 0.8.0 (modo terminal; rode `/cc` depois do `/reload-plugins` e ligue com `/ai-chat-center:cc terminal on`): roteiro completo em `docs/testing/terminal-mode.md`. Principais: entrar e sair pelo ícone; aprovar uma permissão pelo app; Esc e Tab; comandos com `/` (e o que `/exit`, `/clear` e `/resume` fazem); rolar; temas claro e escuro e conversa com fundo; redimensionar com um terminal de verdade aberto na mesma sessão; visão de agentes bloqueada; o link do `/cc` mascarado; nada de `claude attach` sobrando.
 
 - Windows (CI da 0.7.0): o teste do `FileCache` falhou uma vez porque a pasta da fila ainda não mostrava a mensagem nova no `stat` logo depois da escrita. O teste agora espera o `stat` mudar. No uso, conferir no Windows se uma mensagem nova da fila aparece no app em poucos segundos; se demorar até ~10 s, é essa folga do NTFS (a conferência periódica do cache cobre e então desliga o cache naquele hub).
@@ -356,6 +349,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 
 ## Feito
 
+- 0.8.3: na lista do `/`, ↑/↓ e a filtragem rolam a lista até o item escolhido (antes a escolha passava do último item visível e a lista ficava parada), e a lista reabre sempre no primeiro comando (visto pelo autor em 2026-12-03 e 2026-12-04).
 - 0.8.2: no modo terminal, a mesma margem dos quatro lados (6 px mais metade da sobra da grade de caracteres, a tela fica centralizada), sem a faixa preta nem a barra de rolagem que o CSS do xterm punha por baixo.
 - 0.8.1: no modo terminal, a última coluna não fica mais colada na borda direita do app (a margem passou para o próprio terminal, que o ajuste de colunas desconta).
 - 0.8.0 (modo terminal): numa conversa em segundo plano, dois ícones no cabeçalho trocam entre o chat e o Claude Code de verdade daquela sessão, desenhado com o xterm.js; o hub mantém um `claude attach` aberto, mascara o link do `/cc`, o token e as chaves na própria cópia da tela, bloqueia a visão de agentes e fecha o terminal ao trocar de conversa (no máximo dois). Ligado só com `/ai-chat-center:cc terminal on` (por máquina; o app não liga sozinho), só em 127.0.0.1, Linux e macOS. Os botões de comando do app somem nesse modo. Decisões do autor na spec de 2026-12-03 (aprovações pelo app no modo terminal: ideia 20).

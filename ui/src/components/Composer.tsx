@@ -112,6 +112,18 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
   const [pick, setPick] = useState(0);
   const [menuOff, setMenuOff] = useState<string | null>(null);
   const menu = onCommand && !disabled && menuOff !== text ? suggestions(text, { screen: Boolean(onScreenCommand) }) : [];
+  const menuList = useRef<HTMLUListElement>(null);
+  const menuOpen = menu.length > 0;
+  const active = menuOpen ? Math.min(pick, menu.length - 1) : -1;
+  // The list opens on its first item every time (it is unmounted while closed, so its scroll starts at the top).
+  useLayoutEffect(() => {
+    if (menuOpen) setPick(0);
+  }, [menuOpen]);
+  // The list is shorter than the catalog (max-h-72): keep the active item in view, for the arrows and for filtering.
+  const menuKey = menu.map((c) => c.cmd).join(' ');
+  useEffect(() => {
+    if (active >= 0) menuList.current?.children[active]?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, menuKey]);
   const showTerminalHint = terminalHint && !onCommand && !disabled && asText === null && suggestions(text).length > 0;
   const menuId = `${sessionId}-commands`;
   // The suggestion as grey text in the empty field (spec 2026-12-02-next-message-suggestion). Esc puts it
@@ -566,6 +578,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
         <div className="relative flex-1">
         {menu.length > 0 && (
           <ul
+            ref={menuList}
             id={menuId}
             role="listbox"
             aria-label={t('ui.commands.label')}
