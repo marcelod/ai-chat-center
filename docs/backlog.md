@@ -55,6 +55,16 @@ Resposta do autor (2026-12-03): não lembra o tipo de sessão; viu uma ou duas v
 
 Sugestão: nas sessões em segundo plano, deixar "Abrir no terminal" sempre à mão, perto do campo de mensagem (hoje só no ⋮ e na faixa). Opcionalmente, destacar o botão quando a última resposta do Claude pede algo "no terminal" (detecção simples pelo texto, nos dois idiomas). Nas sessões de terminal, continua valendo a dificuldade de trazer a janela para a frente.
 
+### Painel geral: ajustes pedidos em 2026-12-04
+
+Pedido do autor em 2026-12-04, com print do painel (0.8.3):
+- **"Esperando você" só quando dá para fazer algo pelo app.** Hoje uma sessão em segundo plano parada em "Needs input", sem processo e sem conexão com o app, aparece como "Esperando você": fundo laranja, contagem no resumo, no filtro e no botão do rodapé. O app não consegue fazer nada com ela; o texto manda abrir a tela do `claude agents` e responder lá. Nas palavras do autor: "muito ajuda quem não atrapalha"; o aviso de pendência que não se resolve pelo app gera ansiedade. Caso no print: `ai-chat-center-connect`, "not connected", sem "Responder". Proposta:
+  - tirar essas sessões da contagem de "Esperando você" (resumo, filtro e ponto laranja do botão);
+  - mostrá-las num estado neutro, por exemplo "Precisa do terminal", em cinza e sem fundo laranja, com o texto curto de como retomar;
+  - se der, um botão que resolva pelo app. Avaliar se `claude respawn` ou `claude attach` retomam a sessão parada e a deixam conectável. Se não der, fica só o aviso neutro.
+  - Ligado ao item "Botão 'Abrir no terminal'" acima.
+- **Espaço entre os grupos.** Com "Agrupar por pasta", os grupos ficam colados: depois das linhas de um grupo aberto, o cabeçalho do grupo seguinte vem logo embaixo, e fica difícil ver onde um termina e o outro começa. Proposta: um espaço (ou um separador mais forte) entre os grupos, e o cabeçalho do grupo com um fundo leve, nos dois temas. Base: `ui/src/components/OverviewPanel.tsx`.
+
 ### Explorador de arquivos no painel lateral
 
 Pedido do autor em 2026-12-03. No menu ⋮ da conversa, uma opção nova ("Arquivos" ou "Explorar pasta") abre no painel direito uma árvore da pasta da sessão: pastas que abrem e fecham e arquivos que, ao clicar, abrem no próprio painel, com o visualizador que já existe (Markdown, código com realce, imagem, PDF).
