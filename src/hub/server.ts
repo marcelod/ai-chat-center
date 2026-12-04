@@ -23,7 +23,11 @@ import { VERSION } from '../core/version.js';
 import { isBusy } from '../core/busy.js';
 import { CHALLENGE_RE, healthProof } from '../core/healthProof.js';
 import { createPairing } from './pairing.js';
+import type { HubOptions } from './hubOptions.js';
 import { createStaticHandler } from './staticFiles.js';
+import { createHubContext } from './routes/context.js';
+import { createPublicRoutes } from './routes/public.js';
+import { createWindowRoutes } from './routes/windows.js';
 import { createEventStream } from './eventStream.js';
 import { fileHttpError, folderHttpError, HttpError, readJsonBody, readRawBody, sendJson, tokenOk } from './http.js';
 import { AttachmentTooLargeError, storeAttachment } from '../core/attachments.js';
@@ -64,52 +68,8 @@ import { claudeConfigDir } from '../core/registry.js';
 import { createSuggestionCache, suggestReplies } from './suggestions.js';
 import { MAX_MESSAGE_BODY, MAX_MESSAGE_TEXT } from '../shared/limits.js';
 
-export interface HubOptions {
-  provider: Provider;
-  token: string;
-  port: number;
-  staticDir: string;
-  /**
-   * The CHANGELOG.md shipped with the hub (plugin/dist/CHANGELOG.md, next to the bundle), served to the app's
-   * "What's new". Absent: no entries.
-   */
-  changelogFile?: string;
-  pollMs?: number;
-  /** For tests: how long a poll may take before the stream moves on (default 10 s). */
-  pollTimeoutMs?: number;
-  log?: (msg: string) => void;
-  /** For tests: the clock of the window pings. */
-  now?: () => number;
-  /** For tests: background sessions (spec 2026-11-24-background-sessions). Defaults: the real commands. */
-  bg?: {
-    listLive?: () => Promise<LiveList | null>;
-    resume?: (reg: Registration) => Promise<ResumeResult>;
-    type?: (id: string, text: string) => Promise<void>;
-    start?: (s: NewSession) => Promise<StartResult>;
-    /** Background sessions that no longer run (default: `claude agents --json --all`). */
-    listStopped?: () => Promise<StoppedBackground[] | null>;
-    /** Runs `claude stop|respawn|rm <bgId>` (default: manageBackground). */
-    manage?: (action: BgAction, bgId: string, configDir: string | undefined) => Promise<ResumeResult>;
-    /** Opens the system terminal running `claude attach <bgId>` (default: openTerminal). */
-    openTerminal?: (t: TerminalTarget) => Promise<OpenTerminalResult>;
-    /** Whether a folder exists (default: stat). */
-    folderExists?: (p: string) => Promise<boolean>;
-    /** Whether a folder is in a git repository (default: isGitFolder, files only). */
-    isGitFolder?: (p: string) => Promise<boolean>;
-    platform?: NodeJS.Platform;
-    /** The home folder the folder browser and a new session are limited to (default: os.homedir()). */
-    home?: string;
-    /** The raw screen of a background session, `claude logs <bgId>` (default: readScreen). */
-    screen?: (bgId: string, configDir?: string) => Promise<string>;
-    /**
-     * Terminal mode (spec 2026-12-03-terminal-mode): the open `claude attach` terminals, or a factory given the
-     * secrets to mask (default: a TerminalManager).
-     */
-    terminals?: TerminalManager | ((secrets: () => string[]) => TerminalManager);
-    /** How often an open terminal rechecks terminal mode and the secrets to mask (default: TERMINAL_WATCH_MS). */
-    terminalWatchMs?: number;
-  };
-}
+export type { HubOptions } from './hubOptions.js';
+export { WINDOW_FRESH_MS } from './routes/windows.js';
 
 /** Terminal mode: how often an open terminal rechecks `/cc terminal off` and the keys to mask. */
 const TERMINAL_WATCH_MS = 2000;
@@ -118,14 +78,6 @@ const TERMINAL_WATCH_MS = 2000;
 const MAX_TERMINAL_INPUT = 64 * 1024;
 const MAX_TERMINAL_INPUTS_PER_S = 100;
 const TERMINAL_RE = /^\/api\/sessions\/([^/]+)\/terminal(?:\/(stream|input|resize))?$/;
-/**
- * An app page pings `/api/window` every WINDOW_PING_MS, hidden or not (a hidden page closes its stream).
- * Chrome throttles the timers of a hidden page to about once a minute, so a page counts as open while
- * its last ping is younger than WINDOW_FRESH_MS. A page that closes says so (keepalive POST on pagehide).
- */
-export const WINDOW_FRESH_MS = 150_000;
-const MAX_WINDOWS = 20;
-const WINDOW_ID_RE = /^[0-9a-f]{32}$/;
 const LANGS: Lang[] = ['en', 'pt-BR'];
 
 /** `claude --bg` refused the folder: it was never trusted in Claude Code ("Workspace not trusted"). */
@@ -146,6 +98,11 @@ export async function createHub(
   let port = opts.port;
 
   const pairing = createPairing();
+  const stream = createEventStream({ provider, pollMs, pollTimeoutMs: opts.pollTimeoutMs ?? 10_000, log });
+  const ctx = createHubContext(opts, stream.fanOut);
+  const { fanOut, listLive, liveFailed, isGit, bgPlatform, folders, typing, now } = ctx;
+  const publicRoutes = createPublicRoutes(ctx, pairing, () => port);
+  const { route: windowRoutes, liveWindows } = createWindowRoutes(ctx, stream, pairing);
   // Quick reply suggestions (spec 2026-11-27-suggested-quick-replies): the transcripts of the sessions in the list.
   const suggestions = createSuggestionCache(async () =>
     suggestReplies(
@@ -154,12 +111,6 @@ export async function createHub(
         .map((r) => ({ path: r.transcriptPath, keys: trustedKeys(r), projects: path.join(r.configDir ? path.resolve(r.configDir) : claudeConfigDir(), 'projects') })),
     ),
   );
-  const listLive = opts.bg?.listLive ?? (() => queryLiveSessions());
-  /** A failed `claude agents` lookup; `claude-missing` when the hub cannot find the command (the app says so). */
-  const liveFailed = () =>
-    (listLive as Partial<{ claudeMissing(): boolean }>).claudeMissing?.()
-      ? new HttpError(503, 'claude not found on the PATH', 'claude-missing')
-      : new HttpError(503, 'could not list running sessions');
   const resume = opts.bg?.resume ?? ((reg: Registration) => resumeInBackground(reg));
   const type = opts.bg?.type ?? ((id: string, text: string) => typeCommand(id, text));
   const start = opts.bg?.start ?? ((s: NewSession) => startInBackground(s));
@@ -192,9 +143,6 @@ export async function createHub(
       throw new HttpError(502, `claude ${action} failed`, 'claude-failed');
     }
   };
-  const isGit = opts.bg?.isGitFolder ?? isGitFolder;
-  const bgPlatform = opts.bg?.platform ?? process.platform;
-  const folders = async () => knownFolders(await listRegistrations(), await listLive(), opts.bg?.folderExists, isGit, bgPlatform);
   const screenOf = opts.bg?.screen ?? ((bgId: string, configDir?: string) => readScreen(bgId, { configDir, platform: bgPlatform }));
   // Terminal mode: the secrets masked on its screens, refreshed when a terminal opens and while one is open (a
   // key minted later, by any session, is masked as well).
@@ -241,47 +189,15 @@ export async function createHub(
   };
   /** Terminal inputs in the current second, per session (rate limit). */
   const terminalInputs = new Map<string, { at: number; n: number }>();
-  /** Sessions with a command being typed: one at a time each. */
-  const typing = new Set<string>();
-  const now = opts.now ?? Date.now;
   /** Connect from the overview panel: background short id -> when it was last typed (see CONNECT_COOLDOWN_MS). */
   const connectTries = new Map<string, number>();
-  /** App pages alive: page id -> last ping. Map keeps insertion order (oldest first). */
-  const windows = new Map<string, number>();
-  /** The last "show this session" request from /cc, for the open pages to pick up on their next ping. */
-  let focus: { seq: number; sessionId: string } | null = null;
-  const liveWindows = () => {
-    const t = now();
-    for (const [id, at] of windows) if (t - at >= WINDOW_FRESH_MS) windows.delete(id);
-    return windows.size;
-  };
-  const stream = createEventStream({ provider, pollMs, pollTimeoutMs: opts.pollTimeoutMs ?? 10_000, log });
-  const fanOut = stream.fanOut;
 
   const serveStatic = createStaticHandler(staticDir);
 
   const handleApi = async (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => {
     const p = url.pathname;
     const method = req.method ?? 'GET';
-    if (p === '/api/health' && method === 'GET') {
-      // Unauthenticated: reveals nothing but the version. With a challenge it proves knowledge of the
-      // token, so ensureHub never hands the token URL to an impostor on this port. The proof binds the
-      // port this server listens on: relayed through another port, it no longer verifies.
-      const challenge = url.searchParams.get('challenge');
-      if (challenge === null) return sendJson(res, 200, { ok: true, version: VERSION });
-      if (!CHALLENGE_RE.test(challenge)) throw new HttpError(400, 'invalid challenge');
-      const proof = healthProof(token, challenge, port, process.pid, VERSION);
-      return sendJson(res, 200, { ok: true, version: VERSION, pid: process.pid, proof });
-    }
-
-    if (p === '/api/pair' && method === 'POST') {
-      // Unauthenticated, like health, but behind the same Origin/Host check and body limit as every route:
-      // trades a one-time code from /api/pair-code for the token (a window opened at #pair=<code>).
-      const body = (await readJsonBody(req)) as { code?: unknown } | null;
-      const code = body && typeof body === 'object' && !Array.isArray(body) ? body.code : undefined;
-      if (typeof code !== 'string' || !pairing.redeem(code)) throw new HttpError(400, 'invalid code');
-      return sendJson(res, 200, { token });
-    }
+    if ((await publicRoutes(req, res, url)) !== false) return;
 
     const bearer = /^Bearer (.+)$/.exec(String(req.headers.authorization ?? ''))?.[1];
     // EventSource cannot send headers: the two streams take the token from the query.
@@ -289,44 +205,8 @@ export async function createHub(
     const given = streamPath ? (bearer ?? url.searchParams.get('token')) : bearer;
     if (!tokenOk(given, token)) return sendJson(res, 401, { error: 'unauthorized' });
 
-    if (p === '/api/stream' && method === 'GET') {
-      stream.open(res);
-      return;
-    }
-    if (p === '/api/pair-code' && method === 'POST') {
-      // /cc asks this before opening a window. With an app page already open, no window is needed: that
-      // page is asked to show the session instead (`{live: true}`, no code), so only one window stays open.
-      // The body is optional (older hooks send none).
-      const json = String(req.headers['content-type'] ?? '').toLowerCase().startsWith('application/json');
-      const body = (json ? await readJsonBody(req) : (req.resume(), null)) as { sessionId?: unknown } | null;
-      const sid = body && typeof body === 'object' && !Array.isArray(body) ? body.sessionId : undefined;
-      if (liveWindows() > 0) {
-        if (typeof sid === 'string') {
-          try {
-            assertSessionId(sid);
-            focus = { seq: (focus?.seq ?? 0) + 1, sessionId: sid };
-            // A visible page holds a stream: tell it now instead of at its next ping (up to 20 s later).
-            stream.writeAll('event: focus\ndata: {}\n\n');
-          } catch {
-            /* no valid session to show: the open page stays as it is */
-          }
-        }
-        return sendJson(res, 200, { live: true });
-      }
-      return sendJson(res, 200, { code: pairing.issue() });
-    }
-    if (p === '/api/window' && method === 'POST') {
-      const body = (await readJsonBody(req)) as { id?: unknown; closing?: unknown } | null;
-      const id = body && typeof body === 'object' && !Array.isArray(body) ? body.id : undefined;
-      if (typeof id !== 'string' || !WINDOW_ID_RE.test(id)) throw new HttpError(400, 'invalid window id');
-      windows.delete(id);
-      if (body!.closing !== true) {
-        liveWindows();
-        while (windows.size >= MAX_WINDOWS) windows.delete(windows.keys().next().value as string);
-        windows.set(id, now());
-      }
-      return sendJson(res, 200, { focus });
-    }
+    if ((await windowRoutes(req, res, url)) !== false) return;
+
     // Usually the list the last poll built: the app asks for it right after a poll said it changed.
     if (p === '/api/sessions' && method === 'GET') return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
     if (p === '/api/folders' && method === 'GET') return sendJson(res, 200, { folders: await folders() });
