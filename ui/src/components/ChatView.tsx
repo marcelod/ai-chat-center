@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChatEvent, SessionView } from '@shared/types';
 import { formatTime, initials } from '../format';
 import { avatarStyle } from './backgrounds';
@@ -7,7 +7,8 @@ import type { PendingMessage } from '../useLiveSessions';
 import { ActionsGroup } from './ActionsGroup';
 import { QuestionCard } from './QuestionCard';
 import { Composer } from './Composer';
-import { BackIcon, ChatModeIcon, ChevronIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
+import { BackIcon, ChatModeIcon, ChevronIcon, SearchIcon, TerminalModeIcon, TerminalWindowIcon, WarningIcon } from './icons';
+import { lastReplyAsksForTerminal } from '../terminalAsk';
 import { useTerminalMode } from '../prefs';
 
 // Terminal mode (spec 2026-12-03-terminal-mode): xterm.js is fetched only when a conversation enters it.
@@ -293,6 +294,38 @@ function OpenTerminalButton({ onOpen }: { onOpen: () => void }) {
     >
       {t('ui.chatMenu.openTerminal')}
     </button>
+  );
+}
+
+/**
+ * "Open in a terminal" by the message field of a background session, always at hand; filled with the accent when
+ * Claude's last reply asks for something in the terminal (a permission, a command to run, an answer it needs there).
+ */
+function ComposerTerminalButton({ onOpen, highlight }: { onOpen: () => void; highlight: boolean }) {
+  const t = useT();
+  const descId = useId();
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onOpen}
+        data-testid="composer-open-terminal"
+        data-highlight={highlight ? 'true' : 'false'}
+        aria-label={t('ui.chatMenu.openTerminal')}
+        aria-describedby={highlight ? descId : undefined}
+        title={highlight ? `${t('ui.chat.terminalAsked')}: ${t('ui.chatMenu.openTerminal')}` : t('ui.chatMenu.openTerminal')}
+        className={`flex h-12 w-11 shrink-0 items-center justify-center rounded-xl ${
+          highlight ? 'bg-accent text-accent-contrast ring-4 ring-accent/25' : 'text-muted hover:bg-field'
+        }`}
+      >
+        <TerminalWindowIcon />
+      </button>
+      {highlight && (
+        <span id={descId} className="sr-only">
+          {t('ui.chat.terminalAsked')}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -755,6 +788,8 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
   const nowIds = new Set((session.pendingAppMessages ?? []).filter((m) => m.now).map((m) => m.id));
   // What ↑ recalls in the message field (`queued` follows from events and pending).
   const history = useMemo(() => sentHistory(events, queued), [events, pending]);
+  // Claude asked for something in the terminal: the "Open in a terminal" button by the message field stands out.
+  const terminalAsked = useMemo(() => lastReplyAsksForTerminal(events), [events]);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -1146,6 +1181,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
         onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={!session.bgId && state !== 'disconnected'}
         controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />}
+        beforeSend={openTerminal && <ComposerTerminalButton onOpen={openTerminal} highlight={terminalAsked} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
         onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history}
         suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined} />

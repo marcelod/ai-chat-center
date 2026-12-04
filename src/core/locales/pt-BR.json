@@ -285,6 +285,7 @@
       "attach": "Abrir no terminal",
       "attachCopy": "Copiar {cmd}",
       "attachCopied": "Copiado",
+      "terminalAsked": "O Claude pediu algo no terminal",
       "waitingBgHint": "Esta sessão roda em segundo plano: responda no terminal com {cmd}.",
       "terminal": {
         "opened": "Terminal aberto. Fechá-lo não encerra a sessão.",

@@ -34,6 +34,8 @@ type Props = {
   terminalHint?: boolean;
   /** Shown right of the keyboard hint (ChatView: model and effort, mode, plugin version). */
   controls?: React.ReactNode;
+  /** Shown left of Send (ChatView: "Open in a terminal" for a background session). */
+  beforeSend?: React.ReactNode;
   /**
    * A queued message being edited (spec 2026-12-01-queue-edit): its text replaces the box (what was typed comes
    * back after), Send goes to onEditSend, Esc or Cancel edit to onEditCancel. `note`: shown under the banner;
@@ -94,7 +96,7 @@ export const PAD_PX = 12;
 export const MAX_LINES = 8;
 export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
-export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion }: Props) {
+export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion }: Props) {
   const t = useT();
   const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
@@ -647,6 +649,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
           </>
         )}
         </div>
+        {beforeSend}
         <button
           type="button"
           aria-label={t('ui.composer.send')}
