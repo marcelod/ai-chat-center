@@ -1962,3 +1962,115 @@ describe('queued message routes', () => {
     });
   });
 });
+
+describe('file explorer: GET /api/sessions/:sid/files/list (2026-12-04)', () => {
+  let root: string;
+  let cwd: string;
+  let outside: string;
+  beforeEach(async () => {
+    root = fs.realpathSync.native(tmpDir('acc-explorer-'));
+    cwd = path.join(root, 'proj');
+    outside = path.join(root, 'outside');
+    fs.mkdirSync(path.join(cwd, 'src', 'deep'), { recursive: true });
+    fs.mkdirSync(path.join(cwd, 'Docs'));
+    fs.mkdirSync(path.join(cwd, 'node_modules', 'pkg'), { recursive: true });
+    fs.mkdirSync(path.join(cwd, '.git'));
+    fs.mkdirSync(path.join(cwd, '.github'));
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(cwd, 'README.md'), '# Hi');
+    fs.writeFileSync(path.join(cwd, 'b.ts'), 'x');
+    fs.writeFileSync(path.join(cwd, 'Makefile'), 'all:');
+    fs.writeFileSync(path.join(cwd, '.env'), 'TOKEN=1');
+    fs.writeFileSync(path.join(cwd, '.hidden.md'), 'h');
+    fs.writeFileSync(path.join(cwd, 'server.key'), 'k');
+    fs.writeFileSync(path.join(cwd, 'id_ed25519'), 'k');
+    fs.writeFileSync(path.join(cwd, 'aws-credentials.json'), '{}');
+    fs.writeFileSync(path.join(cwd, 'src', 'main.ts'), 'x');
+    fs.writeFileSync(path.join(outside, 'secret.md'), '# Secret');
+    fs.mkdirSync(path.join(outside, 'dir'));
+    // Links: one inside (listed), two that leave the folder and one to a secret (left out), one to node_modules.
+    fs.symlinkSync(path.join(cwd, 'src'), path.join(cwd, 'src-link'));
+    fs.symlinkSync(path.join(outside, 'secret.md'), path.join(cwd, 'out.md'));
+    fs.symlinkSync(path.join(outside, 'dir'), path.join(cwd, 'out-dir'));
+    fs.symlinkSync(path.join(cwd, '.env'), path.join(cwd, 'notes.md'));
+    fs.symlinkSync(path.join(cwd, 'node_modules'), path.join(cwd, 'vendor'));
+    await register({ sessionId: 's1', transcriptPath: path.join(root, 's1.jsonl'), cwd, pid: 42 });
+  });
+  const list = (u: URL, p: string | null, headers: Record<string, string> = auth, sid = 's1') =>
+    req(u, `/api/sessions/${sid}/files/list${p === null ? '' : `?path=${encodeURIComponent(p)}`}`, { headers });
+
+  it('200: the session folder, folders first, by name; hidden, secret names, node_modules and .git left out', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: root } });
+    const r = await list(u, null);
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({
+      path: '',
+      entries: [
+        { name: 'Docs', path: 'Docs', dir: true },
+        { name: 'src', path: 'src', dir: true },
+        { name: 'src-link', path: 'src-link', dir: true },
+        { name: 'b.ts', path: 'b.ts', dir: false },
+        { name: 'Makefile', path: 'Makefile', dir: false },
+        { name: 'README.md', path: 'README.md', dir: false },
+      ],
+      truncated: false,
+    });
+    expect(r.body).not.toContain(root);
+  });
+
+  it('lists a subfolder by its relative path; the entries carry paths relative to the session folder', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: root } });
+    const r = JSON.parse((await list(u, 'src')).body);
+    expect(r).toEqual({ path: 'src', entries: [{ name: 'deep', path: 'src/deep', dir: true }, { name: 'main.ts', path: 'src/main.ts', dir: false }], truncated: false });
+    // A link to a folder inside is listed like the folder.
+    expect(JSON.parse((await list(u, 'src-link')).body).entries.map((e: { name: string }) => e.name)).toEqual(['deep', 'main.ts']);
+  });
+
+  it('401 without the token (also with ?token=), 403 for a foreign Origin, 404 for an unknown session', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: root } });
+    expect((await list(u, null, {})).status).toBe(401);
+    expect((await req(u, `/api/sessions/s1/files/list?token=${TOKEN}`)).status).toBe(401);
+    expect((await list(u, null, { ...auth, origin: 'http://evil.com' })).status).toBe(403);
+    expect((await list(u, null, auth, 'nope')).status).toBe(404);
+  });
+
+  it('403 for a path out of the session folder (.., absolute) and for links that leave it; no path in the error', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: root } });
+    for (const p of ['..', '../outside', 'src/../../outside', outside, cwd, 'out-dir']) {
+      const r = await list(u, p);
+      expect(r.status, p).toBe(403);
+      expect(r.body, p).not.toContain(root);
+    }
+    // A missing path beyond a link that leaves is refused the same way (never probed).
+    expect((await list(u, 'out-dir/nope')).status).toBe(403);
+    expect((await list(u, 'nope')).status).toBe(404);
+    expect((await list(u, 'README.md')).status).toBe(404);
+  });
+
+  it('403 for hidden folders, node_modules and .git asked directly, and for a link into node_modules', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: root } });
+    for (const p of ['.git', '.github', 'node_modules', 'node_modules/pkg', 'vendor', 'vendor/pkg', 'src/../.git']) {
+      expect((await list(u, p)).status, p).toBe(403);
+    }
+  });
+
+  it('cuts a big folder and says so', async () => {
+    const big = path.join(cwd, 'big');
+    fs.mkdirSync(big);
+    for (let i = 0; i < 501; i++) fs.writeFileSync(path.join(big, `f${String(i).padStart(3, '0')}.txt`), '');
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: root } });
+    const r = JSON.parse((await list(u, 'big')).body);
+    expect(r.truncated).toBe(true);
+    expect(r.entries).toHaveLength(500);
+    expect(r.entries[0].name).toBe('f000.txt');
+  });
+
+  it('a session in the home folder lists none of the home dot folders', async () => {
+    fs.mkdirSync(path.join(root, '.ssh'));
+    await register({ sessionId: 's2', transcriptPath: path.join(root, 's2.jsonl'), cwd: root, pid: 43 });
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: root } });
+    const r = JSON.parse((await list(u, null, auth, 's2')).body);
+    expect(r.entries.map((e: { name: string }) => e.name)).toEqual(['outside', 'proj']);
+    expect((await list(u, '.ssh', auth, 's2')).status).toBe(403);
+  });
+});
