@@ -32,7 +32,7 @@ type Props = {
   onOpen: (path: string) => void;
 };
 
-const rowCls = 'flex min-h-9 w-full items-center gap-1.5 rounded-lg pr-2 text-left text-sm';
+const rowCls = 'flex min-h-11 w-full items-center gap-1.5 rounded-lg pr-2 text-left text-sm';
 const indent = (depth: number) => ({ paddingLeft: `${0.5 + depth * 1}rem` });
 
 export function FileTree({ root, tree, update, load, onOpen }: Props) {

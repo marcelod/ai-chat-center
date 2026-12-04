@@ -126,8 +126,8 @@ describe('file explorer', () => {
   });
 
   it('a late answer for a folder after the session changed is dropped', async () => {
-    let release: (l: FolderEntries) => void = () => {};
-    const listFolder = vi.fn(() => new Promise<FolderEntries>((r) => (release = r)));
+    const releases: ((l: FolderEntries) => void)[] = [];
+    const listFolder = vi.fn(() => new Promise<FolderEntries>((r) => releases.push(r)));
     const panel = api({ listFolder });
     const view = (s: SessionView) => (
       <LangProvider lang="en">
@@ -137,12 +137,14 @@ describe('file explorer', () => {
     const r = render(view(session()));
     await openFiles();
     r.rerender(view(session({ sessionId: 's2' })));
-    await act(async () => release(tree['']));
     expect(screen.queryByTestId('side-panel')).toBeNull();
-    // Opening the tree on the new session lists again instead of showing the old session's answer.
-    listFolder.mockImplementation(async () => ({ path: '', entries: [{ name: 'other.md', path: 'other.md', dir: false }], truncated: false }));
+    // The tree of the new session is open, its own listing still on the way, when the old answer comes back.
     const side = await openFiles();
-    expect(await within(side).findByRole('button', { name: 'other.md' })).toBeTruthy();
+    await act(async () => releases[0](tree['']));
+    expect(within(side).queryByRole('button', { name: 'docs' })).toBeNull();
+    const other: FolderEntries = { path: '', entries: [{ name: 'other.md', path: 'other.md', dir: false }], truncated: false };
+    await act(async () => releases.slice(1).forEach((r) => r(other)));
+    expect(within(side).getByRole('button', { name: 'other.md' })).toBeTruthy();
     expect(within(side).queryByRole('button', { name: 'docs' })).toBeNull();
   });
 
