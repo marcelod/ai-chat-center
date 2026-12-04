@@ -14,16 +14,16 @@ A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep 
 - **Session state** (working, idle, waiting for you), an overview panel and optional browser notifications.
 - **Background sessions:** start, resume, stop and remove them, run slash commands, switch model and effort.
 - **Terminal mode:** a background session's real Claude Code screen inside the app (opt-in, see below).
-- **Side panel:** the files Claude mentions, the session's subagents and its terminal screen.
+- **Side panel:** the files Claude mentions, the session's folder, its subagents and its terminal screen.
 - **Answer multiple-choice questions** from the app (opt-in), attach files and images, use quick replies.
-- **Search, export** (Markdown or PDF), rename, pin, group by project and give each conversation a background.
+- **Search, export** (Markdown or PDF), rename, pin, group by project, pick a theme and give each conversation a background.
 - In English and Brazilian Portuguese.
 
 ## Requirements
 
 - **Claude Code 2.1.139 or newer** (background sessions use `claude --bg`, `claude agents` and `claude attach`).
 - **Node.js 18 or newer on the PATH that Claude Code sees.** Without it, every prompt shows a hook error. On Windows, the native Claude Code installer does not install Node: install it (`winget install OpenJS.NodeJS.LTS`), then reopen every terminal and editor.
-- **A browser.** Chrome, Chromium or Edge open the app in its own window; any other browser opens a tab.
+- **A browser** (Safari 16.4 or newer, or any current browser). Chrome, Chromium or Edge open the app in its own window; any other browser opens a tab.
 
 ## Install
 
@@ -40,7 +40,7 @@ Then type `/cc` in a session.
 
 1. `/plugin marketplace update ai-chat-center`.
 2. Run `/reload-plugins` in each open session (until then the app shows its plugin version in yellow).
-3. Run `/cc` once in any session to replace the running hub.
+3. The running hub is replaced on the next message of a connected session. With `window off`, run `/cc` to get a new link for your tab.
 
 ## Usage
 
@@ -61,7 +61,7 @@ These settings apply to every session, and only a command typed in the terminal 
 
 Sessions started with the app's **+** button, or resumed from the app, run as Claude Code background sessions (`claude --bg`). The app can run slash commands in them, switch their model and effort, and open them in a terminal from the ⋮ menu. A session you opened in a terminal receives only messages: type slash commands in its terminal. As in Claude Code, `/model` and `/effort` from the app also become the default for new sessions (`~/.claude/settings.json`).
 
-New sessions can start in any folder under your home folder; a folder you never opened in Claude Code must be trusted first (run `claude` there once).
+New sessions can start in any folder under your home folder; a folder you never opened in Claude Code must be trusted first (run `claude` there once). In a git folder, a new session can run isolated in its own worktree; removing that session also deletes its worktree.
 
 ### Terminal mode
 
@@ -92,7 +92,7 @@ Everything stays on your computer: the hub listens only on 127.0.0.1, and the pl
 - A multiple-choice question from a turn you started in the terminal is answered in the terminal.
 - App messages wait for the turn to end (unless sent with "Send now"). After a session sits idle for more than 24 hours, they wait for its next turn.
 - After `/compact`, Claude may forget the connection: run `/cc` again.
-- Slash commands, the session screen and terminal mode don't work on Windows yet.
+- Slash commands, the session screen and terminal mode don't work on Windows yet, and sessions can't start in a network folder there.
 - The app is reachable only from this computer. Claude Code only, for now.
 
 ## Troubleshooting

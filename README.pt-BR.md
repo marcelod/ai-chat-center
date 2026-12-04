@@ -14,16 +14,16 @@ Um plugin do Claude Code com um pequeno app web local, no estilo do WhatsApp. Fi
 - **Estado de cada sessão** (trabalhando, parada, esperando você), um painel geral e notificações do navegador opcionais.
 - **Sessões em segundo plano:** inicie, retome, pare e remova, rode comandos `/`, troque modelo e esforço.
 - **Modo terminal:** a tela de verdade do Claude Code de uma sessão em segundo plano dentro do app (opcional, veja abaixo).
-- **Painel lateral:** os arquivos que o Claude cita, os subagentes da sessão e a tela do terminal dela.
+- **Painel lateral:** os arquivos que o Claude cita, a pasta da sessão, os subagentes dela e a tela do terminal.
 - **Responda às perguntas de múltipla escolha** pelo app (opcional), anexe arquivos e imagens, use respostas rápidas.
-- **Busque, exporte** (Markdown ou PDF), renomeie, fixe, agrupe por projeto e dê um fundo a cada conversa.
+- **Busque, exporte** (Markdown ou PDF), renomeie, fixe, agrupe por projeto, escolha um tema e dê um fundo a cada conversa.
 - Em inglês e português do Brasil.
 
 ## Requisitos
 
 - **Claude Code 2.1.139 ou mais novo** (as sessões em segundo plano usam `claude --bg`, `claude agents` e `claude attach`).
 - **Node.js 18 ou mais novo no PATH que o Claude Code enxerga.** Sem ele, todo prompt mostra um erro de hook. No Windows, o instalador nativo do Claude Code não instala o Node: instale (`winget install OpenJS.NodeJS.LTS`) e depois reabra todos os terminais e editores.
-- **Um navegador.** Chrome, Chromium ou Edge abrem o app numa janela própria; os outros abrem uma aba.
+- **Um navegador** (Safari 16.4 ou mais novo, ou qualquer navegador atual). Chrome, Chromium ou Edge abrem o app numa janela própria; os outros abrem uma aba.
 
 ## Instalação
 
@@ -40,7 +40,7 @@ Depois digite `/cc` numa sessão.
 
 1. `/plugin marketplace update ai-chat-center`.
 2. Rode `/reload-plugins` em cada sessão aberta (até lá o app mostra a versão do plugin dela em amarelo).
-3. Rode `/cc` uma vez em qualquer sessão para trocar o hub que está rodando.
+3. O hub que está rodando é trocado na próxima mensagem de uma sessão conectada. Com `window off`, rode `/cc` para ter um link novo para a sua aba.
 
 ## Uso
 
@@ -61,7 +61,7 @@ Essas configurações valem para todas as sessões, e só um comando digitado no
 
 As sessões iniciadas pelo botão **+** do app, ou retomadas por ele, rodam como sessões em segundo plano do Claude Code (`claude --bg`). O app consegue rodar comandos `/` nelas, trocar o modelo e o esforço e abri-las num terminal pelo menu ⋮. Uma sessão que você abriu num terminal só recebe mensagens: digite os comandos `/` no terminal dela. Como no Claude Code, `/model` e `/effort` pelo app também viram o padrão das novas sessões (`~/.claude/settings.json`).
 
-Novas sessões podem começar em qualquer pasta dentro da sua pasta pessoal; uma pasta que você nunca abriu no Claude Code precisa ser confiável antes (rode `claude` nela uma vez).
+Novas sessões podem começar em qualquer pasta dentro da sua pasta pessoal; uma pasta que você nunca abriu no Claude Code precisa ser confiável antes (rode `claude` nela uma vez). Numa pasta git, uma sessão nova pode rodar isolada num worktree próprio; remover essa sessão também apaga o worktree dela.
 
 ### Modo terminal
 
@@ -92,7 +92,7 @@ Tudo fica no seu computador: o hub só escuta em 127.0.0.1, e o plugin não lê 
 - Uma pergunta de múltipla escolha de um turno que você começou no terminal é respondida no terminal.
 - As mensagens do app esperam o fim do turno (a não ser com "Enviar agora"). Depois de mais de 24 horas com a sessão parada, elas esperam o próximo turno dela.
 - Depois de um `/compact`, o Claude pode esquecer a conexão: rode `/cc` de novo.
-- Comandos `/`, a tela da sessão e o modo terminal ainda não funcionam no Windows.
+- Comandos `/`, a tela da sessão e o modo terminal ainda não funcionam no Windows, e lá uma sessão não pode começar numa pasta de rede.
 - O app só é acessível deste computador. Por enquanto, só para o Claude Code.
 
 ## Solução de problemas
