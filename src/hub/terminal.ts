@@ -119,7 +119,11 @@ export class TerminalManager {
   open(sid: string, bgId: string, cols: number, rows: number, configDir?: string): { ticket: string } {
     if (!isBgId(bgId)) throw new Error('invalid background session id');
     const have = this.terms.get(sid);
-    if (have) return { ticket: have.ticket };
+    if (have) {
+      // Another tab joins: its size wins now, not only once it resizes or gains focus.
+      this.resize(sid, cols, rows);
+      return { ticket: have.ticket };
+    }
     if (this.terms.size >= (this.deps.maxOpen ?? 2)) throw new TooManyTerminalsError();
     const c = clamp(cols, MIN_COLS, MAX_COLS);
     const r = clamp(rows, MIN_ROWS, MAX_ROWS);

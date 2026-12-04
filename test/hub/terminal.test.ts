@@ -142,6 +142,17 @@ describe('TerminalManager', () => {
     expect(spawn.mock.calls[2][2].env.CLAUDE_CONFIG_DIR).toBeUndefined();
   });
 
+  it('joining an open terminal (a second tab) applies the joiner size at once', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    await settle();
+    resizePty.mockClear();
+    t.open('sid-1', '0123abcd', 90, 30);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(resizePty).toHaveBeenCalledWith(children[0].pid + 5000, 90, 30);
+    expect(mirrors[0].resized).toEqual([[90, 30]]);
+  });
+
   it('pty output reaches subscribers as frames, throttled', async () => {
     const t = manager();
     t.open('sid-1', '0123abcd', 120, 40);
