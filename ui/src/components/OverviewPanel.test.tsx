@@ -82,6 +82,21 @@ describe('OverviewPanel (spec 2026-12-02-overview-panel)', () => {
     expect(document.querySelector('[data-group]')).toHaveAttribute('data-group', '/home/me/meeta');
   });
 
+  it('each folder group is its own card, apart from the next, with a tinted header; open or closed', () => {
+    render(<Harness />);
+    const blocks = [...document.querySelectorAll('[data-group-block]')] as HTMLElement[];
+    expect(blocks.map((b) => b.getAttribute('data-group-block'))).toEqual(['/home/me/meeta', '/home/me/sky', '/home/me/old', '/home/me/term']);
+    expect(blocks[0].parentElement).toHaveClass('gap-3');
+    for (const b of blocks) {
+      expect(b).toHaveClass('rounded-xl', 'border');
+      expect(b.querySelectorAll('[data-group]')).toHaveLength(1);
+      expect(b.querySelector('[data-group]')).toHaveClass('bg-field');
+    }
+    // A closed group's card holds only its header.
+    expect(blocks[2].querySelectorAll('[data-row]')).toHaveLength(0);
+    expect(within(blocks[0]).getAllByRole('listitem').length).toBeGreaterThan(1);
+  });
+
   it('flat list when "Group by folder" is off', async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -164,16 +179,51 @@ describe('OverviewPanel (spec 2026-12-02-overview-panel)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('busy or waiting on a dialog');
   });
 
-  it('a background session stopped at "Needs input" (no process): waiting, no Connect, how to resume it', async () => {
+  it('a background session stopped at "Needs input" (no process): waiting, Resume restarts it, then Connect', async () => {
     const user = userEvent.setup();
     const parked = { cwd: '/home/me/meeta', kind: 'background' as const, bgId: 'cccccccc', sessionId: 'nc-parked', name: 'Teste', status: 'idle' as const, state: 'blocked' as const, stopped: true as const };
-    render(<Harness others={[parked]} onConnect={vi.fn()} />);
+    const onResume = vi.fn(async () => {});
+    const { rerender } = render(<Harness others={[parked]} onConnect={vi.fn()} onResume={onResume} />);
     expect(row('other:nc-parked')).toHaveAttribute('data-state', 'waiting');
-    await user.click(within(row('other:nc-parked')).getByRole('button', { name: /^Teste, Waiting for you/ }));
+    // On the row itself: its own summary and Resume, where Reply sits for a connected session.
+    expect(within(row('other:nc-parked')).getByRole('button', { name: /^Teste, Waiting for you, Stopped in Claude Code: resume it to answer here/ })).toBeInTheDocument();
+    await user.click(within(row('other:nc-parked')).getByRole('button', { name: 'Resume Teste' }));
+    expect(onResume).toHaveBeenCalledWith('cccccccc');
+    // Resume opens the note: what happened, then Connect there.
     const note = screen.getByTestId('other-note');
-    expect(note).toHaveTextContent('no process runs');
+    expect(await within(note).findByRole('status')).toHaveTextContent('Resumed');
+    expect(within(note).getByTestId('resume')).toBeDisabled();
+    expect(within(row('other:nc-parked')).getByRole('button', { name: 'Resume Teste' })).toBeDisabled();
     expect(within(note).queryByTestId('connect')).toBeNull();
-    expect(within(note).queryByTestId('attach-command')).toBeNull();
+    // Claude Code lists it running again (idle, still "Needs input"): the same row offers Connect, enabled.
+    const { stopped: _s, ...rest } = parked;
+    rerender(<Harness others={[{ ...rest, pid: 9 }]} onConnect={vi.fn()} onResume={onResume} />);
+    expect(row('other:nc-parked')).toHaveAttribute('data-state', 'waiting');
+    expect(screen.getByTestId('connect')).toBeEnabled();
+    expect(screen.queryByTestId('resume')).toBeNull();
+    expect(within(row('other:nc-parked')).queryByRole('button', { name: 'Resume Teste' })).toBeNull();
+  });
+
+  it('Resume shows an error and can be tried again; no Resume without a short id', async () => {
+    const user = userEvent.setup();
+    const parked = { cwd: '/home/me/meeta', kind: 'background' as const, bgId: 'cccccccc', sessionId: 'nc-parked', name: 'Teste', status: 'idle' as const, state: 'blocked' as const, stopped: true as const };
+    const onResume = vi.fn(async () => {
+      throw Object.assign(new Error('502'), { status: 502 });
+    });
+    const { unmount } = render(<Harness others={[parked]} onResume={onResume} />);
+    await user.click(within(row('other:nc-parked')).getByRole('button', { name: /^Teste/ }));
+    expect(screen.getByTestId('other-note')).toHaveTextContent('no process runs');
+    await user.click(screen.getByTestId('resume'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not resume');
+    expect(screen.getByTestId('resume')).toBeEnabled();
+    unmount();
+    const { bgId: _b, ...noId } = parked;
+    render(<Harness others={[noId]} onResume={onResume} />);
+    expect(row('other:nc-parked')).toHaveAttribute('data-state', 'stopped');
+    expect(row('other:nc-parked')).not.toHaveClass('bg-banner-bg');
+    await user.click(within(row('other:nc-parked')).getByRole('button', { name: /^Teste/ }));
+    expect(screen.queryByTestId('resume')).toBeNull();
+    expect(screen.getByTestId('other-note')).toHaveTextContent('claude agents');
   });
 
   it('an ended session stopped at "Needs input" waits, with Reply; busy over blocked is Working', async () => {

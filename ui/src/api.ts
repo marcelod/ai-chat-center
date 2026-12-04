@@ -415,6 +415,13 @@ export async function rmStoppedBackground(bgId: string): Promise<void> {
   await request<unknown>(`/api/background/${encodeURIComponent(bgId)}/rm`, { method: 'POST' });
 }
 /**
+ * Restarts a background session Claude Code keeps stopped at "Needs input" (no process): `claude respawn`, on the
+ * same conversation. Rejects with ApiError: 409 not stopped at "Needs input", 502 claude refused, 503 lookup failed.
+ */
+export async function respawnBackground(bgId: string): Promise<void> {
+  await request<unknown>(`/api/background/${encodeURIComponent(bgId)}/respawn`, { method: 'POST' });
+}
+/**
  * Connects a running background session that never ran /cc: the hub types the bare /cc into it (spec
  * 2026-12-02-overview-panel). Rejects with ApiError: 409 busy or already connected, 429 under way, 501 Windows,
  * 502 the prompt did not show.

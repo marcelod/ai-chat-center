@@ -38,12 +38,16 @@ describe('overview states (spec 2026-12-02-overview-panel)', () => {
     expect(sessionState(sv({ sessionId: 'a', state: 'idle', liveBusy: true }))).toBe('working');
     expect(otherState(lv({ sessionId: 'o', kind: 'background', status: 'busy', state: 'blocked' }))).toBe('working');
   });
-  it('a session not connected stopped at "Needs input" (no process) waits', () => {
-    const p: ParkedSession = { cwd: '/home/me/a', kind: 'background', sessionId: 'p', name: 'Teste', status: 'idle', state: 'blocked', stopped: true };
+  it('a session not connected stopped at "Needs input" (no process) waits when the app can resume it (short id)', () => {
+    const p: ParkedSession = { cwd: '/home/me/a', kind: 'background', bgId: 'abcdef01', sessionId: 'p', name: 'Teste', status: 'idle', state: 'blocked', stopped: true };
     expect(otherState(p)).toBe('waiting');
+    const { bgId: _b, ...noId } = p;
+    expect(otherState(noId)).toBe('stopped'); // nothing the app can do: neutral, out of the count
+    expect(waitingCount([], [noId])).toBe(0);
+    expect(waitingCount([], [p])).toBe(1);
   });
   it('the live report of 2026-12-02: Claude Code\'s "5 awaiting input", and the badge says the same', () => {
-    const parked = (sessionId: string): ParkedSession => ({ cwd: '/home/me/m', kind: 'background', sessionId, name: sessionId, status: 'idle', state: 'blocked', stopped: true });
+    const parked = (sessionId: string): ParkedSession => ({ cwd: '/home/me/m', kind: 'background', bgId: 'abcdef99', sessionId, name: sessionId, status: 'idle', state: 'blocked', stopped: true });
     const connected = [
       sv({ sessionId: 'teste', state: 'disconnected', needsInput: true }), // known, ended in the app
       sv({ sessionId: 'gold', state: 'idle', liveBusy: true, bgId: 'abcdef12' }), // busy + blocked

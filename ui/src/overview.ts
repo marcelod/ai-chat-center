@@ -28,9 +28,11 @@ export function sessionState(s: SessionView): OverviewState {
 
 /**
  * A session not connected: its `claude agents` status, and `blocked` for a background one (busy wins). One stopped
- * at "Needs input" (no process) has status idle and state blocked: waiting.
+ * at "Needs input" (no process) has status idle and state blocked: waiting, as the app can resume it; without a
+ * short id it cannot, so it is only stopped (waiting is for what the app can act on).
  */
 export function otherState(o: OtherSession): OverviewState {
+  if ('stopped' in o && !o.bgId) return 'stopped';
   if (o.status === 'waiting' || (o.status === 'idle' && o.state === 'blocked')) return 'waiting';
   if (o.status === 'busy') return 'working';
   return 'stopped';

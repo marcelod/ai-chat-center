@@ -361,12 +361,14 @@ describe('stop, respawn and rm (spec 2026-11-26-stop-respawn-rm)', () => {
     await api.respawnSession('s1');
     await api.rmSession('s1');
     await api.rmStoppedBackground('abcdef01');
+    await api.respawnBackground('abcdef01');
     const calls = f.mock.calls as unknown as [string, RequestInit][];
     expect(calls.map(([u, i]) => `${i.method} ${u}`)).toEqual([
       'POST /api/sessions/s%201/stop',
       'POST /api/sessions/s1/respawn',
       'POST /api/sessions/s1/rm',
       'POST /api/background/abcdef01/rm',
+      'POST /api/background/abcdef01/respawn',
     ]);
     expect(calls[0][1].headers).toMatchObject({ Authorization: 'Bearer tok' });
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'Not safe', code: 'claude-failed' }), { status: 502 })));

@@ -51,6 +51,8 @@ export interface Provider {
   send(sid: string, text: string, opts?: { now?: boolean }): Promise<{ id: string }>;
   /** The session is being restarted (`claude respawn`): do not take its short absence for an exit. */
   expectRestart?(sid: string): void;
+  /** A session not connected was restarted from the app: look it up again now, and often for a while. */
+  expectLiveChange?(): void;
   /** Queued message edit and cancel (spec 2026-12-01-queue-edit); 'gone' when the waiter took it first. */
   editQueued?(sid: string, id: string): Promise<QueueResult<InboxMessage>>;
   cancelQueued?(sid: string, id: string): Promise<QueueResult>;
@@ -114,6 +116,8 @@ const MISSES_TO_EXIT = 3;
 export const RESTART_GRACE_MS = 90_000;
 /** How old the count of a session's working subagents may be (it stats their files: kept cheap). */
 export const AGENTS_TTL_MS = 5000;
+/** After expectLiveChange, how long `claude agents` is looked up every LIVE_TTL_MS whatever the sessions do. */
+export const LIVE_CHANGE_MS = 30_000;
 /** How long the HEAD file found for a folder is reused before the folder is searched again (its content is checked every time). */
 const GIT_HEAD_TTL_MS = 10_000;
 /** How often the hub searches again for a transcript that is gone (see relocated). */
@@ -149,6 +153,8 @@ export class ClaudeCodeProvider implements Provider {
   /** Sessions being restarted (`claude respawn`): until when their absence is not an exit. */
   private restarting = new Map<string, number>();
   private liveCache: { at: number; value: LiveList } | null = null;
+  /** Until when the short lookup TTL holds (expectLiveChange). */
+  private liveChangeUntil = 0;
   private agentCounts = new Map<string, { at: number; n: number }>();
   /** Per session: when the last search for its moved transcript ran, and how long to wait before the next. */
   private relocateTries = new Map<string, { at: number; wait: number }>();
@@ -409,7 +415,7 @@ export class ClaudeCodeProvider implements Provider {
   /** The lookup age to accept now: short while anything may change soon, long when all is idle (see LIVE_IDLE_TTL_MS). */
   private async liveTtl(regs: Registration[]): Promise<number> {
     const last = this.liveCache?.value;
-    if (!last) return LIVE_TTL_MS;
+    if (!last || this.now() < this.liveChangeUntil) return LIVE_TTL_MS;
     const byId = new Map(last.map((l) => [l.sessionId, l]));
     for (const reg of regs) {
       if (!isActive(reg)) continue;
@@ -428,6 +434,12 @@ export class ClaudeCodeProvider implements Provider {
       if ((await this.busyAge(sid)) !== null || (await getWaiting(sid, this.files)) || (await getPending(sid, this.files))) return LIVE_TTL_MS;
     }
     return LIVE_IDLE_TTL_MS;
+  }
+
+  expectLiveChange(): void {
+    this.liveCache = null;
+    this.liveChangeUntil = this.now() + LIVE_CHANGE_MS;
+    this.invalidateSessions();
   }
 
   expectRestart(sid: string): void {

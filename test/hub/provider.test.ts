@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ClaudeCodeProvider, RESTART_GRACE_MS, SNAPSHOT_MS, SessionDisconnectedError, SessionProtocolError } from '../../src/hub/provider.js';
+import { ClaudeCodeProvider, LIVE_CHANGE_MS, RESTART_GRACE_MS, SNAPSHOT_MS, SessionDisconnectedError, SessionProtocolError } from '../../src/hub/provider.js';
 import { TranscriptReader } from '../../src/hub/transcript/reader.js';
 import { PROTOCOL, VERSION } from '../../src/core/version.js';
 import { listLiveSessions } from '../../src/hub/status.js';
@@ -204,6 +204,27 @@ describe('provider', () => {
     t += 6000;
     await p.listSessions();
     expect(calls).toBe(2); // now connected before the last lookup: back to the long TTL
+  });
+  it('after expectLiveChange (a session resumed from the app): a fresh lookup, then every 5 s for a while', async () => {
+    await reg();
+    let t = Date.now();
+    let calls = 0;
+    const p = new ClaudeCodeProvider(async () => (calls++, [live({ status: 'idle' })]), { now: () => t, isAlive: () => true });
+    await p.listSessions();
+    t += 6000;
+    await p.listSessions();
+    expect(calls).toBe(1); // all idle: the long TTL holds
+    p.expectLiveChange();
+    await p.listSessions();
+    expect(calls).toBe(2); // looked up again at once
+    t += 6000;
+    await p.listSessions();
+    expect(calls).toBe(3); // the short TTL while the restarted process may show up
+    t += LIVE_CHANGE_MS;
+    await p.listSessions();
+    t += 6000;
+    await p.listSessions();
+    expect(calls).toBe(4); // back to the long TTL
   });
   it('falls back to cwd basename for name', async () => {
     await reg();

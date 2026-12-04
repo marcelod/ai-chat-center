@@ -704,6 +704,25 @@ export async function createHub(
       fanOut({ type: 'sessions' });
       return sendJson(res, 200, { ok: true });
     }
+    const bgRespawn = /^\/api\/background\/([^/]+)\/respawn$/.exec(p);
+    if (bgRespawn && method === 'POST') {
+      // Brings back a background session Claude Code keeps stopped at "Needs input" (no process): `claude
+      // respawn` restarts it on the same conversation, at its free prompt, where Connect can type /cc. Only that
+      // state: the app never restarts a session that finished or was stopped.
+      req.resume();
+      const id = bgRespawn[1];
+      if (!isBgId(id)) throw new HttpError(400, 'invalid background session id');
+      const list = await listStopped();
+      if (list === null) throw new HttpError(503, 'could not list background sessions');
+      if (!list.some((x) => x.bgId === id && x.state === 'blocked')) {
+        throw new HttpError(409, 'not a background session stopped at Needs input', 'not-parked');
+      }
+      await runManage('respawn', id, undefined);
+      // The restarted process shows up in `claude agents` a few seconds later: look for it often till then.
+      provider.expectLiveChange?.();
+      fanOut({ type: 'sessions' });
+      return sendJson(res, 200, { ok: true });
+    }
     const term = TERMINAL_RE.exec(p);
     if (term) return handleTerminal(req, res, url, term[1], term[2], method);
     // The side panel (spec 2026-11-26-side-panel): read-only views of a session's files, subagents and screen.

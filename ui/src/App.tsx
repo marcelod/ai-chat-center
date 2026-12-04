@@ -217,6 +217,10 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
               await api.connectBackground(bgId);
               await live.refresh();
             }}
+            onResume={async (bgId) => {
+              await api.respawnBackground(bgId);
+              await live.refresh();
+            }}
           />
         ) : selected ? (
           <ChatView
