@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ClaudeCodeProvider, LIVE_CHANGE_MS, RESTART_GRACE_MS, SNAPSHOT_MS, SessionDisconnectedError, SessionProtocolError } from '../../src/hub/provider.js';
 import { TranscriptReader } from '../../src/hub/transcript/reader.js';
+import { readTranscriptTail } from '../../src/hub/transcript/tail.js';
 import { PROTOCOL, VERSION } from '../../src/core/version.js';
 import { listLiveSessions } from '../../src/hub/status.js';
 import type { LiveSession } from '../../src/shared/types.js';
@@ -1281,6 +1282,54 @@ describe('provider: one list per poll', () => {
     release();
     await old;
     expect((await p.currentSessions()).connected[0].name).toBe('renamed');
+  });
+});
+
+// Review 2026-11-27: a transcript in a newer format showed as an empty conversation, with no word why.
+describe('provider: transcript in a format the app does not recognise', () => {
+  const unknown = JSON.stringify({ type: 'user', id: 'u1', time: '2026-01-01T00:00:00Z', message: { role: 'user', content: 'hi' } }) + '\n';
+  it('a connected conversation is flagged, and no longer once something can be shown', async () => {
+    fs.writeFileSync(transcript, unknown);
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    expect((await p.listSessions()).connected[0].transcriptUnrecognized).toBe(true);
+    fs.appendFileSync(transcript, line('a1', 'hello'));
+    await p.poll();
+    expect((await p.listSessions()).connected[0].transcriptUnrecognized).toBeUndefined();
+  });
+  it('an ended conversation too', async () => {
+    fs.writeFileSync(transcript, unknown);
+    await reg();
+    await markDisconnected('s1', 'off');
+    const s = (await new ClaudeCodeProvider(async () => [], { isAlive: () => true }).listSessions()).connected[0];
+    expect(s.transcriptUnrecognized).toBe(true);
+  });
+  it('not for a conversation with bookkeeping lines only, or with something to show', async () => {
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'permission-mode', permissionMode: 'auto', sessionId: 's1' }) + '\n');
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    expect((await p.listSessions()).connected[0].transcriptUnrecognized).toBeUndefined();
+    fs.writeFileSync(transcript, line('a1', 'hello') + unknown);
+    expect((await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0].transcriptUnrecognized).toBeUndefined();
+  });
+  it('a change shows up as a sessions change', async () => {
+    fs.writeFileSync(transcript, '');
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    await p.poll();
+    fs.writeFileSync(transcript, unknown);
+    expect((await p.poll()).some((c) => c.type === 'sessions')).toBe(true);
+  });
+});
+
+describe('readTranscriptTail: unrecognized', () => {
+  it('says so when the whole file gave nothing and had lines it cannot read', async () => {
+    fs.writeFileSync(transcript, 'not json\n');
+    expect((await readTranscriptTail(transcript)).unrecognized).toBe(true);
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'permission-mode', permissionMode: 'auto' }) + '\n');
+    expect((await readTranscriptTail(transcript)).unrecognized).toBeUndefined();
+    fs.writeFileSync(transcript, 'not json\n' + line('a1', 'hello'));
+    expect((await readTranscriptTail(transcript)).unrecognized).toBeUndefined();
   });
 });
 

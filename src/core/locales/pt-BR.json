@@ -273,6 +273,10 @@
         "title": "Esta sessão não salva o histórico",
         "body": "O Claude Code não está gravando o transcript desta sessão, então o app não consegue mostrar suas mensagens nem as respostas (as mensagens enviadas daqui ainda chegam ao terminal). Isso acontece quando o claude é iniciado num terminal aberto por outra sessão do Claude Code, que repassa as variáveis CLAUDE_CODE_*. Abra um terminal novo, inicie o claude nele e digite /cc."
       },
+      "transcriptUnrecognized": {
+        "title": "Não dá para mostrar esta conversa",
+        "body": "O Claude Code gravou esta conversa num formato que esta versão do AI Chat Center não reconhece, provavelmente depois de uma atualização do Claude Code. As mensagens enviadas daqui ainda chegam à sessão. Atualize o plugin para ver a conversa; se a versão mais nova ainda mostrar isto, avise."
+      },
       "undeliveredUnsigned": "Uma mensagem de uma versão anterior do AI Chat Center não foi entregue. Envie-a de novo por aqui.",
       "messages": "Mensagens",
       "image": "[imagem]",

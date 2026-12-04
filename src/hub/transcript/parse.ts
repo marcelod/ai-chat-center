@@ -141,6 +141,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** A user or assistant entry the parser cannot read (see TranscriptParser.unrecognized). */
+function unknownShape(entry: Record<string, unknown>): boolean {
+  if (entry.type !== 'user' && entry.type !== 'assistant') return false;
+  if (typeof entry.uuid !== 'string' || typeof entry.timestamp !== 'string' || !isRecord(entry.message)) return true;
+  const c = entry.message.content;
+  return typeof c !== 'string' && !Array.isArray(c);
+}
+
 const isTokenCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 
 /**
@@ -270,6 +278,12 @@ export class TranscriptParser {
   contextTokens: number | undefined;
   /** The latest compaction (`compact_boundary`): when, and whether `/compact` or automatic. */
   lastCompact: { at: string; trigger?: 'manual' | 'auto' } | undefined;
+  /**
+   * User and assistant entries dropped for their shape (no uuid or timestamp, no message, content neither text
+   * nor blocks): a sign that Claude Code changed its transcript format. Other entry types are not counted: Claude
+   * Code adds bookkeeping types often, and the parser ignores them on purpose.
+   */
+  unrecognized = 0;
 
   /** @param keys trusted marker keys of the session; when given, other app-message blocks are ignored. */
   constructor(
@@ -280,6 +294,7 @@ export class TranscriptParser {
   /** Returns new or updated events (same id = replace). */
   push(entry: unknown): ChatEvent[] {
     if (!isRecord(entry)) return [];
+    if (unknownShape(entry)) this.unrecognized++;
     const uuid = entry.uuid;
     const ts = entry.timestamp;
     if (typeof uuid !== 'string' || typeof ts !== 'string') return [];

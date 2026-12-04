@@ -146,3 +146,46 @@ describe('TranscriptReader', () => {
     expect((await r.readNew()).map((e) => e.id)).toEqual(['u3']);
   }, 20_000);
 });
+
+// Review 2026-11-27: a transcript in a format the parser does not know showed as an empty chat, with no word why.
+describe('TranscriptReader.unrecognized', () => {
+  const read = async (text: string) => {
+    writeFileSync(file, text);
+    const r = new TranscriptReader(file);
+    await r.readNew();
+    return r;
+  };
+  const meta = [
+    JSON.stringify({ type: 'last-prompt', leafUuid: 'x', sessionId: 's' }),
+    JSON.stringify({ type: 'permission-mode', permissionMode: 'auto', sessionId: 's' }),
+    JSON.stringify({ type: 'file-history-snapshot', messageId: 'm', snapshot: {}, isSnapshotUpdate: false }),
+    JSON.stringify({ type: 'some-new-bookkeeping', sessionId: 's' }),
+  ];
+
+  it('user and assistant entries of a shape it cannot read, and nothing else: unrecognized', async () => {
+    const renamed = JSON.stringify({ type: 'user', id: 'u1', time: '2026-11-19T10:00:00.000Z', message: { role: 'user', content: 'hi' } });
+    const noMessage = JSON.stringify({ type: 'assistant', uuid: 'a1', timestamp: '2026-11-19T10:00:00.000Z', body: { text: 'hello' } });
+    expect((await read(`${meta.join('\n')}\n${renamed}\n${noMessage}\n`)).unrecognized()).toBe(true);
+  });
+
+  it('lines that are not JSON, and nothing usable: unrecognized', async () => {
+    expect((await read('not json at all\n<xml/>\n')).unrecognized()).toBe(true);
+  });
+
+  it('not for an empty file, a new session with bookkeeping lines only, or hidden commands only', async () => {
+    expect((await read('')).unrecognized()).toBe(false);
+    expect((await read(`${meta.join('\n')}\n`)).unrecognized()).toBe(false);
+    const cmd = JSON.stringify({ type: 'user', uuid: 'c1', timestamp: '2026-11-19T10:00:00.000Z', message: { role: 'user', content: '<command-name>/clear</command-name>' } });
+    expect((await read(`${meta.join('\n')}\n${cmd}\n`)).unrecognized()).toBe(false);
+  });
+
+  it('not when something was read, even next to lines it cannot read', async () => {
+    expect((await read(`not json\n${user(1)}\n`)).unrecognized()).toBe(false);
+  });
+
+  it('a missing transcript is not unrecognized (it has its own notice)', async () => {
+    const r = new TranscriptReader(join(dir, 'missing.jsonl'));
+    await r.readNew();
+    expect(r.unrecognized()).toBe(false);
+  });
+});

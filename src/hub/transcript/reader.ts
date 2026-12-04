@@ -56,6 +56,15 @@ export class TranscriptReader {
     return this.parser.claudeVersion;
   }
 
+  /**
+   * Nothing could be shown and some lines were of a shape the parser does not know (not JSON, or user and
+   * assistant entries it cannot read): most likely a newer Claude Code transcript format. The app says so
+   * instead of showing an empty chat. Bookkeeping lines alone (a new session) do not count.
+   */
+  unrecognized(): boolean {
+    return this.events.size === 0 && this.skipped + this.parser.unrecognized > 0;
+  }
+
   /** Tokens in the context now, and the last compaction (see TranscriptParser). */
   context(): { tokens?: number; lastCompactAt?: string } {
     const { contextTokens: tokens, lastCompact } = this.parser;

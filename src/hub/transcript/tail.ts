@@ -23,6 +23,8 @@ export type TranscriptTail = {
   model?: string;
   /** Bytes read from the end of the file (for tests and measures). */
   bytes: number;
+  /** The whole file gave nothing to show and has lines it cannot read (TranscriptReader.unrecognized). */
+  unrecognized?: true;
 };
 
 /**
@@ -52,14 +54,14 @@ export async function readTranscriptTail(file: string, keys?: string[], first = 
         got += bytesRead;
       }
       const r = parseTail(buf.subarray(0, got), start === 0, keys);
-      if (r.settled || start === 0) return { ...(r.last ? { last: r.last } : {}), ...(r.model ? { model: r.model } : {}), bytes: got };
+      if (r.settled || start === 0) return { ...(r.last ? { last: r.last } : {}), ...(r.model ? { model: r.model } : {}), bytes: got, ...(r.unrecognized ? { unrecognized: true as const } : {}) };
     }
   } finally {
     await fh.close();
   }
 }
 
-function parseTail(buf: Buffer, whole: boolean, keys?: string[]): { last?: ChatEvent; model?: string; settled: boolean } {
+function parseTail(buf: Buffer, whole: boolean, keys?: string[]): { last?: ChatEvent; model?: string; settled: boolean; unrecognized?: boolean } {
   // A cut first line is not an entry; a last line with no newline yet is left out, as TranscriptReader does.
   let from = 0;
   if (!whole) {
@@ -75,6 +77,7 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[]): { last?: ChatE
   let sync = -1;
   let firstTs = NaN;
   let entry = 0;
+  let skipped = 0;
   for (const raw of lines) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
     if (!line.trim()) continue;
@@ -82,6 +85,7 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[]): { last?: ChatE
     try {
       parsed = JSON.parse(line);
     } catch {
+      skipped++;
       continue;
     }
     entry++;
@@ -99,7 +103,7 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[]): { last?: ChatE
   }
   const last = [...events.values()].at(-1);
   const model = parser.model;
-  if (whole) return { last, model, settled: true };
+  if (whole) return { last, model, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
   if (!last || model === undefined || sync === -1 || createdAt.get(last.id)! <= sync) return { settled: false };
   // A subagent's hand-back is named from the earlier Agent call's result.
   if (last.kind === 'agent') return { settled: false };

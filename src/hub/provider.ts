@@ -149,6 +149,8 @@ export class ClaudeCodeProvider implements Provider {
   private pending = new Map<string, ChatEvent[]>(); // read but not yet emitted by poll
   private lastEvents = new Map<string, ChatEvent | undefined>(); // disconnected sessions
   private lastModels = new Map<string, string | undefined>(); // disconnected sessions
+  /** Disconnected sessions whose transcript gave nothing and has lines the hub cannot read. */
+  private unrecognizedEnded = new Map<string, boolean>();
   private misses = new Map<string, { connectedAt: string; count: number }>();
   /** Sessions being restarted (`claude respawn`): until when their absence is not an exit. */
   private restarting = new Map<string, number>();
@@ -236,9 +238,10 @@ export class ClaudeCodeProvider implements Provider {
       return existing.reader.all().at(-1); // poll evicts and caches it
     }
     // An ended conversation: only its last event and model, from the end of the file (spec 2026-12-01-perf-hub).
-    const { last, model } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
+    const { last, model, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
     this.lastEvents.set(sid, last);
     this.lastModels.set(sid, model);
+    this.unrecognizedEnded.set(sid, unrecognized === true);
     return last;
   }
 
@@ -508,9 +511,11 @@ export class ClaudeCodeProvider implements Provider {
       let effortCommand: string | undefined;
       let turnEndedAt: string | undefined;
       let lastUserAt: number | undefined;
+      let unrecognized: boolean;
       if (disconnected) {
         lastEvent = await this.lastEventOf(reg);
         rawModel = this.lastModels.get(sid) ?? this.readers.get(sid)?.reader.model();
+        unrecognized = this.unrecognizedEnded.get(sid) ?? this.readers.get(sid)?.reader.unrecognized() ?? false;
       } else {
         const e = this.entry(reg);
         if (!e.read) await this.refresh(sid, e);
@@ -519,6 +524,7 @@ export class ClaudeCodeProvider implements Provider {
         effortCommand = e.reader.effortCommand();
         turnEndedAt = e.reader.turnEndedAt();
         lastUserAt = lastUserTime(e.reader.all());
+        unrecognized = e.reader.unrecognized();
       }
       // The turn marker, read once for the three uses below.
       const busyAt = disconnected ? null : await this.busyStart(sid);
@@ -576,6 +582,7 @@ export class ClaudeCodeProvider implements Provider {
       if (editing.length > 0) view.editingAppMessages = editing.map(({ id, text, createdAt }) => ({ id, text, createdAt }));
       if (state === 'idle' && (await this.deliveryStalled(sid, queued))) view.deliveryStalled = true;
       if (!disconnected && this.transcriptMissing(loc.exists, reg.connectedAt)) view.transcriptMissing = true;
+      else if (unrecognized) view.transcriptUnrecognized = true;
       if (inbox.unsigned > 0) view.undeliveredUnsigned = inbox.unsigned;
       if (lastEvent) view.lastEvent = lastEvent;
       const branch = await this.branch(cwd);
@@ -678,6 +685,7 @@ export class ClaudeCodeProvider implements Provider {
         await this.refresh(sid, e);
         this.lastEvents.set(sid, e.reader.all().at(-1));
         this.lastModels.set(sid, e.reader.model());
+        this.unrecognizedEnded.set(sid, e.reader.unrecognized());
         this.readers.delete(sid);
       } else {
         this.pending.delete(sid);
@@ -687,7 +695,7 @@ export class ClaudeCodeProvider implements Provider {
       this.pending.delete(sid);
       if (events?.length) changes.push({ type: 'events', sessionId: sid, events });
     }
-    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.misses, this.agentCounts, this.relocateTries] as Map<string, unknown>[]) {
+    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.unrecognizedEnded, this.misses, this.agentCounts, this.relocateTries] as Map<string, unknown>[]) {
       for (const sid of [...m.keys()]) if (!known.has(sid)) m.delete(sid);
     }
     // A restart mark ends with its grace, whether or not the session ever left the list.
@@ -714,6 +722,7 @@ export class ClaudeCodeProvider implements Provider {
         (s.editingAppMessages ?? []).map((m) => m.id),
         s.deliveryStalled ?? false,
         s.transcriptMissing ?? false,
+        s.transcriptUnrecognized ?? false,
         s.undeliveredUnsigned ?? 0,
         s.branch ?? null,
         s.model ?? null,
