@@ -32,6 +32,7 @@ import { createFolderRoutes } from './routes/folders.js';
 import { createConfigRoutes } from './routes/config.js';
 import { createTerminalRoutes } from './routes/terminal.js';
 import { createBackgroundRoutes } from './routes/background.js';
+import { createSidePanelRoutes } from './routes/sidePanel.js';
 import { createEventStream } from './eventStream.js';
 import { fileHttpError, folderHttpError, HttpError, readJsonBody, readRawBody, sendJson, tokenOk } from './http.js';
 import { AttachmentTooLargeError, storeAttachment } from '../core/attachments.js';
@@ -95,7 +96,7 @@ export async function createHub(
   const configRoutes = createConfigRoutes(ctx);
   const { route: terminalRoutes, terminals, stopWatch: stopTerminalWatch } = createTerminalRoutes(ctx);
   const backgroundRoutes = createBackgroundRoutes(ctx, terminals);
-  const screenOf = opts.bg?.screen ?? ((bgId: string, configDir?: string) => readScreen(bgId, { configDir, platform: bgPlatform }));
+  const sidePanelRoutes = createSidePanelRoutes(ctx);
   const resume = opts.bg?.resume ?? ((reg: Registration) => resumeInBackground(reg));
 
   const serveStatic = createStaticHandler(staticDir);
@@ -119,91 +120,7 @@ export async function createHub(
     if (p === '/api/sessions' && method === 'GET') return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
     if ((await backgroundRoutes.route(req, res, url)) !== false) return;
     if ((await terminalRoutes(req, res, url)) !== false) return;
-    // The side panel (spec 2026-11-26-side-panel): read-only views of a session's files, subagents and screen.
-    const sp = /^\/api\/sessions\/([^/]+)\/(file|files\/exists|files\/list|subagents|subagents\/([^/]+)\/events|screen)$/.exec(p);
-    if (sp) {
-      let sid: string;
-      try {
-        sid = decodeURIComponent(sp[1]);
-        assertSessionId(sid);
-      } catch {
-        req.resume();
-        throw new HttpError(404, 'not found');
-      }
-      const reg = await getRegistration(sid);
-      if (!reg || isRemoved(reg)) {
-        req.resume();
-        throw new HttpError(404, 'no such session');
-      }
-      // A session in `~` must not open the home's dot folders (credentials, the app's keys); the app's own
-      // attachments are exempt from that rule.
-      const attachments = sessionAttachmentsDir(sid);
-      const roots: FileRoots = { base: reg.cwd, roots: [reg.cwd, attachments], home: opts.bg?.home ?? os.homedir(), open: [attachments] };
-      if (sp[2] === 'file' && method === 'GET') {
-        try {
-          const f = await readSessionFile(url.searchParams.get('path') ?? '', roots);
-          res.writeHead(200, {
-            'Content-Type': f.type,
-            'Content-Length': f.data.length,
-            'Content-Security-Policy': "default-src 'none'; sandbox",
-          });
-          return void res.end(f.data);
-        } catch (e) {
-          if (e instanceof SessionFileError) throw fileHttpError(e);
-          throw e;
-        }
-      }
-      if (sp[2] === 'files/list' && method === 'GET') {
-        // The file explorer: one folder of the session folder (never the attachments), same rules as `file`.
-        try {
-          return sendJson(res, 200, await listSessionFolder(url.searchParams.get('path') ?? '', roots));
-        } catch (e) {
-          if (e instanceof SessionFileError) throw fileHttpError(e);
-          throw e;
-        }
-      }
-      if (sp[2] === 'files/exists' && method === 'POST') {
-        const body = (await readJsonBody(req)) as { paths?: unknown } | null;
-        if (!body || typeof body !== 'object' || !Array.isArray(body.paths)) throw new HttpError(400, 'invalid body');
-        return sendJson(res, 200, { exists: await existingSessionFiles(body.paths, roots) });
-      }
-      if (sp[2] === 'screen' && method === 'GET') {
-        // The terminal screen of a background session, cleaned of the app link, the token and the keys.
-        if (!isActive(reg)) throw new HttpError(409, 'session is disconnected', 'session-disconnected');
-        if (bgPlatform === 'win32') throw new HttpError(501, 'not available on Windows yet');
-        const live = await listLive();
-        if (live === null) throw liveFailed();
-        const l = live.find((x) => x.sessionId === sid);
-        if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(409, 'not a background session', 'not-background');
-        let raw: string;
-        try {
-          raw = await screenOf(l.bgId, reg.configDir);
-        } catch (e) {
-          log(`screen of ${sid} failed: ${(e as Error).message}`);
-          throw new HttpError(502, 'could not read the session screen');
-        }
-        const secret = await loadSecret({ tries: 1 });
-        const secrets = [token, ...trustedKeys(reg), ...(secret.ok ? [secret.secret] : [])];
-        return sendJson(res, 200, { text: await screenText(raw, secrets) });
-      }
-      if (sp[2] === 'subagents' && method === 'GET') {
-        return sendJson(res, 200, { subagents: await listSubagents(subagentsDir(reg.transcriptPath, sid), { now }) });
-      }
-      if (sp[3] !== undefined && method === 'GET') {
-        let id: string;
-        try {
-          id = decodeURIComponent(sp[3]);
-        } catch {
-          throw new HttpError(404, 'not found');
-        }
-        if (!isAgentId(id)) throw new HttpError(404, 'not found');
-        const events = await subagentEvents(subagentsDir(reg.transcriptPath, sid), id);
-        if (!events) throw new HttpError(404, 'no such subagent');
-        return sendJson(res, 200, events);
-      }
-      req.resume();
-      throw new HttpError(404, 'not found');
-    }
+    if ((await sidePanelRoutes(req, res, url)) !== false) return;
     // A queued app message (spec 2026-12-01-queue-edit): POST edit|cancel|restore, PUT the edited text; POST now
     // (spec 2026-12-02-send-now).
     const qm = /^\/api\/sessions\/([^/]+)\/messages\/([^/]+?)(?:\/(edit|cancel|restore|now))?$/.exec(p);
