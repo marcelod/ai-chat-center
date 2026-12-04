@@ -211,7 +211,8 @@ export async function quickReplySuggestions(): Promise<SuggestedReply[]> {
   return (await request<{ suggestions: SuggestedReply[] }>('/api/quick-replies/suggestions')).suggestions;
 }
 
-export type Folder = { cwd: string; lastUsed: string };
+/** `git`: in a git repository (a new session there may run in its own worktree); absent from older hubs. */
+export type Folder = { cwd: string; lastUsed: string; git?: boolean };
 /** The folders the user already ran sessions in (the "recent" list of the "+" dialog). */
 export async function listFolders(): Promise<Folder[]> {
   return (await request<{ folders: Folder[] }>('/api/folders')).folders;
@@ -228,11 +229,11 @@ export async function browseFolders(path?: string, hidden = false): Promise<Fold
   const qs = q.toString();
   return request<FolderListing>(`/api/folders/browse${qs ? `?${qs}` : ''}`);
 }
-export type NewSessionInput = { cwd: string; name?: string; model?: string; effort?: string };
+export type NewSessionInput = { cwd: string; name?: string; model?: string; effort?: string; worktree?: string };
 /**
  * Starts a new background session that connects to the app at once. Resolves to its short id when
  * `claude --bg` showed one. Rejects with ApiError (`detail`: the output of `claude --bg` on a 502; `code`
- * `untrusted` when the folder was never trusted in Claude Code).
+ * `untrusted` when the folder was never trusted in Claude Code; `not-git` on a 400 for a worktree outside git).
  */
 export async function newSession(input: NewSessionInput): Promise<{ bgId?: string }> {
   const check = await verifyHub();

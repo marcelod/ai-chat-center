@@ -13,6 +13,7 @@ import {
   isModel,
   isSessionName,
   startInBackground,
+  isWorktreeName,
   isValidCommand,
   resumeInBackground,
   scriptArgs,
@@ -254,6 +255,23 @@ describe('startInBackground', () => {
     const w = recorder((c) => c.emit('close', 0));
     await startInBackground({ cwd: 'C:\\p', name: 'meu nome' }, { spawn: w.spawn, platform: 'win32', env: {} });
     expect(w.calls[0].cmd).toBe(`claude --bg -n "meu nome" ${RESUME_PROMPT}`);
+  });
+
+  it('an isolated session runs claude --bg --worktree=<name> (idea 8), quoted on Windows', async () => {
+    const r = recorder((c) => c.emit('close', 0));
+    await startInBackground({ cwd: '/p', name: 'fix', worktree: 'billing-fix' }, { spawn: r.spawn, platform: 'linux', env: {} });
+    expect(r.calls[0].args).toEqual(['--bg', '-n', 'fix', '--worktree=billing-fix', RESUME_PROMPT]);
+    const w = recorder((c) => c.emit('close', 0));
+    await startInBackground({ cwd: 'C:\\p', worktree: 'a.b_c' }, { spawn: w.spawn, platform: 'win32', env: {} });
+    expect(w.calls[0].cmd).toBe(`claude --bg "--worktree=a.b_c" ${RESUME_PROMPT}`);
+  });
+
+  it('worktree names: letters, digits and . _ - only, starting with a letter or digit, at most 64, git-safe', async () => {
+    for (const ok of ['billing-fix', 'a', 'v1.2_x', 'A'.repeat(64)]) expect(isWorktreeName(ok)).toBe(true);
+    for (const bad of ['', '-x', '.x', 'a b', 'a/b', 'a..b', 'x.', 'x.lock', 'ação', 'a"&calc', 'A'.repeat(65), 3, null]) expect(isWorktreeName(bad)).toBe(false);
+    const r = recorder();
+    await expect(startInBackground({ cwd: '/p', worktree: '--help' }, { spawn: r.spawn, platform: 'linux' })).rejects.toThrow('invalid worktree name');
+    expect(r.calls).toEqual([]);
   });
 
   it('refuses names, models and efforts that could reach a shell', async () => {

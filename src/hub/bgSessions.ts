@@ -188,9 +188,25 @@ export const MAX_NAME = 60;
 export const isSessionName = (v: unknown): v is string =>
   typeof v === 'string' && v.length <= MAX_NAME && /^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(v) && v.trim() === v;
 
+/**
+ * A worktree name for `claude --worktree` (idea 8): it names a folder under .claude/worktrees and a git branch,
+ * so stricter than a session name: ASCII letters, digits and . _ - only, starting with a letter or digit, at
+ * most 64, and nothing git refuses in a branch name (`..`, a trailing `.`, a `.lock` suffix).
+ */
+export const MAX_WORKTREE = 64;
+export const isWorktreeName = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  v.length <= MAX_WORKTREE &&
+  /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v) &&
+  !v.includes('..') &&
+  !v.endsWith('.') &&
+  !v.endsWith('.lock');
+
 export interface NewSession {
   cwd: string;
   name?: string;
+  /** Runs the session in a new git worktree of that name (`claude --worktree=<name>`). */
+  worktree?: string;
   model?: string;
   effort?: Effort;
   /** The Claude config dir to run with (undefined: the default). */
@@ -205,14 +221,17 @@ export function bgIdFromOutput(out: string): string | undefined {
 
 /**
  * Starts a new background session in `cwd` that connects to the app at once: `claude --bg [-n name]
- * [--model m] [--effort e] "/ai-chat-center:cc"` (spec 2026-11-25-app-batch). Every value is validated.
+ * [--worktree=w] [--model m] [--effort e] "/ai-chat-center:cc"` (spec 2026-11-25-app-batch). Every value is validated.
  */
 export async function startInBackground(s: NewSession, deps: BgDeps = {}): Promise<StartResult> {
   if (s.name !== undefined && !isSessionName(s.name)) throw new Error('invalid session name');
   if (s.model !== undefined && !isModel(s.model)) throw new Error('invalid model');
   if (s.effort !== undefined && !isEffort(s.effort)) throw new Error('invalid effort');
+  if (s.worktree !== undefined && !isWorktreeName(s.worktree)) throw new Error('invalid worktree name');
   const args = [
     ...(s.name ? ['-n', s.name] : []),
+    // One argument with `=`: `--worktree` takes an optional value, so a separate one could be read otherwise.
+    ...(s.worktree ? [`--worktree=${s.worktree}`] : []),
     ...(s.model ? ['--model', s.model] : []),
     ...(s.effort ? ['--effort', s.effort] : []),
     RESUME_PROMPT,

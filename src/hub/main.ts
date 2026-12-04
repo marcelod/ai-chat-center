@@ -15,6 +15,7 @@ import { reapOrphans } from './terminal.js';
 import { installSecret } from '../core/secret.js';
 import { loggedLiveLookup, type LiveList } from './status.js';
 import os from 'node:os';
+import { VERSION } from '../core/version.js';
 import { claudeDirs, findClaude, withClaudeDirs } from '../core/claudePath.js';
 
 const TOKEN_RE = /^[0-9a-f]{64}$/;
@@ -210,7 +211,8 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     } catch (e) {
       log(`the install secret could not be prepared: ${(e as Error).message}`);
     }
-    await writeJsonAtomic(paths().hubJson, { pid: process.pid, port });
+    // The version lets every hook tell, with one file read, whether this hub is older than its plugin (hubUpgrade.ts).
+    await writeJsonAtomic(paths().hubJson, { pid: process.pid, port, version: VERSION });
     log(`hub listening on ${hub.url}`);
     await prune(log);
     const pruneTimer = setInterval(() => void prune(log), PRUNE_EVERY_MS);

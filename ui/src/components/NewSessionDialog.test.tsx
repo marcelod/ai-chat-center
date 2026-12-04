@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { LangProvider } from '../i18n';
-import { NewSessionDialog, validName } from './NewSessionDialog';
+import { NewSessionDialog, validName, validWorktree } from './NewSessionDialog';
 import { ApiError, type FolderListing } from '../api';
 
 // Spec 2026-11-25-app-batch: a new background session from the app.
@@ -177,5 +177,65 @@ describe('NewSessionDialog', () => {
       expect(msg).toContain('/home/me/billing');
       expect(msg).toContain('rode claude uma vez');
     });
+  });
+});
+
+describe('isolated session in a worktree (idea 8)', () => {
+  const gitFolders = [
+    { cwd: '/home/me/billing', lastUsed: '2026-11-25T00:00:00.000Z', git: true },
+    { cwd: '/home/me/notes', lastUsed: '2026-11-24T00:00:00.000Z', git: false },
+  ];
+  const box = () => screen.getByRole('checkbox', { name: 'Isolated session (worktree)' });
+
+  it('checked, it asks for a worktree name and sends it; Start waits for a valid name', async () => {
+    const { onStart } = open(undefined, undefined, { recent: gitFolders });
+    const user = userEvent.setup();
+    await screen.findByRole('combobox', { name: 'Folder' });
+    expect(screen.queryByRole('textbox', { name: 'Worktree name' })).toBeNull();
+    await user.click(box());
+    const wt = screen.getByRole('textbox', { name: 'Worktree name' });
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled(); // a name is needed
+    await user.type(wt, 'a b');
+    expect(screen.getByText('Letters, numbers and . _ - only (no spaces), starting with a letter or number.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+    await user.clear(wt);
+    await user.type(wt, 'billing-fix');
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/billing', worktree: 'billing-fix' });
+  });
+
+  it('is disabled for a folder outside git, with the reason; unchecking sends no worktree', async () => {
+    const { onStart } = open(undefined, undefined, { recent: gitFolders });
+    const user = userEvent.setup();
+    const folder = await screen.findByRole('combobox', { name: 'Folder' });
+    await user.click(box());
+    await user.type(screen.getByRole('textbox', { name: 'Worktree name' }), 'x');
+    await user.selectOptions(folder, '/home/me/notes');
+    expect(box()).toBeDisabled();
+    expect(box()).not.toBeChecked();
+    expect(screen.getByText('Only for folders in a git repository.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/notes' });
+  });
+
+  it('the hub refusing a folder outside git shows a clear message', async () => {
+    const onStart = vi.fn(async () => Promise.reject(new ApiError(400, 'not-git')));
+    open(onStart, undefined, { recent: [{ cwd: '/home/me/billing', lastUsed: '2026-11-25T00:00:00.000Z' }] });
+    const user = userEvent.setup();
+    await screen.findByRole('combobox', { name: 'Folder' });
+    await user.click(box()); // unknown (no git flag): allowed, the hub checks
+    await user.type(screen.getByRole('textbox', { name: 'Worktree name' }), 'x');
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('This folder is not in a git repository, so it cannot have a worktree.');
+  });
+
+  it('pt-BR labels', async () => {
+    open(undefined, undefined, { recent: gitFolders, lang: 'pt-BR' });
+    expect(await screen.findByRole('checkbox', { name: 'Sessão isolada (worktree)' })).toBeTruthy();
+  });
+
+  it('validWorktree follows the hub rule', () => {
+    expect(validWorktree('v1.2_x-y')).toBe(true);
+    for (const bad of ['', '-x', 'a b', 'a..b', 'x.', 'x.lock', 'ação', 'a'.repeat(65)]) expect(validWorktree(bad)).toBe(false);
   });
 });

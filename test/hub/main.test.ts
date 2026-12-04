@@ -6,6 +6,7 @@ import path from 'node:path';
 import { startHub } from '../../src/hub/main.js';
 import { ensureHub } from '../../src/hooks/ensureHub.js';
 import { tmpDir } from '../helpers/tmp.js';
+import { VERSION } from '../../src/core/version.js';
 
 /**
  * Audit S2-N1: a squatter on the port recorded in a stale hub.json that relays every health challenge
@@ -74,6 +75,8 @@ describe('main', () => {
       const info = JSON.parse(await fsp.readFile(path.join(home, 'hub.json'), 'utf8'));
       expect(info.pid).toBe(process.pid);
       expect(info.port).toBeGreaterThan(0);
+      // The hooks compare it with their own version without asking the hub (hub swap without /cc).
+      expect(info.version).toBe(VERSION);
       const r = await fetch(`http://127.0.0.1:${info.port}/api/health`);
       expect(r.status).toBe(200);
     } finally {
@@ -156,7 +159,7 @@ describe('main', () => {
         expect(h).not.toBeNull();
         if (h!.port !== port && attempt < 5) continue; // taken meanwhile by another process
         expect(h!.port).toBe(port);
-        expect(JSON.parse(await fsp.readFile(path.join(home, 'hub.json'), 'utf8'))).toEqual({ pid: process.pid, port });
+        expect(JSON.parse(await fsp.readFile(path.join(home, 'hub.json'), 'utf8'))).toEqual({ pid: process.pid, port, version: VERSION });
         return;
       } finally {
         await h?.close();

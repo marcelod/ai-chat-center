@@ -32,6 +32,7 @@ import { installStatusline, refreshWrapper, removeStatusline, type InstallResult
 import { readStatuslineState } from '../core/statuslineState.js';
 import { clearTurnOrigin, promptOrigin, setTurnOrigin } from '../core/turn.js';
 import { ensureHub } from './ensureHub.js';
+import { hubUpgradeDue, runHubUpgrade, spawnUpgradeHelper } from './hubUpgrade.js';
 import { loadConfig, saveConfig, type Lang } from '../core/config.js';
 import { t } from '../core/i18n.js';
 import { isCcCommand } from '../core/ccCommand.js';
@@ -74,6 +75,13 @@ export interface HookContext {
   launcher?: { install(comment: string): boolean; remove(): void };
   /** The status line wrapper of `/cc usage on|off` (src/hooks/statusline.ts). Absent (tests): settings.json untouched. */
   statusline?: { install(): Promise<InstallResult>; remove(): Promise<RemoveResult>; refresh(): Promise<void> };
+  /**
+   * Hub swap without /cc: a quick check (file reads) that starts a detached helper when the hub is older than
+   * this plugin (src/hooks/hubUpgrade.ts). Never awaited work. Absent (tests): nothing is checked.
+   */
+  upgradeHub?: () => void;
+  /** For tests: the Node.js version the hook runs on. Default: process.versions.node. */
+  nodeVersion?: string;
 }
 export interface HookResult {
   stdout?: string;
@@ -93,6 +101,15 @@ export const ANSWERS_OFF = 'AI Chat Center: answering questions from the app is 
 export const TERMINAL_ON = 'AI Chat Center: terminal mode in the app is ON';
 export const TERMINAL_OFF = 'AI Chat Center: terminal mode in the app is OFF';
 export const CONNECTED = 'AI Chat Center: connected';
+export const NODE_TOO_OLD = 'AI Chat Center: Node.js is too old';
+/** The oldest Node.js major the plugin supports (the bundles are built for node18). */
+export const MIN_NODE_MAJOR = 18;
+
+/** True for a Node.js version older than MIN_NODE_MAJOR (an unreadable version is not judged). */
+export function nodeTooOld(version: string): boolean {
+  const major = Number(/^v?(\d+)\./.exec(version)?.[1]);
+  return Number.isInteger(major) && major < MIN_NODE_MAJOR;
+}
 export const PID_UNKNOWN =
   'AI Chat Center: could not identify the Claude process; closing the terminal will be detected by the hub.';
 
@@ -257,6 +274,12 @@ export async function handleHook(event: HookEvent, input: HookInput, ctx: HookCo
 
   if (event === 'prompt-submit') {
     const cmd = isCcCommand(input.prompt);
+    const nodeVersion = ctx.nodeVersion ?? process.versions.node;
+    if (cmd !== null && cmd !== 'off' && nodeTooOld(nodeVersion)) {
+      // Nothing else is attempted: the hub and the waiter need a supported Node.js too. `/cc off` still disconnects.
+      const version = nodeVersion.slice(0, 32);
+      return output(`${NODE_TOO_OLD} (${version})`, t((await loadConfig()).language, 'hook.nodeTooOld', { version }));
+    }
     if (cmd === 'unknown') return output(UNKNOWN_ARG, t((await loadConfig()).language, 'hook.unknownArg'));
     let answersResult: HookResult | undefined;
     if (cmd === 'window-on' || cmd === 'window-off') {
@@ -294,6 +317,11 @@ export async function handleHook(event: HookEvent, input: HookInput, ctx: HookCo
     if (!reg) return answersResult ?? nothing;
     if (cmd === 'off') await markDisconnected(sid, 'off');
     else if (isActive(reg)) {
+      try {
+        ctx.upgradeHub?.();
+      } catch (e) {
+        logError(e);
+      }
       // This session runs this code now (restarted after a plugin update): the hub may send to it again.
       if (!stampedByThisCode(reg)) await updateRegistration(sid, codeStamp(), { ifConnectedAt: reg.connectedAt });
       await clearWaiting(sid);
@@ -352,11 +380,19 @@ const wrapperSource = () => path.join(path.dirname(fileURLToPath(import.meta.url
 export async function main(): Promise<void> {
   let result: HookResult = { exitCode: 0 };
   try {
-    const event = process.argv[2] as HookEvent;
+    const event = process.argv[2] as HookEvent | 'hub-upgrade';
+    if (event === 'hub-upgrade') {
+      // The detached helper started by upgradeHub below: its output goes nowhere, its notes go to the log.
+      await runHubUpgrade({ log: logError });
+      return;
+    }
     if (event !== 'prompt-submit' && event !== 'notification') return;
     const input = JSON.parse(await readStdin()) as HookInput;
     result = await handleHook(event, input, {
       ensureHub: (notice) => ensureHub({ notice }),
+      upgradeHub: () => {
+        if (hubUpgradeDue()) spawnUpgradeHelper(logError);
+      },
       launcher: { install: (comment) => installLauncher({ comment }), remove: () => removeLauncher() },
       statusline: {
         install: () => installStatusline({ source: wrapperSource() }),
