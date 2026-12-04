@@ -3,11 +3,13 @@
 // only from the session folder and the session's attachments folder. Every check is made on real paths
 // (fs.realpath), so a link never leads out of those folders; the type comes from the name and, for images,
 // is confirmed by the bytes (images, PDFs; a text file must not be binary). Errors never carry a path.
+// Also the file explorer's listing of one folder of the session, under the same rules.
 import fs from 'node:fs/promises';
+import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import { isInside } from './folderBrowse.js';
 import { sniffImage } from '../core/background.js';
-import { panelFileKind, type PanelFileKind } from '../shared/fileTypes.js';
+import { panelFileKind, type FolderEntries, type FolderEntry, type PanelFileKind } from '../shared/fileTypes.js';
 
 export const MAX_MARKDOWN_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -240,4 +242,94 @@ export async function existingSessionFiles(ps: unknown, r: FileRoots): Promise<s
     }
   }
   return out;
+}
+
+/** Most entries one folder of the file explorer returns (the answer says when it was cut). */
+export const MAX_LIST_ENTRIES = 500;
+
+
+/**
+ * A name the file explorer never lists nor enters: hidden (`.x`, so `.git` too), `node_modules`, or a
+ * secret's name (the panel's own rule, see SECRET_NAME).
+ */
+const isUnlisted = (name: string) => name.startsWith('.') || name === 'node_modules' || SECRET_NAME.test(name);
+
+/** Whether any segment of `p` below `root` is unlisted (a link named `vendor` that leads into `node_modules`). */
+function hasUnlistedSegment(root: string, p: string): boolean {
+  if (!isInside(root, p)) return false;
+  const rel = path.relative(root, p);
+  return rel !== '' && rel.split(path.sep).some(isUnlisted);
+}
+
+const byDirThenName = (a: FolderEntry, b: FolderEntry) => {
+  if (a.dir !== b.dir) return a.dir ? -1 : 1;
+  const x = a.name.toLowerCase();
+  const y = b.name.toLowerCase();
+  return x < y ? -1 : x > y ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+};
+
+/**
+ * One folder of the session's file explorer: the children of `rel` (a path relative to `r.base`, '' for the
+ * session folder itself), folders first, by name, at most `limit`. Nothing outside `r.base` is listed or
+ * entered (`..`, absolute paths and links that leave it are refused, judged on real paths); hidden entries,
+ * `node_modules`, secret names and the home's private files (isPrivate) are left out and refused. Paths in
+ * the answer are relative to `r.base`, joined with `/`, ready for readSessionFile. Rejects with SessionFileError.
+ */
+export async function listSessionFolder(rel: unknown, r: FileRoots, limit: number = MAX_LIST_ENTRIES): Promise<FolderEntries> {
+  if (typeof rel !== 'string' || rel.length > MAX_PATH || rel.includes('\0')) throw new SessionFileError('invalid');
+  if (path.isAbsolute(rel) || path.win32.isAbsolute(rel)) throw new SessionFileError('outside');
+  const ctx = await context({ ...r, roots: [r.base], open: [] });
+  const root = ctx.roots[0];
+  if (!root) throw new SessionFileError('not-found');
+  const given = path.resolve(r.base, rel);
+  // Nothing outside the folder is even looked at (the answer must not tell whether it exists).
+  if (!isInside(root.given, given) && !isInside(root.real, given)) throw new SessionFileError('outside');
+  if (hasUnlistedSegment(root.given, given) || hasUnlistedSegment(root.real, given) || isPrivate(given, ctx.homes)) {
+    throw new SessionFileError('private');
+  }
+  let dir: string;
+  try {
+    dir = await fs.realpath(given);
+  } catch (e) {
+    if (errCode(e) === 'EACCES' || errCode(e) === 'EPERM') throw new SessionFileError('denied');
+    await assertAncestorInside(given, ctx.roots);
+    throw new SessionFileError('not-found');
+  }
+  if (!isInside(root.real, dir)) throw new SessionFileError('outside');
+  if (hasUnlistedSegment(root.real, dir) || isPrivate(dir, ctx.homes)) throw new SessionFileError('private');
+  let dirents: Dirent[];
+  try {
+    if (!(await fs.stat(dir)).isDirectory()) throw new SessionFileError('not-found');
+    dirents = await fs.readdir(dir, { withFileTypes: true });
+  } catch (e) {
+    if (e instanceof SessionFileError) throw e;
+    throw new SessionFileError(errCode(e) === 'EACCES' || errCode(e) === 'EPERM' ? 'denied' : 'not-found');
+  }
+  // The path as asked (a folder reached through a link inside keeps the link's name, like the tree shows it).
+  const relDir = path.relative(root.given, given).split(path.sep).filter(Boolean).join('/');
+  const entries: FolderEntry[] = [];
+  for (const d of dirents) {
+    if (isUnlisted(d.name)) continue;
+    const full = path.join(dir, d.name);
+    if (isPrivate(full, ctx.homes)) continue;
+    let isDir: boolean;
+    if (d.isDirectory()) isDir = true;
+    else if (d.isFile()) isDir = false;
+    else if (d.isSymbolicLink()) {
+      // A link is listed only when it leads to a folder or file that could be listed itself.
+      try {
+        const target = await fs.realpath(full);
+        if (!isInside(root.real, target) || hasUnlistedSegment(root.real, target) || isPrivate(target, ctx.homes)) continue;
+        const st = await fs.stat(target);
+        if (st.isDirectory()) isDir = true;
+        else if (st.isFile()) isDir = false;
+        else continue;
+      } catch {
+        continue; // a broken or unreadable link
+      }
+    } else continue;
+    entries.push({ name: d.name, path: relDir ? `${relDir}/${d.name}` : d.name, dir: isDir });
+  }
+  entries.sort(byDirThenName);
+  return { path: relDir, entries: entries.slice(0, limit), truncated: entries.length > limit };
 }

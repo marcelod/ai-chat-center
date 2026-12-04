@@ -52,7 +52,7 @@ import { searchAll } from './search.js';
 import { MAX_QUERY, MIN_QUERY } from '../shared/search.js';
 import { failResume, isResuming, startResume } from './resumeState.js';
 import { openTerminal, type OpenTerminalResult, type TerminalTarget } from './openTerminal.js';
-import { existingSessionFiles, readSessionFile, SessionFileError, type FileRoots } from './sessionFiles.js';
+import { existingSessionFiles, listSessionFolder, readSessionFile, SessionFileError, type FileRoots } from './sessionFiles.js';
 import { isAgentId, listSubagents, subagentEvents, subagentsDir } from './subagents.js';
 import { readScreen, screenText } from './sessionScreen.js';
 import { TerminalManager, TooManyTerminalsError, MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, type CloseReason } from './terminal.js';
@@ -745,7 +745,7 @@ export async function createHub(
     const term = TERMINAL_RE.exec(p);
     if (term) return handleTerminal(req, res, url, term[1], term[2], method);
     // The side panel (spec 2026-11-26-side-panel): read-only views of a session's files, subagents and screen.
-    const sp = /^\/api\/sessions\/([^/]+)\/(file|files\/exists|subagents|subagents\/([^/]+)\/events|screen)$/.exec(p);
+    const sp = /^\/api\/sessions\/([^/]+)\/(file|files\/exists|files\/list|subagents|subagents\/([^/]+)\/events|screen)$/.exec(p);
     if (sp) {
       let sid: string;
       try {
@@ -773,6 +773,15 @@ export async function createHub(
             'Content-Security-Policy': "default-src 'none'; sandbox",
           });
           return void res.end(f.data);
+        } catch (e) {
+          if (e instanceof SessionFileError) throw fileHttpError(e);
+          throw e;
+        }
+      }
+      if (sp[2] === 'files/list' && method === 'GET') {
+        // The file explorer: one folder of the session folder (never the attachments), same rules as `file`.
+        try {
+          return sendJson(res, 200, await listSessionFolder(url.searchParams.get('path') ?? '', roots));
         } catch (e) {
           if (e instanceof SessionFileError) throw fileHttpError(e);
           throw e;

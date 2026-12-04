@@ -4,6 +4,7 @@ import type { SearchHit } from '@shared/search';
 import type { SuggestedReply } from '@shared/quickReplies';
 import type { WindowSize } from '@shared/windowSize';
 import type { ChangelogEntry } from '@shared/changelog';
+import type { FolderEntries } from '@shared/fileTypes';
 
 export type Language = 'en' | 'pt-BR';
 export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize; terminal?: boolean };
@@ -500,6 +501,7 @@ export function panelApi(sid: string) {
     subagents: async () => (await request<{ subagents: SubagentInfo[] }>(`/api/sessions/${encodeURIComponent(sid)}/subagents`)).subagents,
     subagentEvents: (id: string) => request<ChatEvent[]>(`/api/sessions/${encodeURIComponent(sid)}/subagents/${encodeURIComponent(id)}/events`),
     screen: async () => (await request<{ text: string }>(`/api/sessions/${encodeURIComponent(sid)}/screen`)).text,
+    listFolder: (path: string) => request<FolderEntries>(`/api/sessions/${encodeURIComponent(sid)}/files/list?path=${encodeURIComponent(path)}`),
   };
 }
 /** The changelog the hub ships with ("What's new"), in file order. */

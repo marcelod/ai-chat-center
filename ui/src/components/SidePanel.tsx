@@ -1,6 +1,6 @@
 // The side panel (spec 2026-11-26-side-panel): right of the conversation on a wide screen, the whole screen
 // on a narrow one. Shows a cited file (image, Markdown, code or text, PDF: spec 2026-11-27-side-panel-file-types),
-// an edit's diff, the session's subagents and the session screen.
+// an edit's diff, the session's subagents, the session screen and a tree of the session folder.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { ChatEvent, SubagentInfo, ToolDiff } from '@shared/types';
 import { useT } from '../i18n';
@@ -11,11 +11,14 @@ import { MarkdownText } from './Markdown';
 import { CodeView } from './CodeView';
 import { DiffLines } from './ActionsGroup';
 import { saveCodeWrap, useCodeWrap } from '../prefs';
+import type { FolderEntries } from '@shared/fileTypes';
 
 export type PanelItem =
   | { kind: 'file'; path: string; line?: number }
   | { kind: 'diff'; title: string; diff: ToolDiff }
   | { kind: 'subagents' } | { kind: 'subagent'; id: string; title: string; finished?: boolean } | { kind: 'screen'; cmd?: string; at?: number }
+  /** The file explorer: a tree of the session folder. */
+  | { kind: 'files' }
   /** "What's new": the changelog after `from` (exclusive; null: all) up to `to`. */
   | { kind: 'changelog'; from: string | null; to: string };
 
@@ -26,6 +29,8 @@ export type PanelApi = {
   subagents?: () => Promise<SubagentInfo[]>;
   subagentEvents?: (id: string) => Promise<ChatEvent[]>;
   screen?: () => Promise<string>;
+  /** One folder of the session folder for the file explorer ('' is the folder itself). */
+  listFolder?: (path: string) => Promise<FolderEntries>;
 };
 
 const statusOf = (e: unknown): number | undefined => {
@@ -236,6 +241,8 @@ export function panelTitle(item: PanelItem, t: ReturnType<typeof useT>): string 
       return t('ui.panel.screen');
     case 'changelog':
       return t('ui.whatsNew.title');
+    case 'files':
+      return t('ui.files.title');
   }
 }
 

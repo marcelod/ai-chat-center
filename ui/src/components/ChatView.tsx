@@ -25,6 +25,7 @@ import { sentHistory } from '../useMessageHistory';
 import { SessionControls } from './SessionControls';
 import { ContextMeter } from './ContextMeter';
 import { SidePanel, type PanelApi, type PanelItem } from './SidePanel';
+import { EMPTY_TREE, FileTree, type TreeState } from './FileTree';
 import { lastUserMessageAt, SubagentList, SubagentTranscript } from './SubagentsPanel';
 import { ScreenView } from './ScreenPanel';
 import { FileLinksProvider, useExistingFiles, type FileLinks } from '../fileLinks';
@@ -408,6 +409,7 @@ function SessionTitle({
   onRespawn,
   onRmBackground,
   onScreen,
+  onFiles,
   onExport,
 }: {
   session: SessionView;
@@ -425,6 +427,7 @@ function SessionTitle({
   onRespawn?: () => Promise<void>;
   onRmBackground?: () => Promise<void>;
   onScreen?: () => void;
+  onFiles?: () => void;
   onExport?: (format: 'md' | 'pdf', name: string) => Promise<void>;
 }) {
   const t = useT();
@@ -532,6 +535,7 @@ function SessionTitle({
         onRespawn={onRespawn}
         onRmBackground={onRmBackground}
         onScreen={onScreen}
+        onFiles={onFiles}
         onExport={onExport ? (format) => onExport(format, name) : undefined}
       />
       {picking && onSetBackground && onUploadBackground && (
@@ -648,6 +652,15 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
   const openPanel = (item: PanelItem) => setPanelStack((st) => [...st, item]);
   const closePanel = () => setPanelStack([]);
   useEffect(() => setPanelStack([]), [session.sessionId]);
+  // The file explorer's tree, kept while a file opened from it is shown (Back finds it as it was left). It
+  // belongs to one session: an answer that comes back after the session changed is dropped.
+  const [fileTree, setFileTree] = useState<{ sid: string; tree: TreeState }>({ sid: session.sessionId, tree: EMPTY_TREE });
+  const treeOf = (sid: string) => (f: (t: TreeState) => TreeState) => setFileTree((b) => (b.sid === sid ? { sid, tree: f(b.tree) } : b));
+  const openFiles = () => {
+    // Every time from the menu: a fresh listing (files change while Claude works).
+    setFileTree({ sid: session.sessionId, tree: EMPTY_TREE });
+    setPanelStack([{ kind: 'files' }]);
+  };
   const panelOpen = panelStack.length > 0 && !!panel;
   useEffect(() => {
     if (!panelOpen) return;
@@ -860,6 +873,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
             onRespawn={liveBg ? respawn : undefined}
             onRmBackground={liveBg ? onRmBackground : undefined}
             onScreen={panel?.screen && session.bgId && state !== 'disconnected' ? () => setPanelStack([{ kind: 'screen' }]) : undefined}
+            onFiles={panel?.listFolder ? openFiles : undefined}
             onExport={onExport}
           />
           <div data-testid="session-info" className="flex min-w-0 flex-col overflow-hidden font-mono text-xs text-muted md:flex-row md:items-baseline md:gap-1.5">
@@ -1217,6 +1231,17 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
               if (item.kind === 'subagent' && panel.subagentEvents) {
                 const load = panel.subagentEvents;
                 return <SubagentTranscript key={item.id} title={item.title} finished={item.finished} load={() => load(item.id)} />;
+              }
+              if (item.kind === 'files' && panel.listFolder) {
+                return (
+                  <FileTree
+                    root={session.cwd}
+                    tree={fileTree.sid === session.sessionId ? fileTree.tree : EMPTY_TREE}
+                    update={treeOf(session.sessionId)}
+                    load={panel.listFolder}
+                    onOpen={(p) => openPanel({ kind: 'file', path: p })}
+                  />
+                );
               }
               if (item.kind === 'screen' && panel.screen) return <ScreenView key={item.at ?? 0} load={panel.screen} after={item.cmd} />;
               return null;
