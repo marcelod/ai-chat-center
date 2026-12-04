@@ -51,12 +51,14 @@ function build(home) {
     usageFile: path.join(home, "usage.json"),
     statuslineFile: path.join(home, "statusline.json"),
     statuslineScript: path.join(home, "bin", "statusline.mjs"),
-    logDir: path.join(home, "logs")
+    logDir: path.join(home, "logs"),
+    /** Pids of the hub's open terminals (terminal mode), reaped by the next hub. */
+    terminalsFile: path.join(home, "terminals.json")
   };
 }
 
 // src/core/version.ts
-var VERSION = "0.7.0";
+var VERSION = "0.8.0";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -853,6 +855,8 @@ function isCcCommand(prompt) {
   if (arg === "window off") return "window-off";
   if (arg === "usage on") return "usage-on";
   if (arg === "usage off") return "usage-off";
+  if (arg === "terminal on") return "terminal-on";
+  if (arg === "terminal off") return "terminal-off";
   return "unknown";
 }
 

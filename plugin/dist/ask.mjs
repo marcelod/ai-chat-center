@@ -51,12 +51,14 @@ function build(home) {
     usageFile: path.join(home, "usage.json"),
     statuslineFile: path.join(home, "statusline.json"),
     statuslineScript: path.join(home, "bin", "statusline.mjs"),
-    logDir: path.join(home, "logs")
+    logDir: path.join(home, "logs"),
+    /** Pids of the hub's open terminals (terminal mode), reaped by the next hub. */
+    terminalsFile: path.join(home, "terminals.json")
   };
 }
 
 // src/core/version.ts
-var VERSION = "0.7.0";
+var VERSION = "0.8.0";
 
 // src/hooks/delegate.ts
 var FLAG = /* @__PURE__ */ Symbol.for("ai-chat-center.delegated");
@@ -332,7 +334,7 @@ async function loadConfig() {
   const c = await readJson(paths().config);
   const language = LANGS.includes(c?.language) ? c.language : "en";
   const windowSize = normalizeWindowSize(c?.windowSize);
-  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, ...windowSize ? { windowSize } : {} };
+  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode === true, ...windowSize ? { windowSize } : {} };
 }
 
 // src/core/turn.ts

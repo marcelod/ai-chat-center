@@ -35,6 +35,7 @@ Pedido do autor em 2026-12-02: o app deve mostrar o que o Claude Code mostra, se
 - Hooks: `asyncRewake` entregando no meio do turno (enviar agora, 0.6.20), saída 2 do waiter, `SessionStart`/`Stop`/`UserPromptSubmit`.
 - Módulo `prompt.suggest` (interface "early access", 0.6.21) e `~/.claude/jobs/<id>/state.json` (`suggestedReply`, `tempo`).
 - `claude logs`/`claude attach` (tela da sessão, comandos digitados, "Conectar") e o filtro do token.
+- Modo terminal (0.8.0): o rodapé da visão de agentes ("enter to return · space to reply", `AGENT_VIEW_RE` em `src/hub/terminalScreen.ts`), as teclas que a abrem (← duas vezes, Ctrl+C duas vezes), o `claude attach` virando `claude agents` no `/proc/<pid>/cmdline`, e o Ctrl+Z que fecha o attach.
 - `claude --bg`, `--resume`, `stop`, `respawn`, `rm`.
 Ideia: guardar amostras reais anonimizadas de cada formato em `test/fixtures/claude-code/<versão>/` e um roteiro curto em `docs/testing/` para conferir ao vivo.
 
@@ -71,26 +72,6 @@ Base que já existe: o painel lateral (`SidePanel.tsx`, com pilha e "Voltar"), a
 Pedido do autor em 2026-12-03: além do claro e do escuro, outros temas. Exemplos dados: Dracula, um com visual de terminal (fundo preto, texto em fonte mono, verde ou âmbar) e outro claro. Mais uns 3 a escolher: por exemplo Solarized claro, Nord e um de alto contraste. Os temas devem ser originais ou de paletas de licença aberta: Dracula, Solarized e Nord são MIT.
 
 Base: as cores do app já são variáveis CSS (`--c-*` em `ui/src/index.css`, um bloco para o claro e outro para o escuro). Cada tema novo é mais um bloco com as mesmas variáveis, mais uma escolha nas configurações (hoje há claro/escuro/sistema). Cuidados: as regras `.md` do `index.css` (código, tabelas), o realce de código do painel lateral, as cores do diff, o fundo por conversa e o véu de 76%, o contraste das etiquetas (laranja de "esperando", âmbar de "trabalhando") e a impressão e o PDF, que continuam claros.
-
-### Modo terminal: o Claude Code de verdade no meio do app
-
-Pedido do autor em 2026-12-03. Em avaliação. Investigação feita: números, desenho e roteiro de teste em `docs/superpowers/specs/2026-12-03-terminal-mode-design.md` (proposta, espera o OK do autor e a decisão da ideia 20). Ele quer poder escolher, por conversa, entre:
-- o **modo chat** de hoje: bolhas, mensagens entregues pelo hook e pelo waiter;
-- um **modo terminal**: a área do meio do app, a conversa e o campo de mensagem, vira o próprio Claude Code rodando, com o prompt dele, como no terminal.
-
-Motivo: evitar os problemas do caminho pelo hook. A fila, a entrega no fim do turno, as aprovações que só dão no terminal, a sugestão que não aparece e os comandos que só mostram na tela deixariam de existir nesse modo, porque seria a tela real.
-
-É possível, só nas sessões em segundo plano. Para elas, o hub já roda `claude attach <id>` por ~2 s para mandar comandos (com `script` no Linux e no macOS) e já lê a tela com `@xterm/headless`. O modo terminal manteria esse `claude attach` aberto e passaria a tela ao app por uma conexão contínua (WebSocket ou SSE + POST), desenhada com o xterm.js no navegador. As teclas do app vão direto para o terminal.
-
-Limites e decisões:
-- **Sessões abertas num terminal não dá:** elas não aceitam `attach`. Para essas, o app poderia oferecer "abrir em segundo plano", que faz o `--resume` como o Retomar.
-- **Segurança, decisão do autor:** com o terminal no app, quem tem o token do app aprova permissões, coisa hoje proibida de propósito (ideia 20). Em troca, o terminal embutido é o mesmo que digitar no terminal da máquina. Pesar junto com a ideia 21 (celular na rede): fora do `127.0.0.1`, isso teria de ficar desligado ou pedir confirmação.
-- **Custo:** um processo `claude attach` (~160 MB?) por conversa aberta no modo terminal, enquanto ela estiver na tela. Fechar ao trocar de conversa.
-- **Windows:** não tem `script`. Precisa do node-pty (~30 MB nativo; hoje só é dependência de desenvolvimento), que já foi adiado na 0.5.0.
-- **O que se perde no modo terminal:** busca, exportar, painel lateral pelos links, respostas rápidas, notificações por evento (o hub ainda lê a transcrição, então a lista e o painel geral seguem funcionando). Um botão troca de volta para o modo chat a qualquer hora.
-- **Relação com outras ideias:** substitui em parte a tela da sessão (0.6.7–0.6.8, só leitura) e o botão "Abrir no terminal" (item acima). Pode ser a resposta para "Sugestão aparecer mais vezes", porque com a tela conectada o Claude Code gera sugestões.
-
-Primeiro passo sugerido: uma investigação curta na sessão de dev, para medir o atraso das teclas e da tela pelo hub, a memória do `attach`, o tamanho da janela, o redimensionamento e a cor, e o comportamento com dois `attach` ao mesmo tempo. Parar para a aprovação do autor antes de implementar.
 
 ### Instalação mais fácil no Windows
 
@@ -154,13 +135,15 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
     - A busca ignora os grupos e mostra os resultados direto.
 
 ### Permissões
-20. **Responder permissões pelo app:** hoje proibido por segurança. Estudar uma versão restrita (só em segundo plano, só ferramentas de leitura, confirmação dupla). Exige decisão do autor antes.
+20. ✅ 0.8.0 (no modo terminal) **Responder permissões pelo app:** liberado só no modo terminal, que é o próprio teclado da sessão: desligado por padrão, ligado com `/ai-chat-center:cc terminal on`, só em 127.0.0.1. No modo chat continua proibido.
 
 ### Acesso de outros lugares
 21. ★ **Celular na rede de casa:** o hub escuta só no `127.0.0.1`. Pareamento por QR code e token; o `src/hub/pairing.ts` pode servir de base.
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
 ## A testar no uso
+
+- 0.8.0 (modo terminal; rode `/cc` depois do `/reload-plugins` e ligue com `/ai-chat-center:cc terminal on`): roteiro completo em `docs/testing/terminal-mode.md`. Principais: entrar e sair pelo ícone; aprovar uma permissão pelo app; Esc e Tab; comandos com `/` (e o que `/exit`, `/clear` e `/resume` fazem); rolar; temas claro e escuro e conversa com fundo; redimensionar com um terminal de verdade aberto na mesma sessão; visão de agentes bloqueada; o link do `/cc` mascarado; nada de `claude attach` sobrando.
 
 - Windows (CI da 0.7.0): o teste do `FileCache` falhou uma vez porque a pasta da fila ainda não mostrava a mensagem nova no `stat` logo depois da escrita. O teste agora espera o `stat` mudar. No uso, conferir no Windows se uma mensagem nova da fila aparece no app em poucos segundos; se demorar até ~10 s, é essa folga do NTFS (a conferência periódica do cache cobre e então desliga o cache naquele hub).
 
@@ -361,6 +344,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 
 ## Feito
 
+- 0.8.0 (modo terminal): numa conversa em segundo plano, dois ícones no cabeçalho trocam entre o chat e o Claude Code de verdade daquela sessão, desenhado com o xterm.js; o hub mantém um `claude attach` aberto, mascara o link do `/cc`, o token e as chaves na própria cópia da tela, bloqueia a visão de agentes e fecha o terminal ao trocar de conversa (no máximo dois). Ligado só com `/ai-chat-center:cc terminal on` (por máquina; o app não liga sozinho), só em 127.0.0.1, Linux e macOS. Os botões de comando do app somem nesse modo. Decisões do autor na spec de 2026-12-03 (aprovações pelo app no modo terminal: ideia 20).
 - 0.7.0 (Painel geral, a pedido do autor a versão do painel): o painel classifica como o `claude agents`: sessão em segundo plano "precisa de você" com o processo parado conta como esperando (e "Responder" leva ao "Retomar"); sessão ocupada com pergunta na tela conta como trabalhando.
 - 0.6.22: Painel geral (ícone no rodapé da lista com o número de sessões que esperam por você; resumo, filtros por estado, grupos por pasta, linhas com estado, última mensagem, chips e tempo; "Responder" nas que esperam; sessões não conectadas com "Conectar", que digita só `/ai-chat-center:cc` numa sessão em segundo plano parada; o hub passa o "precisa de você" do `claude agents` e o início do turno). Lista numerada (ou com `-`, `*`, `+`) colada na linha de texto de cima abre a lista no app e na exportação, como no terminal, em vez de virar parágrafo corrido; código, tabelas, títulos sublinhados e citações não mudam.
 - 0.6.21: sugestão da próxima mensagem do Claude Code aparece em cinza no campo vazio do app (Tab, → ou toque preenche sem enviar; digitar esconde), lida por um módulo do plugin no evento `prompt.suggest`, com o `suggestedReply` do `state.json` das sessões em segundo plano como reserva; mensagens mandadas a partir de uma sugestão aceita ganham "· sugestão". Investigação na spec.

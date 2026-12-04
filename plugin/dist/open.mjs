@@ -55,7 +55,9 @@ function build(home) {
     usageFile: path.join(home, "usage.json"),
     statuslineFile: path.join(home, "statusline.json"),
     statuslineScript: path.join(home, "bin", "statusline.mjs"),
-    logDir: path.join(home, "logs")
+    logDir: path.join(home, "logs"),
+    /** Pids of the hub's open terminals (terminal mode), reaped by the next hub. */
+    terminalsFile: path.join(home, "terminals.json")
   };
 }
 
@@ -75,7 +77,7 @@ function isAlive(pid) {
 }
 
 // src/core/version.ts
-var VERSION = "0.7.0";
+var VERSION = "0.8.0";
 
 // src/shared/version.ts
 function compareVersions(a, b) {

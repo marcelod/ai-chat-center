@@ -72,8 +72,9 @@ Type `/cc` in a session to connect it. The plugin shows a link to the app in the
 | `/ai-chat-center:cc answers on` / `off` | Lets the app answer Claude's multiple-choice dialog (AskUserQuestion), including confirmations. Off by default: the app then shows these questions read-only. |
 | `/ai-chat-center:cc window on` / `off` | Opens the app in its own window on every `/cc` (on by default). On Linux, `on` also adds an "AI Chat Center" icon to the app launcher. |
 | `/ai-chat-center:cc usage on` / `off` | Shows your 5-hour usage at the bottom of the list. It wraps your status line in `~/.claude/settings.json`; `off` puts yours back. |
+| `/ai-chat-center:cc terminal on` / `off` | Lets the app open a background session as a real terminal (terminal mode, below). Off by default. |
 
-`answers`, `window` and `usage` are saved for every session, and only a command typed in the terminal changes them: an app message never runs `/cc`.
+`answers`, `window`, `usage` and `terminal` are saved for every session, and only a command typed in the terminal changes them: an app message never runs `/cc`.
 
 Type the arguments with the full name, `/ai-chat-center:cc`. Claude Code turns `/cc` into the full name only through its autocomplete menu: typed with arguments, `/cc off` may answer "Unknown command". If another plugin or one of your own commands also defines `/cc`, use the full name for every command.
 
@@ -86,6 +87,14 @@ Notes:
 - New sessions can start in any folder under your home folder. A folder you never opened in Claude Code must be trusted first: open a terminal there, run `claude` once and accept.
 - `/model` and `/effort` in Claude Code also save the choice as the default for new sessions (`model` and `effortLevel` in `~/.claude/settings.json`). Switching them from the app does the same.
 - Slash commands and the session screen don't work from the app on Windows yet. Resuming does.
+
+### Terminal mode
+
+With `/ai-chat-center:cc terminal on`, a background session's conversation gets two icons in its header: chat (the usual bubbles) and terminal. In terminal mode the middle of the app becomes that session's real Claude Code screen: the hub keeps a `claude attach` open and streams it, and every key goes straight to Claude Code. Approvals, Esc, Tab for the suggestion and every slash command work as in a terminal. The app's own command buttons are hidden in that mode. The choice is remembered per conversation, and switching to another conversation closes the terminal (at most two stay open).
+
+- Background sessions only, on Linux and macOS. A session open in a terminal window shows the terminal icon disabled.
+- The hub draws the screen itself and sends the app only what is visible: the `/cc` link, the token and the keys show masked (••••), and the agents view of `claude attach` (← or Ctrl+C twice at an empty prompt), which lists every session, never reaches the app: the hub closes it and reopens the session.
+- Each open terminal costs one `claude attach` process (about 55 MB).
 
 ## How it works
 
@@ -140,6 +149,7 @@ Everything stays on your computer. The hub listens only on 127.0.0.1. The plugin
 - **The link is saved in the session transcript**, since Claude Code stores hook messages there. An `/export` or a shared transcript carries it. It stops working when the hub restarts.
 - **Signed messages.** The hub signs every app message with a secret made once per install (`~/.ai-chat-center/install-secret`, readable only by you). The waiter delivers only messages whose signature checks out, for that session, that are not repeated, not dated in the future and not older than the connection. A file merely written into the inbox is set aside as `.unsigned`. Answers to multiple-choice questions are signed too: an answer file the hub did not sign for that question is ignored, and the terminal dialog answers it.
 - **The status line wrapper** (`usage on`) runs only a record signed with the same secret, so a file written into the state folder cannot make it run a command. A record from before 0.6.13 is shown again after `/ai-chat-center:cc usage on`, which tells you the command.
+- **Terminal mode is the keyboard.** In terminal mode the app can approve permissions and run anything the session can, like the terminal itself. It is off until `/ai-chat-center:cc terminal on` is typed in a terminal (the app cannot turn it on), works only on 127.0.0.1, and every terminal call needs a ticket bound to that session on top of the token. The screen is never logged or written to disk.
 - **The per-connection key** lets Claude tell real app messages from text that only looks like one. Claude trusts a block only when it arrives as hook feedback from the waiter, never from a file, a web page or command output.
 - **Recommended:** keep Claude's own file tools out of the state folder. Add `"Read(~/.ai-chat-center/**)"` and `"Edit(~/.ai-chat-center/**)"` to `permissions.deny` in `~/.claude/settings.json`. Shell commands still follow your Bash permission rules.
 
