@@ -27,19 +27,26 @@ export type TranscriptTail = {
   unrecognized?: true;
 };
 
-/**
- * The last event and the model of a transcript, read from the end of the file (spec 2026-12-01-perf-hub): an
- * ended conversation needs only these for the list, and its transcript may be tens of MB. Gives the same
- * result as reading the whole file: the tail is used only when its last event was created after a sync
- * point (see syncs) and does not depend on older entries, and it holds a model; otherwise four times as much
- * is read, up to the whole file.
- */
-export async function readTranscriptTail(file: string, keys?: string[], first = TAIL_BYTES): Promise<TranscriptTail> {
+type Parsed = {
+  last?: ChatEvent;
+  model?: string;
+  settled: boolean;
+  unrecognized?: boolean;
+  /** Offset in the buffer of the first entry parsed (after the cut first line). */
+  from: number;
+  /** Ids of the events created before the sync point: they may differ from a full read. */
+  hidden: Set<string>;
+  /** Epoch ms of the first entry parsed, NaN when none had a time. */
+  firstTs: number;
+};
+
+/** Reads windows of the end of `file`, four times larger each time, until one settles or the whole file is read. */
+async function scanTail(file: string, keys: string[] | undefined, first: number): Promise<{ r: Parsed; start: number; bytes: number } | null> {
   let fh;
   try {
     fh = await open(file, 'r');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { bytes: 0 };
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
   }
   try {
@@ -54,19 +61,55 @@ export async function readTranscriptTail(file: string, keys?: string[], first = 
         got += bytesRead;
       }
       const r = parseTail(buf.subarray(0, got), start === 0, keys);
-      if (r.settled || start === 0) return { ...(r.last ? { last: r.last } : {}), ...(r.model ? { model: r.model } : {}), bytes: got, ...(r.unrecognized ? { unrecognized: true as const } : {}) };
+      if (r.settled || start === 0) return { r, start: start + r.from, bytes: got };
     }
   } finally {
     await fh.close();
   }
 }
 
-function parseTail(buf: Buffer, whole: boolean, keys?: string[]): { last?: ChatEvent; model?: string; settled: boolean; unrecognized?: boolean } {
+/**
+ * The last event and the model of a transcript, read from the end of the file (spec 2026-12-01-perf-hub): an
+ * ended conversation needs only these for the list, and its transcript may be tens of MB. Gives the same
+ * result as reading the whole file: the tail is used only when its last event was created after a sync
+ * point (see syncs) and does not depend on older entries, and it holds a model; otherwise four times as much
+ * is read, up to the whole file.
+ */
+export async function readTranscriptTail(file: string, keys?: string[], first = TAIL_BYTES): Promise<TranscriptTail> {
+  const found = await scanTail(file, keys, first);
+  if (!found) return { bytes: 0 };
+  const { r, bytes } = found;
+  return { ...(r.last ? { last: r.last } : {}), ...(r.model ? { model: r.model } : {}), bytes, ...(r.unrecognized ? { unrecognized: true as const } : {}) };
+}
+
+/** Where a reader may start in a transcript so that what it gives from there is what a full read gives. */
+export type TailStart = {
+  /** Byte offset of the first entry to parse (0: the whole file). */
+  start: number;
+  /** Ids of the events that entries before the sync point create or update: left out by the reader. */
+  hidden: Set<string>;
+  /** Epoch ms of the first entry from `start` (NaN when none had a time): older user messages are before it. */
+  firstTs: number;
+};
+
+/**
+ * The start of a tail of `file` that a TranscriptReader can parse instead of the whole file (hub start: a
+ * connected conversation is read whole only when opened). The same rules as readTranscriptTail, and the events
+ * created before the sync point are hidden, so every event shown is exactly the full read's. Null for a
+ * missing file.
+ */
+export async function findTailStart(file: string, keys?: string[], first = TAIL_BYTES): Promise<TailStart | null> {
+  const found = await scanTail(file, keys, first);
+  if (!found) return null;
+  return found.start === 0 ? { start: 0, hidden: new Set(), firstTs: NaN } : { start: found.start, hidden: found.r.hidden, firstTs: found.r.firstTs };
+}
+
+function parseTail(buf: Buffer, whole: boolean, keys?: string[]): Parsed {
   // A cut first line is not an entry; a last line with no newline yet is left out, as TranscriptReader does.
   let from = 0;
   if (!whole) {
     const nl = buf.indexOf(0x0a);
-    if (nl === -1) return { settled: false };
+    if (nl === -1) return { settled: false, from: 0, hidden: new Set(), firstTs: NaN };
     from = nl + 1;
   }
   const end = buf.lastIndexOf(0x0a) + 1;
@@ -75,6 +118,7 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[]): { last?: ChatE
   const events = new Map<string, ChatEvent>(); // insertion order = first appearance, as TranscriptReader
   const createdAt = new Map<string, number>(); // event id -> index of the entry that created it
   let sync = -1;
+  let missesAtSync = 0;
   let firstTs = NaN;
   let entry = 0;
   let skipped = 0;
@@ -96,22 +140,29 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[]): { last?: ChatE
     for (const ev of parser.push(parsed)) {
       if (!events.has(ev.id)) {
         createdAt.set(ev.id, entry);
-        if (sync === -1 && syncs(ev)) sync = entry;
+        if (sync === -1 && syncs(ev)) {
+          sync = entry;
+          missesAtSync = parser.agentNameMisses;
+        }
       }
       events.set(ev.id, ev);
     }
   }
   const last = [...events.values()].at(-1);
   const model = parser.model;
-  if (whole) return { last, model, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
-  if (!last || model === undefined || sync === -1 || createdAt.get(last.id)! <= sync) return { settled: false };
-  // A subagent's hand-back is named from the earlier Agent call's result.
-  if (last.kind === 'agent') return { settled: false };
+  const hidden = new Set([...createdAt].filter(([, at]) => sync === -1 || at < sync).map(([id]) => id));
+  const base = { from, hidden, firstTs };
+  const no = { ...base, settled: false };
+  if (whole) return { ...base, last, model, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
+  if (!last || model === undefined || sync === -1 || createdAt.get(last.id)! <= sync) return no;
+  // A subagent's hand-back is named from an earlier Agent call's result.
+  if (last.kind === 'agent' || parser.agentNameMisses > missesAtSync) return no;
   // A typed prompt is dropped when a copy was queued in the 30 min before it (see syncs), and a dropped one
-  // leaves the open group open: for every prompt after the sync point, the tail must cover those 30 min.
+  // leaves the open group open: for every prompt after the sync point, the tail must cover those 30 min. An app
+  // message recorded twice (queued, then as the turn it starts) is shown once: the same bound for its copies.
   for (const ev of events.values()) {
-    if (ev.kind !== 'user' || ev.origin !== 'terminal' || ev.shell || createdAt.get(ev.id)! <= sync) continue;
-    if (!(Date.parse(ev.ts) - QUEUED_DEDUP_MS >= firstTs)) return { settled: false };
+    if (ev.kind !== 'user' || ev.shell || createdAt.get(ev.id)! < sync) continue;
+    if (!(Date.parse(ev.ts) - QUEUED_DEDUP_MS >= firstTs)) return no;
   }
-  return { last, model, settled: true };
+  return { ...base, last, model, settled: true };
 }

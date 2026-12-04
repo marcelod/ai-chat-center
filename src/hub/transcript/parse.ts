@@ -284,6 +284,11 @@ export class TranscriptParser {
    * Code adds bookkeeping types often, and the parser ignores them on purpose.
    */
   unrecognized = 0;
+  /**
+   * Subagent hand-backs shown without a name because the Agent call that names them was not seen. A full read
+   * may know the name: a reader of the end of the file reads more when this grows (see tail.ts).
+   */
+  agentNameMisses = 0;
 
   /** @param keys trusted marker keys of the session; when given, other app-message blocks are ignored. */
   constructor(
@@ -541,6 +546,7 @@ export class TranscriptParser {
         if (name && !msgs[0].from) msgs[0].from = name;
       }
     }
+    if (msgs.some((m) => !m.from) && text.includes('<agent-message')) this.agentNameMisses++;
     this.open = null;
     return msgs.map((m, i, all) => ({ kind: 'agent' as const, id: all.length > 1 ? `${uuid}#${i}` : uuid, ts, ...m }));
   }

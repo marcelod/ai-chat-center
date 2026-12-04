@@ -17,7 +17,7 @@ import { getWaiting } from '../core/waiting.js';
 import { paths } from '../core/paths.js';
 import { runningSubagents, subagentsDir } from './subagents.js';
 import { TranscriptReader } from './transcript/reader.js';
-import { readTranscriptTail } from './transcript/tail.js';
+import { readTranscriptTail, TAIL_BYTES } from './transcript/tail.js';
 import { FileCache } from './fileCache.js';
 import { queryLiveSessions, type LiveList } from './status.js';
 import { PROTOCOL, VERSION } from '../core/version.js';
@@ -210,7 +210,8 @@ export class ClaudeCodeProvider implements Provider {
       e = undefined;
     }
     if (!e) {
-      e = { reader: new TranscriptReader(reg.transcriptPath, keys), read: false, ...(seen ? { seen } : {}) };
+      // Only the end of a large transcript until the conversation is opened (events): the list needs little.
+      e = { reader: new TranscriptReader(reg.transcriptPath, keys, { tail: TAIL_BYTES }), read: false, ...(seen ? { seen } : {}) };
       this.readers.set(sid, e);
     }
     return e;
@@ -523,7 +524,9 @@ export class ClaudeCodeProvider implements Provider {
         rawModel = e.reader.model();
         effortCommand = e.reader.effortCommand();
         turnEndedAt = e.reader.turnEndedAt();
-        lastUserAt = lastUserTime(e.reader.all());
+        // Read from its end, the conversation's last user message may be in the unread part: then it is older
+        // than that part, and a suggestion counts only when newer than its start (none shown rather than a stale one).
+        lastUserAt = lastUserTime(e.reader.all()) ?? e.reader.unreadBefore();
         unrecognized = e.reader.unrecognized();
       }
       // The turn marker, read once for the three uses below.
@@ -658,13 +661,20 @@ export class ClaudeCodeProvider implements Provider {
     const found = await getRegistration(sid);
     if (!found) return [];
     const reg = await this.relocated(found);
-    if (!isActive(reg)) {
+    const whole = async () => {
       const tmp = new TranscriptReader(reg.transcriptPath, trustedKeys(reg), opts); // not cached: bounded memory
       await tmp.readNew();
       return tmp.all();
-    }
+    };
+    if (!isActive(reg)) return whole();
     const e = this.entry(reg);
     await this.refresh(sid, e);
+    if (e.reader.headUnread()) {
+      // Search (no diffs) reads the whole file once and keeps nothing; opening the conversation reads the rest
+      // into the cached reader, which then keeps every event for the open chat.
+      if (opts.diffs === false) return whole();
+      await e.reader.readAll();
+    }
     return e.reader.all();
   }
 
