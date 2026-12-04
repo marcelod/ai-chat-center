@@ -227,5 +227,6 @@ body {
 
 /* Terminal mode (spec 2026-12-03-terminal-mode): xterm.js fills its pane; the pane is dark in both themes. */
 .terminal-view { overflow: hidden; }
-.terminal-view .xterm { height: 100%; }
+/* The margin sits on .xterm, not on its parent: the fit addon subtracts only this padding from the width it fits. */
+.terminal-view .xterm { height: 100%; padding: 8px 16px; }
 .terminal-view .xterm-viewport { background-color: #14161c; }
