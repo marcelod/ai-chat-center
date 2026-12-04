@@ -14,6 +14,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@xterm/addon-unicode11": "^0.9.0",
     "@xterm/headless": "^6.0.0",
     "esbuild": "^0.28.2",
     "node-pty": "^1.1.0",

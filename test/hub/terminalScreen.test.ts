@@ -1,0 +1,161 @@
+import { describe, it, expect } from 'vitest';
+import { TerminalMirror, maskRow } from '../../src/hub/terminalScreen.js';
+
+// The text a client would see after writing the frame: escapes out, rows by their position.
+const plain = (f: string) => f.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+const mirror = (cols: number, rows: number, secrets: string[] = []) => new TerminalMirror(cols, rows, () => secrets);
+const S = 'aaaa' + '0123456789abcdef'.repeat(4);
+const slices = (s: string, n = 8) => Array.from({ length: s.length - n + 1 }, (_, i) => s.slice(i, i + n));
+
+describe('TerminalMirror frames', () => {
+  it('frame(true) repaints every row', async () => {
+    const m = mirror(20, 3);
+    await m.write('hello\r\nworld');
+    const f = m.frame(true)!;
+    expect(f.startsWith('\x1b[0m\x1b[2J')).toBe(true);
+    expect(f).toMatch(/\x1b\[1;1H[^\n]*hello/);
+    expect(f).toMatch(/\x1b\[2;1H[^\n]*world/);
+    expect(f.endsWith('\x1b[2;6H\x1b[?25h')).toBe(true);
+  });
+
+  it('frame(false) sends only changed rows and null when nothing changed', async () => {
+    const m = mirror(20, 3);
+    await m.write('hello\r\nworld');
+    m.frame(false);
+    expect(m.frame(false)).toBeNull();
+    await m.write('\x1b[1;1HHELLO');
+    const f = m.frame(false)!;
+    expect(f).toContain('HELLO');
+    expect(f).not.toContain('world');
+  });
+
+  it('keeps colours', async () => {
+    const m = mirror(20, 2);
+    await m.write('\x1b[1;38;2;255;0;0mR\x1b[0m\x1b[38;5;200mP\x1b[0m');
+    const f = m.frame(true)!;
+    expect(f).toContain('\x1b[0;1;38;2;255;0;0mR');
+    expect(f).toContain('\x1b[0;38;5;200mP');
+  });
+
+  it('never forwards OSC', async () => {
+    const m = mirror(20, 2);
+    await m.write('\x1b]0;title\x07x');
+    const f = m.frame(true)!;
+    expect(f).toContain('x');
+    expect(f).not.toContain(']0;');
+    expect(f).not.toContain('title');
+  });
+
+  it('emoji width: Unicode 11 is active', async () => {
+    const m = mirror(20, 2);
+    await m.write('😀x\x1b[6n');
+    await m.write('');
+    expect(m.cursor()).toEqual({ x: 3, y: 0 });
+  });
+});
+
+describe('TerminalMirror masking', () => {
+  it('masks an exact secret', async () => {
+    const m = mirror(120, 3, [S]);
+    await m.write(`key: ${S} end`);
+    const f = plain(m.frame(true)!);
+    expect(f).toContain('•'.repeat(S.length));
+    for (const s of slices(S)) expect(f).not.toContain(s);
+    expect(f).toContain('end');
+  });
+
+  it('masks a secret wrapped across rows', async () => {
+    const m = mirror(40, 4, [S]);
+    await m.write(`key: ${S}`);
+    const f = plain(m.frame(true)!);
+    for (const s of slices(S)) expect(f).not.toContain(s);
+  });
+
+  it('masks a secret the TUI split over two rows with an indent', async () => {
+    const m = mirror(40, 4, [S]);
+    await m.write(`key: ${S.slice(0, 30)}\r\n  ${S.slice(30)} ok`);
+    const f = plain(m.frame(true)!);
+    for (const s of slices(S)) expect(f).not.toContain(s);
+    expect(f).toContain('ok');
+  });
+
+  it('masks the app link and pair fragments but keeps a git hash', async () => {
+    const m = mirror(100, 4, [S]);
+    const hash = 'b60599d1f2e3a4b5c6d7e8f90123456789abcdef';
+    await m.write(`open http://127.0.0.1:47123/#token=xyz now\r\nsee #pair=abc\r\ncommit ${hash}`);
+    const f = plain(m.frame(true)!);
+    expect(f).not.toContain('127.0.0.1');
+    expect(f).not.toContain('token=xyz');
+    expect(f).not.toContain('pair=abc');
+    expect(f).toContain('now');
+    expect(f).toContain(hash);
+  });
+
+  it('masks again after a redraw of the same row', async () => {
+    const m = mirror(120, 3, [S]);
+    await m.write(`x ${S}`);
+    m.frame(true);
+    await m.write(`\x1b[1;1Hy ${S}`);
+    const f = plain(m.frame(false)!);
+    expect(f).toContain('y ');
+    for (const s of slices(S)) expect(f).not.toContain(s);
+  });
+});
+
+describe('maskRow', () => {
+  it('masks the end of a row that starts a secret, and the start of the next that ends it', () => {
+    const row1 = `abc ${S.slice(0, 12)}`;
+    const row2 = `${S.slice(12)} tail`;
+    const m1 = maskRow(row1, row2, undefined, [S]);
+    expect(m1.slice(0, 4)).toEqual([false, false, false, false]);
+    expect(m1.slice(4).every(Boolean)).toBe(true);
+    const m2 = maskRow(row2, undefined, row1, [S]);
+    expect(m2.slice(0, S.length - 12).every(Boolean)).toBe(true);
+    expect(m2.slice(-4).some(Boolean)).toBe(false);
+  });
+  it('a short secret is not masked by pieces', () => {
+    expect(maskRow('abcdefg', undefined, undefined, ['abcdefgh']).some(Boolean)).toBe(false);
+  });
+});
+
+describe('TerminalMirror modes and agent view', () => {
+  it('tracks modes and sends each change once', async () => {
+    const m = mirror(20, 2);
+    m.frame(true);
+    await m.write('\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[?1004h\x1b[?25lz');
+    expect(m.modes()).toMatchObject({ mouse: 'drag', sgrMouse: true, bracketedPaste: true, focus: true, cursorVisible: false });
+    const f = m.frame(false)!;
+    expect(f).toContain('\x1b[?1002h');
+    expect(f).toContain('\x1b[?1006h');
+    expect(f).toContain('\x1b[?2004h');
+    expect(f).toContain('\x1b[?1004h');
+    expect(f).toContain('\x1b[?25l');
+    await m.write('\x1b[1;1Hq');
+    const g = m.frame(false)!;
+    expect(g).not.toContain('\x1b[?1002h');
+    expect(g).not.toContain('\x1b[?2004h');
+  });
+
+  it('a full frame restores the modes for a new client', async () => {
+    const m = mirror(20, 2);
+    await m.write('\x1b[?1000h\x1b[?1006h');
+    m.frame(false);
+    expect(m.frame(true)).toContain('\x1b[?1000h');
+  });
+
+  it('isAgentView', async () => {
+    const m = mirror(80, 3);
+    expect(m.isAgentView()).toBe(false);
+    await m.write('enter to return · space to reply · ctrl+x to remove');
+    expect(m.isAgentView()).toBe(true);
+  });
+
+  it('resize keeps the mirror usable and repaints at the new size', async () => {
+    const m = mirror(20, 2);
+    await m.write('abc');
+    m.resize(30, 4);
+    const f = m.frame(true)!;
+    expect(f).toContain('abc');
+    expect(f).toContain('\x1b[4;1H');
+  });
+});

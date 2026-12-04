@@ -20,9 +20,9 @@ const CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
  * position, and is at most 32 characters, so a run like `a1a1…` or a hex blob (a scheme could start at every
  * letter) costs a bounded scan per position, not one to its end.
  */
-const APP_URL = /(?:(?<![a-z])[a-z][a-z0-9+.-]{0,31}:\/\/)?(?:127\.\d+\.\d+\.\d+|localhost|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:[/?#]\S*)?/gi;
+export const APP_URL = /(?:(?<![a-z])[a-z][a-z0-9+.-]{0,31}:\/\/)?(?:127\.\d+\.\d+\.\d+|localhost|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:[/?#]\S*)?/gi;
 /** Fragments of the link even without its address (`#token=…`, `#pair=…`). */
-const LINK_PARTS = /[#?&](?:token|pair)=\S*/gi;
+export const LINK_PARTS = /[#?&](?:token|pair)=\S*/gi;
 /** A long hex run: the token, the key, the secret, or a piece of one cut at the end of a line. */
 const HEX_RUN = /[0-9a-fA-F]{16,}/g;
 

@@ -1,0 +1,269 @@
+// Terminal mode (spec 2026-12-03-terminal-mode): the hub's copy of a `claude attach` screen. Every byte of the
+// pty is played into a headless terminal; the app never gets those bytes, only frames serialized from this
+// mirror after the secrets on screen were masked cell by cell. A frame is plain ANSI the app writes into its
+// own xterm.js: changed rows (absolute moves, SGR, erase to end of line), the private modes the TUI asked for
+// (mouse, focus, bracketed paste), then the cursor. OSC (window title) and anything else never pass.
+import xtermHeadless from '@xterm/headless';
+import unicode11 from '@xterm/addon-unicode11';
+import { APP_URL, LINK_PARTS } from '../shared/redact.js';
+
+type HeadlessTerminal = InstanceType<typeof xtermHeadless.Terminal>;
+type Cell = NonNullable<ReturnType<NonNullable<ReturnType<HeadlessTerminal['buffer']['active']['getLine']>>['getCell']>>;
+
+export type TerminalModes = {
+  mouse: 'none' | 'x10' | 'vt200' | 'drag' | 'any';
+  sgrMouse: boolean;
+  focus: boolean;
+  bracketedPaste: boolean;
+  appCursor: boolean;
+  cursorVisible: boolean;
+};
+
+/**
+ * The footer of Claude Code's agents view ("enter to return · space to reply · ctrl+x to remove"), seen with
+ * Claude Code 2.1.336. It depends on the Claude Code version: recheck it on each update (backlog, "Conferir o
+ * que depende do Claude Code").
+ */
+export const AGENT_VIEW_RE = /enter to return.*space to reply/i;
+
+/** Private modes (`CSI ? n h|l`) passed on to the app. 25 (cursor) is sent with the cursor of every frame. */
+const TRACKED = [1, 1000, 1002, 1003, 1004, 1006, 2004] as const;
+const MASK = '•';
+/** A piece of a secret this long at the edge of a row is masked too (spec: 8+ characters). */
+const MIN_PIECE = 8;
+const RESET = '\x1b[0m';
+
+/**
+ * Which characters (UTF-16 code units) of `row` to mask: every known secret, the start of a secret left at the
+ * end of the row and its end at the start (after the indent), a row that is only a piece of a secret, every app
+ * address and `#token=`/`#pair=` fragment, and the head of the row up to its first space when the previous row
+ * ends inside an app address. Generic hex runs are kept (git hashes, ids).
+ */
+export function maskRow(row: string, next: string | undefined, prev: string | undefined, secrets: string[]): boolean[] {
+  void next;
+  const m = new Array<boolean>(row.length).fill(false);
+  const mark = (a: number, b: number) => {
+    for (let i = Math.max(0, a); i < Math.min(b, row.length); i++) m[i] = true;
+  };
+  const t = row.trimEnd();
+  const indent = row.length - row.trimStart().length;
+  const head = row.slice(indent, indent + MIN_PIECE);
+  const tail = t.slice(-MIN_PIECE);
+  const core = t.slice(indent);
+  for (const s of secrets) {
+    if (!s || s.length < MIN_PIECE) continue;
+    for (let i = row.indexOf(s); i >= 0; i = row.indexOf(s, i + 1)) mark(i, i + s.length);
+    if (tail.length === MIN_PIECE && s.includes(tail)) {
+      for (let k = Math.min(s.length - 1, t.length); k >= MIN_PIECE; k--) {
+        if (t.endsWith(s.slice(0, k))) {
+          mark(t.length - k, t.length);
+          break;
+        }
+      }
+    }
+    if (head.length === MIN_PIECE && s.includes(head)) {
+      for (let k = Math.min(s.length - 1, row.length - indent); k >= MIN_PIECE; k--) {
+        if (row.startsWith(s.slice(s.length - k), indent)) {
+          mark(indent, indent + k);
+          break;
+        }
+      }
+    }
+    if (core.length >= MIN_PIECE && s.includes(core)) mark(indent, t.length);
+  }
+  for (const re of [APP_URL, LINK_PARTS]) {
+    for (const x of row.matchAll(new RegExp(re.source, re.flags))) mark(x.index, x.index + x[0].length);
+  }
+  if (prev !== undefined) {
+    const pt = prev.trimEnd();
+    for (const x of pt.matchAll(new RegExp(APP_URL.source, APP_URL.flags))) {
+      if (x.index + x[0].length === pt.length && /[/?#]/.test(x[0])) {
+        const end = row.indexOf(' ', indent);
+        mark(indent, end < 0 ? t.length : end);
+      }
+    }
+  }
+  return m;
+}
+
+type RowCell = { ch: string; w: number; sgr: string };
+
+function colour(mode: 'fg' | 'bg', c: Cell): string | null {
+  const rgb = mode === 'fg' ? c.isFgRGB() : c.isBgRGB();
+  const pal = mode === 'fg' ? c.isFgPalette() : c.isBgPalette();
+  if (!rgb && !pal) return null;
+  const v = mode === 'fg' ? c.getFgColor() : c.getBgColor();
+  const base = mode === 'fg' ? 38 : 48;
+  return rgb ? `${base};2;${(v >> 16) & 255};${(v >> 8) & 255};${v & 255}` : `${base};5;${v}`;
+}
+
+/** The SGR that draws a cell: always from a reset, so each run stands alone. */
+function sgrOf(c: Cell): string {
+  const p = ['0'];
+  if (c.isBold()) p.push('1');
+  if (c.isDim()) p.push('2');
+  if (c.isItalic()) p.push('3');
+  if (c.isUnderline()) p.push('4');
+  if (c.isInverse()) p.push('7');
+  if (c.isStrikethrough()) p.push('9');
+  const fg = colour('fg', c);
+  const bg = colour('bg', c);
+  if (fg) p.push(fg);
+  if (bg) p.push(bg);
+  return `\x1b[${p.join(';')}m`;
+}
+
+export class TerminalMirror {
+  private term: HeadlessTerminal;
+  private sentRows: string[] = [];
+  private sentModes = new Map<number, boolean>();
+  private sentCursor = '';
+  private priv = new Map<number, boolean>();
+
+  constructor(
+    cols: number,
+    rows: number,
+    private secrets: () => string[],
+  ) {
+    this.term = new xtermHeadless.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true, logLevel: 'off' });
+    this.term.loadAddon(new unicode11.Unicode11Addon());
+    this.term.unicode.activeVersion = '11';
+    for (const final of ['h', 'l'] as const) {
+      this.term.parser.registerCsiHandler({ prefix: '?', final }, (params) => {
+        for (const p of params) {
+          const n = Array.isArray(p) ? p[0] : p;
+          if (typeof n === 'number') this.priv.set(n, final === 'h');
+        }
+        return false; // the terminal still applies the mode itself
+      });
+    }
+  }
+
+  write(data: string | Uint8Array): Promise<void> {
+    return new Promise((resolve) => this.term.write(data, resolve));
+  }
+
+  resize(cols: number, rows: number): void {
+    this.term.resize(cols, rows);
+    this.sentRows = [];
+  }
+
+  cursor(): { x: number; y: number } {
+    const b = this.term.buffer.active;
+    return { x: b.cursorX, y: b.cursorY };
+  }
+
+  modes(): TerminalModes {
+    const m = this.term.modes;
+    return {
+      mouse: m.mouseTrackingMode,
+      sgrMouse: this.priv.get(1006) === true,
+      focus: m.sendFocusMode,
+      bracketedPaste: m.bracketedPasteMode,
+      appCursor: m.applicationCursorKeysMode,
+      cursorVisible: this.priv.get(25) !== false,
+    };
+  }
+
+  /** The visible text, unmasked: only for the hub's own checks, never sent. */
+  private text(): string[] {
+    const b = this.term.buffer.active;
+    const out: string[] = [];
+    for (let y = 0; y < this.term.rows; y++) out.push(b.getLine(b.baseY + y)?.translateToString(true) ?? '');
+    return out;
+  }
+
+  isAgentView(): boolean {
+    return AGENT_VIEW_RE.test(this.text().join('\n'));
+  }
+
+  /** The rows as cells, with the mask applied on the lines the terminal wrapped joined back. */
+  private rows(): RowCell[][] {
+    const b = this.term.buffer.active;
+    const rows: { cells: RowCell[]; map: number[]; text: string; wrapped: boolean }[] = [];
+    let cell: Cell | undefined;
+    for (let y = 0; y < this.term.rows; y++) {
+      const line = b.getLine(b.baseY + y);
+      const cells: RowCell[] = [];
+      const map: number[] = [];
+      let text = '';
+      for (let x = 0; line && x < this.term.cols; x++) {
+        cell = line.getCell(x, cell);
+        if (!cell) break;
+        const w = cell.getWidth();
+        if (w === 0) continue;
+        const ch = cell.getChars() || ' ';
+        cells.push({ ch, w, sgr: sgrOf(cell) });
+        for (let k = 0; k < ch.length; k++) map.push(cells.length - 1);
+        text += ch;
+      }
+      rows.push({ cells, map, text, wrapped: Boolean(line?.isWrapped) && y > 0 });
+    }
+    // Logical lines: a row the terminal wrapped belongs to the one above.
+    const groups: number[][] = [];
+    rows.forEach((r, y) => (r.wrapped && groups.length > 0 ? groups[groups.length - 1].push(y) : groups.push([y])));
+    const texts = groups.map((g) => g.map((y) => rows[y].text).join(''));
+    const secrets = this.secrets();
+    groups.forEach((g, i) => {
+      const mask = maskRow(texts[i], texts[i + 1], texts[i - 1], secrets);
+      let at = 0;
+      for (const y of g) {
+        const r = rows[y];
+        for (let k = 0; k < r.text.length; k++) {
+          if (mask[at + k]) {
+            const c = r.cells[r.map[k]];
+            c.ch = MASK.repeat(c.w);
+          }
+        }
+        at += r.text.length;
+      }
+    });
+    return rows.map((r) => r.cells);
+  }
+
+  private serialize(cells: RowCell[]): string {
+    let end = cells.length;
+    while (end > 0 && cells[end - 1].ch === ' ' && cells[end - 1].sgr === RESET) end--;
+    let out = '';
+    let cur = '';
+    for (let i = 0; i < end; i++) {
+      const c = cells[i];
+      if (c.sgr !== cur) {
+        out += c.sgr;
+        cur = c.sgr;
+      }
+      out += c.ch;
+    }
+    return out;
+  }
+
+  /** The next frame: every row when `full` (a new client), else what changed since the last one; null if nothing. */
+  frame(full: boolean): string | null {
+    const rows = this.rows().map((r) => this.serialize(r));
+    let out = full ? `${RESET}\x1b[2J` : '';
+    let changed = full;
+    for (const n of TRACKED) {
+      const on = this.priv.get(n) === true;
+      if (full ? on : on !== (this.sentModes.get(n) ?? false)) {
+        out += `\x1b[?${n}${on ? 'h' : 'l'}`;
+        changed = true;
+      }
+      this.sentModes.set(n, on);
+    }
+    rows.forEach((r, y) => {
+      if (!full && this.sentRows[y] === r) return;
+      out += `\x1b[${y + 1};1H${r}${RESET}\x1b[K`;
+      changed = true;
+    });
+    this.sentRows = rows;
+    const { x, y } = this.cursor();
+    const cursor = `\x1b[${y + 1};${x + 1}H\x1b[?25${this.priv.get(25) === false ? 'l' : 'h'}`;
+    if (!changed && cursor === this.sentCursor) return null;
+    this.sentCursor = cursor;
+    return out + cursor;
+  }
+
+  dispose(): void {
+    this.term.dispose();
+  }
+}
