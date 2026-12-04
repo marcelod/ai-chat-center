@@ -8,18 +8,9 @@ Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.7.0. S�
 
 Item por item, numa sessão de perguntas. Os detalhes de cada um continuam no próprio item, abaixo.
 
-**Segue nesta rodada:**
-- **Hub trocar de versão sem `/cc`:** como descrito no item (o primeiro hook de uma versão mais nova reinicia o hub; a janela antiga recarrega).
-- **Conferir o que depende do Claude Code:** amostras reais anonimizadas em `test/fixtures/claude-code/<versão>/`, com testes que falham se o formato mudar, e um roteiro curto em `docs/testing/`.
-- **Botão "Abrir no terminal":** botão fixo perto do campo de mensagem nas sessões em segundo plano e destaque quando a última resposta do Claude pedir algo "no terminal" (detecção pelo texto, em português e inglês).
-- **Explorador de arquivos:** como descrito no item (árvore da pasta da sessão no painel lateral, pelo ⋮; sem ocultos, nomes de segredo, `node_modules` e `.git`).
-- **Mais temas:** Dracula, Terminal (fundo preto, fonte mono, verde), Solarized claro e Nord, nas configurações junto de claro, escuro e sistema.
-- **Windows:** só a mensagem do `/cc` quando o Node não está no PATH que o Claude Code vê, ou é velho demais, com como corrigir. Instalador fica para depois.
-- **Modo terminal:** os seis pontos menores, menos o da tela que pisca.
-- **Partida do hub:** ler só o fim das transcrições conectadas na partida e o resto quando a conversa é aberta.
-- **Arquitetura (revisão de 2026-11-27):** o teste de versão compara com a versão anterior do CHANGELOG, sem criar tags; aviso quando a transcrição vier num formato novo; dividir `server.ts` e `provider.ts` (por último, sozinho, para não conflitar com as outras frentes).
-- **Plataformas (revisão de 2026-11-27):** todos os pontos de Windows, macOS e Linux/WSL, com testes automáticos; o teste ao vivo fica em "A testar no uso".
-- **Ideia 8, sessão num worktree:** uma caixa "Sessão isolada (worktree)" no diálogo de nova sessão (`claude --bg -w <nome>`).
+**Feito na 0.9.0:** hub trocar de versão sem `/cc`, amostras do Claude Code com testes e roteiro (`docs/testing/claude-code-update.md`), botão "Abrir no terminal" com destaque, explorador de arquivos, quatro temas, mensagem do Node no `/cc`, seis pontos do modo terminal, partida do hub lendo só o fim das conversas, teste de versão e aviso de formato novo da transcrição, todos os pontos de plataforma, sessão num worktree (ver "Feito").
+
+**Falta desta rodada:** dividir `server.ts` e `provider.ts` (próxima leva, sozinha, sobre a 0.9.0).
 
 **Fica para depois:** sugestão aparecer mais vezes, vigia do CHANGELOG, entrada por voz, tela da visão de agentes piscando (o autor quer entender melhor o caso), waiters, primeira busca, medir o primeiro `/cc`, pasta de configuração diferente da padrão, os dois pontos de segurança da revisão, e as ideias 18, 21 e 22.
 
@@ -37,60 +28,15 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 - Velocidade do hub, conversa longa, partida do hub e busca entre conversas: feitos na 0.6.19; o que sobrou está em "Rodada de desempenho" abaixo.
 - Pasta de configuração do Claude diferente da padrão: sessões nunca marcadas encerradas nem ocupadas; `usage on` guarda uma só linha de status original para todas; limpeza de paradas roda `claude rm` na pasta padrão.
 - Segurança: código de pareamento na linha de comando do navegador (só pesa em máquina com outros usuários); `claude`/`script` achados pelo PATH herdado com a pasta do projeto como cwd. (Corrigidos na 0.6.13: `/cc answers on` digitado pelo app, `statusline.json` sem assinatura, CSP sem `base-uri`/`form-action`.)
-- Arquitetura: teste de versão sem efeito (última tag v0.4.2; criar as tags ou comparar com a última versão); formato novo da transcrição aparece como conversa vazia sem aviso; `server.ts` (973 linhas, função de 517) e `provider.ts` grandes; hub importa de hooks e vice-versa; formato do bloco do app e extração de texto repetidos em três lugares.
-- Windows: `usage on` roda a linha de status original pelo cmd.exe; pasta UNC cai em `%windir%`; tela e comandos aparecem sem funcionar (o hub não informa a plataforma); pastas `c:\x` e `C:\x` listadas duas vezes; `AppData` servido pelo painel quando a sessão está na home.
-- macOS: `claude` num caminho com espaço quebra a detecção do processo; Safari antigo (<16.4) não carrega o app; `Library` servido pelo painel.
-- Linux/WSL: `/cc` diz que abriu a janela sem tela (SSH); lock depende de hard link (exFAT/SMB).
-
-### Hub trocar de versão sem `/cc`
-
-Sobrou do item do indicador de versão (corrigido na 0.6.21): o primeiro hook de uma versão mais nova (não só o `/cc`) reinicia o hub, para o merge na `main` chegar ao app sem passo manual. Cuidado com a janela antiga que fica vazia depois da troca, já tratada na 0.6.9.
+- Arquitetura (teste de versão e aviso de formato novo feitos na 0.9.0): `server.ts` (973 linhas, função de 517) e `provider.ts` grandes; hub importa de hooks e vice-versa; formato do bloco do app e extração de texto repetidos em três lugares.
 
 ### Sugestão aparecer mais vezes no app
 
 Visto em 2026-12-02, depois da 0.6.21. O autor esperava a sugestão sempre no app, mas o Claude Code só a gera com a janela do terminal em foco, numa sessão em segundo plano com a tela conectada (`claude attach`), ou quando o turno termina com uma pergunta; depois de 8 turnos sem ninguém digitando no terminal, só os turnos 16, 32… ganham sugestão. Avaliar se compensa: abrir as sessões do app sempre em segundo plano, manter uma tela conectada por baixo (custa um processo `claude` por conversa e gera recaps extras) ou sugerir `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`.
 
-### Conferir o que depende do Claude Code a cada atualização
-
-Pedido do autor em 2026-12-02: o app deve mostrar o que o Claude Code mostra, sem mudar o conceito, e com o tempo precisa de conferências periódicas do que pode quebrar quando a Anthropic mudar algo. Montar uma lista de checagem (e, onde der, um teste automático com a saída real) para rodar a cada versão nova do Claude Code:
-- `claude agents --json`: campos `kind`, `status` (idle/busy), `state` (done/working/blocked), `pid`, `id`; regras do painel geral (0.6.22–0.7.0) e da presença.
-- Transcrição: `queued_command` (prompt e `task-notification`), `promptSource: "suggestion_accepted"`, formato das mensagens e do `/model`/`/effort`.
-- Hooks: `asyncRewake` entregando no meio do turno (enviar agora, 0.6.20), saída 2 do waiter, `SessionStart`/`Stop`/`UserPromptSubmit`.
-- Módulo `prompt.suggest` (interface "early access", 0.6.21) e `~/.claude/jobs/<id>/state.json` (`suggestedReply`, `tempo`).
-- `claude logs`/`claude attach` (tela da sessão, comandos digitados, "Conectar") e o filtro do token.
-- Modo terminal (0.8.0): o rodapé da visão de agentes ("enter to return · space to reply", `AGENT_VIEW_RE` em `src/hub/terminalScreen.ts`), as teclas que a abrem (← duas vezes, Ctrl+C duas vezes), o `claude attach` virando `claude agents` no `/proc/<pid>/cmdline`, e o Ctrl+Z que fecha o attach.
-- `claude --bg`, `--resume`, `stop`, `respawn`, `rm`.
-Ideia: guardar amostras reais anonimizadas de cada formato em `test/fixtures/claude-code/<versão>/` e um roteiro curto em `docs/testing/` para conferir ao vivo.
-
-Ligado a este item: "Vigia diário do CHANGELOG do Claude Code" (abaixo).
-
-### Botão "Abrir no terminal" quando a sessão espera aprovação
-
-Pedido do autor em 2026-12-03: quando a sessão precisa do terminal para aprovar algo, o app já deve mostrar o botão para abrir o terminal.
-
-O que existe hoje (conferido em `ui/src/components/ChatView.tsx:1020-1050`): a faixa "O Claude está esperando você aprovar uma ação no terminal" já mostra "Abrir no terminal", mas só nas sessões em segundo plano (com `bgId`). Nas sessões abertas num terminal, a faixa mostra só o texto: não há o que abrir, porque a sessão já roda numa janela de terminal e o `claude attach` só serve para as de segundo plano.
-
-A confirmar com o autor: em que tipo de sessão faltou o botão. Se foi numa de segundo plano, é bug (a faixa ou o botão não apareceram: conferir `waitingKind` e o `openTerminal`). Se foi numa de terminal, a ideia seria trazer para a frente a janela do terminal onde a sessão roda. É bem mais difícil: o hub precisaria achar a janela pelo pid, com `wmctrl`/`xdotool` no X11, sem caminho geral no Wayland, e outro caminho no Windows e no macOS. Nesse caso, avaliar antes de prometer.
-
-Resposta do autor (2026-12-03): não lembra o tipo de sessão; viu uma ou duas vezes. Ele quer o botão sempre que precisar ir ao terminal, em dois casos:
-- **Pedido de permissão:** o caso principal, a confirmação que ainda só dá para fazer no terminal. Nas sessões em segundo plano a faixa já tem o botão; conferir se a faixa aparece mesmo nesses momentos (o `claude agents` precisa mostrar `blocked` e o `waitingKind` ser `permission`).
-- **O Claude pede algo no terminal pelo texto:** por exemplo, "rode isto no terminal", ou "responda no terminal" quando uma mensagem do app não vale como aprovação (regra do `/cc`). Nesse caso não há estado de espera nem faixa, então hoje nada aparece.
-
-Sugestão: nas sessões em segundo plano, deixar "Abrir no terminal" sempre à mão, perto do campo de mensagem (hoje só no ⋮ e na faixa). Opcionalmente, destacar o botão quando a última resposta do Claude pede algo "no terminal" (detecção simples pelo texto, nos dois idiomas). Nas sessões de terminal, continua valendo a dificuldade de trazer a janela para a frente.
-
-### Explorador de arquivos no painel lateral
-
-Pedido do autor em 2026-12-03. No menu ⋮ da conversa, uma opção nova ("Arquivos" ou "Explorar pasta") abre no painel direito uma árvore da pasta da sessão: pastas que abrem e fecham e arquivos que, ao clicar, abrem no próprio painel, com o visualizador que já existe (Markdown, código com realce, imagem, PDF).
-
-Base que já existe: o painel lateral (`SidePanel.tsx`, com pilha e "Voltar"), as regras do hub sobre o que pode ser servido (sem arquivos ocultos da home nem nomes de segredo, desde a 0.6.10) e o `FolderBrowser.tsx` do diálogo de nova sessão. Cuidados: listar a pasta pelo hub com as mesmas regras do painel; esconder `.git` e `node_modules` (ou mostrar recolhidos); pastas grandes carregam aos poucos; usar a pasta do worktree quando a sessão estiver num; Windows e macOS (`AppData`, `Library`, já citados na revisão geral).
-
-### Mais temas
-
-Pedido do autor em 2026-12-03: além do claro e do escuro, outros temas. Exemplos dados: Dracula, um com visual de terminal (fundo preto, texto em fonte mono, verde ou âmbar) e outro claro. Mais uns 3 a escolher: por exemplo Solarized claro, Nord e um de alto contraste. Os temas devem ser originais ou de paletas de licença aberta: Dracula, Solarized e Nord são MIT.
-
-Base: as cores do app já são variáveis CSS (`--c-*` em `ui/src/index.css`, um bloco para o claro e outro para o escuro). Cada tema novo é mais um bloco com as mesmas variáveis, mais uma escolha nas configurações (hoje há claro/escuro/sistema). Cuidados: as regras `.md` do `index.css` (código, tabelas), o realce de código do painel lateral, as cores do diff, o fundo por conversa e o véu de 76%, o contraste das etiquetas (laranja de "esperando", âmbar de "trabalhando") e a impressão e o PDF, que continuam claros.
-
 ### Instalação mais fácil no Windows
+
+Feito na 0.9.0: o `/cc` explica quando o Node é velho demais e como corrigir; o caso "o hook não rodou" (Node ausente) lista os mesmos passos. Segue em avaliação o instalador.
 
 Em avaliação pelo autor (2026-11-24).
 
@@ -110,20 +56,16 @@ Pedido do autor em 2026-12-04, para rodar no notebook pessoal dele: um agendador
 - Usa a lista do item "Conferir o que depende do Claude Code a cada atualização" como base do que pode quebrar.
 
 ### Modo terminal: pontos menores da revisão de 0.8.0
-- Trocar rápido Terminal → Chat → Terminal (e o StrictMode no dev) pode fechar o terminal da tela nova; sair numa aba fecha o terminal das outras abas. Fechar só quando sair o último inscrito.
-- Uma segunda aba não manda o tamanho dela até redimensionar ou ganhar foco.
-- Sem limite de reaberturas se a visão de agentes voltar sempre; depois de reabrir, modos (mouse, foco) e linhas antigas podem ficar nas outras abas.
-- Abrir o terminal não confere se um comando `/` do app está sendo digitado naquele instante.
-- Uma enxurrada de teclas não respeita o limite de escrita do `claude attach` (memória do hub).
-- `claude attach` não recebe o `CLAUDE_CONFIG_DIR` da sessão (mesma falha do `typeCommand`).
-- A primeira tela da visão de agentes pode piscar no app antes do rodapé aparecer (conferir no teste ao vivo).
+Seis pontos feitos na 0.9.0. Sobrou:
+- A primeira tela da visão de agentes pode piscar no app antes do rodapé aparecer (conferir no teste ao vivo; o autor quer entender melhor o caso, explicado na sessão de 2026-12-04).
+- `typeCommand` (comandos do app e o `/cc` do "Conectar") ainda não passa o `CLAUDE_CONFIG_DIR` da sessão; o `claude attach` passou a receber na 0.9.0. Junto do item "pasta de configuração diferente da padrão".
+- Na rota de comandos, a conferência de "terminal aberto" vem antes da espera da sessão ocupada: um terminal aberto durante essa espera ainda pode cruzar com o comando. Conferir de novo logo antes de digitar.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
 Itens 1 a 4 feitos na 0.6.19 (ver "Feito" e "A testar no uso"; specs `docs/superpowers/specs/2026-12-01-perf-{search,long-chat,hub}-design.md`). Sobrou:
 - **Waiters: 10 a 13 MB de memória própria cada** (cerca de 60 MB no total com 5). Baixa prioridade. Enxugar o waiter em Node daria 3 a 7 MB a menos por sessão.
 - Primeira busca entre conversas depois de o hub iniciar ainda lê todas as transcrições encerradas (~1 s); daria para aquecer o cache em segundo plano. O hub também não interrompe uma busca que o app cancelou.
-- Conversas conectadas ainda são lidas inteiras na partida.
 - Lentidão na primeira vez nos notebooks: medir o primeiro `/cc` com `time` (Chrome abrindo e o primeiro `claude agents`).
 
 ## Ideias
@@ -140,7 +82,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 5. ✅ 0.6.0 **Aviso de que o comando terminou.**
 6. ✅ 0.6.2 **Pergunta esperando resposta com `answers off`.**
 7. ✅ 0.6.0 **Trocar modelo e esforço pelo app:** `/model <nome>` e `/effort <nível>` levam argumento e funcionam pelo attach. Botões no cabeçalho.
-8. **Sessão num worktree:** "nova sessão isolada" com `claude --bg -w <nome>`, para tarefas paralelas no mesmo projeto.
+8. ✅ 0.9.0 **Sessão num worktree:** "nova sessão isolada" com `claude --bg -w <nome>`, para tarefas paralelas no mesmo projeto.
 
 ### Conversa
 9. ★ ✅ 0.6.0 **Busca:** dentro da conversa e entre todas as conversas, incluindo as encerradas.
@@ -179,6 +121,19 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## A testar no uso
 
+- 0.9.0 (rode `/reload-plugins` e mande uma mensagem numa sessão conectada; a partir desta versão o hub troca sozinho):
+  - **Troca do hub:** com o app aberto e `window on`, depois de juntar uma versão nova na `main`, um prompt numa sessão conectada troca o hub e a janela fecha e reabre. Com uma aba comum e `window off`, a aba mostra "atualizado". Duas cópias do plugin (antiga e nova) abertas: uma única troca. Uma mensagem mandada pelo app também conta como prompt e pode disparar a troca enquanto você usa. Log em `~/.ai-chat-center/logs/hook.log`.
+  - **Temas:** Dracula, Terminal, Solarized claro e Nord; com o sistema no escuro e Solarized claro escolhido, a página fica clara; a lista do tema e as barras de rolagem em cada tema; o painel do modo terminal continua escuro.
+  - **Botão "Abrir no terminal":** clique de verdade numa sessão em segundo plano; o destaque em respostas reais do Claude nos dois idiomas, e falsos acertos.
+  - **Arquivos (⋮ → Arquivos):** temas claro e escuro e conversa com fundo; celular; pasta grande (corta em 500); sessão na pasta pessoal; sessão desconectada; sessão num worktree (o cabeçalho pode mostrar uma pasta diferente da listada se a sessão mudou de pasta depois do `/cc`). Pastas com ponto (`.github`, `.claude`) não aparecem.
+  - **Sessão isolada (+ → Sessão isolada):** `claude --bg --worktree=<nome>` funciona, a sessão conecta e aparece no app; o que o `claude rm` faz com um worktree com mudanças não commitadas.
+  - **Node:** com um Node 16 de verdade, o `/cc` mostra a mensagem "velho demais"; sem Node no PATH, o que o Claude Code mostra e a resposta do `/cc`.
+  - **Partida do hub:** reinicie o hub com conversas conectadas longas: a lista mostra a última mensagem e o modelo certos, abrir mostra o histórico inteiro, mensagens mandadas nesse momento aparecem uma vez, a busca acha mensagens antigas, e a hora da última compactação aparece depois de abrir.
+  - **Formato novo da transcrição:** o aviso nos temas claro e escuro. Roteiro novo a cada versão do Claude Code: `docs/testing/claude-code-update.md`.
+  - **Modo terminal:** sessão com `CLAUDE_CONFIG_DIR` diferente; duas abas de tamanhos diferentes; Terminal → Chat → Terminal rápido (e o StrictMode no dev); fechar ou recarregar uma aba e sair pela outra (o terminal fecha na hora); depois de reabrir pela visão de agentes, modos do mouse ou linhas antigas na segunda aba; colar muito texto num `claude attach` de verdade; abrir o terminal enquanto um `/` do app está sendo digitado.
+  - **Windows:** `usage on` com uma linha de status em `~/.claude/statusline.sh`, com Git Bash e com PowerShell; o app esconde a tela, os comandos e o "Conectar"; pasta usada como `c:\…` e `C:\…` aparece uma vez; "+" numa pasta de rede dá a mensagem; arquivo em `~/AppData` citado numa resposta não abre.
+  - **macOS:** primeiro, o que `ps -o comm=` mostra para o `claude` nativo (link para um arquivo com versão), do que a detecção depende; `claude` numa pasta com espaço; Safari 15 ou 16.0–16.3 mostra a mensagem; `~/Library` recusado, mas um projeto no iCloud Drive ou no CloudStorage abre.
+  - **Linux/WSL:** `/cc` por SSH mostra o aviso de sem tela; WSL sem WSLg continua abrindo o navegador do Windows, sem aviso; o lock num pendrive exFAT e numa pasta SMB (`AI_CHAT_CENTER_HOME` lá).
 - 0.8.6 (modo terminal, `/exit`): numa sessão em segundo plano no modo terminal, digite `/exit` e Enter: o app volta para o chat sozinho, sem aviso, e a sessão continua na lista (não para). Repita com `/quit`. Confira que ← com o campo vazio e Ctrl+C duas vezes continuam só reabrindo a sessão (aviso da visão de agentes), sem sair. Limite: escolher `/exit` no menu do `/` depois de digitar só `/ex` não é reconhecido; aí o hub reabre como antes.
 - 0.8.5 (uso de 5 horas): com `usage on`, troque a `statusLine` do `~/.claude/settings.json` por outro comando (guarde a atual). Em poucos segundos o rodapé da lista diz "Sem atualização" e o balão explica que a status line não passa mais pelo AI Chat Center e manda digitar `/ai-chat-center:cc usage on`. Rode o comando: o aviso some e o uso volta a atualizar na próxima atualização da status line. Confira os dois temas e a lista recolhida (só o percentual, com o aviso no `title`).
 - 0.8.4 ("O que há de novo"): a primeira versão com o recurso não mostra o cartão, porque ainda não há versão guardada. Para ver, no devtools do app grave `acc.lastSeenVersion` com uma versão antiga (ex.: `0.8.2`) e recarregue: o cartão "Atualizado para 0.8.4 · Ver novidades" aparece no rodapé da lista. "Ver novidades" abre as entradas desde a guardada (exclusive) no painel lateral, da mais nova para a mais antiga; abrir ou fechar no ✕ some com o cartão. Confira também: o link "Novidades" ao lado da versão no ⚙ (histórico completo); temas claro e escuro; lista recolhida (o cartão some); celular (o painel cobre a tela, Voltar e ✕ fecham); numa troca de versão do hub com o app aberto, o cartão aparece sem recarregar. Limites conhecidos: a versão vista é guardada por porta, então se o hub novo subir em outra porta que não a 7777 conta como instalação nova e não mostra o cartão; Esc não fecha esse painel; fechar o cartão numa aba não o esconde nas outras até recarregar.
@@ -388,6 +343,19 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 
 ## Feito
 
+- 0.9.0 (rodada combinada com o autor em 2026-12-04, seis frentes em paralelo):
+  - Quatro temas (Dracula, Terminal, Solarized claro, Nord), com contraste conferido por teste.
+  - Botão "Abrir no terminal" ao lado do campo nas sessões em segundo plano, destacado quando a última resposta do Claude pede algo no terminal (detecção pelo texto, em português e inglês).
+  - Explorador de arquivos no painel lateral (⋮ → Arquivos; `GET /api/sessions/:sid/files/list`), com as regras de arquivos privados que já existiam, sem pastas com ponto, `node_modules` e `.git`, até 500 itens por pasta.
+  - Hub trocado sozinho no primeiro prompt de uma sessão conectada com uma versão mais nova do plugin (só para mais nova, um auxiliar separado, sem laço entre duas cópias); a janela do app fecha e reabre com `window on`.
+  - `/cc` explica um Node velho demais e como corrigir.
+  - Sessão nova isolada num worktree git (`claude --bg --worktree=<nome>`), só em pastas git.
+  - Modo terminal: terminal compartilhado por arrendamento (fecha quando sai o último), tamanho da segunda aba ao entrar, limite de 3 reaberturas em 60 s com limpeza dos modos, 409 `command-typing`, limite de 256 KB de teclas pendentes, `CLAUDE_CONFIG_DIR` da sessão no `claude attach`.
+  - Partida do hub lendo só o fim das transcrições conectadas; o resto quando a conversa é aberta (medido nas 69 transcrições grandes do autor: 150 MB lidos em vez de 541 MB, todas exatas).
+  - Aviso no app quando a transcrição está num formato que o app não reconhece.
+  - Amostras anonimizadas do Claude Code em `test/fixtures/claude-code/` com testes, e roteiro em `docs/testing/claude-code-update.md`.
+  - Teste de versão compara o `plugin/dist` com o commit da versão mais nova do CHANGELOG (antes comparava com a tag v0.4.2 e não tinha efeito).
+  - Plataformas: Windows (`usage on` pelo Git Bash ou PowerShell, pasta de rede recusada, tela, comandos e "Conectar" escondidos, `c:\x`/`C:\x` uma vez, `AppData` privado), macOS (`claude` em caminho com espaço, aviso para Safari antigo, `Library` privado), Linux (`/cc` sem tela avisa, menos no WSL; lock sem hard link).
 - 0.8.6: `/exit` e `/quit` no modo terminal voltam para o chat. Visto pelo autor em 2026-12-04 (0.8.5): digitou `/exit` duas vezes e nada aconteceu. Causa, pelo log do hub (dois "agents view blocked, reopening" às 14:58 e 14:59): no `claude attach`, o `/exit` sai da sessão para a visão de agentes, que o hub bloqueia e reabre. Agora, no Enter, o hub lê a linha do cursor no espelho da tela (mais as teclas do mesmo lote); se for `/exit` ou `/quit` e a visão de agentes vier em até 5 s, fecha com o motivo `left` e o app volta ao chat. A mensagem de fechamento não cita mais o `/exit`.
 - 0.8.5: o uso de 5 horas avisa "Sem atualização" quando a `statusLine` do `settings.json` deixou de rodar o embrulho do plugin, em vez de mostrar "0% / Período reiniciado". Visto em 2026-12-04: às 09:10 a status line foi trocada por `~/.claude/statusline-combined.sh` (usuário@máquina na primeira linha), o `usage.json` parou e, depois do fim da janela às 11:30, o app supunha a janela reiniciada. O hub confere a `statusLine` a cada montagem da lista (pelo cache de arquivos) e marca `usage.detached`; sem `settings.json` ou com JSON inválido, não marca.
 - 0.8.4 ("O que há de novo", ideia 23): depois de uma troca de versão, um cartão discreto no rodapé da lista ("Atualizado para X.Y.Z · Ver novidades", com ✕) abre no painel lateral as entradas do `CHANGELOG.md` desde a última versão vista; o ⚙ ganhou o link "Novidades" com o histórico completo. A versão vista fica no `localStorage` (`acc.lastSeenVersion`); instalação nova só grava. O build copia o `CHANGELOG.md` para o `plugin/dist` e o hub o serve de lá (`GET /api/changelog`), nunca da raiz do repo: a entrada da versão precisa estar no CHANGELOG antes do `npm run build`.
