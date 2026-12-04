@@ -718,6 +718,8 @@ export async function createHub(
         throw new HttpError(409, 'not a background session stopped at Needs input', 'not-parked');
       }
       await runManage('respawn', id, undefined);
+      // The restarted process shows up in `claude agents` a few seconds later: look for it often till then.
+      provider.expectLiveChange?.();
       fanOut({ type: 'sessions' });
       return sendJson(res, 200, { ok: true });
     }

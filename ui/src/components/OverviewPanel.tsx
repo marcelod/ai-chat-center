@@ -115,30 +115,24 @@ function connectError(e: unknown): string {
   return 'ui.overview.connect.failed';
 }
 
+type ResumePhase = 'idle' | 'sending' | 'sent' | 'failed';
+
+/** A session not connected that Claude Code keeps stopped at "Needs input" and the app can restart. */
+const resumable = (r: OverviewRow): r is Extract<OverviewRow, { type: 'other' }> & { o: { bgId: string } } =>
+  r.type === 'other' && 'stopped' in r.o && Boolean(r.o.bgId);
+
 /**
  * The note under a session not connected: how to connect it, and "Connect" for a background one at a free prompt.
  * One stopped at "Needs input" has no process to type /cc into: "Resume" restarts it (`claude respawn`, same
  * conversation), and once Claude Code lists it running again the same note offers "Connect".
  */
-function OtherNote({ o, onConnect, onResume }: { o: OtherSession; onConnect?: (bgId: string) => Promise<void>; onResume?: (bgId: string) => Promise<void> }) {
+function OtherNote({ o, onConnect, resume, onResume }: { o: OtherSession; onConnect?: (bgId: string) => Promise<void>; resume: ResumePhase; onResume?: () => void }) {
   const t = useT();
   const [phase, setPhase] = useState<'idle' | 'sending' | 'sent' | { error: string }>('idle');
-  const [resume, setResume] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   if ('stopped' in o) {
-    const id = o.bgId;
-    const run = async () => {
-      if (!id || !onResume) return;
-      setResume('sending');
-      try {
-        await onResume(id);
-        setResume('sent');
-      } catch {
-        setResume('failed');
-      }
-    };
     return (
       <div data-testid="other-note" className="relative z-10 flex flex-col gap-2 px-4 pb-3 pl-[35px] text-[13px] text-muted">
-        {id && onResume ? (
+        {onResume ? (
           <>
             <p>{t('ui.overview.resumeHint')}</p>
             <div className="flex flex-wrap items-center gap-3">
@@ -146,7 +140,7 @@ function OtherNote({ o, onConnect, onResume }: { o: OtherSession; onConnect?: (b
                 type="button"
                 data-testid="resume"
                 disabled={resume === 'sending' || resume === 'sent'}
-                onClick={() => void run()}
+                onClick={onResume}
                 className="min-h-9 rounded-lg bg-accent px-3 text-xs font-semibold text-accent-contrast disabled:opacity-60"
               >
                 {resume === 'sending' ? t('ui.overview.resume.sending') : t('ui.overview.resume.button')}
@@ -225,7 +219,20 @@ function Row({ r, unread, now, open, onToggle, onOpen, onReply, onConnect, onRes
   const t = useT();
   const name = r.type === 'session' ? r.s.name : r.o.name || shortPath(r.o.cwd);
   const p = pill(r, t, now);
-  const summary = r.type === 'session' ? rowSummary(r.s, t) : t('ui.overview.notConnectedSummary');
+  const canResume = resumable(r) && Boolean(onResume);
+  const [resume, setResume] = useState<ResumePhase>('idle');
+  const runResume = async () => {
+    if (!resumable(r) || !onResume) return;
+    if (!open) onToggle();
+    setResume('sending');
+    try {
+      await onResume(r.o.bgId);
+      setResume('sent');
+    } catch {
+      setResume('failed');
+    }
+  };
+  const summary = r.type === 'session' ? rowSummary(r.s, t) : canResume ? t('ui.overview.parkedSummary') : t('ui.overview.notConnectedSummary');
   const ago = r.ts ? formatAgo(r.ts, t, now) : '';
   const waiting = r.state === 'waiting';
   const reply = waiting && r.type === 'session';
@@ -271,6 +278,18 @@ function Row({ r, unread, now, open, onToggle, onOpen, onReply, onConnect, onRes
         <span aria-hidden="true" className={`hidden h-6 items-center justify-self-start whitespace-nowrap rounded-full px-2.5 text-xs font-semibold @3xl:inline-flex ${p.cls}`}>{p.text}</span>
         <span aria-hidden="true" className="hidden truncate text-[13px] text-muted @3xl:block">{summary}</span>
         <span className="hidden items-center justify-end gap-1.5 @3xl:flex">
+          {canResume && (
+            <button
+              type="button"
+              data-resume={r.key}
+              aria-label={t('ui.overview.resume.aria', { name })}
+              disabled={resume === 'sending' || resume === 'sent'}
+              onClick={() => void runResume()}
+              className="pointer-events-auto relative z-10 inline-flex h-7 items-center rounded-lg bg-accent px-3 text-xs font-semibold text-accent-contrast hover:opacity-90 disabled:opacity-60"
+            >
+              {resume === 'sending' ? t('ui.overview.resume.sending') : t('ui.overview.resume.button')}
+            </button>
+          )}
           {reply && (
             <button
               type="button"
@@ -291,7 +310,7 @@ function Row({ r, unread, now, open, onToggle, onOpen, onReply, onConnect, onRes
           {r.ts && <time dateTime={r.ts} title={new Date(r.ts).toLocaleString()}>{ago}</time>}
         </span>
       </div>
-      {r.type === 'other' && open && <OtherNote o={r.o} onConnect={onConnect} onResume={onResume} />}
+      {r.type === 'other' && open && <OtherNote o={r.o} onConnect={onConnect} resume={resume} onResume={canResume ? () => void runResume() : undefined} />}
     </li>
   );
 }

@@ -185,19 +185,23 @@ describe('OverviewPanel (spec 2026-12-02-overview-panel)', () => {
     const onResume = vi.fn(async () => {});
     const { rerender } = render(<Harness others={[parked]} onConnect={vi.fn()} onResume={onResume} />);
     expect(row('other:nc-parked')).toHaveAttribute('data-state', 'waiting');
-    await user.click(within(row('other:nc-parked')).getByRole('button', { name: /^Teste, Waiting for you/ }));
-    const note = screen.getByTestId('other-note');
-    expect(note).toHaveTextContent('no process runs');
-    expect(within(note).queryByTestId('connect')).toBeNull();
-    await user.click(within(note).getByTestId('resume'));
+    // On the row itself: its own summary and Resume, where Reply sits for a connected session.
+    expect(within(row('other:nc-parked')).getByRole('button', { name: /^Teste, Waiting for you, Stopped in Claude Code: resume it to answer here/ })).toBeInTheDocument();
+    await user.click(within(row('other:nc-parked')).getByRole('button', { name: 'Resume Teste' }));
     expect(onResume).toHaveBeenCalledWith('cccccccc');
+    // Resume opens the note: what happened, then Connect there.
+    const note = screen.getByTestId('other-note');
     expect(await within(note).findByRole('status')).toHaveTextContent('Resumed');
+    expect(within(note).getByTestId('resume')).toBeDisabled();
+    expect(within(row('other:nc-parked')).getByRole('button', { name: 'Resume Teste' })).toBeDisabled();
+    expect(within(note).queryByTestId('connect')).toBeNull();
     // Claude Code lists it running again (idle, still "Needs input"): the same row offers Connect, enabled.
     const { stopped: _s, ...rest } = parked;
     rerender(<Harness others={[{ ...rest, pid: 9 }]} onConnect={vi.fn()} onResume={onResume} />);
     expect(row('other:nc-parked')).toHaveAttribute('data-state', 'waiting');
     expect(screen.getByTestId('connect')).toBeEnabled();
     expect(screen.queryByTestId('resume')).toBeNull();
+    expect(within(row('other:nc-parked')).queryByRole('button', { name: 'Resume Teste' })).toBeNull();
   });
 
   it('Resume shows an error and can be tried again; no Resume without a short id', async () => {
@@ -208,12 +212,15 @@ describe('OverviewPanel (spec 2026-12-02-overview-panel)', () => {
     });
     const { unmount } = render(<Harness others={[parked]} onResume={onResume} />);
     await user.click(within(row('other:nc-parked')).getByRole('button', { name: /^Teste/ }));
+    expect(screen.getByTestId('other-note')).toHaveTextContent('no process runs');
     await user.click(screen.getByTestId('resume'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not resume');
     expect(screen.getByTestId('resume')).toBeEnabled();
     unmount();
     const { bgId: _b, ...noId } = parked;
     render(<Harness others={[noId]} onResume={onResume} />);
+    expect(row('other:nc-parked')).toHaveAttribute('data-state', 'stopped');
+    expect(row('other:nc-parked')).not.toHaveClass('bg-banner-bg');
     await user.click(within(row('other:nc-parked')).getByRole('button', { name: /^Teste/ }));
     expect(screen.queryByTestId('resume')).toBeNull();
     expect(screen.getByTestId('other-note')).toHaveTextContent('claude agents');

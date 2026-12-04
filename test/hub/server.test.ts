@@ -1575,12 +1575,14 @@ describe('resume a background session stopped at "Needs input" (overview, 2026-1
   ];
   const respawn = (u: URL, id: string, headers: Record<string, string> = auth) => req(u, `/api/background/${id}/respawn`, { method: 'POST', headers });
 
-  it('claude respawn brings back one stopped at "Needs input"', async () => {
+  it('claude respawn brings back one stopped at "Needs input", and the list looks again soon', async () => {
     const manage = vi.fn(async () => ({ ok: true as const }));
-    const u = await start(fakeProvider(), { bg: { listStopped: async () => stopped, manage } });
+    const expectLiveChange = vi.fn();
+    const u = await start(fakeProvider({ expectLiveChange }), { bg: { listStopped: async () => stopped, manage } });
     const r = await respawn(u, 'abcdef01');
     expect(r.status).toBe(200);
     expect(manage).toHaveBeenCalledWith('respawn', 'abcdef01', undefined);
+    expect(expectLiveChange).toHaveBeenCalledTimes(1);
   });
 
   it('only one stopped at "Needs input": 409 for a finished or stopped one, or one that runs; 400 bad id; 401', async () => {
