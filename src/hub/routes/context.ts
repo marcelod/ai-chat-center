@@ -46,3 +46,17 @@ export function createHubContext(opts: HubOptions, fanOut: (c: ProviderChange) =
   const now = opts.now ?? Date.now;
   return { opts, provider, token, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing };
 }
+
+/** A request to `/api/sessions/<id>/<action>`, its session id already decoded and checked. */
+export interface SessionRequest {
+  req: http.IncomingMessage;
+  res: http.ServerResponse;
+  url: URL;
+  method: string;
+  sid: string;
+  /** The match of the session action pattern: [2] the action, [3] the tool use id of `questions/<id>`. */
+  m: RegExpExecArray;
+}
+
+/** Handles the session actions it knows (anything but `false`), else `false`. */
+export type SessionRoute = (r: SessionRequest) => Promise<boolean | void>;
