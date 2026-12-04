@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, onTestFinished, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ClaudeCodeProvider, LIVE_CHANGE_MS, RESTART_GRACE_MS, SNAPSHOT_MS, SessionDisconnectedError, SessionProtocolError } from '../../src/hub/provider.js';
@@ -858,6 +858,10 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
     });
     it('carries the recorded usage, and poll reports a change of it (not a mere refresh)', async () => {
       const { recordUsage } = await import('../../src/core/usage.js');
+      vi.stubEnv('CLAUDE_CONFIG_DIR', tmpDir('acc-cfg-')); // never the real settings.json
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
       await reg();
       const p = new ClaudeCodeProvider(async () => [live()]);
       expect((await p.listSessions()).usage).toBeUndefined();
@@ -870,6 +874,29 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
       expect((await p.poll()).map((c) => c.type)).toEqual([]);
       await recordUsage({ fiveHour: { ...w, usedPercentage: 6 }, updatedAt: '2026-11-24T12:06:00.000Z' });
       expect((await p.poll()).map((c) => c.type)).toContain('sessions');
+    });
+    it('flags the usage as detached when settings.json no longer runs the status line wrapper', async () => {
+      const { recordUsage } = await import('../../src/core/usage.js');
+      const prev = process.env.CLAUDE_CONFIG_DIR;
+      const cfg = tmpDir('acc-cfg-');
+      process.env.CLAUDE_CONFIG_DIR = cfg;
+      try {
+        const settings = path.join(cfg, 'settings.json');
+        const w = { usedPercentage: 5, resetsAt: '2026-11-24T14:38:00.000Z' };
+        await recordUsage({ fiveHour: w, updatedAt: '2026-11-24T12:00:00.000Z' });
+        const list = async () => (await new ClaudeCodeProvider(async () => []).listSessions()).usage;
+        expect((await list())?.detached).toBeUndefined(); // no settings.json: unknown, not flagged
+        fs.writeFileSync(settings, JSON.stringify({ statusLine: { type: 'command', command: '~/.claude/other.sh' } }));
+        expect((await list())?.detached).toBe(true);
+        const ours = `"/usr/bin/node" "${paths().statuslineScript.replace(/\\/g, '/')}"`;
+        fs.writeFileSync(settings, JSON.stringify({ statusLine: { type: 'command', command: ours } }));
+        expect((await list())?.detached).toBeUndefined();
+        fs.writeFileSync(settings, '{ not json');
+        expect((await list())?.detached).toBeUndefined();
+      } finally {
+        if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+        else process.env.CLAUDE_CONFIG_DIR = prev;
+      }
     });
     it('fills the permission mode of an active session, not of a disconnected one', async () => {
       const { setMode } = await import('../../src/core/meta.js');

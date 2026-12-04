@@ -217,7 +217,13 @@ export type ProviderChange =
 /** One rate-limit window of the account, as the status line reports it. */
 export type UsageWindow = { usedPercentage: number; resetsAt: string };
 /** The account's usage of its rate-limit windows, recorded by the status line wrapper. */
-export type Usage = { fiveHour?: UsageWindow; sevenDay?: UsageWindow; updatedAt: string };
+export type Usage = {
+  fiveHour?: UsageWindow;
+  sevenDay?: UsageWindow;
+  updatedAt: string;
+  /** settings.json no longer runs the wrapper (something replaced the status line): the record stopped updating. */
+  detached?: boolean;
+};
 
 /** `hubVersion`: the AI Chat Center version the hub (and so the app) runs. */
 export type SessionsResponse = {

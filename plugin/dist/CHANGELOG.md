@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.5
+
+- 5-hour usage: when the status line no longer goes through AI Chat Center (another tool or session replaced it), the meter says "Not updating" and explains how to fix it, instead of showing 0% and "Window restarted"
+
 ## 0.8.4
 
 - After an update, a small note at the bottom of the conversation list says which version you now have, with a link to what's new

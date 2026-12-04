@@ -50,6 +50,13 @@ describe('UsageMeter', () => {
     show(usage({ fiveHour: { usedPercentage: 90, resetsAt: at(-3) } }));
     expect(screen.getByRole('button', { name: '5-hour usage: Window restarted' })).toBeInTheDocument();
   });
+  it('a detached status line says the numbers stopped updating, and how to fix it', async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    show(usage({ detached: true }));
+    const button = screen.getByRole('button', { name: '5-hour usage: Not updating' });
+    await userEvent.click(button);
+    expect(screen.getByText(/Type \/ai-chat-center:cc usage on in a session/)).toBeInTheDocument();
+  });
   it('collapsed: only the percentage, the summary in the title', () => {
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
     show(usage(), true);
