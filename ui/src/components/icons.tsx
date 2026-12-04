@@ -139,7 +139,15 @@ export const ChatModeIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
   </svg>
 );
-export const TerminalModeIcon = (p: SVGProps<SVGSVGElement>) => (
+/** A terminal window (an outside terminal program), unlike TerminalModeIcon, the app's own terminal mode. */
+export const TerminalWindowIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="m7 10 3 2.5L7 15" />
+    <path d="M12.5 15H17" />
+  </svg>
+);
+export const TerminalModeIcon =(p: SVGProps<SVGSVGElement>) => (
   <svg {...base} {...p}>
     <path d="m4 17 6-5-6-5" />
     <path d="M12 19h8" />

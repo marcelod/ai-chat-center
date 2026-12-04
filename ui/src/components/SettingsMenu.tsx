@@ -93,6 +93,10 @@ export function SettingsMenu({
             <option value="system">{t('ui.theme.system')}</option>
             <option value="light">{t('ui.theme.light')}</option>
             <option value="dark">{t('ui.theme.dark')}</option>
+            <option value="dracula">{t('ui.theme.dracula')}</option>
+            <option value="terminal">{t('ui.theme.terminal')}</option>
+            <option value="solarized-light">{t('ui.theme.solarizedLight')}</option>
+            <option value="nord">{t('ui.theme.nord')}</option>
           </select>
           <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" checked={showDiffs} onChange={(e) => saveShowDiffs(e.target.checked)} className="h-4 w-4 accent-accent" />

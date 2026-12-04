@@ -1,9 +1,13 @@
-// Light/dark choice for this browser. 'system' follows the OS (prefers-color-scheme); 'light' and 'dark'
-// set data-theme on <html>, which index.css uses to pick the color tokens.
-export type Theme = 'system' | 'light' | 'dark';
+// Colour theme for this browser. 'system' follows the OS (prefers-color-scheme); any other choice sets data-theme
+// on <html>, which index.css uses to pick the colour tokens (one `:root[data-theme='…']` block per theme).
+export type Theme = 'system' | 'light' | 'dark' | 'dracula' | 'terminal' | 'solarized-light' | 'nord';
 
 const KEY = 'acc.theme';
-const THEMES: Theme[] = ['system', 'light', 'dark'];
+export const THEMES: readonly Theme[] = ['system', 'light', 'dark', 'dracula', 'terminal', 'solarized-light', 'nord'];
+/** The themes beyond light and dark, each a block of its own in index.css. */
+export const COLOR_THEMES: readonly Theme[] = ['dracula', 'terminal', 'solarized-light', 'nord'];
+/** The extra themes with a dark background (native controls and scrollbars follow them). */
+export const DARK_THEMES: readonly Theme[] = ['dracula', 'terminal', 'nord'];
 
 export function readTheme(): Theme {
   try {

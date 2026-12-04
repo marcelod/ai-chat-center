@@ -29,12 +29,14 @@
   --c-ok: #1f7a4d;
   --c-danger: #b42318;
   --c-field-border: #d5d9e2;
+  --c-font-sans: 'Inter', system-ui, sans-serif;
+  --c-font-display: 'Space Grotesk', 'Inter', sans-serif;
   color-scheme: light dark;
 }
 
-/* Dark tokens: the OS choice unless the app forces light, and always when the app forces dark. */
+/* Dark tokens: the OS choice when no theme is chosen in the app, and always when the app forces dark. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
+  :root:not([data-theme]) {
     --c-page: #0e1015;
     --c-surface: #171a21;
     --c-text: #e8eaf0;
@@ -102,6 +104,139 @@
   color-scheme: light;
 }
 
+/* Extra themes (settings menu): the same tokens, one block each. Dracula, Solarized and Nord are MIT palettes; the
+   shades used for text are lifted or deepened where the original falls short of 4.5:1 (themeCss.test.ts checks). */
+:root[data-theme='dracula'] {
+  --c-page: #21222c;
+  --c-surface: #282a36;
+  --c-text: #f8f8f2;
+  --c-muted: #b3b9d6;
+  --c-border: #3c3f51;
+  --c-field: #343746;
+  --c-accent: #bd93f9;
+  --c-accent-contrast: #21222c;
+  --c-selected: #44475a;
+  --c-busy: #f1fa8c;
+  --c-idle: #6272a4;
+  --c-waiting: #ffb86c;
+  --c-waiting-text: #ffb86c;
+  --c-disconnected: #44475a;
+  --c-avatar: #44475a;
+  --c-avatar-text: #d6bcfa;
+  --c-bubble-user: #463d63;
+  --c-bubble-meta: #d4d0ea;
+  --c-busy-bg: #3a3b2c;
+  --c-busy-text: #f1fa8c;
+  --c-warn-bg: #4a3428;
+  --c-banner-bg: #3a2f2c;
+  --c-banner-border: #7a5640;
+  --c-queued-bg: #303348;
+  --c-queued-border: #6272a4;
+  --c-ok: #50fa7b;
+  --c-danger: #ff7b7b;
+  --c-field-border: #4d5066;
+  color-scheme: dark;
+}
+
+/* A terminal look: black, green phosphor text, monospace everywhere; amber for working and waiting, red for errors. */
+:root[data-theme='terminal'] {
+  --c-page: #000000;
+  --c-surface: #050a06;
+  --c-text: #4af27a;
+  --c-muted: #2fb457;
+  --c-border: #12321b;
+  --c-field: #0b170e;
+  --c-accent: #7dff9f;
+  --c-accent-contrast: #000000;
+  --c-selected: #10301a;
+  --c-busy: #ffcc33;
+  --c-idle: #2a7a42;
+  --c-waiting: #ffa630;
+  --c-waiting-text: #ffb347;
+  --c-disconnected: #15361e;
+  --c-avatar: #0f2a17;
+  --c-avatar-text: #6ee7e0;
+  --c-bubble-user: #0d2414;
+  --c-bubble-meta: #7fdc98;
+  --c-busy-bg: #241d05;
+  --c-busy-text: #ffd24d;
+  --c-warn-bg: #2a1605;
+  --c-banner-bg: #1c1205;
+  --c-banner-border: #5e3d0b;
+  --c-queued-bg: #0a1c10;
+  --c-queued-border: #2a6b3c;
+  --c-ok: #8cffad;
+  --c-danger: #ff6b6b;
+  --c-field-border: #1f4d2b;
+  --c-font-sans: 'JetBrains Mono', ui-monospace, monospace;
+  --c-font-display: 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+:root[data-theme='solarized-light'] {
+  --c-page: #eee8d5;
+  --c-surface: #fdf6e3;
+  --c-text: #073642;
+  --c-muted: #50656c;
+  --c-border: #e2dac3;
+  --c-field: #f3ecd7;
+  --c-accent: #1f6aa5;
+  --c-accent-contrast: #fdf6e3;
+  --c-selected: #e6dfc6;
+  --c-busy: #b58900;
+  --c-idle: #93a1a1;
+  --c-waiting: #cb4b16;
+  --c-waiting-text: #9c3a10;
+  --c-disconnected: #d8d0b7;
+  --c-avatar: #e4e6dc;
+  --c-avatar-text: #1f5f94;
+  --c-bubble-user: #dfe8e0;
+  --c-bubble-meta: #4a5f66;
+  --c-busy-bg: #f6e8bf;
+  --c-busy-text: #6e5300;
+  --c-warn-bg: #f8e2d2;
+  --c-banner-bg: #fbeedf;
+  --c-banner-border: #e8c4a6;
+  --c-queued-bg: #ebe6d6;
+  --c-queued-border: #9fb3c2;
+  --c-ok: #4f6200;
+  --c-danger: #b52a27;
+  --c-field-border: #d3caae;
+  color-scheme: light;
+}
+
+:root[data-theme='nord'] {
+  --c-page: #2e3440;
+  --c-surface: #3b4252;
+  --c-text: #eceff4;
+  --c-muted: #c8cfdc;
+  --c-border: #4c566a;
+  --c-field: #414a5b;
+  --c-accent: #8fc7d6;
+  --c-accent-contrast: #2e3440;
+  --c-selected: #4c566a;
+  --c-busy: #ebcb8b;
+  --c-idle: #7b88a1;
+  --c-waiting: #d08770;
+  --c-waiting-text: #f0b8a4;
+  --c-disconnected: #4c566a;
+  --c-avatar: #2e3440;
+  --c-avatar-text: #9ccbca;
+  --c-bubble-user: #3f526b;
+  --c-bubble-meta: #d8dee9;
+  --c-busy-bg: #4a4a40;
+  --c-busy-text: #ebcb8b;
+  --c-warn-bg: #4f3f40;
+  --c-banner-bg: #463e44;
+  --c-banner-border: #8a6058;
+  --c-queued-bg: #3e4a5c;
+  --c-queued-border: #5e81ac;
+  --c-ok: #b5d39b;
+  --c-danger: #f0aab0;
+  --c-field-border: #56607a;
+  color-scheme: dark;
+}
+
 @theme inline {
   --color-page: var(--c-page);
   --color-surface: var(--c-surface);
@@ -131,9 +266,9 @@
   --color-ok: var(--c-ok);
   --color-danger: var(--c-danger);
   --color-field-border: var(--c-field-border);
-  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-sans: var(--c-font-sans);
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-  --font-display: 'Space Grotesk', 'Inter', sans-serif;
+  --font-display: var(--c-font-display);
 }
 
 html,
@@ -146,7 +281,7 @@ body {
   margin: 0;
   background: var(--c-page);
   color: var(--c-text);
-  font-family: var(--font-sans);
+  font-family: var(--c-font-sans);
 }
 
 /* Before the first/last-child rules, so a code block that opens or closes a message has no outer margin. */
@@ -188,7 +323,7 @@ body {
 @media print {
   html:has(> body > .print-export), html:has(> body > .print-export) > body { height: auto; background: #fff !important; color: #111 !important; }
   body:has(> .print-export) > :not(.print-export) { display: none !important; }
-  .print-export { display: block; color: #111; background: #fff; font-family: var(--font-sans); font-size: 11pt; line-height: 1.45; }
+  .print-export { display: block; color: #111; background: #fff; font-family: 'Inter', system-ui, sans-serif; font-size: 11pt; line-height: 1.45; }
   .print-export h1 { font-size: 18pt; font-weight: 600; margin: 0 0 4pt; }
   .print-export .meta { color: #555; font-size: 9pt; margin: 0 0 12pt; padding-bottom: 8pt; border-bottom: 1px solid #ccc; }
   .print-export h2.day { font-size: 10pt; font-weight: 600; color: #555; margin: 14pt 0 6pt; border-bottom: 1px solid #e3e3e3; }

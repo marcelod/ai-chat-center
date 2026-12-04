@@ -44,6 +44,27 @@ describe('SettingsMenu theme', () => {
   });
 });
 
+describe('SettingsMenu colour themes', () => {
+  it('lists the extra themes and applies one', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const select = screen.getByLabelText('Theme');
+    for (const name of ['Dracula', 'Terminal', 'Solarized light', 'Nord']) expect(screen.getByRole('option', { name })).toBeInTheDocument();
+    await user.selectOptions(select, 'nord');
+    expect(document.documentElement.dataset.theme).toBe('nord');
+    expect(localStorage.getItem('acc.theme')).toBe('nord');
+  });
+
+  it('has Portuguese names', async () => {
+    const user = userEvent.setup();
+    setup('pt-BR');
+    await user.click(screen.getByRole('button', { name: /Configura/ }));
+    expect(screen.getByRole('option', { name: 'Solarized claro' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Terminal' })).toBeInTheDocument();
+  });
+});
+
 describe('SettingsMenu file changes', () => {
   it('is off by default and the choice is remembered', async () => {
     const user = userEvent.setup();
