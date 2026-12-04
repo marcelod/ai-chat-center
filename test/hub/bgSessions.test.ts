@@ -11,6 +11,7 @@ import {
   isEffort,
   manageBackground,
   isModel,
+  isUncPath,
   isSessionName,
   startInBackground,
   isValidCommand,
@@ -254,6 +255,22 @@ describe('startInBackground', () => {
     const w = recorder((c) => c.emit('close', 0));
     await startInBackground({ cwd: 'C:\\p', name: 'meu nome' }, { spawn: w.spawn, platform: 'win32', env: {} });
     expect(w.calls[0].cmd).toBe(`claude --bg -n "meu nome" ${RESUME_PROMPT}`);
+  });
+
+  // Review 2026-11-27: cmd.exe cannot start in a network folder (\\server\share) and falls back to %windir%,
+  // so the session would start in C:\Windows. It is refused with a clear message instead.
+  it('Windows: a network folder (UNC) is refused, nothing is run; Linux paths starting with // are not', async () => {
+    const r = recorder((c) => c.emit('close', 0));
+    for (const cwd of ['\\\\server\\share\\proj', '//server/share/proj']) {
+      const res = await startInBackground({ cwd }, { spawn: r.spawn, platform: 'win32', env: {} });
+      expect(res.ok).toBe(false);
+      expect(!res.ok && res.error).toMatch(/network folder.*drive letter/);
+      expect((await resumeInBackground(reg({ cwd }), { spawn: r.spawn, platform: 'win32', env: {} })).ok).toBe(false);
+    }
+    expect(r.calls).toEqual([]);
+    expect(isUncPath('C:\\p')).toBe(false);
+    const l = recorder((c) => c.emit('close', 0));
+    expect((await startInBackground({ cwd: '//srv/p' }, { spawn: l.spawn, platform: 'linux', env: {} })).ok).toBe(true);
   });
 
   it('refuses names, models and efforts that could reach a shell', async () => {
