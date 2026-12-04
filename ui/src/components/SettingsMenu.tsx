@@ -11,6 +11,7 @@ export function SettingsMenu({
   usageHint = false,
   version,
   onCleanup,
+  onWhatsNew,
 }: {
   onLanguage: (l: Language) => void;
   /** Opens the cleanup of stopped background sessions (absent: no button). */
@@ -19,6 +20,8 @@ export function SettingsMenu({
   usageHint?: boolean;
   /** Version of AI Chat Center running (the hub's). */
   version?: string;
+  /** Opens the whole changelog in the side panel (absent: no link). */
+  onWhatsNew?: () => void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -127,9 +130,21 @@ export function SettingsMenu({
             </button>
           )}
           {version && (
-            <p data-testid="app-version" className="mt-3 text-xs text-muted">
-              {t('ui.version', { v: version })}
-            </p>
+            <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted">
+              <p data-testid="app-version">{t('ui.version', { v: version })}</p>
+              {onWhatsNew && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onWhatsNew();
+                  }}
+                  className="font-semibold text-accent underline"
+                >
+                  {t('ui.whatsNew.link')}
+                </button>
+              )}
+            </div>
           )}
           {usageHint && <p className="mt-3 rounded-[10px] bg-field p-2 text-xs text-muted">{t('ui.usage.hint')}</p>}
         </div>

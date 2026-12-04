@@ -15,6 +15,12 @@ import { LangProvider, useLang, useT } from './i18n';
 import { exportConversation } from './components/PrintConversation';
 import { INITIAL_OVERVIEW, OverviewPanel, type OverviewView } from './components/OverviewPanel';
 import { waitingCount } from './overview';
+import { SidePanel, type PanelApi, type PanelItem } from './components/SidePanel';
+import { ChangelogView, WhatsNewCard } from './components/WhatsNew';
+import { useWhatsNew } from './whatsNew';
+
+/** The side panel opened from the list ("What's new") loads no session file. */
+const NO_FILES: PanelApi = { file: () => Promise.reject(Object.assign(new Error('not found'), { status: 404 })) };
 
 function NoToken() {
   const t = useT();
@@ -93,6 +99,16 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const openFromOverview = (sid: string, kind: 'reply' | 'view') => {
     select(sid);
     setFocusRequest({ sid, kind, n: Date.now() });
+  };
+  // "What's new" (backlog idea 23): the card after an update, and the notes in a side panel of their own.
+  const whatsNew = useWhatsNew(data.hubVersion);
+  const [changelog, setChangelog] = useState<Extract<PanelItem, { kind: 'changelog' }> | null>(null);
+  const openWhatsNew = () => {
+    const range = whatsNew.open();
+    if (range) setChangelog({ kind: 'changelog', ...range });
+  };
+  const openHistory = () => {
+    if (data.hubVersion) setChangelog({ kind: 'changelog', from: null, to: data.hubVersion });
   };
   const waiting = useMemo(() => waitingCount(data.connected, data.others), [data.connected, data.others]);
   const panel = useMemo(() => (selectedId ? api.panelApi(selectedId) : undefined), [selectedId]);
@@ -200,6 +216,8 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
           onOverview={() => (overview ? closeOverview() : openOverview())}
           overviewOpen={overview !== null}
           waitingCount={waiting}
+          whatsNew={whatsNew.card && <WhatsNewCard version={whatsNew.card.version} onOpen={openWhatsNew} onDismiss={whatsNew.dismiss} />}
+          onWhatsNew={data.hubVersion ? openHistory : undefined}
         />
       </aside>
       <main className={`min-w-0 flex-1 flex-col ${selectedId || overview ? 'flex' : 'hidden md:flex'}`}>
@@ -281,6 +299,17 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
           </div>
         )}
       </main>
+      {changelog && (
+        <SidePanel
+          stack={[changelog]}
+          api={NO_FILES}
+          onBack={() => setChangelog(null)}
+          onClose={() => setChangelog(null)}
+          renderOther={(item) =>
+            item.kind === 'changelog' ? <ChangelogView key={`${item.from}:${item.to}`} load={api.getChangelog} from={item.from} to={item.to} /> : null
+          }
+        />
+      )}
     </div>
   );
 }

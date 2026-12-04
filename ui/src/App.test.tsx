@@ -24,6 +24,7 @@ vi.mock('./api', () => ({
   listFolders: vi.fn(async () => []),
   newSession: vi.fn(async () => ({})),
   connectBackground: vi.fn(async () => {}),
+  getChangelog: vi.fn(async () => []),
   WINDOW_FOCUS_EVENT: 'acc:window-focus',
 }));
 
@@ -233,5 +234,71 @@ describe('App', () => {
     render(<App />);
     expect(screen.getByText('Open the link shown by /cc')).toBeInTheDocument();
     expect(api.getSessions).not.toHaveBeenCalled();
+  });
+});
+
+describe("What's new (backlog idea 23)", () => {
+  const notes = [
+    { version: '0.8.10', body: '- Ten' },
+    { version: '0.8.9', body: '- Nine' },
+    { version: '0.8.3', body: '- Three' },
+  ];
+  beforeEach(() => {
+    vi.mocked(api.getChangelog).mockResolvedValue(notes);
+  });
+
+  it('after an update: the card opens the new notes in the side panel and goes away', async () => {
+    localStorage.setItem('acc.lastSeenVersion', '0.8.3');
+    vi.mocked(api.getSessions).mockResolvedValue({ ...sessions, hubVersion: '0.8.10' });
+    const user = userEvent.setup();
+    render(<App />);
+    const card = await screen.findByTestId('whats-new-card');
+    expect(card).toHaveTextContent('Updated to 0.8.10');
+    await user.click(within(card).getByRole('button', { name: "See what's new" }));
+    const panel = await screen.findByTestId('side-panel');
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent("What's new");
+    expect((await within(panel).findAllByRole('heading', { level: 3 })).map((h) => h.textContent)).toEqual(['0.8.10', '0.8.9']);
+    expect(screen.queryByTestId('whats-new-card')).toBeNull();
+    expect(localStorage.getItem('acc.lastSeenVersion')).toBe('0.8.10');
+    await user.click(within(panel).getByRole('button', { name: 'Close panel' }));
+    expect(screen.queryByTestId('side-panel')).toBeNull();
+  });
+
+  it('a fresh install shows no card; the settings link opens the whole history', async () => {
+    vi.mocked(api.getSessions).mockResolvedValue({ ...sessions, hubVersion: '0.8.10' });
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText('billing-api');
+    expect(screen.queryByTestId('whats-new-card')).toBeNull();
+    expect(localStorage.getItem('acc.lastSeenVersion')).toBe('0.8.10');
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: "What's new" }));
+    const panel = await screen.findByTestId('side-panel');
+    expect((await within(panel).findAllByRole('heading', { level: 3 })).map((h) => h.textContent)).toEqual(['0.8.10', '0.8.9', '0.8.3']);
+  });
+
+  it('the hub updated while the page is open: the card shows without a reload', async () => {
+    let push: (c: ProviderChange) => void = () => {};
+    vi.mocked(api.openStream).mockImplementation((cb) => {
+      push = cb;
+      return () => {};
+    });
+    vi.mocked(api.getSessions).mockResolvedValue({ ...sessions, hubVersion: '0.8.9' });
+    render(<App />);
+    await screen.findByText('billing-api');
+    expect(screen.queryByTestId('whats-new-card')).toBeNull();
+    vi.mocked(api.getSessions).mockResolvedValue({ ...sessions, hubVersion: '0.8.10' });
+    await act(async () => push({ type: 'sessions' }));
+    expect(await screen.findByTestId('whats-new-card')).toHaveTextContent('Updated to 0.8.10');
+  });
+
+  it('closing the card stores the version', async () => {
+    localStorage.setItem('acc.lastSeenVersion', '0.8.9');
+    vi.mocked(api.getSessions).mockResolvedValue({ ...sessions, hubVersion: '0.8.10' });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(within(await screen.findByTestId('whats-new-card')).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('whats-new-card')).toBeNull();
+    expect(localStorage.getItem('acc.lastSeenVersion')).toBe('0.8.10');
   });
 });

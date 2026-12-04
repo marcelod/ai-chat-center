@@ -15,7 +15,9 @@ import { saveCodeWrap, useCodeWrap } from '../prefs';
 export type PanelItem =
   | { kind: 'file'; path: string; line?: number }
   | { kind: 'diff'; title: string; diff: ToolDiff }
-  | { kind: 'subagents' } | { kind: 'subagent'; id: string; title: string; finished?: boolean } | { kind: 'screen'; cmd?: string; at?: number };
+  | { kind: 'subagents' } | { kind: 'subagent'; id: string; title: string; finished?: boolean } | { kind: 'screen'; cmd?: string; at?: number }
+  /** "What's new": the changelog after `from` (exclusive; null: all) up to `to`. */
+  | { kind: 'changelog'; from: string | null; to: string };
 
 /** What the panel loads, bound to the open session. */
 export type PanelApi = {
@@ -232,6 +234,8 @@ export function panelTitle(item: PanelItem, t: ReturnType<typeof useT>): string 
       return item.title;
     case 'screen':
       return t('ui.panel.screen');
+    case 'changelog':
+      return t('ui.whatsNew.title');
   }
 }
 

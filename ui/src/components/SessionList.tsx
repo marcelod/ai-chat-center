@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { SearchHit } from '@shared/search';
 import { MIN_QUERY } from '@shared/search';
 import type { LiveSession, OtherSession, SessionView, Usage } from '@shared/types';
@@ -44,6 +44,10 @@ type Props = {
   overviewOpen?: boolean;
   /** Sessions waiting for the author (the panel's "Waiting for you" count), shown on the button. */
   waitingCount?: number;
+  /** The "What's new" card, above the footer (hidden in the collapsed list). */
+  whatsNew?: ReactNode;
+  /** Opens the whole changelog (the link in the settings menu). */
+  onWhatsNew?: () => void;
 };
 
 /** Pause after the last key before searching the messages. */
@@ -150,7 +154,7 @@ function OverviewButton({ open, count, collapsed, onClick }: { open: boolean; co
   );
 }
 
-export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, terminalAvailable = false }: Props) {
+export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, terminalAvailable = false, whatsNew, onWhatsNew }: Props) {
   const t = useT();
   const terminalIds = useTerminalModeIds();
   // The hub also lists background sessions not connected (for the overview panel); this section keeps the
@@ -210,7 +214,7 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                 <span aria-hidden="true">+</span>
               </button>
             )}
-            <SettingsMenu onLanguage={onLanguage} usageHint={!usage?.fiveHour} version={hubVersion} onCleanup={onCleanup} />
+            <SettingsMenu onLanguage={onLanguage} usageHint={!usage?.fiveHour} version={hubVersion} onCleanup={onCleanup} onWhatsNew={onWhatsNew} />
           </>
         )}
         {onToggleCollapsed && (
@@ -403,6 +407,7 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
         </section>
       )}
 
+      {!collapsed && whatsNew}
       {onOverview ? (
         <div className={`flex border-t border-line ${collapsed ? 'flex-col items-center' : 'items-center gap-1'}`}>
           <OverviewButton open={overviewOpen} count={waitingCount} collapsed={collapsed} onClick={onOverview} />
