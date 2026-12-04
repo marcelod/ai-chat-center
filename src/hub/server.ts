@@ -2,7 +2,6 @@ import http from 'node:http';
 import { isCcCommand } from '../core/ccCommand.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import os from 'node:os';
 import type { AddressInfo } from 'node:net';
 import { redactAppSecrets } from '../shared/redact.js';
@@ -25,6 +24,7 @@ import { VERSION } from '../core/version.js';
 import { isBusy } from '../core/busy.js';
 import { CHALLENGE_RE, healthProof } from '../core/healthProof.js';
 import { createPairing } from './pairing.js';
+import { fileHttpError, folderHttpError, HttpError, readJsonBody, readRawBody, sendJson, tokenOk } from './http.js';
 import { AttachmentTooLargeError, storeAttachment } from '../core/attachments.js';
 import { MAX_ATTACHMENT_BYTES } from '../shared/attachments.js';
 import { queryLiveSessions, queryStoppedBackground, type LiveList } from './status.js';
@@ -114,8 +114,6 @@ export interface HubOptions {
 /** Terminal mode: how often an open terminal rechecks `/cc terminal off` and the keys to mask. */
 const TERMINAL_WATCH_MS = 2000;
 
-/** Every JSON body but a message's (MAX_MESSAGE_BODY, sized for the longest text in its worst encoding). */
-const MAX_BODY = 64 * 1024;
 const HEARTBEAT_MS = 15_000;
 /** Terminal mode: the largest key input (a paste) and how many inputs a terminal takes per second. */
 const MAX_TERMINAL_INPUT = 64 * 1024;
@@ -157,74 +155,8 @@ const MIME: Record<string, string> = {
 const FALLBACK_PAGE =
   '<!doctype html><html><head><meta charset="utf-8"><title>AI Chat Center</title></head><body><h1>UI not built</h1><p>Run the build to generate the web UI.</p></body></html>';
 
-class HttpError extends Error {
-  constructor(public status: number, message: string, public code?: string) {
-    super(message);
-  }
-}
-
-/** A FolderError as an HTTP error (its message never carries a path). */
-const FOLDER_STATUS = { invalid: 400, outside: 403, 'not-found': 404, denied: 403 } as const;
-const folderHttpError = (e: FolderError, status: number = FOLDER_STATUS[e.code]) => new HttpError(status, e.message, `folder-${e.code}`);
-
-/** A SessionFileError as an HTTP error (its message never carries a path). */
-const FILE_STATUS = { invalid: 400, type: 415, outside: 403, 'not-found': 404, 'too-large': 413, denied: 403, private: 403 } as const;
-const fileHttpError = (e: SessionFileError) => new HttpError(FILE_STATUS[e.code], e.message, `file-${e.code}`);
-
 /** `claude --bg` refused the folder: it was never trusted in Claude Code ("Workspace not trusted"). */
 export const isUntrustedError = (error: string) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
-
-function tokenOk(given: string | null | undefined, expected: string): boolean {
-  if (!given) return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
-
-/** Reads at most `max` bytes: over that (declared or while streaming) the rest is discarded and it fails with 413. */
-function readRawBody(req: http.IncomingMessage, max: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const declared = Number(req.headers['content-length']);
-    if (Number.isFinite(declared) && declared > max) {
-      req.resume();
-      return reject(new HttpError(413, 'body too large'));
-    }
-    const chunks: Buffer[] = [];
-    let size = 0;
-    let tooBig = false;
-    req.on('data', (c: Buffer) => {
-      if (tooBig) return;
-      size += c.length;
-      if (size > max) {
-        tooBig = true;
-        chunks.length = 0;
-        return;
-      }
-      chunks.push(c);
-    });
-    req.on('end', () => (tooBig ? reject(new HttpError(413, 'body too large')) : resolve(Buffer.concat(chunks))));
-    req.on('error', reject);
-  });
-}
-
-async function readBody(req: http.IncomingMessage, max: number): Promise<string> {
-  return (await readRawBody(req, max)).toString('utf8');
-}
-
-async function readJsonBody(req: http.IncomingMessage, max = MAX_BODY): Promise<unknown> {
-  const ct = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
-  if (ct !== 'application/json') {
-    req.resume();
-    throw new HttpError(415, 'content-type must be application/json');
-  }
-  const raw = await readBody(req, max);
-  try {
-    return JSON.parse(raw);
-  } catch {
-    throw new HttpError(400, 'invalid JSON');
-  }
-}
 
 /**
  * After a connect typed into a background session, how long another one for the same session is refused: the
@@ -433,11 +365,6 @@ export async function createHub(
     if (pollTimer) clearTimeout(pollTimer);
     if (heartbeat) clearInterval(heartbeat);
     pollTimer = heartbeat = null;
-  };
-
-  const sendJson = (res: http.ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify(body));
   };
 
   const serveStatic = async (req: http.IncomingMessage, res: http.ServerResponse, pathname: string) => {
