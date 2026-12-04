@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyTheme, readTheme, saveTheme } from './theme';
+import { applyTheme, readTheme, saveTheme, THEMES } from './theme';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -24,6 +24,16 @@ describe('theme', () => {
     expect(readTheme()).toBe('system');
     expect(localStorage.getItem('acc.theme')).toBeNull();
     expect(document.documentElement.dataset.theme).toBeUndefined();
+  });
+
+  it('offers the four extra colour themes, saved and applied like dark', () => {
+    expect(THEMES).toEqual(['system', 'light', 'dark', 'dracula', 'terminal', 'solarized-light', 'nord']);
+    for (const id of ['dracula', 'terminal', 'solarized-light', 'nord'] as const) {
+      saveTheme(id);
+      expect(readTheme()).toBe(id);
+      expect(document.documentElement.dataset.theme).toBe(id);
+      expect(localStorage.getItem('acc.theme')).toBe(id);
+    }
   });
 
   it('ignores an unknown stored value', () => {
