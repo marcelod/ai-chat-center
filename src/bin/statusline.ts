@@ -6,6 +6,7 @@ import { recordUsage, usageFromStatusInput } from '../core/usage.js';
 import { readStatuslineState } from '../core/statuslineState.js';
 import { contextWindowFromStatusInput, setContextWindow } from '../core/meta.js';
 import { getRegistration } from '../core/registry.js';
+import { originalStatuslineSpawn } from '../core/statuslineShell.js';
 
 async function readStdin(): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -34,8 +35,9 @@ async function main(): Promise<void> {
     /* no original */
   }
   if (typeof command !== 'string' || !command.trim()) return;
-  // The user's command, run the way Claude Code runs it: through the shell, input on stdin.
-  const child = spawn(command, { shell: true, stdio: ['pipe', 'inherit', 'inherit'] });
+  // The user's command, run the way Claude Code runs it: through the shell (Git Bash on Windows), input on stdin.
+  const plan = originalStatuslineSpawn(command);
+  const child = spawn(plan.file, plan.args, { shell: plan.shell, windowsHide: true, stdio: ['pipe', 'inherit', 'inherit'] });
   child.on('error', () => process.exit(0));
   child.stdin.on('error', () => {}); // a command that does not read its input
   child.stdin.end(input);
