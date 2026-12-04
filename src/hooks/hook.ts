@@ -32,6 +32,7 @@ import { installStatusline, refreshWrapper, removeStatusline, type InstallResult
 import { readStatuslineState } from '../core/statuslineState.js';
 import { clearTurnOrigin, promptOrigin, setTurnOrigin } from '../core/turn.js';
 import { ensureHub } from './ensureHub.js';
+import { hubUpgradeDue, runHubUpgrade, spawnUpgradeHelper } from './hubUpgrade.js';
 import { loadConfig, saveConfig, type Lang } from '../core/config.js';
 import { t } from '../core/i18n.js';
 import { isCcCommand } from '../core/ccCommand.js';
@@ -74,6 +75,11 @@ export interface HookContext {
   launcher?: { install(comment: string): boolean; remove(): void };
   /** The status line wrapper of `/cc usage on|off` (src/hooks/statusline.ts). Absent (tests): settings.json untouched. */
   statusline?: { install(): Promise<InstallResult>; remove(): Promise<RemoveResult>; refresh(): Promise<void> };
+  /**
+   * Hub swap without /cc: a quick check (file reads) that starts a detached helper when the hub is older than
+   * this plugin (src/hooks/hubUpgrade.ts). Never awaited work. Absent (tests): nothing is checked.
+   */
+  upgradeHub?: () => void;
 }
 export interface HookResult {
   stdout?: string;
@@ -294,6 +300,11 @@ export async function handleHook(event: HookEvent, input: HookInput, ctx: HookCo
     if (!reg) return answersResult ?? nothing;
     if (cmd === 'off') await markDisconnected(sid, 'off');
     else if (isActive(reg)) {
+      try {
+        ctx.upgradeHub?.();
+      } catch (e) {
+        logError(e);
+      }
       // This session runs this code now (restarted after a plugin update): the hub may send to it again.
       if (!stampedByThisCode(reg)) await updateRegistration(sid, codeStamp(), { ifConnectedAt: reg.connectedAt });
       await clearWaiting(sid);
@@ -352,11 +363,19 @@ const wrapperSource = () => path.join(path.dirname(fileURLToPath(import.meta.url
 export async function main(): Promise<void> {
   let result: HookResult = { exitCode: 0 };
   try {
-    const event = process.argv[2] as HookEvent;
+    const event = process.argv[2] as HookEvent | 'hub-upgrade';
+    if (event === 'hub-upgrade') {
+      // The detached helper started by upgradeHub below: its output goes nowhere, its notes go to the log.
+      await runHubUpgrade({ log: logError });
+      return;
+    }
     if (event !== 'prompt-submit' && event !== 'notification') return;
     const input = JSON.parse(await readStdin()) as HookInput;
     result = await handleHook(event, input, {
       ensureHub: (notice) => ensureHub({ notice }),
+      upgradeHub: () => {
+        if (hubUpgradeDue()) spawnUpgradeHelper();
+      },
       launcher: { install: (comment) => installLauncher({ comment }), remove: () => removeLauncher() },
       statusline: {
         install: () => installStatusline({ source: wrapperSource() }),

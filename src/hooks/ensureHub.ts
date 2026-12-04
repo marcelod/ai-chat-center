@@ -7,7 +7,7 @@ import { spawn, type SpawnOptions } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../core/paths.js';
 import { isAlive as pidAlive } from '../core/lock.js';
-import { VERSION } from '../core/version.js';
+import { VERSION as OWN_VERSION } from '../core/version.js';
 import { compareVersions } from '../shared/version.js';
 import { newChallenge, proofMatches } from '../core/healthProof.js';
 
@@ -39,6 +39,13 @@ export interface EnsureHubOptions {
   timeoutMs?: number;
   /** How long a recorded hub whose pid is alive may stay silent before another is started. Default 5 s. */
   stalledWaitMs?: number;
+  /** This copy's plugin version (tests). Default VERSION. */
+  version?: string;
+  /**
+   * Called once a hub of ours of an older version is certain (proven, or verified by its token) and just
+   * before it is stopped: the hub swap asks it whether an app page is open. Never called for a foreign hub.
+   */
+  beforeReplace?: (hub: { port: number; token: string }) => Promise<void>;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -139,6 +146,21 @@ export { compareVersions };
  * ports and rewrites hub.json under the hub lock). A token is only ever paired with a verified port.
  */
 export async function ensureHub(opts: EnsureHubOptions = {}): Promise<string> {
+  return (await run(opts, false))!;
+}
+
+/**
+ * The hub swap of hooks other than /cc: replaces the recorded hub only when it is certainly ours and of an
+ * OLDER version, and returns the new hub's URL. Null, with nothing started or stopped, in every other case:
+ * no hub.json, nothing listening (an idle-exited hub is not brought back), a hub of the same or a newer
+ * version, or one that cannot be verified.
+ */
+export async function replaceOlderHub(opts: EnsureHubOptions = {}): Promise<string | null> {
+  return run(opts, true);
+}
+
+async function run(opts: EnsureHubOptions, replaceOnly: boolean): Promise<string | null> {
+  const VERSION = opts.version ?? OWN_VERSION;
   const health = opts.health ?? checkHealth;
   const identify = opts.identify ?? identifyHub;
   const tokenAccepted = opts.tokenAccepted ?? hubAcceptsToken;
@@ -184,6 +206,13 @@ export async function ensureHub(opts: EnsureHubOptions = {}): Promise<string> {
   };
 
   const hub = readHub();
+  if (!hub && replaceOnly) return null;
+  let replacing = false;
+  const replace = async (pid: number) => {
+    replacing = true;
+    await opts.beforeReplace?.({ port: hub!.port, token: hub!.token });
+    await stop(pid);
+  };
   if (hub) {
     // A hub that is alive but does not answer right now (load, antivirus, resume from sleep) is waited
     // for: replacing it would rotate the token while it keeps running with the old one. Not when the
@@ -203,11 +232,11 @@ export async function ensureHub(opts: EnsureHubOptions = {}): Promise<string> {
     if (typeof r !== 'string') {
       // Same or newer (another installed copy of the plugin): use it. Killing a newer hub would make two
       // installed versions keep replacing each other, rotating the token every time.
-      if (!(compareVersions(r.version, VERSION) < 0)) return urlOf(hub);
+      if (!(compareVersions(r.version, VERSION) < 0)) return replaceOnly ? null : urlOf(hub);
       // A proven hub of an older plugin version: stop it, but only the process hub.json names. The pid it
       // reports is its own view: in another pid namespace (a container with host networking and a shared
       // home) that number names another process here (audit S5-M1).
-      if (hub.pid !== null && r.pid === hub.pid) await stop(hub.pid);
+      if (hub.pid !== null && r.pid === hub.pid) await replace(hub.pid);
       else unverified(r.version);
     } else if ((r === 'unproven' || r === 'foreign') && hub.pid !== null && isAlive(hub.pid)) {
       // Audit R4-M2 / S5-M1: a hub of ours older than the proof (0.1.0, 0.2.0) keeps running, accepting
@@ -225,12 +254,13 @@ export async function ensureHub(opts: EnsureHubOptions = {}): Promise<string> {
           reported === hub.pid &&
           !(await tokenAccepted(hub.port, crypto.randomBytes(32).toString('hex'))) &&
           (await tokenAccepted(hub.port, hub.token));
-        if (ours) await stop(hub.pid);
+        if (ours) await replace(hub.pid);
         else unverified(id.version);
       }
     }
   }
 
+  if (replaceOnly && !replacing) return null;
   (opts.spawnHub ?? defaultSpawnHub)();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {

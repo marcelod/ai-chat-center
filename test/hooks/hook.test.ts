@@ -355,6 +355,28 @@ describe('hook', () => {
   });
 });
 
+describe('hub swap without /cc', () => {
+  it('a prompt of a connected session asks for the hub swap check; /cc, unconnected and disconnected sessions do not', async () => {
+    let checks = 0;
+    const c = { ...ctx(), upgradeHub: () => void checks++ };
+    await handleHook('prompt-submit', inp({ prompt: 'hello' }), c);
+    expect(checks).toBe(0); // not registered
+    await handleHook('prompt-submit', inp({ prompt: '/cc' }), c);
+    expect(checks).toBe(0); // /cc runs ensureHub itself
+    await handleHook('prompt-submit', inp({ prompt: 'hello' }), c);
+    expect(checks).toBe(1);
+    await handleHook('prompt-submit', inp({ prompt: '/cc off' }), c);
+    await handleHook('prompt-submit', inp({ prompt: 'hello' }), c);
+    expect(checks).toBe(1);
+  });
+  it('a failing check never breaks the prompt hook', async () => {
+    await handleHook('prompt-submit', inp({ prompt: '/cc' }), ctx());
+    const r = await handleHook('prompt-submit', inp({ prompt: 'hello' }), { ...ctx(), upgradeHub: () => { throw new Error('boom'); } });
+    expect(r).toEqual({ exitCode: 0 });
+    expect(await isBusy('s1')).toBe(true);
+  });
+});
+
 describe('ensureHub', () => {
   const writeHub = (port: number, token = 'tok', pid = 1) => {
     fs.mkdirSync(paths().home, { recursive: true });
