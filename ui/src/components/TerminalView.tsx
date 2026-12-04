@@ -35,6 +35,8 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
   const [state, setState] = useState<ViewState>({ kind: 'opening' });
   const [notice, setNotice] = useState<Notice | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const onBackRef = useRef(onBackToChat);
+  onBackRef.current = onBackToChat;
 
   useEffect(() => {
     const term = new Terminal({ scrollback: 0, allowProposedApi: true, cursorBlink: false, fontFamily: '"JetBrains Mono", ui-monospace, monospace', fontSize: 13, theme: THEME });
@@ -152,7 +154,11 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
         closeStream = terminalStream(sessionId, tk, {
           frame: (ansi) => term.write(ansi),
           notice: () => showNotice('agentView'),
-          closed: (reason) => setState({ kind: 'closed', reason: CLOSED_REASONS.includes(reason) ? reason : 'error' }),
+          closed: (reason) => {
+            // `/exit` or `/quit` typed in the terminal: the person wanted out, so back to chat (the session keeps running).
+            if (reason === 'left') return onBackRef.current();
+            setState({ kind: 'closed', reason: CLOSED_REASONS.includes(reason) ? reason : 'error' });
+          },
           error: () => setState({ kind: 'closed', reason: 'error' }),
         });
         term.focus();

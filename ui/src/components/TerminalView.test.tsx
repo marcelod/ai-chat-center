@@ -284,6 +284,14 @@ describe('TerminalView', () => {
     expect(onBackToChat).toHaveBeenCalled();
   });
 
+  it('closed because /exit was typed: straight back to chat, no bar', async () => {
+    const { onBackToChat } = setup();
+    await flush();
+    act(() => api.handlers[0].closed('left'));
+    expect(onBackToChat).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('closed because terminal mode was turned off: says so', async () => {
     setup();
     await flush();

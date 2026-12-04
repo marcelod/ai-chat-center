@@ -13,7 +13,13 @@ import { cleanEnv, isBgId, scriptArgs, type Spawn } from './bgSessions.js';
 import { TerminalMirror } from './terminalScreen.js';
 import { paths } from '../core/paths.js';
 
-export type CloseReason = 'detached' | 'exited' | 'error' | 'hub-stopped' | 'disabled';
+/** 'left': `/exit` or `/quit` was typed; in an attach it leaves for the agents view, so the app goes back to chat. */
+export type CloseReason = 'detached' | 'exited' | 'left' | 'error' | 'hub-stopped' | 'disabled';
+
+/** How long after an Enter on `/exit` the agents view counts as leaving, not as the ← or Ctrl+C escape. */
+export const LEAVE_MS = 5000;
+/** The prompt row (box borders and the ❯ or > marker allowed) holding only `/exit` or `/quit`. */
+const LEAVE_RE = /^[│|\s]*(?:[❯>]\s*)?\/(?:exit|quit)[│|\s]*$/;
 
 export interface TerminalSubscriber {
   frame(data: string): void;
@@ -80,6 +86,8 @@ interface Term {
   guardTimer: NodeJS.Timeout | null;
   /** Between an agents-view kill and the first output of the new attach: input is dropped. */
   reopening: boolean;
+  /** When an Enter was sent on a `/exit` or `/quit` prompt (0: never). */
+  leaveAt: number;
   closed: boolean;
 }
 
@@ -127,6 +135,7 @@ export class TerminalManager {
       resizeTimer: null,
       guardTimer: null,
       reopening: false,
+      leaveAt: 0,
       closed: false,
     };
     this.terms.set(sid, t);
@@ -179,6 +188,12 @@ export class TerminalManager {
     if (!t || t.reopening || t.closed) return;
     // The agents view may be drawn already while its frame waits for the throttle: no key may act on it.
     if (t.mirror.isAgentView()) return this.reopen(t);
+    const enter = data.indexOf('\r');
+    if (enter >= 0) {
+      // The prompt as the mirror shows it, plus printable keys sent in the same batch before the Enter.
+      const typed = data.slice(0, enter);
+      if (/^[\x20-\x7e]*$/.test(typed) && LEAVE_RE.test(t.mirror.promptLine() + typed)) t.leaveAt = Date.now();
+    }
     t.child.stdin?.write(data);
   }
 
@@ -316,6 +331,11 @@ export class TerminalManager {
 
   /** The agents view showed: never let it reach the app; start a fresh attach on the same session. */
   private reopen(t: Term): void {
+    if (t.leaveAt && Date.now() - t.leaveAt < LEAVE_MS) {
+      // `/exit` in an attach leaves the session for the agents view: the person wanted out, not a reopen.
+      this.log(`terminal for ${t.sid}: left with /exit`);
+      return this.close(t.sid, 'left');
+    }
     for (const s of t.subs) s.notice('agent-view');
     this.log(`terminal for ${t.sid}: agents view blocked, reopening`);
     t.reopening = true;
