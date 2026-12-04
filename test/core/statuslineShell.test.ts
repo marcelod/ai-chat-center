@@ -36,7 +36,18 @@ describe('originalStatuslineSpawn', () => {
       shell: false,
     });
   });
-  it('Windows without Git Bash, and every other system: the system shell, as before', () => {
+  // Claude Code: "Git Bash wasn't found, so the StatusLine ran in PowerShell"; `shell: "powershell"` asks for it.
+  const ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  it('Windows without Git Bash, or a status line marked shell: powershell: Windows PowerShell -Command', () => {
+    const env = { SystemRoot: 'C:\\Windows' };
+    expect(originalStatuslineSpawn('Get-Date', 'win32', env, (p) => p === ps)).toEqual({ file: ps, args: ['-NoProfile', '-Command', 'Get-Date'], shell: false });
+    expect(originalStatuslineSpawn('Get-Date', 'win32', env, (p) => p === ps || p === bash, 'powershell')).toEqual({
+      file: ps,
+      args: ['-NoProfile', '-Command', 'Get-Date'],
+      shell: false,
+    });
+  });
+  it('Windows with neither, and every other system: the system shell, as before', () => {
     expect(originalStatuslineSpawn('mine.cmd', 'win32', {}, () => false)).toEqual({ file: 'mine.cmd', args: [], shell: true });
     expect(originalStatuslineSpawn('~/s.sh', 'linux', {}, () => true)).toEqual({ file: '~/s.sh', args: [], shell: true });
     expect(originalStatuslineSpawn('~/s.sh', 'darwin', {}, () => true)).toEqual({ file: '~/s.sh', args: [], shell: true });
