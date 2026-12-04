@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import fs from 'node:fs';
 import path from 'node:path';
 import { TerminalManager, TooManyTerminalsError, reapOrphans, type TerminalSubscriber } from '../../src/hub/terminal.js';
@@ -186,6 +186,73 @@ describe('TerminalManager', () => {
     t.input('sid-1', 'ls\r');
     await settle();
     expect(children[0].written.join('')).toBe('ls\r');
+  });
+
+  it('respects the pipe: while the attach does not read, keys queue up to a cap, then are refused whole', async () => {
+    const done: (() => void)[] = [];
+    const written: string[] = [];
+    spawn.mockImplementationOnce(() => {
+      const c = fakeChild();
+      // An attach that does not read: nothing written is taken until the test says so.
+      (c as unknown as { stdin: Writable }).stdin = new Writable({
+        highWaterMark: 1024,
+        write(chunk, _enc, cb) {
+          written.push(String(chunk));
+          done.push(cb);
+        },
+      });
+      children.push(c);
+      return c;
+    });
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const paste = 'p'.repeat(64 * 1024);
+    for (let i = 0; i < 4; i++) expect(t.input('sid-1', paste)).toBe(true);
+    expect(t.input('sid-1', paste)).toBe(false);
+    expect(t.input('sid-1', 'x')).toBe(false);
+    // The attach reads again: the queue drains and keys are taken.
+    while (done.length > 0) {
+      done.shift()!();
+      await settle();
+    }
+    expect(t.input('sid-1', 'x')).toBe(true);
+    while (done.length > 0) done.shift()!();
+    await settle();
+    expect(written.join('')).toBe(paste.repeat(4) + 'x');
+  });
+
+  it('a /exit refused by the full pipe does not count as leaving', async () => {
+    const done: (() => void)[] = [];
+    spawn.mockImplementationOnce(() => {
+      const c = fakeChild();
+      (c as unknown as { stdin: Writable }).stdin = new Writable({ write: (_c, _e, cb) => void done.push(cb) });
+      children.push(c);
+      return c;
+    });
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    for (let i = 0; i < 4; i++) t.input('sid-1', 'p'.repeat(64 * 1024));
+    mirrors[0].prompt = '❯ /exit';
+    expect(t.input('sid-1', '\r')).toBe(false);
+    mirrors[0].agent = true;
+    children[0].stdout.write('x');
+    await settle();
+    expect(s.notices).toEqual(['agent-view']);
+    expect(s.closes).toEqual([]);
+  });
+
+  it('input is taken (not refused) while reopening or after close: those keys are dropped on purpose', async () => {
+    const t = manager();
+    expect(t.input('nope', 'x')).toBe(true);
+    t.open('sid-1', '0123abcd', 120, 40);
+    t.subscribe('sid-1', sub());
+    mirrors[0].agent = true;
+    children[0].stdout.write('x');
+    await settle();
+    expect(t.input('sid-1', 'q')).toBe(true);
   });
 
   it('resize clamps and is debounced', async () => {

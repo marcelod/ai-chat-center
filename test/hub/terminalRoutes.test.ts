@@ -52,7 +52,11 @@ function stubTerminals(): Stub {
       sub.frame('FULL');
       return () => {};
     },
-    input: (sid: string, d: string) => s.inputs.push([sid, d]),
+    full: false,
+    input: (sid: string, d: string) => {
+      s.inputs.push([sid, d]);
+      return !s.full;
+    },
     resize: (...a: unknown[]) => s.resizes.push(a),
     close: (...a: unknown[]) => s.closes.push(a),
     leave: (...a: unknown[]) => s.leaves.push(a),
@@ -211,6 +215,14 @@ describe('terminal stream, input, resize, close', () => {
     expect((await req(u, '/api/sessions/s1/terminal/input', { method: 'POST', headers: ticketH, body: Buffer.alloc(65 * 1024, 97) })).status).toBe(413);
     const all = await Promise.all(Array.from({ length: 101 }, () => req(u, '/api/sessions/s1/terminal/input', { method: 'POST', headers: ticketH, body: 'a' })));
     expect(all.some((r) => r.status === 429)).toBe(true);
+  });
+  it('input the attach cannot take yet (pipe full): 429 terminal-busy, so the app sends it again', async () => {
+    const t = stubTerminals();
+    const u = await start(t);
+    (t as unknown as { full: boolean }).full = true;
+    const r = await req(u, '/api/sessions/s1/terminal/input', { method: 'POST', headers: ticketH, body: 'ls\r' });
+    expect(r.status).toBe(429);
+    expect(JSON.parse(r.body).code).toBe('terminal-busy');
   });
   it('resize and close need the ticket; close needs the lease of this open', async () => {
     const t = stubTerminals();

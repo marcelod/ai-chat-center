@@ -1235,7 +1235,8 @@ export async function createHub(
         }
       } else terminalInputs.set(sid, { at: t, n: 1 });
       const data = (await readRawBody(req, MAX_TERMINAL_INPUT)).toString('utf8');
-      terminals.input(sid, data);
+      // The attach is not reading fast enough (its pipe is full): refused whole, the app sends the same keys again.
+      if (!terminals.input(sid, data)) throw new HttpError(429, 'the terminal is not keeping up', 'terminal-busy');
       return noContent();
     }
     if (sub === 'resize' && method === 'POST') {

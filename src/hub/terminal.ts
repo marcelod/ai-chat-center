@@ -65,6 +65,12 @@ export const MAX_COLS = 400;
 export const MIN_ROWS = 5;
 export const MAX_ROWS = 200;
 const RESIZE_DEBOUNCE_MS = 100;
+/**
+ * The most key bytes waiting for the attach to read (its stdin buffer in the hub). An input that would go over is
+ * refused whole (the app sends the same keys again a moment later); an input on an empty pipe always goes, so a
+ * 64 KB paste is never refused on its own.
+ */
+export const MAX_PENDING_INPUT = 256 * 1024;
 const ATTACH_PID_TRIES = 20;
 const ATTACH_PID_EVERY_MS = 100;
 /** At most this many reopens (agents view blocked) within REOPEN_WINDOW_MS; one more closes the terminal. */
@@ -221,18 +227,30 @@ export class TerminalManager {
     };
   }
 
-  input(sid: string, data: string): void {
+  /**
+   * Sends keys to the attach. False when its stdin is backed up (MAX_PENDING_INPUT): nothing was written, the
+   * caller should send them again later. Keys dropped on purpose (no terminal, reopening, agents view) count as taken.
+   */
+  input(sid: string, data: string): boolean {
     const t = this.terms.get(sid);
-    if (!t || t.reopening || t.closed) return;
+    if (!t || t.reopening || t.closed) return true;
     // The agents view may be drawn already while its frame waits for the throttle: no key may act on it.
-    if (t.mirror.isAgentView()) return this.reopen(t);
+    if (t.mirror.isAgentView()) {
+      this.reopen(t);
+      return true;
+    }
+    const stdin = t.child.stdin;
+    if (!stdin) return true;
+    const pending = stdin.writableLength;
+    if (pending > 0 && pending + Buffer.byteLength(data) > MAX_PENDING_INPUT) return false;
     const enter = data.indexOf('\r');
     if (enter >= 0) {
       // The prompt as the mirror shows it, plus printable keys sent in the same batch before the Enter.
       const typed = data.slice(0, enter);
       if (/^[\x20-\x7e]*$/.test(typed) && LEAVE_RE.test(t.mirror.promptLine() + typed)) t.leaveAt = Date.now();
     }
-    t.child.stdin?.write(data);
+    stdin.write(data);
+    return true;
   }
 
   resize(sid: string, cols: number, rows: number): void {
