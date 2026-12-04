@@ -2,6 +2,7 @@
   "hook": {
     "ready": "AI Chat Center is ready: {url}",
     "hubFailed": "AI Chat Center: the hub failed to start. See {log}",
+    "nodeTooOld": "AI Chat Center needs Node.js 18 or newer, and Claude Code runs Node.js {version}. Install a current version from nodejs.org (or with your version manager), check that `node --version` shows it in a new terminal, then close every terminal and editor window (all VS Code windows on Windows) and start Claude Code again, so it sees the new Node.js.",
     "unknownArg": "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.",
     "answersOn": "AI Chat Center: you can now answer multiple-choice questions from the app, including confirmations. To turn off: /ai-chat-center:cc answers off",
     "answersOff": "AI Chat Center: multiple-choice questions are answered only in the terminal again.",

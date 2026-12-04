@@ -14,6 +14,7 @@ import { getWaiting, setWaiting } from '../../src/core/waiting.js';
 import { paths } from '../../src/core/paths.js';
 import { saveConfig, loadConfig } from '../../src/core/config.js';
 import { getTurnOrigin, setTurnOrigin } from '../../src/core/turn.js';
+import { NODE_TOO_OLD } from '../../src/hooks/hook.js';
 import { ANSWERS_ON, ANSWERS_OFF, WINDOW_ON, WINDOW_OFF, USAGE_ON, USAGE_OFF, USAGE_FAILED, TERMINAL_ON, TERMINAL_OFF } from '../../src/hooks/hook.js';
 import { getEffort, getMode } from '../../src/core/meta.js';
 import { tmpDir } from '../helpers/tmp.js';
@@ -352,6 +353,29 @@ describe('hook', () => {
     await handleHook('prompt-submit', inp({ prompt: '/cc off' }), ctx());
     await handleHook('notification', inp({ notification_type: 'permission_prompt' }), ctx());
     expect(await getWaiting('s1')).toBeNull();
+  });
+});
+
+describe('Node.js too old', () => {
+  it('/cc on a Node.js older than 18 says so and how to fix it, without connecting', async () => {
+    const r = await handleHook('prompt-submit', inp({ prompt: '/cc' }), { ...ctx(), nodeVersion: '16.20.2' });
+    const o = out(r);
+    expect(o.hookSpecificOutput.additionalContext).toBe(`${NODE_TOO_OLD} (16.20.2)`);
+    expect(o.systemMessage).toContain('16.20.2');
+    expect(o.systemMessage).toMatch(/Node\.js 18 or newer/);
+    expect(await getRegistration('s1')).toBeNull();
+  });
+  it('any form of /cc gets it; other prompts are left alone; Node.js 18 and newer connect as usual', async () => {
+    const r = await handleHook('prompt-submit', inp({ prompt: '/cc window on' }), { ...ctx(), nodeVersion: '14.0.0' });
+    expect(out(r).hookSpecificOutput.additionalContext).toContain(NODE_TOO_OLD);
+    expect(await handleHook('prompt-submit', inp({ prompt: 'hello' }), { ...ctx(), nodeVersion: '14.0.0' })).toEqual({ exitCode: 0 });
+    const ok = await handleHook('prompt-submit', inp({ prompt: '/cc' }), { ...ctx(), nodeVersion: '18.0.0' });
+    expect(out(ok).hookSpecificOutput.additionalContext).toContain('AI Chat Center: connected');
+  });
+  it('the message follows the language setting', async () => {
+    await saveConfig({ language: 'pt-BR' });
+    const r = await handleHook('prompt-submit', inp({ prompt: '/cc' }), { ...ctx(), nodeVersion: '16.0.0' });
+    expect(out(r).systemMessage).toMatch(/Node\.js 18 ou mais novo/);
   });
 });
 

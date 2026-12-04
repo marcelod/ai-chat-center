@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
+import { NODE_TOO_OLD } from '../../src/hooks/hook.js';
 import { ANSWERS_OFF, ANSWERS_ON, WINDOW_OFF, WINDOW_ON, USAGE_ON, USAGE_OFF, USAGE_FAILED, CONNECTED, UNKNOWN_ARG, TERMINAL_ON, TERMINAL_OFF } from '../../src/hooks/hook.js';
 
 const md = fs.readFileSync('plugin/commands/cc.md', 'utf8');
@@ -11,6 +12,17 @@ describe('plugin/commands/cc.md', () => {
     expect(md).toMatch(/no "AI Chat Center:" status line from the plugin hook at all: the plugin hook did not run, so this session is NOT connected/);
     expect(md).toMatch(/Node\.js 18 or newer is installed and on the PATH/);
     expect(md).toMatch(/Do not say the session is connected, and ignore the rest of these instructions\./);
+  });
+  it('has a branch for a Node.js that is too old, before the "did not run" catch-all, never claiming a connection', () => {
+    expect(md).toContain(`If the context says "${NODE_TOO_OLD}`);
+    expect(md.indexOf(NODE_TOO_OLD)).toBeLessThan(md.indexOf('the plugin hook did not run'));
+    const branch = md.slice(md.indexOf(NODE_TOO_OLD), md.indexOf('\n', md.indexOf(NODE_TOO_OLD)));
+    expect(branch).toMatch(/NOT connected/);
+  });
+  it('the "did not run" branch says how to fix the PATH: check node --version, then restart terminals and editors', () => {
+    const branch = md.slice(md.indexOf('the plugin hook did not run'));
+    expect(branch).toMatch(/`node --version`/);
+    expect(branch).toMatch(/close every terminal and editor window/);
   });
   it('the connected branch requires the exact status line the hook emits (no catch-all)', () => {
     expect(md).not.toMatch(/^Otherwise/m);

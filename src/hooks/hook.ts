@@ -80,6 +80,8 @@ export interface HookContext {
    * this plugin (src/hooks/hubUpgrade.ts). Never awaited work. Absent (tests): nothing is checked.
    */
   upgradeHub?: () => void;
+  /** For tests: the Node.js version the hook runs on. Default: process.versions.node. */
+  nodeVersion?: string;
 }
 export interface HookResult {
   stdout?: string;
@@ -99,6 +101,15 @@ export const ANSWERS_OFF = 'AI Chat Center: answering questions from the app is 
 export const TERMINAL_ON = 'AI Chat Center: terminal mode in the app is ON';
 export const TERMINAL_OFF = 'AI Chat Center: terminal mode in the app is OFF';
 export const CONNECTED = 'AI Chat Center: connected';
+export const NODE_TOO_OLD = 'AI Chat Center: Node.js is too old';
+/** The oldest Node.js major the plugin supports (the bundles are built for node18). */
+export const MIN_NODE_MAJOR = 18;
+
+/** True for a Node.js version older than MIN_NODE_MAJOR (an unreadable version is not judged). */
+export function nodeTooOld(version: string): boolean {
+  const major = Number(/^v?(\d+)\./.exec(version)?.[1]);
+  return Number.isInteger(major) && major < MIN_NODE_MAJOR;
+}
 export const PID_UNKNOWN =
   'AI Chat Center: could not identify the Claude process; closing the terminal will be detected by the hub.';
 
@@ -263,6 +274,12 @@ export async function handleHook(event: HookEvent, input: HookInput, ctx: HookCo
 
   if (event === 'prompt-submit') {
     const cmd = isCcCommand(input.prompt);
+    const nodeVersion = ctx.nodeVersion ?? process.versions.node;
+    if (cmd !== null && cmd !== 'off' && nodeTooOld(nodeVersion)) {
+      // Nothing else is attempted: the hub and the waiter need a supported Node.js too. `/cc off` still disconnects.
+      const version = nodeVersion.slice(0, 32);
+      return output(`${NODE_TOO_OLD} (${version})`, t((await loadConfig()).language, 'hook.nodeTooOld', { version }));
+    }
     if (cmd === 'unknown') return output(UNKNOWN_ARG, t((await loadConfig()).language, 'hook.unknownArg'));
     let answersResult: HookResult | undefined;
     if (cmd === 'window-on' || cmd === 'window-off') {
