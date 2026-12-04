@@ -14,7 +14,8 @@ import { TerminalMirror } from './terminalScreen.js';
 import { paths } from '../core/paths.js';
 
 /** 'left': `/exit` or `/quit` was typed; in an attach it leaves for the agents view, so the app goes back to chat. */
-export type CloseReason = 'detached' | 'exited' | 'left' | 'error' | 'hub-stopped' | 'disabled';
+/** 'reopen-limit': the agents view kept coming back (MAX_REOPENS within REOPEN_WINDOW_MS), so the terminal gave up. */
+export type CloseReason = 'detached' | 'exited' | 'left' | 'error' | 'hub-stopped' | 'disabled' | 'reopen-limit';
 
 /** How long after an Enter on `/exit` the agents view counts as leaving, not as the ← or Ctrl+C escape. */
 export const LEAVE_MS = 5000;
@@ -66,6 +67,9 @@ export const MAX_ROWS = 200;
 const RESIZE_DEBOUNCE_MS = 100;
 const ATTACH_PID_TRIES = 20;
 const ATTACH_PID_EVERY_MS = 100;
+/** At most this many reopens (agents view blocked) within REOPEN_WINDOW_MS; one more closes the terminal. */
+export const MAX_REOPENS = 3;
+export const REOPEN_WINDOW_MS = 60_000;
 /** How often the attach's command line is checked (it becomes `claude agents` when the agents view opens). */
 const GUARD_MS = 200;
 
@@ -95,6 +99,10 @@ interface Term {
   guardTimer: NodeJS.Timeout | null;
   /** Between an agents-view kill and the first output of the new attach: input is dropped. */
   reopening: boolean;
+  /** The next frame is the new attach's reset frame (the views still show the old one). */
+  resetNext: boolean;
+  /** When the recent reopens happened (within REOPEN_WINDOW_MS). */
+  reopens: number[];
   /** When an Enter was sent on a `/exit` or `/quit` prompt (0: never). */
   leaveAt: number;
   closed: boolean;
@@ -150,6 +158,8 @@ export class TerminalManager {
       resizeTimer: null,
       guardTimer: null,
       reopening: false,
+      resetNext: false,
+      reopens: [],
       leaveAt: 0,
       closed: false,
     };
@@ -344,7 +354,8 @@ export class TerminalManager {
   private flush(t: Term): void {
     if (t.closed || t.reopening) return;
     if (t.mirror.isAgentView()) return this.reopen(t);
-    const f = t.mirror.frame(false);
+    const f = t.resetNext ? t.mirror.resetFrame() : t.mirror.frame(false);
+    t.resetNext = false;
     if (!f) return;
     t.lastFrame = Date.now();
     for (const s of t.subs) s.frame(f);
@@ -364,9 +375,17 @@ export class TerminalManager {
       this.log(`terminal for ${t.sid}: left with /exit`);
       return this.close(t.sid, 'left');
     }
+    const now = Date.now();
+    t.reopens = t.reopens.filter((at) => now - at < REOPEN_WINDOW_MS);
+    if (t.reopens.length >= MAX_REOPENS) {
+      this.log(`terminal for ${t.sid}: agents view keeps coming back, closing`);
+      return this.close(t.sid, 'reopen-limit');
+    }
+    t.reopens.push(now);
     for (const s of t.subs) s.notice('agent-view');
     this.log(`terminal for ${t.sid}: agents view blocked, reopening`);
     t.reopening = true;
+    t.resetNext = true;
     if (t.frameTimer) clearTimeout(t.frameTimer);
     t.frameTimer = null;
     this.stopChild(t);

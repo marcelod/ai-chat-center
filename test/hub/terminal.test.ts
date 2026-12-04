@@ -42,6 +42,7 @@ function stubMirror(): StubMirror {
       }
       return m.frames.shift() ?? null;
     },
+    resetFrame: () => 'RESET',
     resize(c: number, r: number) {
       m.resized.push([c, r]);
     },
@@ -224,6 +225,64 @@ describe('TerminalManager', () => {
     t.input('sid-1', 'q');
     await settle();
     expect(children[1].written.join('')).toBe('q');
+  });
+
+  it('after a reopen, every view first gets a reset frame (modes off, screen cleared), then normal frames', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    mirrors[0].agent = true;
+    children[0].stdout.write('x');
+    await settle();
+    expect(spawn).toHaveBeenCalledTimes(2);
+    mirrors[1].frames.push('F1');
+    children[1].stdout.write('prompt');
+    await settle();
+    expect(s.frames).toEqual(['FULL', 'RESET']);
+    await vi.advanceTimersByTimeAsync(33);
+    children[1].stdout.write('more');
+    await settle();
+    expect(s.frames).toEqual(['FULL', 'RESET', 'F1']);
+  });
+
+  it('the agents view coming back again and again: after 3 reopens in a minute the terminal closes', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    for (let i = 0; i < 3; i++) {
+      mirrors[i].agent = true;
+      children[i].stdout.write('x');
+      await settle();
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(spawn).toHaveBeenCalledTimes(4);
+    expect(s.closes).toEqual([]);
+    mirrors[3].agent = true;
+    children[3].stdout.write('x');
+    await settle();
+    expect(spawn).toHaveBeenCalledTimes(4);
+    expect(s.closes).toEqual(['reopen-limit']);
+    expect(t.isOpen('0123abcd')).toBe(false);
+  });
+
+  it('reopens spread over more than a minute do not count together', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    for (let i = 0; i < 5; i++) {
+      mirrors[i].agent = true;
+      children[i].stdout.write('x');
+      await settle();
+      await vi.advanceTimersByTimeAsync(25_000);
+    }
+    expect(spawn).toHaveBeenCalledTimes(6);
+    expect(s.closes).toEqual([]);
   });
 
   it('/exit then the agents view: closes as left (the app goes back to chat), no reopen', async () => {

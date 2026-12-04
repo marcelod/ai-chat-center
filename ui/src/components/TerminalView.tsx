@@ -25,7 +25,7 @@ const utf8 = new TextEncoder();
 const byteLength = (s: string) => utf8.encode(s).length;
 const RESIZE_DEBOUNCE_MS = 100;
 const NOTICE_MS = 4000;
-const CLOSED_REASONS = ['exited', 'detached', 'error', 'hub-stopped', 'disabled'];
+const CLOSED_REASONS = ['exited', 'detached', 'error', 'hub-stopped', 'disabled', 'reopen-limit'];
 /** The terminal pane is dark in both themes, as Claude Code's own screen (mock-up of 2026-12-04). */
 const THEME = { background: '#14161c', foreground: '#e8eaf0', cursor: '#e8eaf0', cursorAccent: '#14161c', selectionBackground: 'rgba(123, 147, 255, 0.35)' };
 

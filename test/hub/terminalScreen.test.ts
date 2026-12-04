@@ -158,6 +158,18 @@ describe('TerminalMirror modes and agent view', () => {
     expect(m.frame(true)).toContain('\x1b[?1000h');
   });
 
+  it('resetFrame (after a reopen): turns off every mode an older attach may have left, clears, then repaints', async () => {
+    const m = mirror(20, 2);
+    await m.write('\x1b[?1006hhello');
+    const f = m.resetFrame();
+    for (const n of [1, 1000, 1002, 1003, 1004, 1006, 2004]) expect(f).toContain(`\x1b[?${n}l`);
+    // The modes this attach asked for come after the reset, so they stay on.
+    expect(f.lastIndexOf('\x1b[?1006h')).toBeGreaterThan(f.indexOf('\x1b[?1006l'));
+    expect(f.indexOf('\x1b[2J')).toBeGreaterThan(f.indexOf('\x1b[?1004l'));
+    expect(plain(f)).toContain('hello');
+    expect(m.frame(false)).toBeNull();
+  });
+
   it('isAgentView', async () => {
     const m = mirror(80, 3);
     expect(m.isAgentView()).toBe(false);
