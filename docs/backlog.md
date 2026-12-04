@@ -75,6 +75,18 @@ No primeiro teste no Windows (2026-11-24), o atalho funcionou, mas a pessoa teve
 
 Ideia antiga, ainda sem detalhes. Aguardando (2026-11-24).
 
+### CHANGELOG.md
+
+Pedido do autor em 2026-12-04: um `CHANGELOG.md` na raiz, no estilo do Claude Code (https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md): um título `## <versão>` por versão, da mais nova para a mais antiga, e uma linha curta por mudança, voltada para quem usa.
+
+O que existe hoje (conferido): não há changelog no repositório. O histórico está na seção "Feito" deste backlog (40 linhas, da 0.8.3 para trás, em português e com detalhes internos), nos commits (Conventional Commits) e nas specs. As tags param na `v0.4.2`, o que também afeta o teste de versão citado na revisão geral.
+
+Correção sugerida:
+- Montar o arquivo a partir do "Feito" e do `git log`, reescrevendo cada linha do ponto de vista de quem usa, sem nomes de arquivo nem detalhes de implementação. Juntar as versões antigas sem tag numa seção resumida, se não der para separar.
+- Idioma: inglês, como o código e as specs (a confirmar com o autor; dá para ter um `CHANGELOG.pt-BR.md`, como o README).
+- Daqui para a frente, cada versão acrescenta a sua entrada no mesmo commit do `build: x.y.z`: incluir esse passo no `docs/testing/release-checklist.md` e no CLAUDE.md. Opcional: um teste que exige uma entrada `## <VERSION>` no `CHANGELOG.md`.
+- Avaliar mostrar no app "O que há de novo" depois de uma troca de versão (ideia para depois).
+
 ### Modo terminal: pontos menores da revisão de 0.8.0
 - Teclas vão em `fetch` separados e podem chegar fora de ordem; um 429 (mais de 100 envios por segundo) ou 413 (colar mais de 64 KB) some sem aviso. Manter um envio por vez e avisar.
 - Trocar rápido Terminal → Chat → Terminal (e o StrictMode no dev) pode fechar o terminal da tela nova; sair numa aba fecha o terminal das outras abas. Fechar só quando sair o último inscrito.
