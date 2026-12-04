@@ -35,3 +35,8 @@ export function panelFileKind(name: string): PanelFileKind | null {
   const m = /\.([A-Za-z0-9]+)$/.exec(name);
   return (m && KIND.get(m[1].toLowerCase())) || null;
 }
+
+/** One entry of a folder in the file explorer: `path` is relative to the session folder, joined with `/`. */
+export type FolderEntry = { name: string; path: string; dir: boolean };
+/** One folder of the file explorer, as the hub lists it: at most a limit of entries (`truncated` says it was cut). */
+export type FolderEntries = { path: string; entries: FolderEntry[]; truncated: boolean };

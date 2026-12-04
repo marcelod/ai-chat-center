@@ -26,6 +26,8 @@ type Props = {
   onRmBackground?: () => Promise<void>;
   /** Shows the session's terminal screen in the side panel (background sessions). */
   onScreen?: () => void;
+  /** Shows the session folder as a tree in the side panel (absent: no Files item). */
+  onFiles?: () => void;
   /** Exports the whole conversation as Markdown or PDF (absent: no Export item). Rejects when it failed. */
   onExport?: (format: 'md' | 'pdf') => Promise<void>;
 };
@@ -38,7 +40,7 @@ type Confirmable = 'disconnect' | 'remove' | 'stop' | 'rm';
  * in place (a second click), never with window.confirm.
  */
 export const ChatMenu = forwardRef<HTMLButtonElement, Props>(function ChatMenu(
-  { onRename, onRemove, onPin, pinned = false, onDisconnect, onBackground, onResume, onOpenTerminal, onStop, onRespawn, onRmBackground, onScreen, onExport },
+  { onRename, onRemove, onPin, pinned = false, onDisconnect, onBackground, onResume, onOpenTerminal, onStop, onRespawn, onRmBackground, onScreen, onFiles, onExport },
   button,
 ) {
   const t = useT();
@@ -95,7 +97,7 @@ export const ChatMenu = forwardRef<HTMLButtonElement, Props>(function ChatMenu(
     };
   }, [open]);
 
-  if (!onRename && !onRemove && !onPin && !onDisconnect && !onBackground && !onResume && !onOpenTerminal && !onStop && !onRespawn && !onRmBackground && !onScreen && !onExport) return null;
+  if (!onRename && !onRemove && !onPin && !onDisconnect && !onBackground && !onResume && !onOpenTerminal && !onStop && !onRespawn && !onRmBackground && !onScreen && !onFiles && !onExport) return null;
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Tab') {
@@ -239,6 +241,20 @@ export const ChatMenu = forwardRef<HTMLButtonElement, Props>(function ChatMenu(
               }}
             >
               {t('ui.panel.screen')}
+            </button>
+          )}
+          {onFiles && (
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className={itemCls}
+              onClick={() => {
+                close(false);
+                onFiles();
+              }}
+            >
+              {t('ui.files.title')}
             </button>
           )}
           {onRename && (

@@ -9,7 +9,7 @@ import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import { isInside } from './folderBrowse.js';
 import { sniffImage } from '../core/background.js';
-import { panelFileKind, type PanelFileKind } from '../shared/fileTypes.js';
+import { panelFileKind, type FolderEntries, type FolderEntry, type PanelFileKind } from '../shared/fileTypes.js';
 
 export const MAX_MARKDOWN_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -247,8 +247,6 @@ export async function existingSessionFiles(ps: unknown, r: FileRoots): Promise<s
 /** Most entries one folder of the file explorer returns (the answer says when it was cut). */
 export const MAX_LIST_ENTRIES = 500;
 
-export type SessionDirEntry = { name: string; path: string; dir: boolean };
-export type SessionDirListing = { path: string; entries: SessionDirEntry[]; truncated: boolean };
 
 /**
  * A name the file explorer never lists nor enters: hidden (`.x`, so `.git` too), `node_modules`, or a
@@ -263,7 +261,7 @@ function hasUnlistedSegment(root: string, p: string): boolean {
   return rel !== '' && rel.split(path.sep).some(isUnlisted);
 }
 
-const byDirThenName = (a: SessionDirEntry, b: SessionDirEntry) => {
+const byDirThenName = (a: FolderEntry, b: FolderEntry) => {
   if (a.dir !== b.dir) return a.dir ? -1 : 1;
   const x = a.name.toLowerCase();
   const y = b.name.toLowerCase();
@@ -277,7 +275,7 @@ const byDirThenName = (a: SessionDirEntry, b: SessionDirEntry) => {
  * `node_modules`, secret names and the home's private files (isPrivate) are left out and refused. Paths in
  * the answer are relative to `r.base`, joined with `/`, ready for readSessionFile. Rejects with SessionFileError.
  */
-export async function listSessionFolder(rel: unknown, r: FileRoots, limit: number = MAX_LIST_ENTRIES): Promise<SessionDirListing> {
+export async function listSessionFolder(rel: unknown, r: FileRoots, limit: number = MAX_LIST_ENTRIES): Promise<FolderEntries> {
   if (typeof rel !== 'string' || rel.length > MAX_PATH || rel.includes('\0')) throw new SessionFileError('invalid');
   if (path.isAbsolute(rel) || path.win32.isAbsolute(rel)) throw new SessionFileError('outside');
   const ctx = await context({ ...r, roots: [r.base], open: [] });
@@ -309,7 +307,7 @@ export async function listSessionFolder(rel: unknown, r: FileRoots, limit: numbe
   }
   // The path as asked (a folder reached through a link inside keeps the link's name, like the tree shows it).
   const relDir = path.relative(root.given, given).split(path.sep).filter(Boolean).join('/');
-  const entries: SessionDirEntry[] = [];
+  const entries: FolderEntry[] = [];
   for (const d of dirents) {
     if (isUnlisted(d.name)) continue;
     const full = path.join(dir, d.name);
