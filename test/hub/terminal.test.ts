@@ -1,0 +1,294 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import fs from 'node:fs';
+import path from 'node:path';
+import { TerminalManager, TooManyTerminalsError, reapOrphans, type TerminalSubscriber } from '../../src/hub/terminal.js';
+import { scriptArgs } from '../../src/hub/bgSessions.js';
+import type { TerminalMirror } from '../../src/hub/terminalScreen.js';
+import { tmpDir } from '../helpers/tmp.js';
+
+type FakeChild = EventEmitter & { stdin: PassThrough; stdout: PassThrough; stderr: PassThrough; pid: number; kill: ReturnType<typeof vi.fn>; written: string[] };
+
+let nextPid = 1000;
+function fakeChild(): FakeChild {
+  const c = new EventEmitter() as FakeChild;
+  c.stdin = new PassThrough();
+  c.stdout = new PassThrough();
+  c.stderr = new PassThrough();
+  c.pid = nextPid++;
+  c.written = [];
+  c.stdin.on('data', (d) => c.written.push(String(d)));
+  c.kill = vi.fn(() => {
+    setImmediate(() => c.emit('close', null));
+    return true;
+  });
+  return c;
+}
+
+type StubMirror = TerminalMirror & { frames: string[]; agent: boolean; resized: [number, number][]; fullCalls: number };
+function stubMirror(): StubMirror {
+  const m = {
+    frames: [] as string[],
+    agent: false,
+    resized: [] as [number, number][],
+    fullCalls: 0,
+    write: vi.fn(async () => {}),
+    frame(full: boolean) {
+      if (full) {
+        m.fullCalls++;
+        return 'FULL';
+      }
+      return m.frames.shift() ?? null;
+    },
+    resize(c: number, r: number) {
+      m.resized.push([c, r]);
+    },
+    isAgentView: () => m.agent,
+    modes: () => ({ mouse: 'none', sgrMouse: false, focus: false, bracketedPaste: false, appCursor: false, cursorVisible: true }),
+    cursor: () => ({ x: 0, y: 0 }),
+    dispose: vi.fn(),
+  };
+  return m as unknown as StubMirror;
+}
+
+function sub(): TerminalSubscriber & { frames: string[]; notices: string[]; closes: string[] } {
+  const s = { frames: [] as string[], notices: [] as string[], closes: [] as string[] };
+  return Object.assign(s, {
+    frame: (d: string) => s.frames.push(d),
+    notice: (c: string) => s.notices.push(c),
+    closed: (r: string) => s.closes.push(r),
+  });
+}
+
+let home: string;
+let children: FakeChild[];
+let mirrors: StubMirror[];
+let spawn: ReturnType<typeof vi.fn>;
+let resizePty: ReturnType<typeof vi.fn>;
+let cmdline: ReturnType<typeof vi.fn>;
+
+function manager(extra: Partial<ConstructorParameters<typeof TerminalManager>[0]> = {}) {
+  return new TerminalManager({
+    spawn: spawn as never,
+    platform: 'linux',
+    env: { PATH: '/bin', CLAUDECODE: '1' },
+    mirror: () => {
+      const m = stubMirror();
+      mirrors.push(m);
+      return m;
+    },
+    resizePty: resizePty as never,
+    attachPid: async (pid: number) => pid + 5000,
+    cmdline: cmdline as never,
+    secrets: () => ['s3cr3t-token-value'],
+    pidFile: path.join(home, 'terminals.json'),
+    kill: () => {},
+    ...extra,
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  home = tmpDir('acc-term-');
+  children = [];
+  mirrors = [];
+  spawn = vi.fn(() => {
+    const c = fakeChild();
+    children.push(c);
+    return c;
+  });
+  resizePty = vi.fn(async () => {});
+  cmdline = vi.fn(async (pid: number) => `claude attach 0123abcd ${pid}`);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0);
+};
+
+describe('TerminalManager', () => {
+  it('open spawns script with scriptArgs and the size, and reuses an open terminal', async () => {
+    const t = manager();
+    const { ticket } = t.open('sid-1', '0123abcd', 120, 40);
+    expect(ticket).toMatch(/^[0-9a-f]{64}$/);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    const [cmd, args, opts] = spawn.mock.calls[0];
+    expect(cmd).toBe('script');
+    expect(args).toEqual(scriptArgs('0123abcd', 'linux'));
+    expect(opts.env).toMatchObject({ TERM: 'xterm-256color', COLORTERM: 'truecolor', COLUMNS: '120', LINES: '40', PATH: '/bin' });
+    expect(opts.env.CLAUDECODE).toBeUndefined();
+    expect(t.open('sid-1', '0123abcd', 80, 24).ticket).toBe(ticket);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(t.isOpen('0123abcd')).toBe(true);
+    expect(t.isOpen('99999999')).toBe(false);
+  });
+
+  it('pty output reaches subscribers as frames, throttled', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    mirrors[0].frames.push('F1', 'F2');
+    children[0].stdout.write('a');
+    await settle();
+    expect(s.frames).toEqual(['FULL', 'F1']);
+    children[0].stdout.write('b');
+    await settle();
+    expect(s.frames).toEqual(['FULL', 'F1']);
+    await vi.advanceTimersByTimeAsync(33);
+    expect(s.frames).toEqual(['FULL', 'F1', 'F2']);
+  });
+
+  it('a late subscriber gets a full repaint', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const a = sub();
+    t.subscribe('sid-1', a);
+    const b = sub();
+    t.subscribe('sid-1', b);
+    expect(b.frames).toEqual(['FULL']);
+  });
+
+  it('input writes to stdin', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    t.input('sid-1', 'ls\r');
+    await settle();
+    expect(children[0].written.join('')).toBe('ls\r');
+  });
+
+  it('resize clamps and is debounced', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    await settle();
+    t.resize('sid-1', 10, 1);
+    t.resize('sid-1', 900, 900);
+    await vi.advanceTimersByTimeAsync(99);
+    expect(resizePty).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resizePty).toHaveBeenCalledTimes(1);
+    expect(resizePty).toHaveBeenCalledWith(children[0].pid + 5000, 400, 200);
+    expect(mirrors[0].resized).toEqual([[400, 200]]);
+  });
+
+  it('agent view on screen: notice, no frame, kill and reopen, input dropped meanwhile', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    mirrors[0].agent = true;
+    mirrors[0].frames.push('AGENTS');
+    children[0].stdout.write('x');
+    await settle();
+    expect(s.notices).toEqual(['agent-view']);
+    expect(s.frames).not.toContain('AGENTS');
+    expect(children[0].kill).toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalledTimes(2);
+    t.input('sid-1', 'q');
+    await settle();
+    expect(children[1].written).toEqual([]);
+    expect(s.closes).toEqual([]);
+    children[1].stdout.write('prompt');
+    await settle();
+    t.input('sid-1', 'q');
+    await settle();
+    expect(children[1].written.join('')).toBe('q');
+  });
+
+  it('agent view by command line: the attach became claude agents', async () => {
+    const t = manager({ guardMs: 1000 });
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    cmdline.mockResolvedValue('claude agents');
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+    expect(s.notices).toEqual(['agent-view']);
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
+
+  it('child exit emits closed', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    children[0].emit('close', 0);
+    await settle();
+    expect(s.closes).toEqual(['exited']);
+    expect(t.isOpen('0123abcd')).toBe(false);
+  });
+
+  it('last unsubscribe closes after the grace period; a re-subscribe keeps it', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const off = t.subscribe('sid-1', sub());
+    off();
+    await vi.advanceTimersByTimeAsync(4000);
+    const off2 = t.subscribe('sid-1', sub());
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.isOpen('0123abcd')).toBe(true);
+    off2();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(children[0].kill).toHaveBeenCalled();
+    expect(t.isOpen('0123abcd')).toBe(false);
+  });
+
+  it('an open nobody subscribes to closes after the grace period', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.isOpen('0123abcd')).toBe(false);
+  });
+
+  it('at most two', () => {
+    const t = manager();
+    t.open('a', '0000000a', 80, 24);
+    t.open('b', '0000000b', 80, 24);
+    expect(() => t.open('c', '0000000c', 80, 24)).toThrow(TooManyTerminalsError);
+  });
+
+  it('closeAll kills the child and empties the pid file', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    const file = path.join(home, 'terminals.json');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).pids).toEqual([children[0].pid, children[0].pid + 5000]);
+    await t.closeAll();
+    expect(children[0].kill).toHaveBeenCalled();
+    expect(s.closes).toEqual(['hub-stopped']);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).pids).toEqual([]);
+  });
+
+  it('ticketOk is bound to the session', () => {
+    const t = manager();
+    const { ticket } = t.open('sid-1', '0123abcd', 120, 40);
+    expect(t.ticketOk('sid-1', ticket)).toBe(true);
+    expect(t.ticketOk('sid-2', ticket)).toBe(false);
+    expect(t.ticketOk('sid-1', 'x'.repeat(64))).toBe(false);
+    expect(t.ticketOk('sid-1', '')).toBe(false);
+  });
+});
+
+describe('reapOrphans', () => {
+  it('kills listed pids that still run claude attach, then removes the file', async () => {
+    const file = path.join(home, 'terminals.json');
+    fs.writeFileSync(file, JSON.stringify({ pids: [111, 222, 333] }));
+    const kill = vi.fn();
+    const cmd = async (pid: number) => (pid === 333 ? '/usr/bin/vim' : 'script -qfec claude attach 0123abcd /dev/null');
+    await reapOrphans(file, kill, cmd);
+    expect(kill.mock.calls).toEqual([[111, 'SIGTERM'], [222, 'SIGTERM']]);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+  it('a missing or malformed file does not throw', async () => {
+    const file = path.join(home, 'terminals.json');
+    await expect(reapOrphans(file, vi.fn(), async () => null)).resolves.toBeUndefined();
+    fs.writeFileSync(file, '{oops');
+    await expect(reapOrphans(file, vi.fn(), async () => null)).resolves.toBeUndefined();
+  });
+});
