@@ -1701,6 +1701,27 @@ describe('new session endpoint (spec 2026-11-25-app-batch)', () => {
     expect(startFn).not.toHaveBeenCalled();
   });
 
+  it('lists whether each known folder is in a git repository (the worktree checkbox)', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [live()], folderExists: exists, isGitFolder: async (p) => p === '/proj/a' } });
+    const r = JSON.parse((await req(u, '/api/folders', { headers: auth })).body);
+    expect(Object.fromEntries(r.folders.map((f: { cwd: string; git: boolean }) => [f.cwd, f.git]))).toEqual({ '/proj/a': true, '/live/dir': false });
+  });
+
+  it('an isolated session (worktree) starts with the validated name, only in a git folder (idea 8)', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: 'abcd1234' }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [live()], start: startFn, folderExists: exists, isGitFolder: async (p) => p === '/proj/a' } });
+    expect((await post(u, { cwd: '/proj/a', worktree: 'billing-fix' })).status).toBe(201);
+    expect(startFn).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/proj/a', worktree: 'billing-fix' }));
+    startFn.mockClear();
+    const notGit = await post(u, { cwd: '/live/dir', worktree: 'x' });
+    expect(notGit.status).toBe(400);
+    expect(JSON.parse(notGit.body)).toEqual({ error: 'not a git folder', code: 'not-git' });
+    for (const worktree of ['a b', '-x', 'a..b', 7]) expect((await post(u, { cwd: '/proj/a', worktree })).status).toBe(400);
+    expect(startFn).not.toHaveBeenCalled();
+    // An empty value means no worktree.
+    expect((await post(u, { cwd: '/live/dir', worktree: '' })).status).toBe(201);
+  });
+
   it('502 with the output of claude --bg when it fails', async () => {
     const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => ({ ok: false as const, error: 'Workspace not trusted.' }), folderExists: exists } });
     const r = await post(u, { cwd: '/proj/a' });

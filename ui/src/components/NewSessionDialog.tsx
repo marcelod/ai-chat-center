@@ -13,6 +13,9 @@ export const MODELS = ['', 'opus', 'sonnet', 'haiku', 'fable'] as const;
 export const EFFORTS = ['', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 /** The hub's rule (bgSessions.isSessionName). */
 export const validName = (v: string) => v === '' || (v.length <= 60 && /^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(v) && v.trim() === v);
+/** The hub's rule for a worktree name (bgSessions.isWorktreeName): it names a folder and a git branch. */
+export const validWorktree = (v: string) =>
+  v.length <= 64 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v) && !v.includes('..') && !v.endsWith('.') && !v.endsWith('.lock');
 
 type Props = {
   loadFolders: () => Promise<Folder[]>;
@@ -33,6 +36,8 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose }: Prop
   const [name, setName] = useState('');
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
+  const [isolated, setIsolated] = useState(false);
+  const [worktree, setWorktree] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const first = useRef<HTMLSelectElement>(null);
@@ -60,18 +65,24 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose }: Prop
   const picked = cwd && !(folders ?? []).some((f) => f.cwd === cwd) ? cwd : null;
   const options = [...(picked ? [picked] : []), ...(folders ?? []).map((f) => f.cwd)];
   const nameOk = validName(name.trim());
+  // A recent folder known to be outside git cannot have a worktree; a picked one (unknown) is checked by the hub.
+  const notGit = (folders ?? []).find((f) => f.cwd === cwd)?.git === false;
+  const useWorktree = isolated && !notGit;
+  const wt = worktree.trim();
+  const worktreeOk = !useWorktree || validWorktree(wt);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const n = name.trim();
-    if (!cwd || busy || !validName(n)) return;
+    if (!cwd || busy || !validName(n) || !worktreeOk) return;
     setBusy(true);
     setError(null);
     try {
-      await onStart({ cwd, ...(n ? { name: n } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
+      await onStart({ cwd, ...(n ? { name: n } : {}), ...(useWorktree ? { worktree: wt } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
       onClose();
     } catch (err) {
       const { detail, code } = (err ?? {}) as { detail?: unknown; code?: unknown };
       if (code === 'untrusted') setError(t('ui.newSession.untrusted', { folder: cwd }));
+      else if (code === 'not-git') setError(t('ui.newSession.notGit'));
       else if (typeof code === 'string' && code.startsWith('folder-')) setError(t(folderErrorKey(err)));
       else setError(typeof detail === 'string' && detail ? t('ui.newSession.failedWith', { error: detail }) : t('ui.newSession.failed'));
       setBusy(false);
@@ -155,6 +166,37 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose }: Prop
           />
           {!nameOk && <span className="mt-1 block font-normal text-danger">{t('ui.newSession.nameInvalid')}</span>}
         </label>
+        <div className="mb-3">
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={useWorktree}
+              onChange={(e) => setIsolated(e.target.checked)}
+              disabled={busy || notGit}
+              aria-describedby={`${titleId}-wt`}
+              className="h-4 w-4 accent-accent"
+            />
+            {t('ui.newSession.worktree')}
+          </label>
+          <p id={`${titleId}-wt`} className="text-xs text-muted">
+            {notGit ? t('ui.newSession.worktreeNotGit') : t('ui.newSession.worktreeHint')}
+          </p>
+          {useWorktree && (
+            <label className="mt-2 block text-xs font-semibold text-muted">
+              {t('ui.newSession.worktreeName')}
+              <input
+                value={worktree}
+                onChange={(e) => setWorktree(e.target.value)}
+                maxLength={64}
+                disabled={busy}
+                placeholder={t('ui.newSession.worktreePlaceholder')}
+                aria-invalid={(wt !== '' && !worktreeOk) || undefined}
+                className={`${field} mt-1 font-mono`}
+              />
+              {wt !== '' && !worktreeOk && <span className="mt-1 block font-normal text-danger">{t('ui.newSession.worktreeInvalid')}</span>}
+            </label>
+          )}
+        </div>
         <div className="mb-3 grid grid-cols-2 gap-3">
           <label className="block text-xs font-semibold text-muted">
             {t('ui.newSession.model')}
@@ -187,7 +229,7 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose }: Prop
           <button type="button" onClick={onClose} disabled={busy} className="min-h-11 rounded-lg px-4 text-sm hover:bg-field">
             {t('ui.newSession.cancel')}
           </button>
-          <button type="submit" disabled={!cwd || busy || !nameOk} className="min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-contrast disabled:opacity-40">
+          <button type="submit" disabled={!cwd || busy || !nameOk || !worktreeOk}className="min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-contrast disabled:opacity-40">
             {busy ? t('ui.newSession.starting') : t('ui.newSession.start')}
           </button>
         </div>

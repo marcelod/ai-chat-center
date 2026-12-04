@@ -37,6 +37,7 @@ import {
   manageBackground,
   type BgAction,
   isSessionName,
+  isWorktreeName,
   isValidCommand,
   RESUME_PROMPT,
   resumeInBackground,
@@ -46,7 +47,7 @@ import {
   type ResumeResult,
   type StartResult,
 } from './bgSessions.js';
-import { configDirOf, knownFolders } from './folders.js';
+import { configDirOf, isGitFolder, knownFolders } from './folders.js';
 import { browseFolder, FolderError, resolveHomeFolder } from './folderBrowse.js';
 import { searchAll } from './search.js';
 import { MAX_QUERY, MIN_QUERY } from '../shared/search.js';
@@ -93,6 +94,8 @@ export interface HubOptions {
     openTerminal?: (t: TerminalTarget) => Promise<OpenTerminalResult>;
     /** Whether a folder exists (default: stat). */
     folderExists?: (p: string) => Promise<boolean>;
+    /** Whether a folder is in a git repository (default: isGitFolder, files only). */
+    isGitFolder?: (p: string) => Promise<boolean>;
     platform?: NodeJS.Platform;
     /** The home folder the folder browser and a new session are limited to (default: os.homedir()). */
     home?: string;
@@ -284,7 +287,8 @@ export async function createHub(
       throw new HttpError(502, `claude ${action} failed`, 'claude-failed');
     }
   };
-  const folders = async () => knownFolders(await listRegistrations(), await listLive(), opts.bg?.folderExists);
+  const isGit = opts.bg?.isGitFolder ?? isGitFolder;
+  const folders = async () => knownFolders(await listRegistrations(), await listLive(), opts.bg?.folderExists, isGit);
   const bgPlatform = opts.bg?.platform ?? process.platform;
   const screenOf = opts.bg?.screen ?? ((bgId: string, configDir?: string) => readScreen(bgId, { configDir, platform: bgPlatform }));
   // Terminal mode: the secrets masked on its screens, refreshed when a terminal opens and while one is open (a
@@ -602,12 +606,13 @@ export async function createHub(
       // any folder inside the home folder (spec 2026-11-25-any-folder).
       const body = (await readJsonBody(req)) as Record<string, unknown> | null;
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'invalid body');
-      const { cwd, name, model, effort } = body;
+      const { cwd, name, model, effort, worktree } = body;
       const opt = (v: unknown) => v === undefined || v === null || v === '';
       if (typeof cwd !== 'string') throw new HttpError(400, 'invalid folder');
       if (!opt(name) && !isSessionName(name)) throw new HttpError(400, 'invalid name');
       if (!opt(model) && !isModel(model)) throw new HttpError(400, 'invalid model');
       if (!opt(effort) && !isEffort(effort)) throw new HttpError(400, 'invalid effort');
+      if (!opt(worktree) && !isWorktreeName(worktree)) throw new HttpError(400, 'invalid worktree name');
       let dir = cwd;
       if (!(await folders()).some((f) => f.cwd === cwd)) {
         try {
@@ -617,9 +622,12 @@ export async function createHub(
           throw e;
         }
       }
+      // An isolated session (idea 8): `claude --worktree` needs a git repository.
+      if (!opt(worktree) && !(await isGit(dir).catch(() => false))) throw new HttpError(400, 'not a git folder', 'not-git');
       const r = await start({
         cwd: dir,
         name: opt(name) ? undefined : (name as string),
+        ...(opt(worktree) ? {} : { worktree: worktree as string }),
         model: opt(model) ? undefined : (model as string),
         effort: opt(effort) ? undefined : (effort as NewSession['effort']),
         // A folder with no earlier session gets undefined: the default config dir, never passed explicitly

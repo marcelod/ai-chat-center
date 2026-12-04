@@ -5,8 +5,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Registration } from '../core/registry.js';
 import type { LiveSession } from '../shared/types.js';
+import { gitHeadFile } from '../core/gitBranch.js';
 
-export type Folder = { cwd: string; lastUsed: string };
+/** True when `cwd` is in a git repository (files only, no `git` process). */
+export const isGitFolder = async (cwd: string): Promise<boolean> => (await gitHeadFile(cwd)) !== null;
+
+/** `git`: the folder is in a git repository (a new session there may run in its own worktree). */
+export type Folder = { cwd: string; lastUsed: string; git: boolean };
 export const MAX_FOLDERS = 50;
 
 const isDir = async (p: string) => {
@@ -18,7 +23,12 @@ const isDir = async (p: string) => {
 };
 
 /** Known folders, most recently used first, only those that still exist. */
-export async function knownFolders(regs: Registration[], live: LiveSession[] | null, exists: (p: string) => Promise<boolean> = isDir): Promise<Folder[]> {
+export async function knownFolders(
+  regs: Registration[],
+  live: LiveSession[] | null,
+  exists: (p: string) => Promise<boolean> = isDir,
+  isGit: (p: string) => Promise<boolean> = isGitFolder,
+): Promise<Folder[]> {
   const seen = new Map<string, string>();
   const add = (cwd: string | undefined, at: string) => {
     if (!cwd || !path.isAbsolute(cwd)) return;
@@ -32,7 +42,7 @@ export async function knownFolders(regs: Registration[], live: LiveSession[] | n
   const out: Folder[] = [];
   for (const f of all) {
     if (out.length >= MAX_FOLDERS) break;
-    if (await exists(f.cwd)) out.push(f);
+    if (await exists(f.cwd)) out.push({ ...f, git: await isGit(f.cwd).catch(() => false) });
   }
   return out;
 }
