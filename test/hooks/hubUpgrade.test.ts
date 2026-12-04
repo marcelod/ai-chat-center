@@ -5,7 +5,8 @@ import crypto from 'node:crypto';
 import { paths } from '../../src/core/paths.js';
 import { saveConfig } from '../../src/core/config.js';
 import { replaceOlderHub, type EnsureHubOptions } from '../../src/hooks/ensureHub.js';
-import { hubUpgradeDue, runHubUpgrade, UPGRADE_RETRY_MS } from '../../src/hooks/hubUpgrade.js';
+import { hubUpgradeDue, runHubUpgrade, spawnUpgradeHelper, UPGRADE_RETRY_MS } from '../../src/hooks/hubUpgrade.js';
+import { EventEmitter } from 'node:events';
 import { tmpDir } from '../helpers/tmp.js';
 
 beforeEach(() => {
@@ -71,6 +72,26 @@ describe('hubUpgradeDue (the cheap check of every prompt hook)', () => {
   it('a hub.json whose pid is dead: nothing to replace', () => {
     writeHub({ port: 7777, pid: 10, version: '0.0.1' });
     expect(hubUpgradeDue({ version: '1.2.0', isAlive: () => false })).toBe(false);
+  });
+});
+
+describe('spawnUpgradeHelper', () => {
+  it('starts `hook.mjs hub-upgrade` detached with no output, and a spawn failure is only logged', () => {
+    const calls: Array<{ cmd: string; args: string[]; opts: Record<string, unknown> }> = [];
+    const child = new EventEmitter() as EventEmitter & { unref: () => void };
+    let unrefs = 0;
+    child.unref = () => void unrefs++;
+    const fake = ((cmd: string, args: string[], opts: Record<string, unknown>) => (calls.push({ cmd, args, opts }), child)) as unknown as typeof import('node:child_process').spawn;
+    const logged: string[] = [];
+    spawnUpgradeHelper((m) => void logged.push(m), fake);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].cmd).toBe(process.execPath);
+    expect(path.basename(calls[0].args[0])).toBe('hook.mjs');
+    expect(calls[0].args[1]).toBe('hub-upgrade');
+    expect(calls[0].opts).toMatchObject({ detached: true, stdio: 'ignore' });
+    expect(unrefs).toBe(1);
+    child.emit('error', new Error('spawn ENOENT'));
+    expect(logged.join('\n')).toContain('spawn ENOENT');
   });
 });
 

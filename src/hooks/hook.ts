@@ -391,7 +391,7 @@ export async function main(): Promise<void> {
     result = await handleHook(event, input, {
       ensureHub: (notice) => ensureHub({ notice }),
       upgradeHub: () => {
-        if (hubUpgradeDue()) spawnUpgradeHelper();
+        if (hubUpgradeDue()) spawnUpgradeHelper(logError);
       },
       launcher: { install: (comment) => installLauncher({ comment }), remove: () => removeLauncher() },
       statusline: {

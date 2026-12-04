@@ -74,9 +74,12 @@ export function hubUpgradeDue(opts: DueOptions = {}): boolean {
 }
 
 /** Starts `hook.mjs hub-upgrade` detached (the bundle next to this one); the hook does not wait for it. */
-export function spawnUpgradeHelper(): void {
+export function spawnUpgradeHelper(log: (msg: string) => void = () => {}, spawnFn: typeof spawn = spawn): void {
   const hookPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'hook.mjs');
-  spawn(process.execPath, [hookPath, 'hub-upgrade'], hubSpawnOptions()).unref();
+  const child = spawnFn(process.execPath, [hookPath, 'hub-upgrade'], hubSpawnOptions());
+  // An async spawn failure must not become an uncaught exception (its stack would reach stderr, i.e. Claude).
+  child.on('error', (e) => log(`hub swap: the helper could not start: ${e.message}`));
+  child.unref();
 }
 
 /** True when an app page is open on the hub (`/api/pair-code` answers `{live: true}`). Asked only of a verified hub. */
