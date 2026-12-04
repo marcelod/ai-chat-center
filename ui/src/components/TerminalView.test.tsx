@@ -101,6 +101,7 @@ beforeEach(() => {
   api.handlers.length = 0;
   vi.clearAllMocks();
   api.openTerminalSession.mockResolvedValue({ ticket: 'T' });
+  api.terminalInput.mockImplementation(async () => {});
   api.terminalStream.mockImplementation((_sid: string, _t: string, h: Handlers) => {
     api.handlers.push(h);
     return api.closeStream;
@@ -133,6 +134,129 @@ describe('TerminalView', () => {
     });
     expect(api.terminalInput).toHaveBeenCalledTimes(1);
     expect(api.terminalInput).toHaveBeenCalledWith('s1', 'T', 'ab');
+  });
+
+  describe('input queue: one request at a time, in order', () => {
+    const typeKeys = (...keys: string[]) =>
+      act(() => {
+        for (const k of keys) term.instances[0].onDataCb!(k);
+      });
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const deferred = () => {
+      const calls: { resolve(): void; reject(e: unknown): void }[] = [];
+      api.terminalInput.mockImplementation(() => new Promise<void>((resolve, reject) => calls.push({ resolve, reject })));
+      return calls;
+    };
+    const apiError = async (status: number) => {
+      const { ApiError } = await import('../api');
+      return new (ApiError as unknown as new (s: number, c?: string) => Error)(status);
+    };
+
+    it('keys typed while a request is in flight wait, then go together in the next one', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const calls = deferred();
+      setup();
+      await flush();
+      typeKeys('a');
+      await advance(5);
+      typeKeys('b', 'c');
+      await advance(50);
+      typeKeys('d');
+      await advance(50);
+      expect(api.terminalInput).toHaveBeenCalledTimes(1);
+      await act(async () => calls[0].resolve());
+      await advance(12);
+      expect(api.terminalInput).toHaveBeenCalledTimes(2);
+      expect(api.terminalInput.mock.calls.map((c) => (c as unknown[])[2])).toEqual(['a', 'bcd']);
+      await act(async () => calls[1].resolve());
+      await advance(50);
+      expect(api.terminalInput).toHaveBeenCalledTimes(2);
+    });
+
+    it('one tab never sends more than the hub takes (100 a second): at least 12 ms between requests', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      setup();
+      await flush();
+      for (let i = 0; i < 20; i++) {
+        typeKeys(String(i % 10));
+        await advance(6);
+      }
+      await advance(100);
+      // 120 ms of keys, one every 6 ms: no more than one request per 12 ms, and every key arrives in order
+      expect(api.terminalInput.mock.calls.length).toBeLessThanOrEqual(11);
+      expect(api.terminalInput.mock.calls.map((c) => (c as unknown[])[2]).join('')).toBe('01234567890123456789');
+    });
+
+    it('a failed request does not stop the queue', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const calls = deferred();
+      setup();
+      await flush();
+      typeKeys('a');
+      await advance(5);
+      typeKeys('b');
+      await act(async () => calls[0].reject(await apiError(502)));
+      await advance(12);
+      expect(api.terminalInput).toHaveBeenLastCalledWith('s1', 'T', 'b');
+    });
+
+    it('too many sends (429): says so and sends the same keys again a second later, before the newer ones', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const calls = deferred();
+      setup();
+      await flush();
+      typeKeys('ab');
+      await advance(5);
+      const err = await apiError(429);
+      await act(async () => calls[0].reject(err));
+      expect(screen.getByRole('status')).toHaveTextContent('Keys are going too fast: they are sent again in a moment.');
+      typeKeys('c');
+      await advance(999);
+      expect(api.terminalInput).toHaveBeenCalledTimes(1);
+      await advance(1);
+      expect(api.terminalInput).toHaveBeenCalledTimes(2);
+      expect(api.terminalInput).toHaveBeenLastCalledWith('s1', 'T', 'abc');
+    });
+
+    it('a paste over 64 KB is not sent and the notice says it was dropped; other keys still go', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      setup();
+      await flush();
+      typeKeys('a', 'é'.repeat(32 * 1024 + 1), 'b'); // 2 bytes each in UTF-8: one byte over the limit
+      await advance(5);
+      expect(screen.getByRole('status')).toHaveTextContent('The paste is over 64 KB, so it was not sent.');
+      expect(api.terminalInput).toHaveBeenCalledTimes(1);
+      expect(api.terminalInput).toHaveBeenCalledWith('s1', 'T', 'ab');
+    });
+
+    it('keys joined while waiting never make a request over 64 KB', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      setup();
+      await flush();
+      const half = 'x'.repeat(40 * 1024);
+      typeKeys(half, half);
+      await advance(5);
+      await advance(12);
+      expect(api.terminalInput.mock.calls.map((c) => ((c as unknown[])[2] as string).length)).toEqual([half.length, half.length]);
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('a 413 from the hub: says the input was not sent, and the next keys go', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const calls = deferred();
+      setup();
+      await flush();
+      typeKeys('a');
+      await advance(5);
+      typeKeys('b');
+      await act(async () => calls[0].reject(await apiError(413)));
+      expect(screen.getByRole('status')).toHaveTextContent('The paste is over 64 KB, so it was not sent.');
+      await advance(12);
+      expect(api.terminalInput).toHaveBeenLastCalledWith('s1', 'T', 'b');
+    });
   });
 
   it('shows the agents-view notice for a while', async () => {

@@ -53,7 +53,7 @@ type Props = {
 };
 /** A one-line message that names a slash command (`/compact`, `/rename x`): the hub's rule (bgSessions.isValidCommand). A path such as `/home/x` is text. */
 export const isSlashCommand = (text: string) => text.length <= 200 && /^\/[A-Za-z0-9][\w:.-]*( [^\n]*)?$/.test(text);
-type CommandNote = { kind: 'sent' | 'sentScreen' | 'busy' | 'windows' | 'failed' | 'screen' | 'terminal'; cmd: string };
+type CommandNote = { kind: 'sent' | 'sentScreen' | 'busy' | 'terminalOpen' | 'windows' | 'failed' | 'screen' | 'terminal'; cmd: string };
 type Failure = { kind: 'disconnected' } | { kind: 'version'; direction: 'older' | 'newer' } | { kind: 'failed'; text: string };
 type AttachError = { kind: 'tooLarge'; name: string } | { kind: 'tooMany' } | { kind: 'upload' };
 
@@ -81,6 +81,8 @@ const statusOf = (e: unknown): number | undefined => {
   const s = (e as { status?: unknown } | null)?.status;
   return typeof s === 'number' ? s : Number((e as Error | null)?.message);
 };
+
+const codeOf = (e: unknown): unknown => (e as { code?: unknown } | null)?.code;
 
 /** Two texts kept in one box, the older first, a blank line between them. */
 const joinText = (a: string, b: string) => (!a ? b : !b ? a : `${a}\n\n${b}`);
@@ -281,7 +283,9 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
       if (!mounted.current) return keepAsDraft(cmd);
       const st = statusOf(e);
       setText((cur) => (cur === '' ? cmd : cur));
-      setCommand({ kind: st === 409 ? 'busy' : st === 501 ? 'windows' : st === 403 ? 'terminal' : 'failed', cmd });
+      // 409 terminal-open: the session is open in terminal mode, where the command would mix with what is typed.
+      const busy = codeOf(e) === 'terminal-open' ? 'terminalOpen' : 'busy';
+      setCommand({ kind: st === 409 ? busy : st === 501 ? 'windows' : st === 403 ? 'terminal' : 'failed', cmd });
     }
   };
 
@@ -492,6 +496,8 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
                 ? t('ui.composer.commandTerminal', { cmd: command.cmd, attach: `claude attach ${attachId ?? ''}`.trim() })
                 : command.kind === 'busy'
               ? t('ui.composer.commandBusy')
+              : command.kind === 'terminalOpen'
+                ? t('ui.composer.commandTerminalOpen')
               : command.kind === 'windows'
                 ? t('ui.composer.commandWindows')
                 : t('ui.composer.commandFailed')}

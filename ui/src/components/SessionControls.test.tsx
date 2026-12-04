@@ -118,6 +118,12 @@ describe('model and effort controls', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('busy');
   });
 
+  it('a terminal open in the app (409 terminal-open) has its own message', async () => {
+    chat(session({ bgId: '5e1b5e9b' }), async () => Promise.reject(Object.assign(new Error('409'), { status: 409, code: 'terminal-open' })));
+    await pick(userEvent.setup(), 'opus');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This session is open in terminal mode: type the command there.');
+  });
+
   it('a terminal session: the chip only shows the model, with the hint; nothing opens', () => {
     const onCommand = vi.fn(async () => {});
     chat(session({ model: 'Opus 5.5' }), onCommand);

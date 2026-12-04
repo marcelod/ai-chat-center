@@ -108,6 +108,7 @@ function Chips({ r, t }: { r: OverviewRow; t: T }) {
 function connectError(e: unknown): string {
   const { status, code } = (e ?? {}) as { status?: number; code?: string };
   if (code === 'already-connected') return 'ui.overview.connect.already';
+  if (code === 'terminal-open') return 'ui.overview.connect.terminalOpen';
   if (status === 409) return 'ui.overview.connect.busy';
   if (status === 429) return 'ui.overview.connect.underWay';
   if (status === 501) return 'ui.overview.connect.windows';
