@@ -63,6 +63,9 @@ if (ui.status !== 0) {
 
 await fs.cp(path.join(root, 'ui', 'dist'), path.join(dist, 'ui'), { recursive: true });
 
+// "What's new" in the app: the hub serves the changelog from its own folder (plugin/dist), never the repo's.
+await fs.copyFile(path.join(root, 'CHANGELOG.md'), path.join(dist, 'CHANGELOG.md'));
+
 // The installed plugin is only plugin/: it carries its own license and the third-party notices.
 await fs.copyFile(path.join(root, 'LICENSE'), path.join(root, 'plugin', 'LICENSE'));
 await fs.writeFile(path.join(root, 'plugin', 'THIRD-PARTY-NOTICES.md'), renderNotices(root));

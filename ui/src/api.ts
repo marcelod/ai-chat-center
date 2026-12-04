@@ -3,6 +3,7 @@ import type { BackgroundPreset } from '@shared/background';
 import type { SearchHit } from '@shared/search';
 import type { SuggestedReply } from '@shared/quickReplies';
 import type { WindowSize } from '@shared/windowSize';
+import type { ChangelogEntry } from '@shared/changelog';
 
 export type Language = 'en' | 'pt-BR';
 export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize; terminal?: boolean };
@@ -501,6 +502,8 @@ export function panelApi(sid: string) {
     screen: async () => (await request<{ text: string }>(`/api/sessions/${encodeURIComponent(sid)}/screen`)).text,
   };
 }
+/** The changelog the hub ships with ("What's new"), in file order. */
+export const getChangelog = () => request<ChangelogEntry[]>('/api/changelog');
 export const getConfig = () => request<UiConfig>('/api/config');
 export const setConfig = (c: Pick<UiConfig, 'language'>) =>
   request<UiConfig>('/api/config', { method: 'PUT', body: JSON.stringify(c) });

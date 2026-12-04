@@ -54,8 +54,8 @@ function fakeProvider(over: Partial<Provider> = {}): Provider & { pollCalls: num
   return p;
 }
 
-async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg'] } = {}) {
-  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg });
+async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string } = {}) {
+  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg, changelogFile: extra.changelogFile });
   return new URL(hub.url);
 }
 
@@ -703,6 +703,47 @@ describe('name endpoint', () => {
     expect((await put(u, { name: 'x' }, 's1', { 'content-type': 'application/json' })).status).toBe(401);
     expect((await put(u, { name: 'x' }, 's1', { ...json, origin: 'http://evil.com' })).status).toBe(403);
     expect(await getDisplayName('s1')).toBeNull();
+  });
+});
+
+describe('changelog endpoint (what\'s new)', () => {
+  it('200 with the entries of the file the hub was given, in file order', async () => {
+    const file = path.join(home, 'CHANGELOG.md');
+    fs.writeFileSync(file, '# Changelog\n\n## 0.8.10\n\n- Ten\n\n## 0.8.9\n\n- Nine\n');
+    const u = await start(fakeProvider(), { changelogFile: file });
+    const r = await req(u, '/api/changelog', { headers: auth });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual([
+      { version: '0.8.10', body: '- Ten' },
+      { version: '0.8.9', body: '- Nine' },
+    ]);
+  });
+  it('an empty list when the file is missing or no file was given', async () => {
+    let u = await start(fakeProvider(), { changelogFile: path.join(home, 'missing.md') });
+    expect(JSON.parse((await req(u, '/api/changelog', { headers: auth })).body)).toEqual([]);
+    await hub!.close();
+    hub = undefined;
+    u = await start(fakeProvider());
+    const r = await req(u, '/api/changelog', { headers: auth });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual([]);
+  });
+  it('500 with a fixed message (no path) when the file cannot be read', async () => {
+    const dir = path.join(home, 'a-folder.md');
+    fs.mkdirSync(dir);
+    const u = await start(fakeProvider(), { changelogFile: dir });
+    const r = await req(u, '/api/changelog', { headers: auth });
+    expect(r.status).toBe(500);
+    expect(r.body).not.toContain(home);
+    expect(JSON.parse(r.body).code).toBe('changelog-unreadable');
+  });
+  it('401 without the token (also with ?token=) and 403 for a foreign Origin', async () => {
+    const file = path.join(home, 'CHANGELOG.md');
+    fs.writeFileSync(file, '## 1.0.0\n- a\n');
+    const u = await start(fakeProvider(), { changelogFile: file });
+    expect((await req(u, '/api/changelog')).status).toBe(401);
+    expect((await req(u, `/api/changelog?token=${TOKEN}`)).status).toBe(401);
+    expect((await req(u, '/api/changelog', { headers: { ...auth, origin: 'http://evil.com' } })).status).toBe(403);
   });
 });
 

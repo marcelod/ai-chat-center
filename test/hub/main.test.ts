@@ -380,6 +380,18 @@ describe('main', () => {
       await h?.close();
     }
   });
+  it("what's new reads CHANGELOG.md next to the hub's own code (plugin/dist), beside its ui folder", async () => {
+    const { createHub } = await import('../../src/hub/server.js');
+    let given: { staticDir?: string; changelogFile?: string } = {};
+    const h = await startHub({ listLive: async () => [], createHub: async (o) => ((given = o), createHub(o)) });
+    try {
+      expect(path.basename(given.changelogFile ?? '')).toBe('CHANGELOG.md');
+      expect(path.dirname(given.changelogFile ?? '')).toBe(path.dirname(given.staticDir ?? ''));
+      expect(path.dirname(given.changelogFile ?? '')).toBe(path.resolve(__dirname, '..', '..', 'src', 'hub'));
+    } finally {
+      await h?.close();
+    }
+  });
   it('any other bind error still stops the start', async () => {
     const base = await freePort();
     process.env.AI_CHAT_CENTER_PORT = String(base);

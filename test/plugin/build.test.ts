@@ -37,6 +37,12 @@ describe('plugin bundle', () => {
     for (const f of ['hook.js', 'waiter.js', 'hub.js']) expect(fs.existsSync(path.join(dist, f)), f).toBe(false);
   });
 
+  it("carries CHANGELOG.md next to hub.mjs for the app's What's new", () => {
+    const shipped = path.join(dist, 'CHANGELOG.md');
+    expect(fs.existsSync(shipped)).toBe(true);
+    expect(fs.readFileSync(shipped, 'utf8')).toBe(fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'));
+  });
+
   // Spec 2026-12-02-next-message-suggestion: the hooks module runs inside Claude Code, with no Node and no
   // `require`, and `claude plugin validate` wants `register` declared at the top of the file.
   it('suggestion.mjs is a plain ES module with no Node import and a top-level register function', async () => {
@@ -99,6 +105,13 @@ describe('plugin bundle', () => {
       const page = await fetch(`http://127.0.0.1:${port}/`);
       expect(page.status).toBe(200);
       expect(await page.text()).toContain('<html');
+      // What's new: the bundled hub serves the CHANGELOG.md copied next to it.
+      const token = fs.readFileSync(path.join(home, 'token'), 'utf8').trim();
+      const changelog = await fetch(`http://127.0.0.1:${port}/api/changelog`, { headers: { authorization: `Bearer ${token}` } });
+      expect(changelog.status).toBe(200);
+      const entries = (await changelog.json()) as { version: string }[];
+      expect(entries.length).toBeGreaterThan(0);
+      expect(entries[0].version).toMatch(/^\d+\.\d+\.\d+/);
     } finally {
       child.kill();
     }

@@ -96,6 +96,7 @@
     },
     "title": "AI Chat Center",
     "version": "AI Chat Center {v}",
+    "whatsNew": {"updated": "Updated to {v}", "see": "See what's new", "dismiss": "Dismiss", "title": "What's new", "link": "What's new", "empty": "No notes for these versions.", "loadFailed": "Couldn't load what's new."},
     "collapseList": "Collapse list",
     "expandList": "Expand list",
     "search": "Search conversations and messages",
