@@ -218,6 +218,21 @@ describe('slash commands in the composer', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Windows');
   });
 
+  it('a terminal open in the app (409 terminal-open): says so instead of busy, and the text comes back', async () => {
+    const user = userEvent.setup();
+    const onCommand = vi.fn(async () => Promise.reject(Object.assign(err(409), { code: 'terminal-open' })));
+    render(
+      <LangProvider lang="en">
+        <Composer sessionId="b2" name="x" disabled={false} onSend={async () => {}} onCommand={onCommand} />
+      </LangProvider>,
+    );
+    await user.type(screen.getByRole('textbox'), '/compact{Enter}');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This session is open in terminal mode: type the command there.');
+    expect(alert.textContent).not.toContain('busy');
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('/compact');
+  });
+
   it('interactive session: asks before sending a command as text', async () => {
     const { onSend } = chat(session());
     const user = userEvent.setup();

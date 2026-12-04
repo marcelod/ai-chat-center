@@ -74,7 +74,8 @@ export function SessionControls({ onCommand, working, unavailable = false, model
       }
     } catch (e) {
       const s = statusOf(e);
-      setError(t(s === 409 ? 'ui.composer.commandBusy' : s === 501 ? 'ui.composer.commandWindows' : 'ui.composer.commandFailed'));
+      const open = (e as { code?: unknown } | null)?.code === 'terminal-open';
+      setError(t(s === 409 ? (open ? 'ui.composer.commandTerminalOpen' : 'ui.composer.commandBusy') : s === 501 ? 'ui.composer.commandWindows' : 'ui.composer.commandFailed'));
     } finally {
       sending.current = false;
       setBusy(false);

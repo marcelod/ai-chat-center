@@ -158,10 +158,17 @@ describe('OverviewPanel (spec 2026-12-02-overview-panel)', () => {
     unmount();
 
     fail = Object.assign(new Error('409'), { status: 409 });
-    render(<Harness onConnect={onConnect} />);
+    const { unmount: unmount2 } = render(<Harness onConnect={onConnect} />);
     await user.click(within(row('other:nc-bg')).getByRole('button', { name: /^free bg/ }));
     await user.click(screen.getByTestId('connect'));
     expect(await screen.findByRole('alert')).toHaveTextContent('busy or waiting on a dialog');
+    unmount2();
+
+    fail = Object.assign(new Error('409'), { status: 409, code: 'terminal-open' });
+    render(<Harness onConnect={onConnect} />);
+    await user.click(within(row('other:nc-bg')).getByRole('button', { name: /^free bg/ }));
+    await user.click(screen.getByTestId('connect'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This session is open in terminal mode in the app: type /cc there.');
   });
 
   it('a background session stopped at "Needs input" (no process): waiting, no Connect, how to resume it', async () => {
