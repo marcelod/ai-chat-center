@@ -100,9 +100,9 @@ beforeEach(() => {
   term.instances.length = 0;
   api.handlers.length = 0;
   vi.clearAllMocks();
-  api.openTerminalSession.mockResolvedValue({ ticket: 'T' });
+  api.openTerminalSession.mockResolvedValue({ ticket: 'T', lease: 'L' });
   api.terminalInput.mockImplementation(async () => {});
-  api.terminalStream.mockImplementation((_sid: string, _t: string, h: Handlers) => {
+  api.terminalStream.mockImplementation((_sid: string, _t: string, _l: string, h: Handlers) => {
     api.handlers.push(h);
     return api.closeStream;
   });
@@ -116,7 +116,7 @@ describe('TerminalView', () => {
     setup();
     await flush();
     expect(api.openTerminalSession).toHaveBeenCalledWith('s1', { cols: 100, rows: 30 });
-    expect(api.terminalStream).toHaveBeenCalledWith('s1', 'T', expect.any(Object));
+    expect(api.terminalStream).toHaveBeenCalledWith('s1', 'T', 'L', expect.any(Object));
     act(() => api.handlers[0].frame('\x1b[1;1Hhello'));
     expect(term.instances[0].written).toEqual(['\x1b[1;1Hhello']);
   });
@@ -299,6 +299,23 @@ describe('TerminalView', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Terminal mode was turned off (/cc terminal off).');
   });
 
+  it('closed because the agents view kept coming back: says so, with Reconnect', async () => {
+    setup();
+    await flush();
+    act(() => api.handlers[0].closed('reopen-limit'));
+    expect(screen.getByRole('alert')).toHaveTextContent('The agents view kept coming back, so the terminal was closed.');
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
+  });
+
+  it('an app command is being typed into the session: says so, with Reconnect', async () => {
+    const { ApiError } = await import('../api');
+    api.openTerminalSession.mockRejectedValue(new (ApiError as unknown as new (s: number, c?: string) => Error)(409, 'command-typing'));
+    setup();
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('A command from the app is being typed into this session. Reconnect in a moment.');
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
+  });
+
   it('two terminals already open: says so', async () => {
     const { ApiError } = await import('../api');
     api.openTerminalSession.mockRejectedValue(new (ApiError as unknown as new (s: number, c?: string) => Error)(429, 'too-many-terminals'));
@@ -312,8 +329,20 @@ describe('TerminalView', () => {
     await flush();
     unmount();
     expect(api.closeStream).toHaveBeenCalled();
-    expect(api.closeTerminalSession).toHaveBeenCalledWith('s1', 'T');
+    expect(api.closeTerminalSession).toHaveBeenCalledWith('s1', 'T', 'L');
     expect(term.instances[0].disposed).toBe(true);
+  });
+
+  it('unmounted before the terminal opened (StrictMode, a quick switch): releases only its own open', async () => {
+    let resolve: (v: { ticket: string; lease: string }) => void = () => {};
+    api.openTerminalSession.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    const { unmount } = setup();
+    unmount();
+    expect(api.closeTerminalSession).not.toHaveBeenCalled();
+    resolve({ ticket: 'T', lease: 'L1' });
+    await flush();
+    expect(api.closeTerminalSession).toHaveBeenCalledWith('s1', 'T', 'L1');
+    expect(api.terminalStream).not.toHaveBeenCalled();
   });
 
   it('window focus re-sends the size', async () => {

@@ -1191,8 +1191,11 @@ export async function createHub(
       const l = live.find((x) => x.sessionId === sid);
       if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(409, 'not a background session', 'not-background');
       await refreshTerminalSecrets();
+      // The app is typing a command (or Connect's /cc) through its own attach: keys from the terminal would land
+      // in the middle of it. Checked right before the open, with no await in between.
+      if (typing.has(sid) || typing.has(`bg:${l.bgId}`)) throw new HttpError(409, 'a command is being typed', 'command-typing');
       try {
-        const opened = terminals.open(sid, l.bgId, cols as number, rows as number);
+        const opened = terminals.open(sid, l.bgId, cols as number, rows as number, reg.configDir);
         startTerminalWatch();
         return sendJson(res, 200, opened);
       } catch (e) {
@@ -1211,6 +1214,7 @@ export async function createHub(
       const send = (event: string, data: unknown) => {
         if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       };
+      const lease = url.searchParams.get('lease') ?? undefined;
       const off = terminals.subscribe(sid, {
         frame: (d) => send('frame', d),
         notice: (code) => send('notice', { code }),
@@ -1218,7 +1222,7 @@ export async function createHub(
           send('closed', { reason });
           res.end();
         },
-      });
+      }, lease);
       res.on('close', off);
       return;
     }
@@ -1232,7 +1236,8 @@ export async function createHub(
         }
       } else terminalInputs.set(sid, { at: t, n: 1 });
       const data = (await readRawBody(req, MAX_TERMINAL_INPUT)).toString('utf8');
-      terminals.input(sid, data);
+      // The attach is not reading fast enough (its pipe is full): refused whole, the app sends the same keys again.
+      if (!terminals.input(sid, data)) throw new HttpError(429, 'the terminal is not keeping up', 'terminal-busy');
       return noContent();
     }
     if (sub === 'resize' && method === 'POST') {
@@ -1245,7 +1250,10 @@ export async function createHub(
     }
     if (sub === undefined && method === 'DELETE') {
       req.resume();
-      terminals.close(sid, 'detached');
+      // Releases only this view's lease: another view (tab, or the one that just replaced it) keeps the terminal.
+      const lease = req.headers['x-terminal-lease'];
+      if (typeof lease !== 'string' || !/^[0-9a-f]{32}$/.test(lease)) throw new HttpError(400, 'invalid lease');
+      terminals.leave(sid, lease);
       return noContent();
     }
     req.resume();

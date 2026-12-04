@@ -9,12 +9,13 @@ import fs from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cleanEnv, isBgId, scriptArgs, type Spawn } from './bgSessions.js';
+import { cleanEnv, configDirFor, isBgId, scriptArgs, type Spawn } from './bgSessions.js';
 import { TerminalMirror } from './terminalScreen.js';
 import { paths } from '../core/paths.js';
 
 /** 'left': `/exit` or `/quit` was typed; in an attach it leaves for the agents view, so the app goes back to chat. */
-export type CloseReason = 'detached' | 'exited' | 'left' | 'error' | 'hub-stopped' | 'disabled';
+/** 'reopen-limit': the agents view kept coming back (MAX_REOPENS within REOPEN_WINDOW_MS), so the terminal gave up. */
+export type CloseReason = 'detached' | 'exited' | 'left' | 'error' | 'hub-stopped' | 'disabled' | 'reopen-limit';
 
 /** How long after an Enter on `/exit` the agents view counts as leaving, not as the ← or Ctrl+C escape. */
 export const LEAVE_MS = 5000;
@@ -31,6 +32,8 @@ export interface TerminalDeps {
   spawn?: Spawn;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
+  /** The home folder (default os.homedir()), for configDirFor. */
+  home?: string;
   mirror?: (cols: number, rows: number) => TerminalMirror;
   /** Tells the attach's pty its new size (Linux `stty -F`, macOS `stty -f`) and sends it SIGWINCH. */
   resizePty?: (attachPid: number, cols: number, rows: number) => Promise<void>;
@@ -62,8 +65,17 @@ export const MAX_COLS = 400;
 export const MIN_ROWS = 5;
 export const MAX_ROWS = 200;
 const RESIZE_DEBOUNCE_MS = 100;
+/**
+ * The most key bytes waiting for the attach to read (its stdin buffer in the hub). An input that would go over is
+ * refused whole (the app sends the same keys again a moment later); an input on an empty pipe always goes, so a
+ * 64 KB paste is never refused on its own.
+ */
+export const MAX_PENDING_INPUT = 256 * 1024;
 const ATTACH_PID_TRIES = 20;
 const ATTACH_PID_EVERY_MS = 100;
+/** At most this many reopens (agents view blocked) within REOPEN_WINDOW_MS; one more closes the terminal. */
+export const MAX_REOPENS = 3;
+export const REOPEN_WINDOW_MS = 60_000;
 /** How often the attach's command line is checked (it becomes `claude agents` when the agents view opens). */
 const GUARD_MS = 200;
 
@@ -72,10 +84,19 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, M
 interface Term {
   sid: string;
   bgId: string;
+  /** The session's CLAUDE_CONFIG_DIR, or undefined for the default (never passed explicitly: configDirFor). */
+  configDir: string | undefined;
   ticket: string;
   child: ChildProcess;
   mirror: TerminalMirror;
   subs: Set<TerminalSubscriber>;
+  /**
+   * One lease per open (a view in a tab): leaving releases only that one, and the terminal closes when the last
+   * is released, so a view that leaves after a new one joined (quick switch, StrictMode, another tab) keeps it.
+   * A lease holds only while its stream is up or for graceMs after the open: a tab closed without leaving
+   * (no DELETE) must not keep the terminal from closing when the last real view leaves.
+   */
+  leases: Map<string, { at: number; subs: number }>;
   attachPid: number | null;
   cols: number;
   rows: number;
@@ -86,6 +107,10 @@ interface Term {
   guardTimer: NodeJS.Timeout | null;
   /** Between an agents-view kill and the first output of the new attach: input is dropped. */
   reopening: boolean;
+  /** The next frame is the new attach's reset frame (the views still show the old one). */
+  resetNext: boolean;
+  /** When the recent reopens happened (within REOPEN_WINDOW_MS). */
+  reopens: number[];
   /** When an Enter was sent on a `/exit` or `/quit` prompt (0: never). */
   leaveAt: number;
   closed: boolean;
@@ -112,20 +137,26 @@ export class TerminalManager {
     return this.deps.frameMs ?? 33;
   }
 
-  open(sid: string, bgId: string, cols: number, rows: number): { ticket: string } {
+  open(sid: string, bgId: string, cols: number, rows: number, configDir?: string): { ticket: string; lease: string } {
     if (!isBgId(bgId)) throw new Error('invalid background session id');
     const have = this.terms.get(sid);
-    if (have) return { ticket: have.ticket };
+    if (have) {
+      // Another tab joins: its size wins now, not only once it resizes or gains focus.
+      this.resize(sid, cols, rows);
+      return { ticket: have.ticket, lease: this.newLease(have) };
+    }
     if (this.terms.size >= (this.deps.maxOpen ?? 2)) throw new TooManyTerminalsError();
     const c = clamp(cols, MIN_COLS, MAX_COLS);
     const r = clamp(rows, MIN_ROWS, MAX_ROWS);
     const t: Term = {
       sid,
       bgId,
+      configDir: configDirFor(configDir, this.deps.home, this.platform),
       ticket: randomBytes(32).toString('hex'),
       child: undefined as unknown as ChildProcess,
       mirror: this.newMirror(c, r),
       subs: new Set(),
+      leases: new Map(),
       attachPid: null,
       cols: c,
       rows: r,
@@ -135,6 +166,8 @@ export class TerminalManager {
       resizeTimer: null,
       guardTimer: null,
       reopening: false,
+      resetNext: false,
+      reopens: [],
       leaveAt: 0,
       closed: false,
     };
@@ -143,7 +176,22 @@ export class TerminalManager {
     t.guardTimer = setInterval(() => void this.guardProcess(t), this.deps.guardMs ?? GUARD_MS);
     this.startGrace(t);
     this.log(`terminal opened for ${sid}`);
-    return { ticket: t.ticket };
+    return { ticket: t.ticket, lease: this.newLease(t) };
+  }
+
+  private newLease(t: Term): string {
+    const lease = randomBytes(16).toString('hex');
+    t.leases.set(lease, { at: Date.now(), subs: 0 });
+    return lease;
+  }
+
+  /** A view leaves: releases its lease, and closes the terminal when no other view holds it. */
+  leave(sid: string, lease: string): void {
+    const t = this.terms.get(sid);
+    if (!t || typeof lease !== 'string' || !t.leases.delete(lease)) return;
+    const now = Date.now();
+    for (const [k, l] of t.leases) if (l.subs === 0 && now - l.at >= this.graceMs) t.leases.delete(k);
+    if (t.leases.size === 0) this.close(sid, 'detached');
   }
 
   /** The sessions with an open terminal. */
@@ -164,12 +212,15 @@ export class TerminalManager {
     return a.length === b.length && timingSafeEqual(a, b);
   }
 
-  subscribe(sid: string, s: TerminalSubscriber): () => void {
+  /** `lease`: the open this stream belongs to (it holds the terminal while the stream is up). */
+  subscribe(sid: string, s: TerminalSubscriber, lease?: string): () => void {
     const t = this.terms.get(sid);
     if (!t) {
       s.closed('detached');
       return () => {};
     }
+    const held = lease === undefined ? undefined : t.leases.get(lease);
+    if (held) held.subs++;
     // Bring the others up to date first: the full frame below marks every row as sent.
     this.flush(t);
     t.subs.add(s);
@@ -178,23 +229,39 @@ export class TerminalManager {
     const full = t.mirror.frame(true);
     if (full) s.frame(full);
     return () => {
+      if (held && held.subs > 0) {
+        held.subs--;
+        held.at = Date.now();
+      }
       t.subs.delete(s);
       if (t.subs.size === 0 && !t.closed) this.startGrace(t);
     };
   }
 
-  input(sid: string, data: string): void {
+  /**
+   * Sends keys to the attach. False when its stdin is backed up (MAX_PENDING_INPUT): nothing was written, the
+   * caller should send them again later. Keys dropped on purpose (no terminal, reopening, agents view) count as taken.
+   */
+  input(sid: string, data: string): boolean {
     const t = this.terms.get(sid);
-    if (!t || t.reopening || t.closed) return;
+    if (!t || t.reopening || t.closed) return true;
     // The agents view may be drawn already while its frame waits for the throttle: no key may act on it.
-    if (t.mirror.isAgentView()) return this.reopen(t);
+    if (t.mirror.isAgentView()) {
+      this.reopen(t);
+      return true;
+    }
+    const stdin = t.child.stdin;
+    if (!stdin) return true;
+    const pending = stdin.writableLength;
+    if (pending > 0 && pending + Buffer.byteLength(data) > MAX_PENDING_INPUT) return false;
     const enter = data.indexOf('\r');
     if (enter >= 0) {
       // The prompt as the mirror shows it, plus printable keys sent in the same batch before the Enter.
       const typed = data.slice(0, enter);
       if (/^[\x20-\x7e]*$/.test(typed) && LEAVE_RE.test(t.mirror.promptLine() + typed)) t.leaveAt = Date.now();
     }
-    t.child.stdin?.write(data);
+    stdin.write(data);
+    return true;
   }
 
   resize(sid: string, cols: number, rows: number): void {
@@ -240,7 +307,7 @@ export class TerminalManager {
   }
 
   private start(t: Term): void {
-    const env = { ...cleanEnv(this.deps.env ?? process.env), TERM: 'xterm-256color', COLORTERM: 'truecolor', COLUMNS: String(t.cols), LINES: String(t.rows) };
+    const env = { ...cleanEnv(this.deps.env ?? process.env, t.configDir), TERM: 'xterm-256color', COLORTERM: 'truecolor', COLUMNS: String(t.cols), LINES: String(t.rows) };
     const child = this.spawnFn('script', scriptArgs(t.bgId, this.platform), { cwd: os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
     t.child = child;
     t.attachPid = null;
@@ -250,6 +317,8 @@ export class TerminalManager {
       void t.mirror.write(typeof d === 'string' ? d : new Uint8Array(d)).then(() => this.schedule(t));
     });
     child.stderr?.resume();
+    // Keys still pending when the attach is killed (leave, reopen) fail with EPIPE: an unheard error would crash the hub.
+    child.stdin?.on('error', () => {});
     child.on('error', () => {
       if (t.child === child) this.close(t.sid, 'error');
     });
@@ -316,7 +385,8 @@ export class TerminalManager {
   private flush(t: Term): void {
     if (t.closed || t.reopening) return;
     if (t.mirror.isAgentView()) return this.reopen(t);
-    const f = t.mirror.frame(false);
+    const f = t.resetNext ? t.mirror.resetFrame() : t.mirror.frame(false);
+    t.resetNext = false;
     if (!f) return;
     t.lastFrame = Date.now();
     for (const s of t.subs) s.frame(f);
@@ -336,9 +406,17 @@ export class TerminalManager {
       this.log(`terminal for ${t.sid}: left with /exit`);
       return this.close(t.sid, 'left');
     }
+    const now = Date.now();
+    t.reopens = t.reopens.filter((at) => now - at < REOPEN_WINDOW_MS);
+    if (t.reopens.length >= MAX_REOPENS) {
+      this.log(`terminal for ${t.sid}: agents view keeps coming back, closing`);
+      return this.close(t.sid, 'reopen-limit');
+    }
+    t.reopens.push(now);
     for (const s of t.subs) s.notice('agent-view');
     this.log(`terminal for ${t.sid}: agents view blocked, reopening`);
     t.reopening = true;
+    t.resetNext = true;
     if (t.frameTimer) clearTimeout(t.frameTimer);
     t.frameTimer = null;
     this.stopChild(t);

@@ -272,6 +272,14 @@ export class TerminalMirror {
     return out + cursor;
   }
 
+  /**
+   * The first frame after a reopen, for views that drew the older attach: every tracked mode off (this new mirror
+   * never saw the old attach turn mouse or focus on, so frame() would not turn them off), then a full repaint.
+   */
+  resetFrame(): string {
+    return TRACKED.map((n) => `\x1b[?${n}l`).join('') + (this.frame(true) ?? '');
+  }
+
   dispose(): void {
     this.term.dispose();
   }

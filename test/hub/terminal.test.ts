@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import fs from 'node:fs';
 import path from 'node:path';
 import { TerminalManager, TooManyTerminalsError, reapOrphans, type TerminalSubscriber } from '../../src/hub/terminal.js';
@@ -42,6 +42,7 @@ function stubMirror(): StubMirror {
       }
       return m.frames.shift() ?? null;
     },
+    resetFrame: () => 'RESET',
     resize(c: number, r: number) {
       m.resized.push([c, r]);
     },
@@ -128,6 +129,31 @@ describe('TerminalManager', () => {
     expect(t.isOpen('99999999')).toBe(false);
   });
 
+  it("passes the session's own CLAUDE_CONFIG_DIR to the attach (after a reopen too), never the default one", async () => {
+    const t = manager({ home: '/home/u', env: { PATH: '/bin', CLAUDE_CONFIG_DIR: '/elsewhere' } });
+    t.open('sid-1', '0123abcd', 120, 40, '/home/u/.claude-work');
+    expect(spawn.mock.calls[0][2].env.CLAUDE_CONFIG_DIR).toBe('/home/u/.claude-work');
+    t.subscribe('sid-1', sub());
+    mirrors[0].agent = true;
+    children[0].stdout.write('x');
+    await settle();
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(spawn.mock.calls[1][2].env.CLAUDE_CONFIG_DIR).toBe('/home/u/.claude-work');
+    t.open('sid-2', '89abcdef', 120, 40, '/home/u/.claude');
+    expect(spawn.mock.calls[2][2].env.CLAUDE_CONFIG_DIR).toBeUndefined();
+  });
+
+  it('joining an open terminal (a second tab) applies the joiner size at once', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    await settle();
+    resizePty.mockClear();
+    t.open('sid-1', '0123abcd', 90, 30);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(resizePty).toHaveBeenCalledWith(children[0].pid + 5000, 90, 30);
+    expect(mirrors[0].resized).toEqual([[90, 30]]);
+  });
+
   it('pty output reaches subscribers as frames, throttled', async () => {
     const t = manager();
     t.open('sid-1', '0123abcd', 120, 40);
@@ -160,6 +186,80 @@ describe('TerminalManager', () => {
     t.input('sid-1', 'ls\r');
     await settle();
     expect(children[0].written.join('')).toBe('ls\r');
+  });
+
+  it('respects the pipe: while the attach does not read, keys queue up to a cap, then are refused whole', async () => {
+    const done: (() => void)[] = [];
+    const written: string[] = [];
+    spawn.mockImplementationOnce(() => {
+      const c = fakeChild();
+      // An attach that does not read: nothing written is taken until the test says so.
+      (c as unknown as { stdin: Writable }).stdin = new Writable({
+        highWaterMark: 1024,
+        write(chunk, _enc, cb) {
+          written.push(String(chunk));
+          done.push(cb);
+        },
+      });
+      children.push(c);
+      return c;
+    });
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const paste = 'p'.repeat(64 * 1024);
+    for (let i = 0; i < 4; i++) expect(t.input('sid-1', paste)).toBe(true);
+    expect(t.input('sid-1', paste)).toBe(false);
+    expect(t.input('sid-1', 'x')).toBe(false);
+    // The attach reads again: the queue drains and keys are taken.
+    while (done.length > 0) {
+      done.shift()!();
+      await settle();
+    }
+    expect(t.input('sid-1', 'x')).toBe(true);
+    while (done.length > 0) done.shift()!();
+    await settle();
+    expect(written.join('')).toBe(paste.repeat(4) + 'x');
+  });
+
+  it('a /exit refused by the full pipe does not count as leaving', async () => {
+    const done: (() => void)[] = [];
+    spawn.mockImplementationOnce(() => {
+      const c = fakeChild();
+      (c as unknown as { stdin: Writable }).stdin = new Writable({ write: (_c, _e, cb) => void done.push(cb) });
+      children.push(c);
+      return c;
+    });
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    for (let i = 0; i < 4; i++) t.input('sid-1', 'p'.repeat(64 * 1024));
+    mirrors[0].prompt = '❯ /exit';
+    expect(t.input('sid-1', '\r')).toBe(false);
+    mirrors[0].agent = true;
+    children[0].stdout.write('x');
+    await settle();
+    expect(s.notices).toEqual(['agent-view']);
+    expect(s.closes).toEqual([]);
+  });
+
+  it('a write error on the attach stdin (EPIPE once it is killed with keys pending) does not crash the hub', () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    t.input('sid-1', 'x');
+    expect(() => children[0].stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))).not.toThrow();
+  });
+
+  it('input is taken (not refused) while reopening or after close: those keys are dropped on purpose', async () => {
+    const t = manager();
+    expect(t.input('nope', 'x')).toBe(true);
+    t.open('sid-1', '0123abcd', 120, 40);
+    t.subscribe('sid-1', sub());
+    mirrors[0].agent = true;
+    children[0].stdout.write('x');
+    await settle();
+    expect(t.input('sid-1', 'q')).toBe(true);
   });
 
   it('resize clamps and is debounced', async () => {
@@ -199,6 +299,64 @@ describe('TerminalManager', () => {
     t.input('sid-1', 'q');
     await settle();
     expect(children[1].written.join('')).toBe('q');
+  });
+
+  it('after a reopen, every view first gets a reset frame (modes off, screen cleared), then normal frames', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    mirrors[0].agent = true;
+    children[0].stdout.write('x');
+    await settle();
+    expect(spawn).toHaveBeenCalledTimes(2);
+    mirrors[1].frames.push('F1');
+    children[1].stdout.write('prompt');
+    await settle();
+    expect(s.frames).toEqual(['FULL', 'RESET']);
+    await vi.advanceTimersByTimeAsync(33);
+    children[1].stdout.write('more');
+    await settle();
+    expect(s.frames).toEqual(['FULL', 'RESET', 'F1']);
+  });
+
+  it('the agents view coming back again and again: after 3 reopens in a minute the terminal closes', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    for (let i = 0; i < 3; i++) {
+      mirrors[i].agent = true;
+      children[i].stdout.write('x');
+      await settle();
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(spawn).toHaveBeenCalledTimes(4);
+    expect(s.closes).toEqual([]);
+    mirrors[3].agent = true;
+    children[3].stdout.write('x');
+    await settle();
+    expect(spawn).toHaveBeenCalledTimes(4);
+    expect(s.closes).toEqual(['reopen-limit']);
+    expect(t.isOpen('0123abcd')).toBe(false);
+  });
+
+  it('reopens spread over more than a minute do not count together', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    for (let i = 0; i < 5; i++) {
+      mirrors[i].agent = true;
+      children[i].stdout.write('x');
+      await settle();
+      await vi.advanceTimersByTimeAsync(25_000);
+    }
+    expect(spawn).toHaveBeenCalledTimes(6);
+    expect(s.closes).toEqual([]);
   });
 
   it('/exit then the agents view: closes as left (the app goes back to chat), no reopen', async () => {
@@ -329,6 +487,74 @@ describe('TerminalManager', () => {
     off2();
     await vi.advanceTimersByTimeAsync(5000);
     expect(children[0].kill).toHaveBeenCalled();
+    expect(t.isOpen('0123abcd')).toBe(false);
+  });
+
+  it('each open gets its own lease; the same ticket for everyone', () => {
+    const t = manager();
+    const a = t.open('sid-1', '0123abcd', 120, 40);
+    const b = t.open('sid-1', '0123abcd', 120, 40);
+    expect(a.lease).toMatch(/^[0-9a-f]{32}$/);
+    expect(b.lease).not.toBe(a.lease);
+    expect(b.ticket).toBe(a.ticket);
+  });
+
+  it('Terminal -> Chat -> Terminal: the old view leaving after the new one opened keeps the terminal', async () => {
+    const t = manager();
+    const old = t.open('sid-1', '0123abcd', 120, 40);
+    const offOld = t.subscribe('sid-1', sub());
+    const fresh = t.open('sid-1', '0123abcd', 120, 40); // the new view, before its stream is up
+    offOld();
+    t.leave('sid-1', old.lease);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(t.isOpen('0123abcd')).toBe(true);
+    expect(s.closes).toEqual([]);
+    expect(children[0].kill).not.toHaveBeenCalled();
+    t.leave('sid-1', fresh.lease);
+    expect(s.closes).toEqual(['detached']);
+    expect(t.isOpen('0123abcd')).toBe(false);
+  });
+
+  it('leaving in one tab does not close the terminal of another tab', () => {
+    const t = manager();
+    const a = t.open('sid-1', '0123abcd', 120, 40);
+    const sa = sub();
+    t.subscribe('sid-1', sa, a.lease);
+    const b = t.open('sid-1', '0123abcd', 120, 40);
+    const sb = sub();
+    t.subscribe('sid-1', sb, b.lease);
+    t.leave('sid-1', a.lease);
+    expect(sb.closes).toEqual([]);
+    expect(t.isOpen('0123abcd')).toBe(true);
+  });
+
+  it('a tab closed without leaving does not hold the terminal: the last view leaving still closes it at once', async () => {
+    const t = manager();
+    const a = t.open('sid-1', '0123abcd', 120, 40);
+    const offA = t.subscribe('sid-1', sub(), a.lease);
+    const b = t.open('sid-1', '0123abcd', 120, 40);
+    const sb = sub();
+    t.subscribe('sid-1', sb, b.lease);
+    offA(); // tab A closed or reloaded: its stream ends, its DELETE never comes
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(t.isOpen('0123abcd')).toBe(true);
+    t.leave('sid-1', b.lease);
+    expect(sb.closes).toEqual(['detached']);
+    expect(t.isOpen('0123abcd')).toBe(false);
+  });
+
+  it('the last holder leaving closes at once; an unknown lease changes nothing', () => {
+    const t = manager();
+    const a = t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    t.leave('sid-1', 'f'.repeat(32));
+    t.leave('sid-2', a.lease);
+    expect(t.isOpen('0123abcd')).toBe(true);
+    t.leave('sid-1', a.lease);
+    expect(s.closes).toEqual(['detached']);
     expect(t.isOpen('0123abcd')).toBe(false);
   });
 

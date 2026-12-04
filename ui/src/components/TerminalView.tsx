@@ -25,7 +25,7 @@ const utf8 = new TextEncoder();
 const byteLength = (s: string) => utf8.encode(s).length;
 const RESIZE_DEBOUNCE_MS = 100;
 const NOTICE_MS = 4000;
-const CLOSED_REASONS = ['exited', 'detached', 'error', 'hub-stopped', 'disabled'];
+const CLOSED_REASONS = ['exited', 'detached', 'error', 'hub-stopped', 'disabled', 'reopen-limit'];
 /** The terminal pane is dark in both themes, as Claude Code's own screen (mock-up of 2026-12-04). */
 const THEME = { background: '#14161c', foreground: '#e8eaf0', cursor: '#e8eaf0', cursorAccent: '#14161c', selectionBackground: 'rgba(123, 147, 255, 0.35)' };
 
@@ -56,6 +56,7 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
     };
     let disposed = false;
     let ticket: string | null = null;
+    let lease = '';
     let closeStream = () => {};
     let inputTimer: ReturnType<typeof setTimeout> | null = null;
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -144,14 +145,15 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
     window.addEventListener('focus', sendSize);
 
     openTerminalSession(sessionId, size())
-      .then(({ ticket: tk }) => {
+      .then(({ ticket: tk, lease: ls }) => {
         if (disposed) {
-          closeTerminalSession(sessionId, tk).catch(() => {});
+          closeTerminalSession(sessionId, tk, ls).catch(() => {});
           return;
         }
         ticket = tk;
+        lease = ls;
         setState({ kind: 'open' });
-        closeStream = terminalStream(sessionId, tk, {
+        closeStream = terminalStream(sessionId, tk, ls, {
           frame: (ansi) => term.write(ansi),
           notice: () => showNotice('agentView'),
           closed: (reason) => {
@@ -166,13 +168,15 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
       .catch((e: unknown) => {
         if (disposed) return;
         const err = e as { status?: number; code?: string };
-        setState(err?.status === 429 && err.code === 'too-many-terminals' ? { kind: 'tooMany' } : { kind: 'closed', reason: 'error' });
+        if (err?.status === 429 && err.code === 'too-many-terminals') return setState({ kind: 'tooMany' });
+        // The app is typing a command into the session through its own attach: try again once it is done.
+        setState({ kind: 'closed', reason: err?.status === 409 && err.code === 'command-typing' ? 'command-typing' : 'error' });
       });
 
     return () => {
       disposed = true;
       closeStream();
-      if (ticket) closeTerminalSession(sessionId, ticket).catch(() => {});
+      if (ticket) closeTerminalSession(sessionId, ticket, lease).catch(() => {});
       for (const timer of [inputTimer, resizeTimer, noticeTimer]) if (timer) clearTimeout(timer);
       observer?.disconnect();
       window.removeEventListener('focus', sendSize);
