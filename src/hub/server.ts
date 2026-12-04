@@ -28,6 +28,8 @@ import { createStaticHandler } from './staticFiles.js';
 import { createHubContext } from './routes/context.js';
 import { createPublicRoutes } from './routes/public.js';
 import { createWindowRoutes } from './routes/windows.js';
+import { createFolderRoutes } from './routes/folders.js';
+import { createConfigRoutes } from './routes/config.js';
 import { createEventStream } from './eventStream.js';
 import { fileHttpError, folderHttpError, HttpError, readJsonBody, readRawBody, sendJson, tokenOk } from './http.js';
 import { AttachmentTooLargeError, storeAttachment } from '../core/attachments.js';
@@ -78,7 +80,6 @@ const TERMINAL_WATCH_MS = 2000;
 const MAX_TERMINAL_INPUT = 64 * 1024;
 const MAX_TERMINAL_INPUTS_PER_S = 100;
 const TERMINAL_RE = /^\/api\/sessions\/([^/]+)\/terminal(?:\/(stream|input|resize))?$/;
-const LANGS: Lang[] = ['en', 'pt-BR'];
 
 /** `claude --bg` refused the folder: it was never trusted in Claude Code ("Workspace not trusted"). */
 export const isUntrustedError = (error: string) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
@@ -103,14 +104,8 @@ export async function createHub(
   const { fanOut, listLive, liveFailed, isGit, bgPlatform, folders, typing, now } = ctx;
   const publicRoutes = createPublicRoutes(ctx, pairing, () => port);
   const { route: windowRoutes, liveWindows } = createWindowRoutes(ctx, stream, pairing);
-  // Quick reply suggestions (spec 2026-11-27-suggested-quick-replies): the transcripts of the sessions in the list.
-  const suggestions = createSuggestionCache(async () =>
-    suggestReplies(
-      (await listRegistrations())
-        .filter((r) => !isRemoved(r))
-        .map((r) => ({ path: r.transcriptPath, keys: trustedKeys(r), projects: path.join(r.configDir ? path.resolve(r.configDir) : claudeConfigDir(), 'projects') })),
-    ),
-  );
+  const folderRoutes = createFolderRoutes(ctx);
+  const configRoutes = createConfigRoutes(ctx);
   const resume = opts.bg?.resume ?? ((reg: Registration) => resumeInBackground(reg));
   const type = opts.bg?.type ?? ((id: string, text: string) => typeCommand(id, text));
   const start = opts.bg?.start ?? ((s: NewSession) => startInBackground(s));
@@ -206,39 +201,11 @@ export async function createHub(
     if (!tokenOk(given, token)) return sendJson(res, 401, { error: 'unauthorized' });
 
     if ((await windowRoutes(req, res, url)) !== false) return;
+    if ((await folderRoutes(req, res, url)) !== false) return;
+    if ((await configRoutes(req, res, url)) !== false) return;
 
     // Usually the list the last poll built: the app asks for it right after a poll said it changed.
     if (p === '/api/sessions' && method === 'GET') return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
-    if (p === '/api/folders' && method === 'GET') return sendJson(res, 200, { folders: await folders() });
-    if (p === '/api/changelog' && method === 'GET') {
-      // "What's new": the hub's own CHANGELOG.md (never the repo's). Missing: no entries; unreadable: a fixed error.
-      if (!opts.changelogFile) return sendJson(res, 200, []);
-      let text: string;
-      try {
-        text = await fs.readFile(opts.changelogFile, 'utf8');
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return sendJson(res, 200, []);
-        log(`reading the changelog failed: ${(e as NodeJS.ErrnoException).code ?? 'error'}`);
-        throw new HttpError(500, 'could not read the changelog', 'changelog-unreadable');
-      }
-      return sendJson(res, 200, parseChangelog(text));
-    }
-    if (p === '/api/folders/browse' && method === 'GET') {
-      // The folder browser of the "+" dialog (spec 2026-11-25-any-folder): subfolders only, inside the home folder.
-      const at = url.searchParams.get('path');
-      try {
-        return sendJson(res, 200, await browseFolder(at === null || at === '' ? undefined : at, { home: opts.bg?.home, hidden: url.searchParams.get('hidden') === '1' }));
-      } catch (e) {
-        if (e instanceof FolderError) throw folderHttpError(e);
-        throw e;
-      }
-    }
-    if (p === '/api/search' && method === 'GET') {
-      const q = (url.searchParams.get('q') ?? '').trim();
-      if (q.length < MIN_QUERY || q.length > MAX_QUERY) throw new HttpError(400, 'invalid query');
-      return sendJson(res, 200, { hits: await searchAll(provider, q) });
-    }
-    if (p === '/api/quick-replies/suggestions' && method === 'GET') return sendJson(res, 200, { suggestions: await suggestions.get() });
     if (p === '/api/sessions' && method === 'POST') {
       // A new background session that connects at once (spec 2026-11-25-app-batch): in a known folder, or in
       // any folder inside the home folder (spec 2026-11-25-any-folder).
@@ -278,25 +245,6 @@ export async function createHub(
       }
       fanOut({ type: 'sessions' });
       return sendJson(res, 201, { ok: true, bgId: r.bgId });
-    }
-    if (p === '/api/config' && method === 'GET') {
-      // `terminal`: whether the app may offer terminal mode (spec 2026-12-03-terminal-mode): on and not Windows.
-      // `platform`: the app hides the session screen, the commands and "Connect", which Windows does not have yet.
-      const c = await loadConfig();
-      return sendJson(res, 200, { ...c, terminal: c.terminalMode && bgPlatform !== 'win32', platform: bgPlatform });
-    }
-    if (p === '/api/config' && method === 'PUT') {
-      const body = (await readJsonBody(req)) as { language?: unknown } | null;
-      if (!body || typeof body !== 'object' || !LANGS.includes(body.language as Lang)) throw new HttpError(400, 'invalid language');
-      await saveConfig({ language: body.language as Lang });
-      return sendJson(res, 200, { language: body.language });
-    }
-    if (p === '/api/window-size' && method === 'PUT') {
-      // The app window reports its size after a resize (spec 2026-11-26-window-size); the next window opens with it.
-      const windowSize = normalizeWindowSize(await readJsonBody(req));
-      if (!windowSize) throw new HttpError(400, 'invalid window size');
-      await saveConfig({ windowSize });
-      return sendJson(res, 200, { windowSize });
     }
     if (p === '/api/background/stopped' && method === 'GET') {
       // Background sessions Claude Code lists that no longer run: the app offers to remove them (claude rm).
