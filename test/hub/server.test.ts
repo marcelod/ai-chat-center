@@ -1701,6 +1701,17 @@ describe('new session endpoint (spec 2026-11-25-app-batch)', () => {
     expect(startFn).not.toHaveBeenCalled();
   });
 
+  it('Windows: a folder known as C:\\Work is listed once and accepted as c:\\work', async () => {
+    await register({ sessionId: 's3', transcriptPath: '/t3.jsonl', cwd: 'c:\\work', pid: 44 });
+    await register({ sessionId: 's4', transcriptPath: '/t4.jsonl', cwd: 'C:\\Work', pid: 45 });
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: 'abcd1234' }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, folderExists: exists, platform: 'win32' } });
+    const listed = JSON.parse((await req(u, '/api/folders', { headers: auth })).body).folders.map((f: { cwd: string }) => f.cwd);
+    expect(listed.filter((c: string) => c.toLowerCase() === 'c:\\work')).toHaveLength(1);
+    expect((await post(u, { cwd: 'c:\\work' })).status).toBe(201);
+    expect(startFn).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'c:\\work' }));
+  });
+
   it('502 with the output of claude --bg when it fails', async () => {
     const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => ({ ok: false as const, error: 'Workspace not trusted.' }), folderExists: exists } });
     const r = await post(u, { cwd: '/proj/a' });

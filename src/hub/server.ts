@@ -46,7 +46,7 @@ import {
   type ResumeResult,
   type StartResult,
 } from './bgSessions.js';
-import { configDirOf, knownFolders } from './folders.js';
+import { configDirOf, knownFolders, sameFolder } from './folders.js';
 import { browseFolder, FolderError, resolveHomeFolder } from './folderBrowse.js';
 import { searchAll } from './search.js';
 import { MAX_QUERY, MIN_QUERY } from '../shared/search.js';
@@ -284,8 +284,8 @@ export async function createHub(
       throw new HttpError(502, `claude ${action} failed`, 'claude-failed');
     }
   };
-  const folders = async () => knownFolders(await listRegistrations(), await listLive(), opts.bg?.folderExists);
   const bgPlatform = opts.bg?.platform ?? process.platform;
+  const folders = async () => knownFolders(await listRegistrations(), await listLive(), opts.bg?.folderExists, bgPlatform);
   const screenOf = opts.bg?.screen ?? ((bgId: string, configDir?: string) => readScreen(bgId, { configDir, platform: bgPlatform }));
   // Terminal mode: the secrets masked on its screens, refreshed when a terminal opens and while one is open (a
   // key minted later, by any session, is masked as well).
@@ -609,7 +609,7 @@ export async function createHub(
       if (!opt(model) && !isModel(model)) throw new HttpError(400, 'invalid model');
       if (!opt(effort) && !isEffort(effort)) throw new HttpError(400, 'invalid effort');
       let dir = cwd;
-      if (!(await folders()).some((f) => f.cwd === cwd)) {
+      if (!(await folders()).some((f) => sameFolder(f.cwd, cwd, bgPlatform))) {
         try {
           dir = await resolveHomeFolder(cwd, opts.bg?.home);
         } catch (e) {
@@ -624,7 +624,7 @@ export async function createHub(
         effort: opt(effort) ? undefined : (effort as NewSession['effort']),
         // A folder with no earlier session gets undefined: the default config dir, never passed explicitly
         // (see configDirFor, fix 291854c).
-        configDir: configDirOf(await listRegistrations(), dir),
+        configDir: configDirOf(await listRegistrations(), dir, bgPlatform),
       });
       if (!r.ok) {
         log(`new session in ${dir} failed: ${r.error}`);
