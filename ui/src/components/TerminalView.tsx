@@ -19,6 +19,8 @@ const INPUT_COALESCE_MS = 5;
 const MAX_INPUT_BYTES = 64 * 1024;
 /** After a 429 (over 100 inputs a second) the same keys go again once the hub's one-second window is over. */
 const RATE_RETRY_MS = 1000;
+/** At least this long between two inputs: at most ~83 a second, under the hub's 100, however fast it answers. */
+const MIN_SEND_GAP_MS = 12;
 const utf8 = new TextEncoder();
 const byteLength = (s: string) => utf8.encode(s).length;
 const RESIZE_DEBOUNCE_MS = 100;
@@ -66,6 +68,11 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
     // request is in flight waits in `queue` and goes, joined, in the next one (up to the hub's size limit).
     let queue: { data: string; bytes: number }[] = [];
     let inFlight = false;
+    let lastSent = -Infinity;
+    const schedule = () => {
+      if (inputTimer || inFlight || queue.length === 0) return;
+      inputTimer = setTimeout(sendInput, Math.max(INPUT_COALESCE_MS, lastSent + MIN_SEND_GAP_MS - Date.now()));
+    };
     const sendInput = () => {
       inputTimer = null;
       if (disposed || inFlight || queue.length === 0) return;
@@ -81,10 +88,11 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
         bytes += k.bytes;
       }
       inFlight = true;
+      lastSent = Date.now();
       terminalInput(sessionId, ticket, data).then(
         () => {
           inFlight = false;
-          if (!inputTimer) sendInput();
+          schedule();
         },
         (e: unknown) => {
           inFlight = false;
@@ -100,7 +108,7 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
           }
           if (status === 413) showNotice('tooBig');
           // Any other failure: these keys are lost; a closed terminal is reported by the stream.
-          if (!inputTimer) sendInput();
+          schedule();
         },
       );
     };
@@ -111,7 +119,7 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
         return;
       }
       queue.push({ data: d, bytes });
-      if (!inputTimer && !inFlight) inputTimer = setTimeout(sendInput, INPUT_COALESCE_MS);
+      schedule();
     });
     const sendSize = () => {
       if (ticket) terminalResize(sessionId, ticket, size()).catch(() => {});
