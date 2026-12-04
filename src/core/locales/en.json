@@ -23,6 +23,7 @@
     "statuslineNone": "(none)"
   },
   "ui": {
+    "terminal": {"mode": "Conversation mode", "modeChat": "Chat mode", "modeTerminal": "Terminal mode", "badge": "terminal open", "hint": "Keys go straight to Claude Code. Esc interrupts · Tab takes the suggestion · the mouse wheel scrolls.", "masked": "The /cc link and keys show masked (••••).", "agentView": "The agents view is not available in the app. Back to this session.", "closed": {"exited": "The session stopped or left the terminal (/exit, Ctrl+Z).", "detached": "The terminal was closed.", "error": "The connection to the terminal failed.", "hub-stopped": "The app's server stopped."}, "reconnect": "Reconnect", "backToChat": "Back to chat", "opening": "Opening the terminal…", "tooMany": "Two terminals are already open: close one first.", "needsBackground": "Terminal mode works with background sessions only.", "queued": "Messages from the app in the queue: {n}. They are delivered at the end of the turn, in terminal mode too.", "openAnyway": "Open terminal", "stayChat": "Stay in chat", "openFromBanner": "Open in terminal mode", "inList": "in terminal mode"},
     "panel": {
       "label": "Side panel",
       "close": "Close panel",
