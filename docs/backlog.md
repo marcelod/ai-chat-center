@@ -77,18 +77,6 @@ No primeiro teste no Windows (2026-11-24), o atalho funcionou, mas a pessoa teve
 
 Ideia antiga, ainda sem detalhes. Aguardando (2026-11-24).
 
-### CHANGELOG.md
-
-Pedido do autor em 2026-12-04: um `CHANGELOG.md` na raiz, no estilo do Claude Code (https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md): um título `## <versão>` por versão, da mais nova para a mais antiga, e uma linha curta por mudança, voltada para quem usa.
-
-O que existe hoje (conferido): não há changelog no repositório. O histórico está na seção "Feito" deste backlog (40 linhas, da 0.8.3 para trás, em português e com detalhes internos), nos commits (Conventional Commits) e nas specs. As tags param na `v0.4.2`, o que também afeta o teste de versão citado na revisão geral.
-
-Correção sugerida:
-- Montar o arquivo a partir do "Feito" e do `git log`, reescrevendo cada linha do ponto de vista de quem usa, sem nomes de arquivo nem detalhes de implementação. Juntar as versões antigas sem tag numa seção resumida, se não der para separar.
-- Idioma: inglês, como o código e as specs (a confirmar com o autor; dá para ter um `CHANGELOG.pt-BR.md`, como o README).
-- Daqui para a frente, cada versão acrescenta a sua entrada no mesmo commit do `build: x.y.z`: incluir esse passo no `docs/testing/release-checklist.md` e no CLAUDE.md. Opcional: um teste que exige uma entrada `## <VERSION>` no `CHANGELOG.md`.
-- Avaliar mostrar no app "O que há de novo" depois de uma troca de versão (ideia para depois).
-
 ### Vigia diário do CHANGELOG do Claude Code
 
 Pedido do autor em 2026-12-04, para rodar no notebook pessoal dele: um agendador diário lê o CHANGELOG do Claude Code, separa o que pode quebrar o app e o que vale trazer para cá, e propõe itens para este backlog. É viável:
@@ -160,6 +148,8 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
     - Fixadas continuam no topo, fora dos grupos.
     - Grupo fechado mostra se alguma conversa dele está trabalhando, agentes trabalhando ou tem mensagem nova.
     - A busca ignora os grupos e mostra os resultados direto.
+
+23. **"O que há de novo" no app:** depois de uma troca de versão, mostrar as entradas novas do `CHANGELOG.md` (ideia do item do changelog, 2026-12-04).
 
 ### Permissões
 20. ✅ 0.8.0 (no modo terminal) **Responder permissões pelo app:** liberado só no modo terminal, que é o próprio teclado da sessão: desligado por padrão, ligado com `/ai-chat-center:cc terminal on`, só em 127.0.0.1. No modo chat continua proibido.
@@ -372,6 +362,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 
 ## Feito
 
+- Documentação, sem versão (2026-12-04): `CHANGELOG.md` em inglês, no estilo do Claude Code, da 0.8.3 até a 0.4.2, com a 0.4.0 e as anteriores resumidas numa seção; cada versão nova acrescenta a sua entrada no commit do `build:` (passo no CLAUDE.md e no `release-checklist.md`, com um teste que exige a entrada da versão atual). README mais curto e direto nos dois idiomas, com o logo no topo, o link para o changelog e a seção do modo terminal no pt-BR, que faltava.
 - 0.8.3: na lista do `/`, ↑/↓ e a filtragem rolam a lista até o item escolhido (antes a escolha passava do último item visível e a lista ficava parada), e a lista reabre sempre no primeiro comando (visto pelo autor em 2026-12-03 e 2026-12-04).
 - 0.8.2: no modo terminal, a mesma margem dos quatro lados (6 px mais metade da sobra da grade de caracteres, a tela fica centralizada), sem a faixa preta nem a barra de rolagem que o CSS do xterm punha por baixo.
 - 0.8.1: no modo terminal, a última coluna não fica mais colada na borda direita do app (a margem passou para o próprio terminal, que o ajuste de colunas desconta).

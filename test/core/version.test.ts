@@ -20,6 +20,12 @@ describe('version', () => {
     expect(VERSION).toBe(pkg.version);
   });
 
+  // CHANGELOG.md gets its entry in the same commit as the version bump (docs/testing/release-checklist.md).
+  it('CHANGELOG.md starts with an entry for this version', () => {
+    const first = fs.readFileSync('CHANGELOG.md', 'utf8').match(/^## (.+)$/m)?.[1];
+    expect(first).toBe(VERSION);
+  });
+
   // Installed copies update only when plugin.json's version changes: a dist change without a bump
   // would never reach users (and the hub replacement logic keys on VERSION too).
   it.skipIf(!lastTag)('plugin/dist changed since the last release tag only together with a version bump', () => {

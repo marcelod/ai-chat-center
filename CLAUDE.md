@@ -32,6 +32,8 @@ npm run test:build  # slow build + bundle smoke tests
 ## Rules
 
 - **`plugin/dist` is committed and must match the source.** After changing `src/`, `ui/` or the locales, run `npm run build` and commit `plugin/dist` with the change. Any change to `plugin/dist` needs a version bump: `package.json`, `ui/package.json`, `plugin/.claude-plugin/plugin.json` and `src/core/version.ts` (a test compares `plugin/dist` with the last `v*` tag). See `docs/testing/release-checklist.md`.
+- **`CHANGELOG.md` is updated with every change people can notice.** The version's `## X.Y.Z` entry goes at the top, in the same commit as `build: X.Y.Z` (a test requires an entry for the current version). English only, one short line per change, written for the people who use the app: what changed for them, no file names, internals, test counts or commit-style wording.
+- **The READMEs (`README.md` and `README.pt-BR.md`) change when what they describe changes:** a new command, setting, requirement, limitation or privacy fact. Update both, with the same sections. Keep them short and direct: no release notes (those go in the changelog), no implementation detail (that goes in this file or the specs), no repeated facts.
 - **Bump `PROTOCOL`** in `src/core/version.ts` only when the app message format or its signature changes.
 - **Hook output on stderr reaches Claude.** Never write warnings or debug output to stderr in the hooks or the waiter; log to `~/.ai-chat-center/logs/` instead.
 - **Security model:** app messages are signed with the install secret and wrapped with a per-connection key; the waiter delivers only valid ones. Do not weaken signature, key or token checks, and never print the token, the key or the app link in Claude's replies or in logs.

@@ -50,4 +50,6 @@ Run [windows-checklist.md](windows-checklist.md) once on a Windows machine for a
 
 Bump the version (see "Releasing" in the README) for every release that changes the hub API, such as the question endpoint: a running hub of an older version is replaced only when the version differs, and an older hub without the endpoint would answer the app's question POSTs with 404.
 
+Add the version's `## X.Y.Z` entry at the top of `CHANGELOG.md` in the same commit as `build: X.Y.Z`: one short line per change, written for people who use the app (a test requires it).
+
 Tag the release commit `vX.Y.Z` and push the tag (see "Releasing" in the README).
