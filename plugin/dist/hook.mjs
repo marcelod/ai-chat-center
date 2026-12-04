@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.8.4";
+var VERSION = "0.8.5";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -578,6 +578,11 @@ async function setMode(sid, mode) {
 import fs7 from "node:fs";
 import path8 from "node:path";
 
+// src/core/usage.ts
+function isWrapperStatusLine(sl) {
+  return !!sl && typeof sl === "object" && typeof sl.command === "string" && sl.command.includes(paths().statuslineScript.replace(/\\/g, "/"));
+}
+
 // src/core/statuslineState.ts
 import crypto4 from "node:crypto";
 var mac = (secret, original) => crypto4.createHmac("sha256", secret).update(`statusline-v1|${JSON.stringify(original)}`).digest("hex");
@@ -609,7 +614,7 @@ function wrapperCommand(o) {
   return `${quote(o.nodePath ?? process.execPath)} ${quote(paths().statuslineScript)}`;
 }
 function isOurs(sl) {
-  return !!sl && typeof sl === "object" && typeof sl.command === "string" && sl.command.includes(paths().statuslineScript.replace(/\\/g, "/"));
+  return isWrapperStatusLine(sl);
 }
 async function readSettings(file) {
   let text;
@@ -1248,6 +1253,8 @@ var en_default = {
       resetsAt: "Resets at {time} (in {left})",
       resetsOn: "Resets {time}",
       restarted: "Window restarted",
+      detached: "Not updating",
+      detachedHelp: "The status line no longer goes through AI Chat Center, so these numbers stopped updating. Type /ai-chat-center:cc usage on in a session to fix it.",
       updated: "Updated at {time} (from a session's status line)",
       hours: "{h}h{m}",
       minutes: "{m} min",
@@ -1650,6 +1657,8 @@ var pt_BR_default = {
       resetsAt: "Reinicia \xE0s {time} (em {left})",
       resetsOn: "Reinicia {time}",
       restarted: "Per\xEDodo reiniciado",
+      detached: "Sem atualiza\xE7\xE3o",
+      detachedHelp: "A status line n\xE3o passa mais pelo AI Chat Center, ent\xE3o estes n\xFAmeros pararam de atualizar. Digite /ai-chat-center:cc usage on numa sess\xE3o para corrigir.",
       updated: "Atualizado \xE0s {time} (pela status line de uma sess\xE3o)",
       hours: "{h}h{m}",
       minutes: "{m} min",

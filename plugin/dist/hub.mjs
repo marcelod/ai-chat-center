@@ -7225,6 +7225,13 @@ function shortModel(id) {
 }
 
 // src/core/usage.ts
+function isWrapperStatusLine(sl) {
+  return !!sl && typeof sl === "object" && typeof sl.command === "string" && sl.command.includes(paths().statuslineScript.replace(/\\/g, "/"));
+}
+async function statuslineDetached(settingsFile, read = plainReader) {
+  const s = await read.json(settingsFile);
+  return !!s && typeof s === "object" && !isWrapperStatusLine(s.statusLine);
+}
 async function readUsage(read = plainReader) {
   const d = await read.json(paths().usageFile);
   if (!d || typeof d !== "object" || typeof d.updatedAt !== "string" || Number.isNaN(Date.parse(d.updatedAt))) return null;
@@ -7900,7 +7907,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.8.4";
+var VERSION = "0.8.5";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -10326,7 +10333,8 @@ var ClaudeCodeProvider = class {
     });
     const shown = new Set(connected.map((s) => s.sessionId));
     const others = [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))];
-    const usage = await readUsage(this.files);
+    const recorded = await readUsage(this.files);
+    const usage = recorded && await statuslineDetached(path15.join(claudeConfigDir(), "settings.json"), this.files) ? { ...recorded, detached: true } : recorded;
     const missing = this.listLive.claudeMissing?.() === true;
     const value = { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...usage ? { usage } : {}, ...missing ? { claudeMissing: true } : {} };
     if (gen === this.snapshotGen) this.snapshot = { at: this.now(), value };
