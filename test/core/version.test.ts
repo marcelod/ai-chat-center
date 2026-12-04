@@ -11,14 +11,14 @@ const changelogVersions = (): string[] => [...fs.readFileSync('CHANGELOG.md', 'u
 /** The oldest commit that set plugin.json to `version`, or null (not committed yet, no git, shallow history). */
 const releaseCommit = (version: string): string | null => {
   const r = git('log', '--reverse', '--format=%H', `-S"version": "${version}"`, '--', 'plugin/.claude-plugin/plugin.json');
-  return r.status === 0 ? (r.stdout.split('\n')[0]?.trim() || null) : null;
+  return r.status === 0 ? (r.stdout?.split('\n')[0]?.trim() || null) : null;
 };
 /**
  * The newest version of CHANGELOG.md that already has a commit, with that commit: the current version once its
  * `build: X.Y.Z` commit exists, the previous one while the bump is not committed yet. Null without git history.
  */
 const baseline = (() => {
-  if (git('rev-parse', '--is-shallow-repository').stdout.trim() !== 'false') return null;
+  if (git('rev-parse', '--is-shallow-repository').stdout?.trim() !== 'false') return null;
   for (const version of changelogVersions()) {
     const commit = releaseCommit(version);
     if (commit) return { version, commit };
