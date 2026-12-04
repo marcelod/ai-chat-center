@@ -1,6 +1,5 @@
 import { isPinned } from '../core/pins.js';
 import { getDisplayName } from '../core/names.js';
-import { branchOfHead, gitHeadFile } from '../core/gitBranch.js';
 import { getSessionMeta, shortModel } from '../core/meta.js';
 import { contextWindowSize } from '../shared/context.js';
 import { readUsage, statuslineDetached } from '../core/usage.js';
@@ -9,12 +8,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ChatEvent, LiveSession, OtherSession, ProviderChange, SessionsResponse, SessionView } from '../shared/types.js';
 import { claudeConfigDir, getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, sameConfigDir, trustedKeys, type Registration } from '../core/registry.js';
-import { busyAge, busySince, clearBusy } from '../core/busy.js';
 import { beginEdit, cancelQueued, enqueue, inboxState, markNow, NOW_MARK, restoreEdited, resendEdited, type InboxMessage, type QueueResult } from '../core/inbox.js';
 import { getPending } from '../core/questions.js';
 import { getWaiting } from '../core/waiting.js';
 import { paths } from '../core/paths.js';
-import { runningSubagents, subagentsDir } from './subagents.js';
 import { TranscriptReader } from './transcript/reader.js';
 import { FileCache } from './fileCache.js';
 import { queryLiveSessions, type LiveList } from './status.js';
@@ -22,40 +19,22 @@ import { LIVE_IDLE_TTL_MS, LIVE_TTL_MS, LiveCache } from './liveCache.js';
 import { ExitTracker } from './exitDetection.js';
 import { TranscriptLocator, type Located } from './transcriptLocation.js';
 import { TranscriptState } from './transcriptState.js';
+import { deriveState, lastUserTime, sessionsSignature, TurnMarkers } from './sessionStatus.js';
+import { GitBranches, WorkingAgents } from './sessionCaches.js';
 import { VERSION } from '../core/version.js';
 import { SessionDisconnectedError, assertSameProtocol, type Provider } from './providerApi.js';
 import { createClaudeProcessCheck } from '../hooks/parentClaude.js';
 import { resumeView } from './resumeState.js';
 import { currentSuggestion } from './nextSuggestion.js';
 
-/** Epoch ms of the last user message among the events (the turn a suggestion must be newer than). */
-function lastUserTime(events: readonly ChatEvent[]): number | undefined {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const ev = events[i]!;
-    if (ev.kind !== 'user') continue;
-    const t = Date.parse(ev.ts);
-    if (Number.isFinite(t)) return t;
-  }
-  return undefined;
-}
-
 export type { LiveSession, SessionView, ProviderChange };
 
 export type { Provider } from './providerApi.js';
 export { LIVE_CHANGE_MS } from './liveCache.js';
 export { RESTART_GRACE_MS } from './exitDetection.js';
+export { AGENTS_TTL_MS } from './sessionCaches.js';
 export { SessionDisconnectedError, SessionProtocolError, assertSameProtocol } from './providerApi.js';
 
-/** A busy marker this old while the session is idle was left by a turn that ended without Stop (interrupt). */
-const STALE_BUSY_MS = 10_000;
-/** A waiter refreshes its lock every 10 s: a lock older than this has no live waiter behind it. */
-const WAITER_HEARTBEAT_STALE_MS = 30_000;
-/** Queued this long for an idle session with no live waiter: delivery is stalled (see deliveryStalled). */
-const STALLED_AFTER_MS = 15_000;
-/** How old the count of a session's working subagents may be (it stats their files: kept cheap). */
-export const AGENTS_TTL_MS = 5000;
-/** How long the HEAD file found for a folder is reused before the folder is searched again (its content is checked every time). */
-const GIT_HEAD_TTL_MS = 10_000;
 /**
  * How long GET /api/sessions may answer with the list the last poll built (one poll every 0.5 s while the app
  * is open) instead of building it again: the app asks right after a poll said the list changed.
@@ -81,7 +60,12 @@ export class ClaudeCodeProvider implements Provider {
   private readonly locator: TranscriptLocator;
   /** The `claude agents` lookup. */
   private readonly lives: LiveCache;
-  private agentCounts = new Map<string, { at: number; n: number }>();
+  /** How many subagents of each session are working. */
+  private readonly agents: WorkingAgents;
+  /** The turn markers and waiter locks. */
+  private readonly markers: TurnMarkers;
+  /** The git branch of each session folder. */
+  private readonly branches: GitBranches;
   private lastSignature: string | null = null;
   /** The small state files, read again only when they change. */
   private readonly files: FileCache;
@@ -89,8 +73,6 @@ export class ClaudeCodeProvider implements Provider {
   private snapshot: { at: number; value: SessionsResponse } | null = null;
   /** Bumped by invalidateSessions: a list whose build started before is not kept as the snapshot. */
   private snapshotGen = 0;
-  /** Per folder: its git HEAD file, found at `at` (see branch). */
-  private gitHeads = new Map<string, { at: number; head: string | null }>();
   private readonly now: () => number;
   private readonly alive: (pid: number) => boolean;
 
@@ -102,74 +84,9 @@ export class ClaudeCodeProvider implements Provider {
     this.locator = new TranscriptLocator(this.now);
     const log = opts.log;
     this.files = new FileCache(Date.now, undefined, (file) => log?.(`state file changed without a new file time (${path.basename(file)}): file cache off`));
-  }
-
-  /**
-   * Messages have waited a while for an idle session and no waiter holds a fresh lock: nothing will
-   * deliver them until the next turn (a waiter that hit its 24 h budget, or one that died). The app then
-   * tells the user to send any prompt in the terminal.
-   */
-  private async deliveryStalled(sid: string, queued: { createdAt: string }[]): Promise<boolean> {
-    const oldest = Math.min(...queued.map((m) => Date.parse(m.createdAt)).filter((n) => !Number.isNaN(n)));
-    if (!Number.isFinite(oldest) || this.now() - oldest < STALLED_AFTER_MS) return false;
-    try {
-      return this.now() - (await fs.stat(paths().waiterLock(sid))).mtimeMs > WAITER_HEARTBEAT_STALE_MS;
-    } catch {
-      return true; // no lock: no waiter
-    }
-  }
-
-  /**
-   * The git branch of `cwd`. Finding the HEAD file walks up the folders (a stat each, plus the `.git` file
-   * of a worktree): done every GIT_HEAD_TTL_MS. The HEAD file itself is checked on every build, so a
-   * checkout shows at once.
-   */
-  private async branch(cwd: string): Promise<string | null> {
-    const t = this.now();
-    let g = this.gitHeads.get(cwd);
-    if (!g || t < g.at || t - g.at >= GIT_HEAD_TTL_MS) {
-      g = { at: t, head: await gitHeadFile(cwd, this.files) };
-      if (this.gitHeads.size > 500) this.gitHeads.clear();
-      this.gitHeads.set(cwd, g);
-    }
-    if (g.head === null) return null;
-    const branch = await branchOfHead(g.head, this.files);
-    if (branch === null) this.gitHeads.delete(cwd); // HEAD gone (worktree removed): search again next time
-    return branch;
-  }
-
-  /** The turn marker's age (busy.ts), null when absent; its folder's listing spares a failed stat per idle session. */
-  private async busyAge(sid: string): Promise<number | null> {
-    const at = await this.busyStart(sid);
-    return at === null ? null : this.now() - at;
-  }
-
-  /** When the turn marker was written (epoch ms), null when absent; one stat, as busyAge. */
-  private async busyStart(sid: string): Promise<number | null> {
-    return (await this.files.has(paths().busyFile(sid))) ? busySince(sid) : null;
-  }
-
-  /**
-   * A turn ended by Esc or an error fires no Stop hook, so its busy marker stays; with a background task
-   * still running, `claude agents` keeps saying busy and the session showed "working" for good. The
-   * transcript shows the end: a marker written before it is dropped (one written after is the next turn).
-   * `age`: the marker's age just read (null: none). Returns the age left (null once dropped).
-   */
-  private async dropEndedBusy(sid: string, endedAt: string, age: number | null): Promise<number | null> {
-    const ended = Date.parse(endedAt);
-    if (!Number.isFinite(ended) || age === null) return age;
-    if (this.now() - age < ended) {
-      await clearBusy(sid);
-      return null;
-    }
-    return age;
-  }
-
-  /** `age`: the marker's age read earlier in the cycle; checked again right before the drop (a new turn may have begun). */
-  private async dropStaleBusy(sid: string, age: number | null): Promise<void> {
-    if (age === null || age <= STALE_BUSY_MS) return;
-    const now = await busyAge(sid, this.now());
-    if (now !== null && now > STALE_BUSY_MS) await clearBusy(sid);
+    this.agents = new WorkingAgents(this.now);
+    this.markers = new TurnMarkers(this.files, this.now);
+    this.branches = new GitBranches(this.files, this.now);
   }
 
   /**
@@ -217,7 +134,7 @@ export class ClaudeCodeProvider implements Provider {
       } else if (sameConfigDir(reg) && !(reg.pid !== null && this.alive(reg.pid) && !last.some((x) => x.pid === reg.pid))) {
         return LIVE_TTL_MS;
       }
-      if ((await this.busyAge(sid)) !== null || (await getWaiting(sid, this.files)) || (await getPending(sid, this.files))) return LIVE_TTL_MS;
+      if ((await this.markers.busyAge(sid)) !== null || (await getWaiting(sid, this.files)) || (await getPending(sid, this.files))) return LIVE_TTL_MS;
     }
     return LIVE_IDLE_TTL_MS;
   }
@@ -310,31 +227,14 @@ export class ClaudeCodeProvider implements Provider {
         unrecognized = e.reader.unrecognized();
       }
       // The turn marker, read once for the three uses below.
-      const busyAt = disconnected ? null : await this.busyStart(sid);
+      const busyAt = disconnected ? null : await this.markers.busyStart(sid);
       let busy = busyAt === null ? null : this.now() - busyAt;
-      if (turnEndedAt !== undefined) busy = await this.dropEndedBusy(sid, turnEndedAt, busy);
+      if (turnEndedAt !== undefined) busy = await this.markers.dropEndedBusy(sid, turnEndedAt, busy);
 
       const waiting = disconnected ? null : await getWaiting(sid, this.files);
       const pendingQuestion = disconnected ? null : await getPending(sid, this.files);
-      // Live status is the source of truth when the lookup succeeded; the waiting file only
-      // decides when there is no live data for this session (failed lookup).
-      let state: SessionView['state'];
-      let waitingKind: SessionView['waitingKind'];
-      if (disconnected) state = 'disconnected';
-      else if (live.ok && l) {
-        // `claude agents` says busy while a background task (shell, monitor) runs after the turn ended: busy
-        // needs the hub's turn marker too, otherwise the session is idle.
-        state = l.status === 'busy' && busy === null ? 'idle' : l.status;
-        if (l.status === 'waiting') waitingKind = waiting?.kind ?? 'permission';
-      } else if (waiting) {
-        state = 'waiting';
-        waitingKind = waiting.kind;
-      } else state = l?.status ?? 'idle';
-      if (pendingQuestion) {
-        state = 'waiting';
-        waitingKind = 'question';
-      }
-      if (!disconnected && live.ok && l?.status === 'idle') await this.dropStaleBusy(sid, busy);
+      const { state, waitingKind } = deriveState({ disconnected, liveOk: live.ok, l, busy, waiting, pendingQuestion });
+      if (!disconnected && live.ok && l?.status === 'idle') await this.markers.dropStaleBusy(sid, busy);
       const cwd = l?.cwd ?? reg.cwd;
       const inbox = disconnected ? { queued: [], editing: [], unsigned: 0 } : await inboxState(sid, this.files);
       const { queued, editing } = inbox;
@@ -363,12 +263,12 @@ export class ClaudeCodeProvider implements Provider {
       if (pendingQuestion) view.pendingQuestion = pendingQuestion;
       // Messages in edit are held back: shown (so a reload can send or put them back), never counted as stalled.
       if (editing.length > 0) view.editingAppMessages = editing.map(({ id, text, createdAt }) => ({ id, text, createdAt }));
-      if (state === 'idle' && (await this.deliveryStalled(sid, queued))) view.deliveryStalled = true;
+      if (state === 'idle' && (await this.markers.deliveryStalled(sid, queued))) view.deliveryStalled = true;
       if (!disconnected && this.locator.transcriptMissing(loc.exists, reg.connectedAt)) view.transcriptMissing = true;
       else if (unrecognized) view.transcriptUnrecognized = true;
       if (inbox.unsigned > 0) view.undeliveredUnsigned = inbox.unsigned;
       if (lastEvent) view.lastEvent = lastEvent;
-      const branch = await this.branch(cwd);
+      const branch = await this.branches.branch(cwd);
       if (branch) view.branch = branch;
       if (rawModel) view.model = shortModel(rawModel);
       const meta = await getSessionMeta(sid, this.files);
@@ -387,7 +287,7 @@ export class ClaudeCodeProvider implements Provider {
         view.context = { used: ctx.tokens, size, ...(exact ? { exact: true as const } : {}), ...(ctx.lastCompactAt ? { lastCompactAt: ctx.lastCompactAt } : {}) };
       }
       if (!disconnected) {
-        const n = await this.agentsWorking(reg);
+        const n = await this.agents.count(reg);
         if (n > 0) view.agentsWorking = n;
       }
       if (state === 'idle' && queued.length === 0 && editing.length === 0) {
@@ -421,20 +321,6 @@ export class ClaudeCodeProvider implements Provider {
     const value: SessionsResponse = { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...(usage ? { usage } : {}), ...(missing ? { claudeMissing: true as const } : {}) };
     if (gen === this.snapshotGen) this.snapshot = { at: this.now(), value };
     return value;
-  }
-
-  /**
-   * Subagents of an active session still working (spec 2026-11-26-side-panel): not finished, with a new line
-   * in their transcript in the last STALE_MS (an orphan never holds the state). Looked up at most every
-   * AGENTS_TTL_MS per session.
-   */
-  private async agentsWorking(reg: Registration): Promise<number> {
-    const t = this.now();
-    const c = this.agentCounts.get(reg.sessionId);
-    if (c && t >= c.at && t - c.at < AGENTS_TTL_MS) return c.n;
-    const n = await runningSubagents(subagentsDir(reg.transcriptPath, reg.sessionId), this.now).catch(() => 0);
-    this.agentCounts.set(reg.sessionId, { at: t, n });
-    return n;
   }
 
   async events(sid: string, opts: { diffs?: boolean } = {}): Promise<ChatEvent[]> {
@@ -473,49 +359,12 @@ export class ClaudeCodeProvider implements Provider {
       if (events?.length) changes.push({ type: 'events', sessionId: sid, events });
     }
     this.transcripts.prune(known);
-    for (const m of [this.agentCounts] as Map<string, unknown>[]) {
-      for (const sid of [...m.keys()]) if (!known.has(sid)) m.delete(sid);
-    }
+    this.agents.prune(known);
     this.exits.prune(known);
     this.locator.prune(known);
 
-    const { connected, others, usage } = await this.buildList(regs, located);
-    const signature = JSON.stringify({
-      others,
-      // updatedAt left out: an unchanged value refreshed every minute is not a change worth a refetch.
-      usage: usage ? [usage.fiveHour ?? null, usage.sevenDay ?? null] : null,
-      connected: connected.map((s) => [
-        s.sessionId,
-        s.state,
-        s.waitingKind ?? null,
-        s.needsInput ?? false,
-        s.liveBusy ?? false,
-        s.busySince ?? null,
-        s.pendingQuestion?.toolUseId ?? null,
-        s.name,
-        s.originalName ?? null,
-        s.lastEvent?.id ?? null,
-        s.pendingAppMessageIds,
-        (s.pendingAppMessages ?? []).filter((m) => m.now).map((m) => m.id),
-        (s.editingAppMessages ?? []).map((m) => m.id),
-        s.deliveryStalled ?? false,
-        s.transcriptMissing ?? false,
-        s.transcriptUnrecognized ?? false,
-        s.undeliveredUnsigned ?? 0,
-        s.branch ?? null,
-        s.model ?? null,
-        s.effort ?? null,
-        s.mode ?? null,
-        s.background ?? null,
-        s.pinned ?? false,
-        s.bgId ?? null,
-        s.context ?? null,
-        s.resuming ?? false,
-        s.resumeError ?? null,
-        s.agentsWorking ?? 0,
-        s.suggestion ?? null,
-      ]),
-    });
+    const list = await this.buildList(regs, located);
+    const signature = sessionsSignature(list);
     if (signature !== this.lastSignature) {
       this.lastSignature = signature;
       changes.push({ type: 'sessions' });
