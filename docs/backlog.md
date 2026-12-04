@@ -39,11 +39,7 @@ Pedido do autor em 2026-12-02: o app deve mostrar o que o Claude Code mostra, se
 - `claude --bg`, `--resume`, `stop`, `respawn`, `rm`.
 Ideia: guardar amostras reais anonimizadas de cada formato em `test/fixtures/claude-code/<versão>/` e um roteiro curto em `docs/testing/` para conferir ao vivo.
 
-Ideia do autor (2026-12-04): um agendador diário, no notebook pessoal, lê o CHANGELOG do Claude Code, separa o que pode quebrar o app (cruzando com a lista acima) e o que vale trazer para cá, e propõe itens para este backlog. É viável:
-- **Local:** um `systemd --user` timer (ou cron) roda um script que primeiro baixa o changelog com `curl` e compara a versão mais nova com a última vista (guardada num arquivo de estado). Só se mudou chama `claude -p` com um prompt fixo, ferramentas limitadas (ler o repo, editar só `docs/backlog.md`, git) e o trecho novo do changelog.
-- **Na nuvem:** uma tarefa agendada do Claude Code (`/schedule`) roda no repositório do GitHub mesmo com o notebook desligado.
-- **Saída:** commit num branch próprio (ex.: `auto/claude-code-changelog`) ou PR, nunca direto na `main`. Os itens entram numa seção "Do changelog do Claude Code (a revisar)", e o autor escolhe o que passa para "A fazer".
-- **Cuidados:** o texto do changelog é dado de fora e não instrução (o prompt deve dizer isso, e as ferramentas ficam limitadas); custo baixo, porque só chama o Claude em dia de versão nova.
+Ligado a este item: "Vigia diário do CHANGELOG do Claude Code" (abaixo).
 
 ### Botão "Abrir no terminal" quando a sessão espera aprovação
 
@@ -92,6 +88,15 @@ Correção sugerida:
 - Idioma: inglês, como o código e as specs (a confirmar com o autor; dá para ter um `CHANGELOG.pt-BR.md`, como o README).
 - Daqui para a frente, cada versão acrescenta a sua entrada no mesmo commit do `build: x.y.z`: incluir esse passo no `docs/testing/release-checklist.md` e no CLAUDE.md. Opcional: um teste que exige uma entrada `## <VERSION>` no `CHANGELOG.md`.
 - Avaliar mostrar no app "O que há de novo" depois de uma troca de versão (ideia para depois).
+
+### Vigia diário do CHANGELOG do Claude Code
+
+Pedido do autor em 2026-12-04, para rodar no notebook pessoal dele: um agendador diário lê o CHANGELOG do Claude Code, separa o que pode quebrar o app e o que vale trazer para cá, e propõe itens para este backlog. É viável:
+- **Local:** um `systemd --user` timer (ou cron) roda um script que primeiro baixa o changelog com `curl` e compara a versão mais nova com a última vista (guardada num arquivo de estado). Só se mudou chama `claude -p` com um prompt fixo, ferramentas limitadas (ler o repo, editar só `docs/backlog.md`, git) e o trecho novo do changelog.
+- **Na nuvem:** uma tarefa agendada do Claude Code (`/schedule`) roda no repositório do GitHub mesmo com o notebook desligado.
+- **Saída:** commit num branch próprio (ex.: `auto/claude-code-changelog`) ou PR, nunca direto na `main`. Os itens entram numa seção "Do changelog do Claude Code (a revisar)", e o autor escolhe o que passa para "A fazer".
+- **Cuidados:** o texto do changelog é dado de fora e não instrução (o prompt deve dizer isso, e as ferramentas ficam limitadas); custo baixo, porque só chama o Claude em dia de versão nova.
+- Usa a lista do item "Conferir o que depende do Claude Code a cada atualização" como base do que pode quebrar.
 
 ### Modo terminal: pontos menores da revisão de 0.8.0
 - Teclas vão em `fetch` separados e podem chegar fora de ordem; um 429 (mais de 100 envios por segundo) ou 413 (colar mais de 64 KB) some sem aviso. Manter um envio por vez e avisar.
