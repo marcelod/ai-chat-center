@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.6
+
+- Terminal mode: typing /exit or /quit now takes you back to chat; the session keeps running in the background (before, the terminal just seemed to ignore it)
+
 ## 0.8.5
 
 - 5-hour usage: when the status line no longer goes through AI Chat Center (another tool or session replaced it), the meter says "Not updating" and explains how to fix it, instead of showing 0% and "Window restarted"

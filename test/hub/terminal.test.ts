@@ -26,11 +26,12 @@ function fakeChild(): FakeChild {
   return c;
 }
 
-type StubMirror = TerminalMirror & { frames: string[]; agent: boolean; resized: [number, number][]; fullCalls: number };
+type StubMirror = TerminalMirror & { frames: string[]; agent: boolean; prompt: string; resized: [number, number][]; fullCalls: number };
 function stubMirror(): StubMirror {
   const m = {
     frames: [] as string[],
     agent: false,
+    prompt: '',
     resized: [] as [number, number][],
     fullCalls: 0,
     write: vi.fn(async () => {}),
@@ -45,6 +46,7 @@ function stubMirror(): StubMirror {
       m.resized.push([c, r]);
     },
     isAgentView: () => m.agent,
+    promptLine: () => m.prompt,
     modes: () => ({ mouse: 'none', sgrMouse: false, focus: false, bracketedPaste: false, appCursor: false, cursorVisible: true }),
     cursor: () => ({ x: 0, y: 0 }),
     dispose: vi.fn(),
@@ -197,6 +199,48 @@ describe('TerminalManager', () => {
     t.input('sid-1', 'q');
     await settle();
     expect(children[1].written.join('')).toBe('q');
+  });
+
+  it('/exit then the agents view: closes as left (the app goes back to chat), no reopen', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    mirrors[0].prompt = '❯ /exi';
+    t.input('sid-1', 't\r'); // the last key and the Enter in one batch
+    mirrors[0].agent = true;
+    children[0].stdout.write('x');
+    await settle();
+    expect(s.closes).toEqual(['left']);
+    expect(s.notices).toEqual([]);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(children[0].kill).toHaveBeenCalled();
+  });
+
+  it('/quit in a bordered prompt counts; another command, or the agents view long after /exit, reopens', async () => {
+    for (const [prompt, keys, wait, expected] of [
+      ['│ > /quit   │', '\r', 0, 'left'],
+      ['❯ /exit-plan', '\r', 0, 'reopen'],
+      ['❯ /exit', '\r', 6000, 'reopen'],
+      ['❯ ', '\x1b[D', 0, 'reopen'],
+    ] as const) {
+      spawn.mockClear();
+      const t = manager();
+      t.open('sid-1', '0123abcd', 120, 40);
+      const s = sub();
+      t.subscribe('sid-1', s);
+      await settle();
+      const m = mirrors[mirrors.length - 1];
+      m.prompt = prompt;
+      t.input('sid-1', keys);
+      if (wait) await vi.advanceTimersByTimeAsync(wait);
+      m.agent = true;
+      children[children.length - 1].stdout.write('x');
+      await settle();
+      expect(expected === 'left' ? s.closes : s.notices, prompt).toEqual(expected === 'left' ? ['left'] : ['agent-view']);
+      t.close('sid-1', 'detached');
+    }
   });
 
   it('a new attach gets the current size as soon as it is found (after a reopen too)', async () => {

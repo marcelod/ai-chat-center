@@ -7907,7 +7907,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.8.5";
+var VERSION = "0.8.6";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -11560,6 +11560,11 @@ var TerminalMirror = class {
     for (let y = 0; y < this.term.rows; y++) out.push(b.getLine(b.baseY + y)?.translateToString(true) ?? "");
     return out;
   }
+  /** The text of the cursor's row, unmasked: only for the hub's own checks, never sent. */
+  promptLine() {
+    const b = this.term.buffer.active;
+    return b.getLine(b.baseY + b.cursorY)?.translateToString(true) ?? "";
+  }
   isAgentView() {
     const rows = this.text();
     let last = rows.length - 1;
@@ -11656,6 +11661,8 @@ var TerminalMirror = class {
 };
 
 // src/hub/terminal.ts
+var LEAVE_MS = 5e3;
+var LEAVE_RE = /^[│|\s]*(?:[❯>]\s*)?\/(?:exit|quit)[│|\s]*$/;
 var TooManyTerminalsError = class extends Error {
   constructor() {
     super("too many open terminals");
@@ -11715,6 +11722,7 @@ var TerminalManager = class {
       resizeTimer: null,
       guardTimer: null,
       reopening: false,
+      leaveAt: 0,
       closed: false
     };
     this.terms.set(sid, t);
@@ -11761,6 +11769,11 @@ var TerminalManager = class {
     const t = this.terms.get(sid);
     if (!t || t.reopening || t.closed) return;
     if (t.mirror.isAgentView()) return this.reopen(t);
+    const enter = data.indexOf("\r");
+    if (enter >= 0) {
+      const typed2 = data.slice(0, enter);
+      if (/^[\x20-\x7e]*$/.test(typed2) && LEAVE_RE.test(t.mirror.promptLine() + typed2)) t.leaveAt = Date.now();
+    }
     t.child.stdin?.write(data);
   }
   resize(sid, cols, rows) {
@@ -11881,6 +11894,10 @@ var TerminalManager = class {
   }
   /** The agents view showed: never let it reach the app; start a fresh attach on the same session. */
   reopen(t) {
+    if (t.leaveAt && Date.now() - t.leaveAt < LEAVE_MS) {
+      this.log(`terminal for ${t.sid}: left with /exit`);
+      return this.close(t.sid, "left");
+    }
     for (const s of t.subs) s.notice("agent-view");
     this.log(`terminal for ${t.sid}: agents view blocked, reopening`);
     t.reopening = true;

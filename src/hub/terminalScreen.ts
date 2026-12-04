@@ -169,6 +169,12 @@ export class TerminalMirror {
     return out;
   }
 
+  /** The text of the cursor's row, unmasked: only for the hub's own checks, never sent. */
+  promptLine(): string {
+    const b = this.term.buffer.active;
+    return b.getLine(b.baseY + b.cursorY)?.translateToString(true) ?? '';
+  }
+
   isAgentView(): boolean {
     // The footer is the bottom of the drawing; at a narrow width it wraps over a few rows. Only those rows count,
     // so the same words quoted in the conversation above never trigger it.

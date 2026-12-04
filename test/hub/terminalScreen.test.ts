@@ -8,6 +8,13 @@ const S = 'aaaa' + '0123456789abcdef'.repeat(4);
 const slices = (s: string, n = 8) => Array.from({ length: s.length - n + 1 }, (_, i) => s.slice(i, i + n));
 
 describe('TerminalMirror frames', () => {
+  it('promptLine is the text of the cursor row, not an older line with the same command', async () => {
+    const m = mirror(40, 6);
+    await m.write('\u276f /exit\r\n\r\n\u276f /ex');
+    expect(m.promptLine()).toBe('\u276f /ex');
+    m.dispose();
+  });
+
   it('frame(true) repaints every row', async () => {
     const m = mirror(20, 3);
     await m.write('hello\r\nworld');
