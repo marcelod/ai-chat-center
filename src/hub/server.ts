@@ -1191,6 +1191,9 @@ export async function createHub(
       const l = live.find((x) => x.sessionId === sid);
       if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(409, 'not a background session', 'not-background');
       await refreshTerminalSecrets();
+      // The app is typing a command (or Connect's /cc) through its own attach: keys from the terminal would land
+      // in the middle of it. Checked right before the open, with no await in between.
+      if (typing.has(sid) || typing.has(`bg:${l.bgId}`)) throw new HttpError(409, 'a command is being typed', 'command-typing');
       try {
         const opened = terminals.open(sid, l.bgId, cols as number, rows as number, reg.configDir);
         startTerminalWatch();

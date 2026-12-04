@@ -307,6 +307,15 @@ describe('TerminalView', () => {
     expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
   });
 
+  it('an app command is being typed into the session: says so, with Reconnect', async () => {
+    const { ApiError } = await import('../api');
+    api.openTerminalSession.mockRejectedValue(new (ApiError as unknown as new (s: number, c?: string) => Error)(409, 'command-typing'));
+    setup();
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('A command from the app is being typed into this session. Reconnect in a moment.');
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
+  });
+
   it('two terminals already open: says so', async () => {
     const { ApiError } = await import('../api');
     api.openTerminalSession.mockRejectedValue(new (ApiError as unknown as new (s: number, c?: string) => Error)(429, 'too-many-terminals'));

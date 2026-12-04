@@ -288,6 +288,38 @@ describe('commands while a terminal is open', () => {
     expect(JSON.parse(r.body).code).toBe('terminal-open');
     expect(type).not.toHaveBeenCalled();
   });
+  it('opening a terminal is refused while the app is typing a command into the session', async () => {
+    await saveConfig({ terminalMode: true });
+    let done: () => void = () => {};
+    const type = vi.fn(() => new Promise<void>((r) => (done = r)));
+    const t = stubTerminals();
+    const u = await start(t, { type });
+    const cmd = req(u, '/api/sessions/s1/command', { method: 'POST', headers: json, body: JSON.stringify({ text: '/compact' }) });
+    await vi.waitFor(() => expect(type).toHaveBeenCalled(), { timeout: 1000 });
+    const r = await openT(u);
+    expect(r.status).toBe(409);
+    expect(JSON.parse(r.body).code).toBe('command-typing');
+    expect(t.openCalls).toEqual([]);
+    done();
+    expect((await cmd).status).toBe(200);
+    expect((await openT(u)).status).toBe(200);
+  });
+  it('opening a terminal is refused while Connect is typing /cc into the session', async () => {
+    await saveConfig({ terminalMode: true });
+    const sid = '00000000-0000-4000-8000-000000000001';
+    let done: () => void = () => {};
+    const type = vi.fn(() => new Promise<void>((r) => (done = r)));
+    const t = stubTerminals();
+    const u = await start(t, { type, list: [bgLive({ sessionId: sid })] });
+    const connect = req(u, '/api/background/5e1b5e9b/connect', { method: 'POST', headers: auth });
+    await vi.waitFor(() => expect(type).toHaveBeenCalled(), { timeout: 1000 });
+    await register({ sessionId: sid, transcriptPath: '/t3.jsonl', cwd: '/x', pid: 44 });
+    const r = await req(u, `/api/sessions/${sid}/terminal`, { method: 'POST', headers: json, body: JSON.stringify({ cols: 120, rows: 40 }) });
+    expect(r.status).toBe(409);
+    expect(JSON.parse(r.body).code).toBe('command-typing');
+    done();
+    expect((await connect).status).toBe(200);
+  });
   it('/cc terminal on cannot be typed by the app', async () => {
     const type = vi.fn(async () => {});
     const u = await start(stubTerminals(), { type });

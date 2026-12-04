@@ -168,7 +168,9 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
       .catch((e: unknown) => {
         if (disposed) return;
         const err = e as { status?: number; code?: string };
-        setState(err?.status === 429 && err.code === 'too-many-terminals' ? { kind: 'tooMany' } : { kind: 'closed', reason: 'error' });
+        if (err?.status === 429 && err.code === 'too-many-terminals') return setState({ kind: 'tooMany' });
+        // The app is typing a command into the session through its own attach: try again once it is done.
+        setState({ kind: 'closed', reason: err?.status === 409 && err.code === 'command-typing' ? 'command-typing' : 'error' });
       });
 
     return () => {
