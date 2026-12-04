@@ -13,6 +13,7 @@ import { tmpDir } from '../helpers/tmp.js';
 
 const TOKEN = 'a'.repeat(64);
 const TICKET = 'b'.repeat(64);
+const LEASE = 'd'.repeat(32);
 let home: string;
 let prevHome: string | undefined;
 let hub: Awaited<ReturnType<typeof createHub>> | undefined;
@@ -26,7 +27,7 @@ const provider = (): Provider =>
     send: vi.fn(async () => ({ id: 'm1' })),
   }) as unknown as Provider;
 
-type Stub = TerminalManager & { subs: TerminalSubscriber[]; openCalls: unknown[][]; inputs: [string, string][]; resizes: unknown[][]; closes: unknown[][]; openState: boolean; closeAll: ReturnType<typeof vi.fn> };
+type Stub = TerminalManager & { subs: TerminalSubscriber[]; openCalls: unknown[][]; inputs: [string, string][]; resizes: unknown[][]; closes: unknown[][]; leaves: unknown[][]; openState: boolean; closeAll: ReturnType<typeof vi.fn> };
 function stubTerminals(): Stub {
   const s = {
     subs: [] as TerminalSubscriber[],
@@ -34,6 +35,7 @@ function stubTerminals(): Stub {
     inputs: [] as [string, string][],
     resizes: [] as unknown[][],
     closes: [] as unknown[][],
+    leaves: [] as unknown[][],
     openState: false,
     tooMany: false,
     openSessions: () => (s.openState ? ['s1'] : []),
@@ -41,7 +43,7 @@ function stubTerminals(): Stub {
       if (s.tooMany) throw new TooManyTerminalsError();
       s.openCalls.push([sid, bgId, cols, rows, configDir]);
       s.openState = true;
-      return { ticket: TICKET };
+      return { ticket: TICKET, lease: LEASE };
     },
     isOpen: () => s.openState,
     ticketOk: (sid: string, t: string) => sid === 's1' && t === TICKET,
@@ -53,6 +55,7 @@ function stubTerminals(): Stub {
     input: (sid: string, d: string) => s.inputs.push([sid, d]),
     resize: (...a: unknown[]) => s.resizes.push(a),
     close: (...a: unknown[]) => s.closes.push(a),
+    leave: (...a: unknown[]) => s.leaves.push(a),
     closeAll: vi.fn(async () => {}),
   };
   return s as unknown as Stub;
@@ -159,7 +162,7 @@ describe('POST /api/sessions/:sid/terminal', () => {
     const u = await start(t);
     const r = await openT(u);
     expect(r.status).toBe(200);
-    expect(JSON.parse(r.body)).toEqual({ ticket: TICKET });
+    expect(JSON.parse(r.body)).toEqual({ ticket: TICKET, lease: LEASE });
     expect(t.openCalls).toEqual([['s1', '5e1b5e9b', 120, 40, undefined]]);
     expect((await openT(u, { cols: 'x', rows: 40 })).status).toBe(400);
     (t as unknown as { tooMany: boolean }).tooMany = true;
@@ -209,7 +212,7 @@ describe('terminal stream, input, resize, close', () => {
     const all = await Promise.all(Array.from({ length: 101 }, () => req(u, '/api/sessions/s1/terminal/input', { method: 'POST', headers: ticketH, body: 'a' })));
     expect(all.some((r) => r.status === 429)).toBe(true);
   });
-  it('resize and close need the ticket', async () => {
+  it('resize and close need the ticket; close needs the lease of this open', async () => {
     const t = stubTerminals();
     const u = await start(t);
     const h = { ...ticketH, 'content-type': 'application/json' };
@@ -218,8 +221,11 @@ describe('terminal stream, input, resize, close', () => {
     expect(t.resizes).toEqual([['s1', 100, 30]]);
     expect((await req(u, '/api/sessions/s1/terminal/resize', { method: 'POST', headers: h, body: '{"cols":1.5,"rows":"a"}' })).status).toBe(400);
     expect((await req(u, '/api/sessions/s1/terminal', { method: 'DELETE', headers: auth })).status).toBe(403);
-    expect((await req(u, '/api/sessions/s1/terminal', { method: 'DELETE', headers: ticketH })).status).toBe(204);
-    expect(t.closes).toEqual([['s1', 'detached']]);
+    expect((await req(u, '/api/sessions/s1/terminal', { method: 'DELETE', headers: ticketH })).status).toBe(400);
+    expect((await req(u, '/api/sessions/s1/terminal', { method: 'DELETE', headers: { ...ticketH, 'x-terminal-lease': LEASE } })).status).toBe(204);
+    // Only this tab's hold is released: the terminal closes when the last holder leaves.
+    expect(t.leaves).toEqual([['s1', LEASE]]);
+    expect(t.closes).toEqual([]);
   });
   it('/cc terminal off closes an open terminal (reason disabled)', async () => {
     const t = stubTerminals();

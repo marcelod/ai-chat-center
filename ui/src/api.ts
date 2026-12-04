@@ -575,9 +575,12 @@ export type TerminalSize = { cols: number; rows: number };
 export type TerminalHandlers = { frame(ansi: string): void; notice(code: 'agent-view'): void; closed(reason: string): void; error(): void };
 const terminalPath = (sid: string) => `/api/sessions/${encodeURIComponent(sid)}/terminal`;
 
-/** Opens (or joins) the terminal of a background session; the ticket is needed by every other terminal call. */
-export async function openTerminalSession(sid: string, size: TerminalSize): Promise<{ ticket: string }> {
-  return request<{ ticket: string }>(terminalPath(sid), { method: 'POST', body: JSON.stringify(size) });
+/**
+ * Opens (or joins) the terminal of a background session; the ticket is needed by every other terminal call, and
+ * the lease (one per open) by closeTerminalSession.
+ */
+export async function openTerminalSession(sid: string, size: TerminalSize): Promise<{ ticket: string; lease: string }> {
+  return request<{ ticket: string; lease: string }>(terminalPath(sid), { method: 'POST', body: JSON.stringify(size) });
 }
 
 /** The terminal's frames as an event stream; returns a function that closes it. */
@@ -609,7 +612,7 @@ export function terminalStream(sid: string, ticket: string, h: TerminalHandlers)
   return () => es.close();
 }
 
-async function terminalSend(sid: string, ticket: string, sub: string, init: RequestInit & { contentType?: string }): Promise<void> {
+async function terminalSend(sid: string, ticket: string, sub: string, init: RequestInit & { contentType?: string; lease?: string }): Promise<void> {
   const res = await fetch(`${terminalPath(sid)}${sub}`, {
     method: init.method,
     body: init.body,
@@ -618,6 +621,7 @@ async function terminalSend(sid: string, ticket: string, sub: string, init: Requ
       ...(init.contentType ? { 'Content-Type': init.contentType } : {}),
       Authorization: `Bearer ${token ?? ''}`,
       'X-Terminal-Ticket': ticket,
+      ...(init.lease ? { 'X-Terminal-Lease': init.lease } : {}),
     },
   });
   if (res.status === 401) dropToken();
@@ -628,5 +632,8 @@ export const terminalInput = (sid: string, ticket: string, data: string) =>
   terminalSend(sid, ticket, '/input', { method: 'POST', body: data, contentType: 'text/plain; charset=utf-8' });
 export const terminalResize = (sid: string, ticket: string, size: TerminalSize) =>
   terminalSend(sid, ticket, '/resize', { method: 'POST', body: JSON.stringify(size), contentType: 'application/json' });
-/** Closes the terminal at once (a keepalive request, so it still goes out while the page unloads). */
-export const closeTerminalSession = (sid: string, ticket: string) => terminalSend(sid, ticket, '', { method: 'DELETE', keepalive: true });
+/**
+ * Leaves the terminal (a keepalive request, so it still goes out while the page unloads): the hub closes it when
+ * no other open (another tab, or the view that replaced this one) still holds it.
+ */
+export const closeTerminalSession = (sid: string, ticket: string, lease: string) => terminalSend(sid, ticket, '', { method: 'DELETE', keepalive: true, lease });

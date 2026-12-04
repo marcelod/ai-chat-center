@@ -80,6 +80,11 @@ interface Term {
   child: ChildProcess;
   mirror: TerminalMirror;
   subs: Set<TerminalSubscriber>;
+  /**
+   * One lease per open (a view in a tab): leaving releases only that one, and the terminal closes when the last
+   * is released, so a view that leaves after a new one joined (quick switch, StrictMode, another tab) keeps it.
+   */
+  leases: Set<string>;
   attachPid: number | null;
   cols: number;
   rows: number;
@@ -116,13 +121,13 @@ export class TerminalManager {
     return this.deps.frameMs ?? 33;
   }
 
-  open(sid: string, bgId: string, cols: number, rows: number, configDir?: string): { ticket: string } {
+  open(sid: string, bgId: string, cols: number, rows: number, configDir?: string): { ticket: string; lease: string } {
     if (!isBgId(bgId)) throw new Error('invalid background session id');
     const have = this.terms.get(sid);
     if (have) {
       // Another tab joins: its size wins now, not only once it resizes or gains focus.
       this.resize(sid, cols, rows);
-      return { ticket: have.ticket };
+      return { ticket: have.ticket, lease: this.newLease(have) };
     }
     if (this.terms.size >= (this.deps.maxOpen ?? 2)) throw new TooManyTerminalsError();
     const c = clamp(cols, MIN_COLS, MAX_COLS);
@@ -135,6 +140,7 @@ export class TerminalManager {
       child: undefined as unknown as ChildProcess,
       mirror: this.newMirror(c, r),
       subs: new Set(),
+      leases: new Set(),
       attachPid: null,
       cols: c,
       rows: r,
@@ -152,7 +158,20 @@ export class TerminalManager {
     t.guardTimer = setInterval(() => void this.guardProcess(t), this.deps.guardMs ?? GUARD_MS);
     this.startGrace(t);
     this.log(`terminal opened for ${sid}`);
-    return { ticket: t.ticket };
+    return { ticket: t.ticket, lease: this.newLease(t) };
+  }
+
+  private newLease(t: Term): string {
+    const lease = randomBytes(16).toString('hex');
+    t.leases.add(lease);
+    return lease;
+  }
+
+  /** A view leaves: releases its lease, and closes the terminal when no other view holds it. */
+  leave(sid: string, lease: string): void {
+    const t = this.terms.get(sid);
+    if (!t || typeof lease !== 'string' || !t.leases.delete(lease)) return;
+    if (t.leases.size === 0) this.close(sid, 'detached');
   }
 
   /** The sessions with an open terminal. */

@@ -357,6 +357,59 @@ describe('TerminalManager', () => {
     expect(t.isOpen('0123abcd')).toBe(false);
   });
 
+  it('each open gets its own lease; the same ticket for everyone', () => {
+    const t = manager();
+    const a = t.open('sid-1', '0123abcd', 120, 40);
+    const b = t.open('sid-1', '0123abcd', 120, 40);
+    expect(a.lease).toMatch(/^[0-9a-f]{32}$/);
+    expect(b.lease).not.toBe(a.lease);
+    expect(b.ticket).toBe(a.ticket);
+  });
+
+  it('Terminal -> Chat -> Terminal: the old view leaving after the new one opened keeps the terminal', async () => {
+    const t = manager();
+    const old = t.open('sid-1', '0123abcd', 120, 40);
+    const offOld = t.subscribe('sid-1', sub());
+    const fresh = t.open('sid-1', '0123abcd', 120, 40); // the new view, before its stream is up
+    offOld();
+    t.leave('sid-1', old.lease);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(t.isOpen('0123abcd')).toBe(true);
+    expect(s.closes).toEqual([]);
+    expect(children[0].kill).not.toHaveBeenCalled();
+    t.leave('sid-1', fresh.lease);
+    expect(s.closes).toEqual(['detached']);
+    expect(t.isOpen('0123abcd')).toBe(false);
+  });
+
+  it('leaving in one tab does not close the terminal of another tab', () => {
+    const t = manager();
+    const a = t.open('sid-1', '0123abcd', 120, 40);
+    const sa = sub();
+    t.subscribe('sid-1', sa);
+    t.open('sid-1', '0123abcd', 120, 40);
+    const sb = sub();
+    t.subscribe('sid-1', sb);
+    t.leave('sid-1', a.lease);
+    expect(sb.closes).toEqual([]);
+    expect(t.isOpen('0123abcd')).toBe(true);
+  });
+
+  it('the last holder leaving closes at once; an unknown lease changes nothing', () => {
+    const t = manager();
+    const a = t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    t.leave('sid-1', 'f'.repeat(32));
+    t.leave('sid-2', a.lease);
+    expect(t.isOpen('0123abcd')).toBe(true);
+    t.leave('sid-1', a.lease);
+    expect(s.closes).toEqual(['detached']);
+    expect(t.isOpen('0123abcd')).toBe(false);
+  });
+
   it('an open nobody subscribes to closes after the grace period', async () => {
     const t = manager();
     t.open('sid-1', '0123abcd', 120, 40);

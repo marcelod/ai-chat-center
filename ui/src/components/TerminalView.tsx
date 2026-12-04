@@ -56,6 +56,7 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
     };
     let disposed = false;
     let ticket: string | null = null;
+    let lease = '';
     let closeStream = () => {};
     let inputTimer: ReturnType<typeof setTimeout> | null = null;
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -144,12 +145,13 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
     window.addEventListener('focus', sendSize);
 
     openTerminalSession(sessionId, size())
-      .then(({ ticket: tk }) => {
+      .then(({ ticket: tk, lease: ls }) => {
         if (disposed) {
-          closeTerminalSession(sessionId, tk).catch(() => {});
+          closeTerminalSession(sessionId, tk, ls).catch(() => {});
           return;
         }
         ticket = tk;
+        lease = ls;
         setState({ kind: 'open' });
         closeStream = terminalStream(sessionId, tk, {
           frame: (ansi) => term.write(ansi),
@@ -172,7 +174,7 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
     return () => {
       disposed = true;
       closeStream();
-      if (ticket) closeTerminalSession(sessionId, ticket).catch(() => {});
+      if (ticket) closeTerminalSession(sessionId, ticket, lease).catch(() => {});
       for (const timer of [inputTimer, resizeTimer, noticeTimer]) if (timer) clearTimeout(timer);
       observer?.disconnect();
       window.removeEventListener('focus', sendSize);

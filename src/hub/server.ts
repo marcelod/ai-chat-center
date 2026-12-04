@@ -1245,7 +1245,10 @@ export async function createHub(
     }
     if (sub === undefined && method === 'DELETE') {
       req.resume();
-      terminals.close(sid, 'detached');
+      // Releases only this view's lease: another view (tab, or the one that just replaced it) keeps the terminal.
+      const lease = req.headers['x-terminal-lease'];
+      if (typeof lease !== 'string' || !/^[0-9a-f]{32}$/.test(lease)) throw new HttpError(400, 'invalid lease');
+      terminals.leave(sid, lease);
       return noContent();
     }
     req.resume();

@@ -100,7 +100,7 @@ beforeEach(() => {
   term.instances.length = 0;
   api.handlers.length = 0;
   vi.clearAllMocks();
-  api.openTerminalSession.mockResolvedValue({ ticket: 'T' });
+  api.openTerminalSession.mockResolvedValue({ ticket: 'T', lease: 'L' });
   api.terminalInput.mockImplementation(async () => {});
   api.terminalStream.mockImplementation((_sid: string, _t: string, h: Handlers) => {
     api.handlers.push(h);
@@ -312,8 +312,20 @@ describe('TerminalView', () => {
     await flush();
     unmount();
     expect(api.closeStream).toHaveBeenCalled();
-    expect(api.closeTerminalSession).toHaveBeenCalledWith('s1', 'T');
+    expect(api.closeTerminalSession).toHaveBeenCalledWith('s1', 'T', 'L');
     expect(term.instances[0].disposed).toBe(true);
+  });
+
+  it('unmounted before the terminal opened (StrictMode, a quick switch): releases only its own open', async () => {
+    let resolve: (v: { ticket: string; lease: string }) => void = () => {};
+    api.openTerminalSession.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    const { unmount } = setup();
+    unmount();
+    expect(api.closeTerminalSession).not.toHaveBeenCalled();
+    resolve({ ticket: 'T', lease: 'L1' });
+    await flush();
+    expect(api.closeTerminalSession).toHaveBeenCalledWith('s1', 'T', 'L1');
+    expect(api.terminalStream).not.toHaveBeenCalled();
   });
 
   it('window focus re-sends the size', async () => {
