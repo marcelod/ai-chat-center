@@ -12,7 +12,15 @@ import { useT } from '../i18n';
 
 type ViewState = { kind: 'opening' } | { kind: 'open' } | { kind: 'closed'; reason: string } | { kind: 'tooMany' };
 
+type Notice = 'agentView' | 'tooFast' | 'tooBig';
+
 const INPUT_COALESCE_MS = 5;
+/** The hub takes at most this many bytes per input (MAX_TERMINAL_INPUT): a larger paste is dropped here. */
+const MAX_INPUT_BYTES = 64 * 1024;
+/** After a 429 (over 100 inputs a second) the same keys go again once the hub's one-second window is over. */
+const RATE_RETRY_MS = 1000;
+const utf8 = new TextEncoder();
+const byteLength = (s: string) => utf8.encode(s).length;
 const RESIZE_DEBOUNCE_MS = 100;
 const NOTICE_MS = 4000;
 const CLOSED_REASONS = ['exited', 'detached', 'error', 'hub-stopped', 'disabled'];
@@ -23,7 +31,7 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<ViewState>({ kind: 'opening' });
-  const [notice, setNotice] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -45,20 +53,65 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
     let disposed = false;
     let ticket: string | null = null;
     let closeStream = () => {};
-    let pending = '';
     let inputTimer: ReturnType<typeof setTimeout> | null = null;
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
     let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+    const showNotice = (n: Notice) => {
+      setNotice(n);
+      if (noticeTimer) clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => setNotice(null), NOTICE_MS);
+    };
 
+    // Keys go one request at a time, so they reach the session in the order typed: what is typed while a
+    // request is in flight waits in `queue` and goes, joined, in the next one (up to the hub's size limit).
+    let queue: { data: string; bytes: number }[] = [];
+    let inFlight = false;
     const sendInput = () => {
       inputTimer = null;
-      const data = pending;
-      pending = '';
-      if (ticket && data) terminalInput(sessionId, ticket, data).catch(() => {});
+      if (disposed || inFlight || queue.length === 0) return;
+      if (!ticket) {
+        queue = []; // typed before the terminal opened: nowhere to send it
+        return;
+      }
+      let data = '';
+      let bytes = 0;
+      while (queue.length > 0 && (data === '' || bytes + queue[0].bytes <= MAX_INPUT_BYTES)) {
+        const k = queue.shift()!;
+        data += k.data;
+        bytes += k.bytes;
+      }
+      inFlight = true;
+      terminalInput(sessionId, ticket, data).then(
+        () => {
+          inFlight = false;
+          if (!inputTimer) sendInput();
+        },
+        (e: unknown) => {
+          inFlight = false;
+          if (disposed) return;
+          const status = (e as { status?: unknown } | null)?.status;
+          if (status === 429) {
+            // Refused before it was read: nothing reached the session, so the same keys go first, a bit later.
+            queue.unshift({ data, bytes });
+            showNotice('tooFast');
+            if (inputTimer) clearTimeout(inputTimer);
+            inputTimer = setTimeout(sendInput, RATE_RETRY_MS);
+            return;
+          }
+          if (status === 413) showNotice('tooBig');
+          // Any other failure: these keys are lost; a closed terminal is reported by the stream.
+          if (!inputTimer) sendInput();
+        },
+      );
     };
     const keys = term.onData((d) => {
-      pending += d;
-      if (!inputTimer) inputTimer = setTimeout(sendInput, INPUT_COALESCE_MS);
+      const bytes = byteLength(d);
+      if (bytes > MAX_INPUT_BYTES) {
+        showNotice('tooBig');
+        return;
+      }
+      queue.push({ data: d, bytes });
+      if (!inputTimer && !inFlight) inputTimer = setTimeout(sendInput, INPUT_COALESCE_MS);
     });
     const sendSize = () => {
       if (ticket) terminalResize(sessionId, ticket, size()).catch(() => {});
@@ -90,11 +143,7 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
         setState({ kind: 'open' });
         closeStream = terminalStream(sessionId, tk, {
           frame: (ansi) => term.write(ansi),
-          notice: () => {
-            setNotice(true);
-            if (noticeTimer) clearTimeout(noticeTimer);
-            noticeTimer = setTimeout(() => setNotice(false), NOTICE_MS);
-          },
+          notice: () => showNotice('agentView'),
           closed: (reason) => setState({ kind: 'closed', reason: CLOSED_REASONS.includes(reason) ? reason : 'error' }),
           error: () => setState({ kind: 'closed', reason: 'error' }),
         });
@@ -127,7 +176,7 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
     <div data-testid="terminal-view" className="relative flex min-h-0 flex-1 flex-col bg-[#14161c]">
       {notice && (
         <p role="status" className="absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-xl border border-queued-border bg-queued-bg px-3 py-2 text-sm text-ink">
-          {t('ui.terminal.agentView')}
+          {t(`ui.terminal.${notice}`)}
         </p>
       )}
       <div ref={host} className="terminal-view min-h-0 flex-1" />
