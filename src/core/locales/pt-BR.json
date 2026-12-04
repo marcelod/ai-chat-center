@@ -339,6 +339,8 @@
       "resetsAt": "Reinicia às {time} (em {left})",
       "resetsOn": "Reinicia {time}",
       "restarted": "Período reiniciado",
+      "detached": "Sem atualização",
+      "detachedHelp": "A status line não passa mais pelo AI Chat Center, então estes números pararam de atualizar. Digite /ai-chat-center:cc usage on numa sessão para corrigir.",
       "updated": "Atualizado às {time} (pela status line de uma sessão)",
       "hours": "{h}h{m}",
       "minutes": "{m} min",

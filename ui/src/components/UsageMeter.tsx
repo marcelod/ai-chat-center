@@ -52,7 +52,7 @@ export function UsageMeter({ usage, collapsed = false, embedded = false }: { usa
   const five = current(usage.fiveHour, now);
   const pct = five ? Math.round(five.usedPercentage) : 0;
   const left = five ? timeLeft(five.resetsAt, t, now) : null;
-  const summary = five && left ? t('ui.usage.summary', { pct, left }) : t('ui.usage.restarted');
+  const summary = usage.detached ? t('ui.usage.detached') : five && left ? t('ui.usage.summary', { pct, left }) : t('ui.usage.restarted');
   const clock = (iso: string) => new Date(iso).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
   const day = (iso: string) => new Date(iso).toLocaleString(lang, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   const seven = usage.sevenDay && current(usage.sevenDay, now);
@@ -100,6 +100,7 @@ export function UsageMeter({ usage, collapsed = false, embedded = false }: { usa
             </>
           )}
           <p className="mt-3 text-xs text-muted">{t('ui.usage.updated', { time: clock(usage.updatedAt) })}</p>
+          {usage.detached && <p className="mt-2 text-xs text-waiting">{t('ui.usage.detachedHelp')}</p>}
         </div>
       )}
     </div>

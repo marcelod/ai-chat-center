@@ -7,6 +7,7 @@ import path from 'node:path';
 import { paths } from '../core/paths.js';
 import { readJson, writeJsonAtomic } from '../core/fsAtomic.js';
 import { claudeConfigDir } from '../core/registry.js';
+import { isWrapperStatusLine } from '../core/usage.js';
 
 import { readStatuslineState, writeStatuslineState, type StatusLine } from '../core/statuslineState.js';
 
@@ -34,8 +35,7 @@ export function wrapperCommand(o: StatuslineOptions): string {
 
 /** Our status line: its command runs the copied wrapper (any node path: the user may move node). */
 export function isOurs(sl: unknown): boolean {
-  return !!sl && typeof sl === 'object' && typeof (sl as StatusLine).command === 'string' &&
-    ((sl as StatusLine).command as string).includes(paths().statuslineScript.replace(/\\/g, '/'));
+  return isWrapperStatusLine(sl);
 }
 
 async function readSettings(file: string): Promise<Record<string, unknown> | null> {

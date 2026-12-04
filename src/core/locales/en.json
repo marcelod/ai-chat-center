@@ -339,6 +339,8 @@
       "resetsAt": "Resets at {time} (in {left})",
       "resetsOn": "Resets {time}",
       "restarted": "Window restarted",
+      "detached": "Not updating",
+      "detachedHelp": "The status line no longer goes through AI Chat Center, so these numbers stopped updating. Type /ai-chat-center:cc usage on in a session to fix it.",
       "updated": "Updated at {time} (from a session's status line)",
       "hours": "{h}h{m}",
       "minutes": "{m} min",

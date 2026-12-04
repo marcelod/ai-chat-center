@@ -53,6 +53,21 @@ export async function recordUsage(u: Usage): Promise<boolean> {
   return true;
 }
 
+/** A status line whose command runs the copied wrapper (any node path: the user may move node). */
+export function isWrapperStatusLine(sl: unknown): boolean {
+  return !!sl && typeof sl === 'object' && typeof (sl as { command?: unknown }).command === 'string' &&
+    ((sl as { command: string }).command).includes(paths().statuslineScript.replace(/\\/g, '/'));
+}
+
+/**
+ * True when `settingsFile` was read and its status line is not the wrapper: the usage record stops updating
+ * (another tool or session replaced the status line after `usage on`). False when unknown (no file, bad JSON).
+ */
+export async function statuslineDetached(settingsFile: string, read: StateReader = plainReader): Promise<boolean> {
+  const s = await read.json<{ statusLine?: unknown }>(settingsFile);
+  return !!s && typeof s === 'object' && !isWrapperStatusLine(s.statusLine);
+}
+
 /** The recorded usage, re-validated (the file is outside the hub's control). */
 export async function readUsage(read: StateReader = plainReader): Promise<Usage | null> {
   const d = await read.json<{ fiveHour?: unknown; sevenDay?: unknown; updatedAt?: unknown }>(paths().usageFile);

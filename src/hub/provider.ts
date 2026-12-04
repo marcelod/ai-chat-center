@@ -3,7 +3,7 @@ import { getDisplayName } from '../core/names.js';
 import { branchOfHead, gitHeadFile } from '../core/gitBranch.js';
 import { getSessionMeta, shortModel } from '../core/meta.js';
 import { contextWindowSize } from '../shared/context.js';
-import { readUsage } from '../core/usage.js';
+import { readUsage, statuslineDetached } from '../core/usage.js';
 import { getBackground } from '../core/background.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -625,7 +625,8 @@ export class ClaudeCodeProvider implements Provider {
     // the app does not already list, connected or ended.
     const shown = new Set(connected.map((s) => s.sessionId));
     const others: OtherSession[] = [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))];
-    const usage = await readUsage(this.files);
+    const recorded = await readUsage(this.files);
+    const usage = recorded && (await statuslineDetached(path.join(claudeConfigDir(), 'settings.json'), this.files)) ? { ...recorded, detached: true } : recorded;
     const missing = (this.listLive as Partial<{ claudeMissing(): boolean }>).claudeMissing?.() === true;
     const value: SessionsResponse = { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...(usage ? { usage } : {}), ...(missing ? { claudeMissing: true as const } : {}) };
     if (gen === this.snapshotGen) this.snapshot = { at: this.now(), value };
