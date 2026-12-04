@@ -128,6 +128,20 @@ describe('TerminalManager', () => {
     expect(t.isOpen('99999999')).toBe(false);
   });
 
+  it("passes the session's own CLAUDE_CONFIG_DIR to the attach (after a reopen too), never the default one", async () => {
+    const t = manager({ home: '/home/u', env: { PATH: '/bin', CLAUDE_CONFIG_DIR: '/elsewhere' } });
+    t.open('sid-1', '0123abcd', 120, 40, '/home/u/.claude-work');
+    expect(spawn.mock.calls[0][2].env.CLAUDE_CONFIG_DIR).toBe('/home/u/.claude-work');
+    t.subscribe('sid-1', sub());
+    mirrors[0].agent = true;
+    children[0].stdout.write('x');
+    await settle();
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(spawn.mock.calls[1][2].env.CLAUDE_CONFIG_DIR).toBe('/home/u/.claude-work');
+    t.open('sid-2', '89abcdef', 120, 40, '/home/u/.claude');
+    expect(spawn.mock.calls[2][2].env.CLAUDE_CONFIG_DIR).toBeUndefined();
+  });
+
   it('pty output reaches subscribers as frames, throttled', async () => {
     const t = manager();
     t.open('sid-1', '0123abcd', 120, 40);

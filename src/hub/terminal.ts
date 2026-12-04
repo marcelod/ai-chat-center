@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cleanEnv, isBgId, scriptArgs, type Spawn } from './bgSessions.js';
+import { cleanEnv, configDirFor, isBgId, scriptArgs, type Spawn } from './bgSessions.js';
 import { TerminalMirror } from './terminalScreen.js';
 import { paths } from '../core/paths.js';
 
@@ -31,6 +31,8 @@ export interface TerminalDeps {
   spawn?: Spawn;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
+  /** The home folder (default os.homedir()), for configDirFor. */
+  home?: string;
   mirror?: (cols: number, rows: number) => TerminalMirror;
   /** Tells the attach's pty its new size (Linux `stty -F`, macOS `stty -f`) and sends it SIGWINCH. */
   resizePty?: (attachPid: number, cols: number, rows: number) => Promise<void>;
@@ -72,6 +74,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, M
 interface Term {
   sid: string;
   bgId: string;
+  /** The session's CLAUDE_CONFIG_DIR, or undefined for the default (never passed explicitly: configDirFor). */
+  configDir: string | undefined;
   ticket: string;
   child: ChildProcess;
   mirror: TerminalMirror;
@@ -112,7 +116,7 @@ export class TerminalManager {
     return this.deps.frameMs ?? 33;
   }
 
-  open(sid: string, bgId: string, cols: number, rows: number): { ticket: string } {
+  open(sid: string, bgId: string, cols: number, rows: number, configDir?: string): { ticket: string } {
     if (!isBgId(bgId)) throw new Error('invalid background session id');
     const have = this.terms.get(sid);
     if (have) return { ticket: have.ticket };
@@ -122,6 +126,7 @@ export class TerminalManager {
     const t: Term = {
       sid,
       bgId,
+      configDir: configDirFor(configDir, this.deps.home, this.platform),
       ticket: randomBytes(32).toString('hex'),
       child: undefined as unknown as ChildProcess,
       mirror: this.newMirror(c, r),
@@ -240,7 +245,7 @@ export class TerminalManager {
   }
 
   private start(t: Term): void {
-    const env = { ...cleanEnv(this.deps.env ?? process.env), TERM: 'xterm-256color', COLORTERM: 'truecolor', COLUMNS: String(t.cols), LINES: String(t.rows) };
+    const env = { ...cleanEnv(this.deps.env ?? process.env, t.configDir), TERM: 'xterm-256color', COLORTERM: 'truecolor', COLUMNS: String(t.cols), LINES: String(t.rows) };
     const child = this.spawnFn('script', scriptArgs(t.bgId, this.platform), { cwd: os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
     t.child = child;
     t.attachPid = null;

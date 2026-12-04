@@ -37,9 +37,9 @@ function stubTerminals(): Stub {
     openState: false,
     tooMany: false,
     openSessions: () => (s.openState ? ['s1'] : []),
-    open(sid: string, bgId: string, cols: number, rows: number) {
+    open(sid: string, bgId: string, cols: number, rows: number, configDir?: string) {
       if (s.tooMany) throw new TooManyTerminalsError();
-      s.openCalls.push([sid, bgId, cols, rows]);
+      s.openCalls.push([sid, bgId, cols, rows, configDir]);
       s.openState = true;
       return { ticket: TICKET };
     },
@@ -160,12 +160,22 @@ describe('POST /api/sessions/:sid/terminal', () => {
     const r = await openT(u);
     expect(r.status).toBe(200);
     expect(JSON.parse(r.body)).toEqual({ ticket: TICKET });
-    expect(t.openCalls).toEqual([['s1', '5e1b5e9b', 120, 40]]);
+    expect(t.openCalls).toEqual([['s1', '5e1b5e9b', 120, 40, undefined]]);
     expect((await openT(u, { cols: 'x', rows: 40 })).status).toBe(400);
     (t as unknown as { tooMany: boolean }).tooMany = true;
     const busy = await openT(u);
     expect(busy.status).toBe(429);
     expect(JSON.parse(busy.body).code).toBe('too-many-terminals');
+  });
+});
+
+describe('POST /api/sessions/:sid/terminal with a custom config dir', () => {
+  it("passes the session's CLAUDE_CONFIG_DIR to the terminal", async () => {
+    await saveConfig({ terminalMode: true });
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42, configDir: '/cfg/work' });
+    const t = stubTerminals();
+    expect((await openT(await start(t))).status).toBe(200);
+    expect(t.openCalls).toEqual([['s1', '5e1b5e9b', 120, 40, '/cfg/work']]);
   });
 });
 

@@ -1192,7 +1192,7 @@ export async function createHub(
       if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(409, 'not a background session', 'not-background');
       await refreshTerminalSecrets();
       try {
-        const opened = terminals.open(sid, l.bgId, cols as number, rows as number);
+        const opened = terminals.open(sid, l.bgId, cols as number, rows as number, reg.configDir);
         startTerminalWatch();
         return sendJson(res, 200, opened);
       } catch (e) {
