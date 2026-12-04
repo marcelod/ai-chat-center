@@ -183,8 +183,7 @@ export class TerminalManager {
       t.resizeTimer = null;
       if (t.closed) return;
       t.mirror.resize(t.cols, t.rows);
-      const resizePty = this.deps.resizePty ?? ((pid, c, r) => resizeAttachPty(pid, c, r, this.platform));
-      if (t.attachPid !== null) resizePty(t.attachPid, t.cols, t.rows).catch((e) => this.log(`terminal resize failed for ${sid}: ${(e as Error).message}`));
+      if (t.attachPid !== null) this.resizePty(t.attachPid, t.cols, t.rows).catch((e) => this.log(`terminal resize failed for ${sid}: ${(e as Error).message}`));
     }, RESIZE_DEBOUNCE_MS);
   }
 
@@ -206,6 +205,10 @@ export class TerminalManager {
   async closeAll(): Promise<void> {
     for (const sid of [...this.terms.keys()]) this.close(sid, 'hub-stopped');
     this.writePids();
+  }
+
+  private resizePty(pid: number, cols: number, rows: number): Promise<void> {
+    return (this.deps.resizePty ?? ((p, c, r) => resizeAttachPty(p, c, r, this.platform)))(pid, cols, rows);
   }
 
   private newMirror(cols: number, rows: number): TerminalMirror {
@@ -243,6 +246,9 @@ export class TerminalManager {
         if (t.child === child && !t.closed) {
           t.attachPid = pid;
           this.writePids();
+          // The session draws at the size the last attach reported: say this one's now (a reopened attach
+          // would otherwise keep the old width).
+          this.resizePty(pid, t.cols, t.rows).catch((e) => this.log(`terminal resize failed for ${t.sid}: ${(e as Error).message}`));
         }
         return;
       }

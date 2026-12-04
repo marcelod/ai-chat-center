@@ -164,6 +164,7 @@ describe('TerminalManager', () => {
     const t = manager();
     t.open('sid-1', '0123abcd', 120, 40);
     await settle();
+    resizePty.mockClear();
     t.resize('sid-1', 10, 1);
     t.resize('sid-1', 900, 900);
     await vi.advanceTimersByTimeAsync(99);
@@ -196,6 +197,21 @@ describe('TerminalManager', () => {
     t.input('sid-1', 'q');
     await settle();
     expect(children[1].written.join('')).toBe('q');
+  });
+
+  it('a new attach gets the current size as soon as it is found (after a reopen too)', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    await settle();
+    expect(resizePty).toHaveBeenCalledWith(children[0].pid + 5000, 120, 40);
+    t.resize('sid-1', 90, 30);
+    await vi.advanceTimersByTimeAsync(100);
+    t.subscribe('sid-1', sub());
+    mirrors[0].agent = true;
+    children[0].stdout.write('x');
+    await settle();
+    expect(spawn.mock.calls[1][2].env).toMatchObject({ COLUMNS: '90', LINES: '30' });
+    expect(resizePty).toHaveBeenLastCalledWith(children[1].pid + 5000, 90, 30);
   });
 
   it('agent view by command line: the attach became claude agents', async () => {
