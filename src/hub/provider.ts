@@ -8,8 +8,7 @@ import { getBackground } from '../core/background.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ChatEvent, LiveSession, OtherSession, ProviderChange, SessionsResponse, SessionView } from '../shared/types.js';
-import { claudeConfigDir, getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, sameConfigDir, trustedKeys, updateRegistration, type Registration } from '../core/registry.js';
-import { findMovedTranscript, transcriptCwd } from './relocateTranscript.js';
+import { claudeConfigDir, getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, sameConfigDir, trustedKeys, type Registration } from '../core/registry.js';
 import { busyAge, busySince, clearBusy } from '../core/busy.js';
 import { beginEdit, cancelQueued, enqueue, inboxState, markNow, NOW_MARK, restoreEdited, resendEdited, type InboxMessage, type QueueResult } from '../core/inbox.js';
 import { getPending } from '../core/questions.js';
@@ -17,11 +16,12 @@ import { getWaiting } from '../core/waiting.js';
 import { paths } from '../core/paths.js';
 import { runningSubagents, subagentsDir } from './subagents.js';
 import { TranscriptReader } from './transcript/reader.js';
-import { readTranscriptTail, TAIL_BYTES } from './transcript/tail.js';
 import { FileCache } from './fileCache.js';
 import { queryLiveSessions, type LiveList } from './status.js';
 import { LIVE_IDLE_TTL_MS, LIVE_TTL_MS, LiveCache } from './liveCache.js';
 import { ExitTracker } from './exitDetection.js';
+import { TranscriptLocator, type Located } from './transcriptLocation.js';
+import { TranscriptState } from './transcriptState.js';
 import { VERSION } from '../core/version.js';
 import { SessionDisconnectedError, assertSameProtocol, type Provider } from './providerApi.js';
 import { createClaudeProcessCheck } from '../hooks/parentClaude.js';
@@ -52,16 +52,10 @@ const STALE_BUSY_MS = 10_000;
 const WAITER_HEARTBEAT_STALE_MS = 30_000;
 /** Queued this long for an idle session with no live waiter: delivery is stalled (see deliveryStalled). */
 const STALLED_AFTER_MS = 15_000;
-/** Claude Code creates the transcript with the /cc prompt: still missing this long after connecting, it is not written. */
-const TRANSCRIPT_MISSING_AFTER_MS = 15_000;
 /** How old the count of a session's working subagents may be (it stats their files: kept cheap). */
 export const AGENTS_TTL_MS = 5000;
 /** How long the HEAD file found for a folder is reused before the folder is searched again (its content is checked every time). */
 const GIT_HEAD_TTL_MS = 10_000;
-/** How often the hub searches again for a transcript that is gone (see relocated). */
-const RELOCATE_RETRY_MS = 10_000;
-/** For an ended session the wait doubles after each search that finds nothing, up to this. */
-const RELOCATE_RETRY_MAX_MS = 60 * 60_000;
 /**
  * How long GET /api/sessions may answer with the list the last poll built (one poll every 0.5 s while the app
  * is open) instead of building it again: the app asks right after a poll said the list changed.
@@ -76,25 +70,18 @@ export type ProviderOptions = {
   log?: (msg: string) => void;
 };
 
-type Entry = { reader: TranscriptReader; read: boolean; /** Ids already sent by the reader this one replaced. */ seen?: Set<string> };
-/** A registration after the moved-transcript check; `exists`: the transcript is there (null: unknown, not ENOENT). */
-type Located = { reg: Registration; exists: boolean | null };
 
 export class ClaudeCodeProvider implements Provider {
-  private readers = new Map<string, Entry>(); // active sessions only
-  private pending = new Map<string, ChatEvent[]>(); // read but not yet emitted by poll
-  private lastEvents = new Map<string, ChatEvent | undefined>(); // disconnected sessions
-  private lastModels = new Map<string, string | undefined>(); // disconnected sessions
-  /** Disconnected sessions whose transcript gave nothing and has lines the hub cannot read. */
-  private unrecognizedEnded = new Map<string, boolean>();
+  /** The transcripts read so far. */
+  private readonly transcripts = new TranscriptState();
   /** Sessions being restarted (`claude respawn`): until when their absence is not an exit (kept by `exits`). */
   private readonly restarting = new Map<string, number>();
   private readonly exits: ExitTracker;
+  /** Where each transcript is (moved by a worktree, or never written). */
+  private readonly locator: TranscriptLocator;
   /** The `claude agents` lookup. */
   private readonly lives: LiveCache;
   private agentCounts = new Map<string, { at: number; n: number }>();
-  /** Per session: when the last search for its moved transcript ran, and how long to wait before the next. */
-  private relocateTries = new Map<string, { at: number; wait: number }>();
   private lastSignature: string | null = null;
   /** The small state files, read again only when they change. */
   private readonly files: FileCache;
@@ -112,59 +99,9 @@ export class ClaudeCodeProvider implements Provider {
     this.alive = opts.isAlive ?? createClaudeProcessCheck();
     this.lives = new LiveCache(listLive, this.now);
     this.exits = new ExitTracker(this.now, this.alive, this.restarting);
+    this.locator = new TranscriptLocator(this.now);
     const log = opts.log;
     this.files = new FileCache(Date.now, undefined, (file) => log?.(`state file changed without a new file time (${path.basename(file)}): file cache off`));
-  }
-
-  /** Cached reader of an active session; replaced when its transcript (resume) or keys change. */
-  private entry(reg: Registration): Entry {
-    const sid = reg.sessionId;
-    const keys = trustedKeys(reg);
-    let e = this.readers.get(sid);
-    let seen: Set<string> | undefined;
-    if (e && (e.reader.path !== reg.transcriptPath || (e.reader.keys ?? []).join() !== keys.join())) {
-      // Same keys, new path: the transcript moved (a worktree) or the session resumed. Events already sent
-      // are not sent again (they would come back as unread); the pending ones still go out.
-      if ((e.reader.keys ?? []).join() === keys.join()) seen = new Set(e.reader.all().map((ev) => ev.id));
-      else this.pending.delete(sid);
-      this.readers.delete(sid);
-      e = undefined;
-    }
-    if (!e) {
-      // Only the end of a large transcript until the conversation is opened (events): the list needs little.
-      e = { reader: new TranscriptReader(reg.transcriptPath, keys, { tail: TAIL_BYTES }), read: false, ...(seen ? { seen } : {}) };
-      this.readers.set(sid, e);
-    }
-    return e;
-  }
-
-  /** Read new events, buffering them for the next poll so no consumer steals them. */
-  private async refresh(sid: string, e: Entry): Promise<void> {
-    let evs = await e.reader.readNew();
-    e.read = true;
-    if (e.seen) {
-      const seen = e.seen;
-      const pendingIds = new Set((this.pending.get(sid) ?? []).map((ev) => ev.id));
-      evs = evs.filter((ev) => !seen.has(ev.id) && !pendingIds.has(ev.id));
-      delete e.seen;
-    }
-    if (evs.length) this.pending.set(sid, [...(this.pending.get(sid) ?? []), ...evs]);
-  }
-
-  private async lastEventOf(reg: Registration): Promise<ChatEvent | undefined> {
-    const sid = reg.sessionId;
-    if (this.lastEvents.has(sid)) return this.lastEvents.get(sid);
-    const existing = this.readers.get(sid);
-    if (existing) {
-      await this.refresh(sid, existing);
-      return existing.reader.all().at(-1); // poll evicts and caches it
-    }
-    // An ended conversation: only its last event and model, from the end of the file (spec 2026-12-01-perf-hub).
-    const { last, model, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
-    this.lastEvents.set(sid, last);
-    this.lastModels.set(sid, model);
-    this.unrecognizedEnded.set(sid, unrecognized === true);
-    return last;
   }
 
   /**
@@ -180,52 +117,6 @@ export class ClaudeCodeProvider implements Provider {
     } catch {
       return true; // no lock: no waiter
     }
-  }
-
-  /**
-   * The registered transcript is gone: Claude Code moved it (a session that entered a worktree writes under
-   * <project>--claude-worktrees-<name>). Finds <id>.jsonl in the other project folders of its Claude config
-   * dir and records the new path and folder, so reading (and the subagents beside it) goes on. Searched at
-   * most every RELOCATE_RETRY_MS per connected session; for an ended one (whose transcript may simply have
-   * been deleted) the wait doubles after each miss, up to RELOCATE_RETRY_MAX_MS.
-   */
-  private async relocated(reg: Registration): Promise<Registration> {
-    return (await this.locate(reg)).reg;
-  }
-
-  /** relocated, also telling whether the transcript is there (one stat serves both, see transcriptMissing). */
-  private async locate(reg: Registration): Promise<Located> {
-    try {
-      await fs.stat(reg.transcriptPath);
-      this.relocateTries.delete(reg.sessionId);
-      return { reg, exists: true };
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return { reg, exists: null };
-    }
-    const sid = reg.sessionId;
-    const t = this.now();
-    const last = this.relocateTries.get(sid);
-    if (last !== undefined && t >= last.at && t - last.at < last.wait) return { reg, exists: false };
-    const wait = !isActive(reg) && last ? Math.min(last.wait * 2, RELOCATE_RETRY_MAX_MS) : RELOCATE_RETRY_MS;
-    this.relocateTries.set(sid, { at: t, wait });
-    const projects = path.join(reg.configDir ? path.resolve(reg.configDir) : claudeConfigDir(), 'projects');
-    const found = await findMovedTranscript(reg.transcriptPath, sid, projects).catch(() => null);
-    if (!found) return { reg, exists: false };
-    this.relocateTries.delete(sid);
-    const cwd = await transcriptCwd(found);
-    const patch = { transcriptPath: found, ...(cwd ? { cwd } : {}) };
-    const next = await updateRegistration(sid, patch, isActive(reg) ? { ifConnectedAt: reg.connectedAt } : {});
-    return { reg: next ?? { ...reg, ...patch }, exists: true };
-  }
-
-  /**
-   * The session's transcript does not exist some time after it connected: Claude Code is not writing it
-   * (a claude started from a terminal that inherited another session's CLAUDE_CODE_* variables runs as a
-   * child session and keeps no transcript). Messages are still delivered, but the app sees neither them nor
-   * the replies, so it says why instead of showing them as not delivered.
-   */
-  private transcriptMissing(exists: boolean | null, connectedAt: string): boolean {
-    return exists === false && this.now() - (Date.parse(connectedAt) || 0) >= TRANSCRIPT_MISSING_AFTER_MS;
   }
 
   /**
@@ -381,7 +272,7 @@ export class ClaudeCodeProvider implements Provider {
     for (let reg of regs) {
       // Removed from the app by the user: hidden until a new /cc registers it again.
       if (isRemoved(reg)) continue;
-      const loc = located.get(reg.sessionId) ?? (await this.locate(reg));
+      const loc = located.get(reg.sessionId) ?? (await this.locator.locate(reg));
       reg = loc.reg;
       const sid = reg.sessionId;
       const l = liveById.get(sid);
@@ -403,12 +294,12 @@ export class ClaudeCodeProvider implements Provider {
       let lastUserAt: number | undefined;
       let unrecognized: boolean;
       if (disconnected) {
-        lastEvent = await this.lastEventOf(reg);
-        rawModel = this.lastModels.get(sid) ?? this.readers.get(sid)?.reader.model();
-        unrecognized = this.unrecognizedEnded.get(sid) ?? this.readers.get(sid)?.reader.unrecognized() ?? false;
+        lastEvent = await this.transcripts.lastEventOf(reg);
+        rawModel = this.transcripts.endedModel(sid);
+        unrecognized = this.transcripts.endedUnrecognized(sid);
       } else {
-        const e = this.entry(reg);
-        if (!e.read) await this.refresh(sid, e);
+        const e = this.transcripts.entry(reg);
+        if (!e.read) await this.transcripts.refresh(sid, e);
         lastEvent = e.reader.all().at(-1);
         rawModel = e.reader.model();
         effortCommand = e.reader.effortCommand();
@@ -473,7 +364,7 @@ export class ClaudeCodeProvider implements Provider {
       // Messages in edit are held back: shown (so a reload can send or put them back), never counted as stalled.
       if (editing.length > 0) view.editingAppMessages = editing.map(({ id, text, createdAt }) => ({ id, text, createdAt }));
       if (state === 'idle' && (await this.deliveryStalled(sid, queued))) view.deliveryStalled = true;
-      if (!disconnected && this.transcriptMissing(loc.exists, reg.connectedAt)) view.transcriptMissing = true;
+      if (!disconnected && this.locator.transcriptMissing(loc.exists, reg.connectedAt)) view.transcriptMissing = true;
       else if (unrecognized) view.transcriptUnrecognized = true;
       if (inbox.unsigned > 0) view.undeliveredUnsigned = inbox.unsigned;
       if (lastEvent) view.lastEvent = lastEvent;
@@ -487,10 +378,10 @@ export class ClaudeCodeProvider implements Provider {
       const background = await getBackground(sid, this.files);
       if (background) view.background = background;
       if (!disconnected && reg.version) view.pluginVersion = reg.version;
-      const claudeVersion = disconnected ? undefined : this.readers.get(sid)?.reader.claudeVersion();
+      const claudeVersion = disconnected ? undefined : this.transcripts.reader(sid)?.claudeVersion();
       if (claudeVersion) view.claudeVersion = claudeVersion;
       if (!disconnected && l?.bgId) view.bgId = l.bgId;
-      const ctx = disconnected ? undefined : this.readers.get(sid)?.reader.context();
+      const ctx = disconnected ? undefined : this.transcripts.reader(sid)?.context();
       if (ctx?.tokens !== undefined) {
         const { size, exact } = contextWindowSize(rawModel, ctx.tokens, meta.contextWindow);
         view.context = { used: ctx.tokens, size, ...(exact ? { exact: true as const } : {}), ...(ctx.lastCompactAt ? { lastCompactAt: ctx.lastCompactAt } : {}) };
@@ -549,14 +440,14 @@ export class ClaudeCodeProvider implements Provider {
   async events(sid: string, opts: { diffs?: boolean } = {}): Promise<ChatEvent[]> {
     const found = await getRegistration(sid);
     if (!found) return [];
-    const reg = await this.relocated(found);
+    const reg = await this.locator.relocated(found);
     if (!isActive(reg)) {
       const tmp = new TranscriptReader(reg.transcriptPath, trustedKeys(reg), opts); // not cached: bounded memory
       await tmp.readNew();
       return tmp.all();
     }
-    const e = this.entry(reg);
-    await this.refresh(sid, e);
+    const e = this.transcripts.entry(reg);
+    await this.transcripts.refresh(sid, e);
     // Opened (or searched): the rest of a conversation read from its end. The cached reader then keeps every
     // event, as before, and search reuses them on each query.
     if (e.reader.headUnread()) await e.reader.readAll();
@@ -571,29 +462,22 @@ export class ClaudeCodeProvider implements Provider {
     for (const r of regs) {
       const sid = r.sessionId;
       if (isActive(r)) {
-        const loc = await this.locate(r);
+        const loc = await this.locator.locate(r);
         located.set(sid, loc);
-        await this.refresh(sid, this.entry(loc.reg));
-      } else if (this.readers.has(sid)) {
-        // final read of a just-disconnected session, then evict its reader
-        const e = this.readers.get(sid)!;
-        await this.refresh(sid, e);
-        this.lastEvents.set(sid, e.reader.all().at(-1));
-        this.lastModels.set(sid, e.reader.model());
-        this.unrecognizedEnded.set(sid, e.reader.unrecognized());
-        this.readers.delete(sid);
-      } else {
-        this.pending.delete(sid);
+        await this.transcripts.refresh(sid, this.transcripts.entry(loc.reg));
+      } else if (!(await this.transcripts.evict(sid))) {
+        this.transcripts.takePending(sid);
         continue;
       }
-      const events = this.pending.get(sid);
-      this.pending.delete(sid);
+      const events = this.transcripts.takePending(sid);
       if (events?.length) changes.push({ type: 'events', sessionId: sid, events });
     }
-    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.unrecognizedEnded, this.agentCounts, this.relocateTries] as Map<string, unknown>[]) {
+    this.transcripts.prune(known);
+    for (const m of [this.agentCounts] as Map<string, unknown>[]) {
       for (const sid of [...m.keys()]) if (!known.has(sid)) m.delete(sid);
     }
     this.exits.prune(known);
+    this.locator.prune(known);
 
     const { connected, others, usage } = await this.buildList(regs, located);
     const signature = JSON.stringify({
