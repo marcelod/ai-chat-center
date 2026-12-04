@@ -4,6 +4,29 @@ Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.7.0. S�
 
 ## A fazer
 
+### Rodada combinada com o autor em 2026-12-04
+
+Item por item, numa sessão de perguntas. Os detalhes de cada um continuam no próprio item, abaixo.
+
+**Segue nesta rodada:**
+- **Hub trocar de versão sem `/cc`:** como descrito no item (o primeiro hook de uma versão mais nova reinicia o hub; a janela antiga recarrega).
+- **Conferir o que depende do Claude Code:** amostras reais anonimizadas em `test/fixtures/claude-code/<versão>/`, com testes que falham se o formato mudar, e um roteiro curto em `docs/testing/`.
+- **Botão "Abrir no terminal":** botão fixo perto do campo de mensagem nas sessões em segundo plano e destaque quando a última resposta do Claude pedir algo "no terminal" (detecção pelo texto, em português e inglês).
+- **Explorador de arquivos:** como descrito no item (árvore da pasta da sessão no painel lateral, pelo ⋮; sem ocultos, nomes de segredo, `node_modules` e `.git`).
+- **Mais temas:** Dracula, Terminal (fundo preto, fonte mono, verde), Solarized claro e Nord, nas configurações junto de claro, escuro e sistema.
+- **Windows:** só a mensagem do `/cc` quando o Node não está no PATH que o Claude Code vê, ou é velho demais, com como corrigir. Instalador fica para depois.
+- **Modo terminal:** os seis pontos menores, menos o da tela que pisca.
+- **Partida do hub:** ler só o fim das transcrições conectadas na partida e o resto quando a conversa é aberta.
+- **Arquitetura (revisão de 2026-11-27):** o teste de versão compara com a versão anterior do CHANGELOG, sem criar tags; aviso quando a transcrição vier num formato novo; dividir `server.ts` e `provider.ts` (por último, sozinho, para não conflitar com as outras frentes).
+- **Plataformas (revisão de 2026-11-27):** todos os pontos de Windows, macOS e Linux/WSL, com testes automáticos; o teste ao vivo fica em "A testar no uso".
+- **Ideia 8, sessão num worktree:** uma caixa "Sessão isolada (worktree)" no diálogo de nova sessão (`claude --bg -w <nome>`).
+
+**Fica para depois:** sugestão aparecer mais vezes, vigia do CHANGELOG, entrada por voz, tela da visão de agentes piscando (o autor quer entender melhor o caso), waiters, primeira busca, medir o primeiro `/cc`, pasta de configuração diferente da padrão, os dois pontos de segurança da revisão, e as ideias 18, 21 e 22.
+
+**Aceito como está:** ciclo do hub com intervalo maior (foi para "Limites conhecidos").
+
+**Redefinida:** ideia 15, agendar (ver a ideia).
+
 ### Revisão geral de 2026-11-27 (0.6.11)
 
 Revisão do app inteiro (funcionalidade, velocidade, segurança, arquitetura, outros sistemas), feita por cinco agentes só de leitura. ✔ = conferido no código pelo coordenador.
@@ -100,7 +123,6 @@ Pedido do autor em 2026-12-04, para rodar no notebook pessoal dele: um agendador
 Itens 1 a 4 feitos na 0.6.19 (ver "Feito" e "A testar no uso"; specs `docs/superpowers/specs/2026-12-01-perf-{search,long-chat,hub}-design.md`). Sobrou:
 - **Waiters: 10 a 13 MB de memória própria cada** (cerca de 60 MB no total com 5). Baixa prioridade. Enxugar o waiter em Node daria 3 a 7 MB a menos por sessão.
 - Primeira busca entre conversas depois de o hub iniciar ainda lê todas as transcrições encerradas (~1 s); daria para aquecer o cache em segundo plano. O hub também não interrompe uma busca que o app cancelou.
-- Ciclo do hub: intervalo maior quando nada trabalha não foi feito (atrasaria o primeiro sinal de um prompt do terminal ou de um `/cc`); o `claude agents` segue a cada 5 s/30 s (0,14 s e 160 MB por chamada, fora do hub).
 - Conversas conectadas ainda são lidas inteiras na partida.
 - Lentidão na primeira vez nos notebooks: medir o primeiro `/cc` com `time` (Chrome abrindo e o primeiro `claude agents`).
 
@@ -127,7 +149,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 12. ✅ 0.6.21 **Sugestão da próxima mensagem.**
 13. ✅ 0.6.2 **Diff dos arquivos editados**, com cores, em vez de só "Edit arquivo X".
 14. ✅ 0.6.18 **Editar e cancelar mensagem na fila.**
-15. **Agendar uma mensagem:** por exemplo, "às 23:30 manda 'pode começar'".
+15. **Tarefas agendadas:** no estilo das tarefas agendadas do Claude Code. A pessoa descreve o que quer agendar: o que a tarefa deve fazer e como, com que frequência, e se manda um relatório de cada execução. Redefinida pelo autor em 2026-12-04 (antes era só agendar uma mensagem para uma hora). Precisa de desenho antes de construir.
 
 ### Avisos e visão geral
 16. ★ ✅ 0.6.7 **Notificação do sistema:** quando uma sessão termina o turno, pede permissão ou faz uma pergunta, mesmo com o app minimizado.
@@ -362,6 +384,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 - Marca de pergunta (0.6.2): se o diálogo de pergunta for fechado com Esc, a marca "pergunta esperando" só sai no próximo prompt ou Stop; só aparece no app se o `claude agents` falhar. Correção possível: limpar num PostToolUse do AskUserQuestion.
 - "Abrir no terminal" diz que abriu assim que o terminal é iniciado; se faltar `DISPLAY`/`WAYLAND_DISPLAY` no hub ou o terminal sair com erro, nada aparece. No macOS, um `.command` que o Terminal nunca rodou deixa a pasta temporária.
 - A busca entre conversas não traz os recaps (só a busca dentro da conversa).
+- Ciclo do hub: sem intervalo maior quando nada trabalha, porque atrasaria o primeiro sinal de um prompt do terminal ou de um `/cc`; o `claude agents` segue a cada 5 s/30 s (0,14 s e 160 MB por chamada, fora do hub). Aceito pelo autor em 2026-12-04.
 
 ## Feito
 
