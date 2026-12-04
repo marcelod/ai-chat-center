@@ -1,6 +1,27 @@
 # Terminal mode (design proposal)
 
-**Status: proposal, awaiting the author's approval. Nothing here is implemented.**
+**Status: approved by the author on 2026-12-04, with the decisions below. Plan:
+`docs/superpowers/plans/2026-12-04-terminal-mode.md`. Mock-up: https://claude.ai/artifact/EsJ5EsuaQEgswTBBCUfo8R**
+
+## Decisions (2026-12-04)
+
+These answer the open questions at the end and override the proposal where they differ.
+
+1. Approvals from the app (idea 20): **accepted in terminal mode**, under restrictions 1-6 of Security.
+2. `/cc terminal on` is **per machine**: saved in the config until `/cc terminal off`.
+3. Agent view: **blocked**. The hub kills the attach, opens a new one and the app shows a notice.
+4. The app's command buttons (`/model`, `/effort`, `/status`, `/context`…) are **hidden** in terminal mode. Whoever
+   uses the terminal changes things there. (This replaces "typed through the open terminal".) Every slash command
+   works normally when typed in the terminal.
+5. Resize: last one wins; the app re-sends its size on focus.
+6. No attach kept open in chat mode for suggestions.
+7. Paired devices (idea 21): terminal mode stays off.
+8. Windows: out of v1 (the toggle is hidden there).
+9. The Chat/Terminal toggle shows **icons only** (speech bubble, prompt), with the names as tooltip and
+   accessible label.
+10. A session open in a terminal window (not in the background) shows the terminal icon disabled, with a tooltip
+    saying terminal mode needs a background session. `--resume` of a session still running in a window would start
+    a second process on the same conversation, so no "open in the background" button there.
 
 Backlog item "Modo terminal: o Claude Code de verdade no meio do app" (2026-12-03), with ideas 20 (answer
 permissions from the app) and 21 (phone on the home network). The author wants to choose, per conversation,
