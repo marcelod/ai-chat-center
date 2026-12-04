@@ -22,12 +22,12 @@
 
 ## 0.7.0
 
-- Overview panel: a background session stopped at "needs input" counts as waiting, and "Reply" leads to "Resume"
-- Overview panel: a busy session with a question on screen counts as working
+- Version for the overview panel released in 0.6.22 and 0.6.23; no other changes
 
 ## 0.6.23
 
-- Overview panel refinements for sessions waiting on input
+- Overview panel: a background session stopped at "needs input" counts as waiting, and "Reply" leads to "Resume"
+- Overview panel: a busy session with a question on screen counts as working
 
 ## 0.6.22
 
@@ -85,6 +85,7 @@
 - Failed `claude agents` lookups back off instead of retrying twice a second, and the list says when `claude` is missing
 - The app can no longer type the `/cc` settings commands into a background session
 - The status line wrapper runs only a signed record of your status line
+- A stricter Content Security Policy for the app
 
 ## 0.6.12
 
@@ -101,6 +102,7 @@
 
 - Faster rendering of long messages and link detection
 - The side panel refuses hidden files in the home folder and files named like secrets
+- Security: a `claude.cmd` planted in a project folder no longer runs on Windows, and a forged app message inside a subagent shows as plain text
 - Fixes for the mobile submenu, screen readers, and plurals and numbers in Portuguese
 
 ## 0.6.9

@@ -49,8 +49,8 @@ Then type `/cc` in a session.
 | Command | What it does |
 | --- | --- |
 | `/cc` | Connects (or reconnects) the session and opens the app. |
-| `/ai-chat-center:cc off` | Disconnects the session. |
-| `/ai-chat-center:cc answers on` / `off` | Lets the app answer Claude's multiple-choice questions. Off by default. |
+| `/ai-chat-center:cc off` | Disconnects the session. Messages not yet delivered are discarded. |
+| `/ai-chat-center:cc answers on` / `off` | Lets the app answer Claude's multiple-choice questions, confirmations included. Off by default. |
 | `/ai-chat-center:cc window on` / `off` | Opens the app in its own window on every `/cc`. On by default. |
 | `/ai-chat-center:cc usage on` / `off` | Shows your 5-hour usage in the app (wraps your status line). |
 | `/ai-chat-center:cc terminal on` / `off` | Allows terminal mode. Off by default. |
@@ -59,7 +59,7 @@ These settings apply to every session, and only a command typed in the terminal 
 
 ### Background sessions
 
-Sessions started with the app's **+** button, or resumed from the app, run as Claude Code background sessions (`claude --bg`). The app can run slash commands in them, switch their model and effort, and open them in a terminal from the ⋮ menu. A session you opened in a terminal receives only messages: type slash commands in its terminal.
+Sessions started with the app's **+** button, or resumed from the app, run as Claude Code background sessions (`claude --bg`). The app can run slash commands in them, switch their model and effort, and open them in a terminal from the ⋮ menu. A session you opened in a terminal receives only messages: type slash commands in its terminal. As in Claude Code, `/model` and `/effort` from the app also become the default for new sessions (`~/.claude/settings.json`).
 
 New sessions can start in any folder under your home folder; a folder you never opened in Claude Code must be trusted first (run `claude` there once).
 
