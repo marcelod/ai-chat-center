@@ -1,0 +1,235 @@
+# Changelog
+
+## 0.8.4
+
+- After an update, a small note at the bottom of the conversation list says which version you now have, with a link to what's new
+- "See what's new" shows the changes since the version you last used, in the side panel
+- The settings menu has a "What's new" link next to the version, with the full history
+- Overview panel: a background session stopped in Claude Code waiting for your answer can be resumed from the app with "Resume", then connected and answered here
+- Overview panel: with "Group by folder", each folder is its own card with a tinted header, so where one group ends is clear
+- Terminal mode: keys always reach the session in the order you type them
+- Terminal mode: when keys go too fast, the app says so and sends them again a moment later, so nothing is lost
+- Terminal mode: a paste over 64 KB is no longer dropped silently; the app says it was not sent
+- A command, a model or effort change, or Connect refused because the session is open in terminal mode now says so, instead of saying the session is busy
+
+## 0.8.3
+
+- The `/` command list scrolls with the arrow keys and while you type to filter, so the highlighted command is always visible
+- The `/` command list opens on its first command every time
+
+## 0.8.2
+
+- Terminal mode: the same margin on every side, with no black band and no scrollbar
+
+## 0.8.1
+
+- Terminal mode: the last column no longer touches the right edge of the app
+
+## 0.8.0
+
+- Terminal mode: a background session's conversation can show its real Claude Code screen, with every key going straight to the session. Approvals, Esc, Tab and every slash command work as in a terminal. Turn it on with `/ai-chat-center:cc terminal on` (off by default; Linux and macOS)
+- Terminal mode masks the `/cc` link, the token and the keys on screen, and never shows the agents view
+- Switch between chat and terminal with two icons in the conversation header; the choice is remembered per conversation
+- `/ai-chat-center:cc terminal off` closes a terminal that is already open
+
+## 0.7.0
+
+- Version for the overview panel released in 0.6.22 and 0.6.23; no other changes
+
+## 0.6.23
+
+- Overview panel: a background session stopped at "needs input" counts as waiting, and "Reply" leads to "Resume"
+- Overview panel: a busy session with a question on screen counts as working
+
+## 0.6.22
+
+- Overview panel: an icon at the bottom of the session list with the number of sessions waiting for you, a summary, filters by state, groups by folder, and "Reply" and "Connect" buttons
+- A numbered or bulleted list written right under a line of text shows as a list, as in the terminal
+
+## 0.6.21
+
+- Claude Code's suggested next message shows in grey in the empty message field: Tab, → or a tap fills it in without sending
+- Messages sent from a suggestion are marked "· suggestion"
+- The version indicator compares versions: a session is flagged as outdated only when it runs an older plugin than the hub, and an outdated hub shows a hint to run `/ai-chat-center:cc`
+
+## 0.6.20
+
+- "Send now" on a queued message, or Ctrl+Enter (⌘+Enter on Mac) in the message field, delivers it in the middle of a turn, after the current step
+
+## 0.6.19
+
+- Faster search across conversations, including ended ones
+- Long conversations open much faster: the app draws the last 200 messages, with "Load earlier"
+- The hub uses about half the CPU and memory while idle, and starts faster
+
+## 0.6.18
+
+- Edit or cancel a queued message before it is delivered
+- ↑ and ↓ in the message field bring back the messages you sent in that conversation, from the app and from the terminal
+
+## 0.6.17
+
+- A session no longer stays "working" forever after Esc or an error while a background task runs
+- Resuming no longer loses track of the session when `claude agents` fails
+- The app forgets removed sessions
+
+## 0.6.16
+
+- The app window no longer spreads onto another monitor
+- Search no longer reopens on its own, and returning to the tab reloads only conversations that changed
+- "Try again" when a conversation fails to load
+- Windows paths in messages become links
+- Logs are capped at 5 MB and rotated
+- A warning in the app for messages over 32,000 characters
+
+## 0.6.15
+
+- Model and effort changes show at once, whether made from the app, the terminal or the chip
+- Multiple-choice questions: typing in "Other" clears the chosen option in single-answer questions, and is sent with the checked options in multi-answer ones
+
+## 0.6.14
+
+- Version bump only, so hubs already on 0.6.13 pick up its final build
+
+## 0.6.13
+
+- The hub finds `claude` in the usual install folders, even when started from the launcher icon
+- Failed `claude agents` lookups back off instead of retrying twice a second, and the list says when `claude` is missing
+- The app can no longer type the `/cc` settings commands into a background session
+- The status line wrapper runs only a signed record of your status line
+- A stricter Content Security Policy for the app
+
+## 0.6.12
+
+- App messages are no longer lost after a slow read or after resuming a session
+- The text of a failed send is kept
+- Answers to multiple-choice questions are signed by the hub
+
+## 0.6.11
+
+- A session that enters a worktree stays in the app
+- Smaller side margins and chips in the bottom bar
+
+## 0.6.10
+
+- Faster rendering of long messages and link detection
+- The side panel refuses hidden files in the home folder and files named like secrets
+- Security: a `claude.cmd` planted in a project folder no longer runs on Windows, and a forged app message inside a subagent shows as plain text
+- Fixes for the mobile submenu, screen readers, and plurals and numbers in Portuguese
+
+## 0.6.9
+
+- An old app window closes, or says "The app was updated", when a new hub replaces the old one
+- A subagent waiting on its own background task shows as "Waiting for task"
+- Side panel: "Wrap lines" for code, syntax highlighting, and a PDF hint on mobile
+
+## 0.6.8
+
+- `/status`, `/cost`, `/context` and similar commands work for background sessions and open their screen in the side panel
+- "Open in terminal" supports Ptyxis and GNOME Console
+- Subagents in the side panel: running ones on top, the rest under "History"
+- Side panel: code at the cited line, PDF and diffs
+- Quick replies suggested from what you often type
+- Export a conversation as Markdown or PDF
+- Optional grouping of sessions by project
+
+## 0.6.7
+
+- The app window opens larger and remembers its size
+- Context usage as a pie in the bottom bar
+- Quick replies (⚡)
+- System notifications
+- Side panel with the Markdown files and images Claude mentions, the session's subagents and its terminal screen
+- "Agents working (N)" state
+- Stop, restart and remove background sessions from the ⋮ menu, and clean up stopped ones
+
+## 0.6.6
+
+- Sessions opened before an update start running the newest installed version
+- Code blocks with Copy and Wrap lines
+- A conversation's background colour also tints its avatar
+- Search in the conversation highlights every match, with ↑/↓ and an "i of n" counter
+
+## 0.6.5
+
+- Leaner conversation header; model, effort, mode and plugin version moved under the message field
+- The model chip opens the list of models and effort levels
+
+## 0.6.4
+
+- Agent messages are collapsed to their first line, with "Show all"
+
+## 0.6.3
+
+- File diffs are off by default, with a setting to turn them on
+- A model or effort chosen while the session works is applied when it becomes idle
+
+## 0.6.2
+
+- A notice when a background session waits on a question
+- "Open in terminal" (`claude attach`) from the ⋮ menu and from the notices
+- New sessions in any folder under your home folder
+- App, plugin and Claude Code versions shown
+- Diffs of edited files
+
+## 0.6.1
+
+- Without Chrome, Chromium or Edge, `/cc` opens the app in a tab of your default browser (Safari on macOS, with a hint to add it to the Dock)
+
+## 0.6.0
+
+- Start a new session from the app (folder, name, model and effort)
+- The `/` command list in the message field
+- Switch model and effort
+- Search in a conversation and across conversations
+
+## 0.5.1
+
+- Resume no longer fails with "Workspace not trusted"
+
+## 0.5.0
+
+- Resume an ended session from the app, as a background session
+- Run slash commands in background sessions
+
+## 0.4.10
+
+- The app opens in its own window by default (`/ai-chat-center:cc window off` turns it off)
+
+## 0.4.9
+
+- The session's mode in the conversation header
+- Your 5-hour usage at the bottom of the list (`/ai-chat-center:cc usage on`)
+
+## 0.4.8
+
+- Attach files and images (📎, drag and drop, or paste)
+- A background per conversation
+- Pin to top and Disconnect in the ⋮ menu
+
+## 0.4.4 – 0.4.7
+
+- Fixed sessions stuck as "working"
+- A draft per conversation
+- ⋮ menu with Rename and Remove from the app
+- Windows and macOS shortcuts
+- The app can be installed as a PWA
+- Agent conversations shown as a group chat
+
+## 0.4.3
+
+- Fewer `claude agents` lookups while everything is idle
+
+## 0.4.2
+
+- A single app window
+- A launcher icon on Linux
+- New logo
+
+## 0.4.0 and earlier
+
+- `/cc` connects a session to a local app where you follow and reply to it; app messages are signed and delivered when the turn ends
+- Answer Claude's multiple-choice questions from the app (`/ai-chat-center:cc answers on`)
+- Open the app in its own window (`/ai-chat-center:cc window on|off`)
+- Rename sessions, a collapsible session list, and light, dark or system theme
+- Branch, model and effort in the conversation header

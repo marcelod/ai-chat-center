@@ -7900,7 +7900,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.8.3";
+var VERSION = "0.8.4";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -9893,6 +9893,7 @@ var TRANSCRIPT_MISSING_AFTER_MS = 15e3;
 var MISSES_TO_EXIT = 3;
 var RESTART_GRACE_MS = 9e4;
 var AGENTS_TTL_MS = 5e3;
+var LIVE_CHANGE_MS = 3e4;
 var GIT_HEAD_TTL_MS = 1e4;
 var RELOCATE_RETRY_MS = 1e4;
 var RELOCATE_RETRY_MAX_MS = 60 * 6e4;
@@ -9918,6 +9919,8 @@ var ClaudeCodeProvider = class {
   /** Sessions being restarted (`claude respawn`): until when their absence is not an exit. */
   restarting = /* @__PURE__ */ new Map();
   liveCache = null;
+  /** Until when the short lookup TTL holds (expectLiveChange). */
+  liveChangeUntil = 0;
   agentCounts = /* @__PURE__ */ new Map();
   /** Per session: when the last search for its moved transcript ran, and how long to wait before the next. */
   relocateTries = /* @__PURE__ */ new Map();
@@ -10144,7 +10147,7 @@ var ClaudeCodeProvider = class {
   /** The lookup age to accept now: short while anything may change soon, long when all is idle (see LIVE_IDLE_TTL_MS). */
   async liveTtl(regs) {
     const last = this.liveCache?.value;
-    if (!last) return LIVE_TTL_MS;
+    if (!last || this.now() < this.liveChangeUntil) return LIVE_TTL_MS;
     const byId = new Map(last.map((l) => [l.sessionId, l]));
     for (const reg of regs) {
       if (!isActive(reg)) continue;
@@ -10159,6 +10162,11 @@ var ClaudeCodeProvider = class {
       if (await this.busyAge(sid) !== null || await getWaiting(sid, this.files) || await getPending(sid, this.files)) return LIVE_TTL_MS;
     }
     return LIVE_IDLE_TTL_MS;
+  }
+  expectLiveChange() {
+    this.liveCache = null;
+    this.liveChangeUntil = this.now() + LIVE_CHANGE_MS;
+    this.invalidateSessions();
   }
   expectRestart(sid) {
     this.restarting.set(sid, this.now() + RESTART_GRACE_MS);
@@ -10514,6 +10522,24 @@ async function saveConfig(patch) {
   const next = { ...await loadConfig(), ...patch };
   await writeJsonAtomic(paths().config, next);
   return next;
+}
+
+// src/shared/changelog.ts
+function parseChangelog(text) {
+  const out = [];
+  let cur = null;
+  const flush = () => {
+    if (cur) out.push({ version: cur.version, body: cur.lines.join("\n").trim() });
+  };
+  for (const line of text.split(/\r?\n/)) {
+    const h = /^##\s+(.+?)\s*$/.exec(line);
+    if (h) {
+      flush();
+      cur = { version: h[1], lines: [] };
+    } else if (cur) cur.lines.push(line);
+  }
+  flush();
+  return out;
 }
 
 // src/core/presence.ts
@@ -12502,6 +12528,18 @@ data: ${JSON.stringify(c)}
     }
     if (p === "/api/sessions" && method === "GET") return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
     if (p === "/api/folders" && method === "GET") return sendJson(res, 200, { folders: await folders() });
+    if (p === "/api/changelog" && method === "GET") {
+      if (!opts.changelogFile) return sendJson(res, 200, []);
+      let text;
+      try {
+        text = await fs25.readFile(opts.changelogFile, "utf8");
+      } catch (e) {
+        if (e.code === "ENOENT") return sendJson(res, 200, []);
+        log(`reading the changelog failed: ${e.code ?? "error"}`);
+        throw new HttpError(500, "could not read the changelog", "changelog-unreadable");
+      }
+      return sendJson(res, 200, parseChangelog(text));
+    }
     if (p === "/api/folders/browse" && method === "GET") {
       const at = url.searchParams.get("path");
       try {
@@ -12627,6 +12665,21 @@ data: ${JSON.stringify(c)}
         reg = null;
       }
       if (reg && !isRemoved(reg) && !isActive(reg)) await markRemoved(s.sessionId);
+      fanOut({ type: "sessions" });
+      return sendJson(res, 200, { ok: true });
+    }
+    const bgRespawn = /^\/api\/background\/([^/]+)\/respawn$/.exec(p);
+    if (bgRespawn && method === "POST") {
+      req.resume();
+      const id = bgRespawn[1];
+      if (!isBgId(id)) throw new HttpError(400, "invalid background session id");
+      const list = await listStopped();
+      if (list === null) throw new HttpError(503, "could not list background sessions");
+      if (!list.some((x) => x.bgId === id && x.state === "blocked")) {
+        throw new HttpError(409, "not a background session stopped at Needs input", "not-parked");
+      }
+      await runManage("respawn", id, void 0);
+      provider.expectLiveChange?.();
       fanOut({ type: "sessions" });
       return sendJson(res, 200, { ok: true });
     }
@@ -13355,7 +13408,9 @@ async function startHub(opts = {}) {
     secret = token;
     const base = pickPort();
     const tries = base === 0 ? 1 : 11;
-    const staticDir = path25.join(path25.dirname(fileURLToPath(import.meta.url)), "ui");
+    const here = path25.dirname(fileURLToPath(import.meta.url));
+    const staticDir = path25.join(here, "ui");
+    const changelogFile = path25.join(here, "CHANGELOG.md");
     if (!opts.listLive && findClaude(process.env.PATH, process.platform) === null) {
       log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ""})`);
     }
@@ -13365,7 +13420,7 @@ async function startHub(opts = {}) {
     let lastErr;
     for (let i = 0; i < tries && !hub; i++) {
       try {
-        hub = await bind({ provider, token, port: base + i, staticDir, log, bg: { listLive } });
+        hub = await bind({ provider, token, port: base + i, staticDir, changelogFile, log, bg: { listLive } });
       } catch (e) {
         lastErr = e;
         const code2 = e.code;

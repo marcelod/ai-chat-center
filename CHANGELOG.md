@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.4
+
+- After an update, a small note at the bottom of the conversation list says which version you now have, with a link to what's new
+- "See what's new" shows the changes since the version you last used, in the side panel
+- The settings menu has a "What's new" link next to the version, with the full history
+- Overview panel: a background session stopped in Claude Code waiting for your answer can be resumed from the app with "Resume", then connected and answered here
+- Overview panel: with "Group by folder", each folder is its own card with a tinted header, so where one group ends is clear
+- Terminal mode: keys always reach the session in the order you type them
+- Terminal mode: when keys go too fast, the app says so and sends them again a moment later, so nothing is lost
+- Terminal mode: a paste over 64 KB is no longer dropped silently; the app says it was not sent
+- A command, a model or effort change, or Connect refused because the session is open in terminal mode now says so, instead of saying the session is busy
+
 ## 0.8.3
 
 - The `/` command list scrolls with the arrow keys and while you type to filter, so the highlighted command is always visible
