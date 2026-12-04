@@ -2,9 +2,11 @@
   "hook": {
     "ready": "AI Chat Center pronto: {url}",
     "hubFailed": "AI Chat Center: o hub não iniciou. Veja {log}",
-    "unknownArg": "AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on ou /ai-chat-center:cc usage off.",
+    "unknownArg": "AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on ou /ai-chat-center:cc terminal off.",
     "answersOn": "AI Chat Center: agora você pode responder pelo app as perguntas de múltipla escolha, inclusive confirmações. Para desligar: /ai-chat-center:cc answers off",
     "answersOff": "AI Chat Center: perguntas de múltipla escolha voltam a ser respondidas só no terminal.",
+    "terminalOn": "AI Chat Center: modo terminal ligado. As sessões em segundo plano já podem ser abertas como terminal de verdade no app, inclusive para aprovar ações. Para desligar: /ai-chat-center:cc terminal off",
+    "terminalOff": "AI Chat Center: modo terminal desligado; o app mostra só o modo chat.",
     "windowOn": "AI Chat Center: o app vai abrir em janela própria ao conectar. Para desligar: /ai-chat-center:cc window off",
     "windowOff": "AI Chat Center: o app não abre mais em janela própria.",
     "windowNoBrowser": "Nenhum Chrome, Chromium ou Edge encontrado: o link continua sendo mostrado.",

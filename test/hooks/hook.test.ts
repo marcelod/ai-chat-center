@@ -14,7 +14,7 @@ import { getWaiting, setWaiting } from '../../src/core/waiting.js';
 import { paths } from '../../src/core/paths.js';
 import { saveConfig, loadConfig } from '../../src/core/config.js';
 import { getTurnOrigin, setTurnOrigin } from '../../src/core/turn.js';
-import { ANSWERS_ON, ANSWERS_OFF, WINDOW_ON, WINDOW_OFF, USAGE_ON, USAGE_OFF, USAGE_FAILED } from '../../src/hooks/hook.js';
+import { ANSWERS_ON, ANSWERS_OFF, WINDOW_ON, WINDOW_OFF, USAGE_ON, USAGE_OFF, USAGE_FAILED, TERMINAL_ON, TERMINAL_OFF } from '../../src/hooks/hook.js';
 import { getEffort, getMode } from '../../src/core/meta.js';
 import { tmpDir } from '../helpers/tmp.js';
 
@@ -95,8 +95,8 @@ describe('hook', () => {
     const f = await handleHook('prompt-submit', inp({ prompt: '/cc' }), { ...ctx(), ensureHub: async () => { throw new Error('x'); } });
     expect(out(f).systemMessage).toBe(`AI Chat Center: o hub não iniciou. Veja ${path.join(paths().logDir, 'hook.log')}`);
     const u = await handleHook('prompt-submit', inp({ prompt: '/cc foo' }), ctx());
-    expect(out(u).systemMessage).toBe('AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on ou /ai-chat-center:cc usage off.');
-    expect(out(u).hookSpecificOutput.additionalContext).toBe('AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on or /ai-chat-center:cc usage off.');
+    expect(out(u).systemMessage).toBe('AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on ou /ai-chat-center:cc terminal off.');
+    expect(out(u).hookSpecificOutput.additionalContext).toBe('AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.');
   });
 
   // Audit S4-U3: the registration records the Claude config dir of the session.
@@ -160,7 +160,7 @@ describe('hook', () => {
   });
 
   it('/cc with an unknown argument changes nothing', async () => {
-    const msg = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on or /ai-chat-center:cc usage off.';
+    const msg = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.';
     const r = await handleHook('prompt-submit', inp({ prompt: '/cc foo' }), ctx());
     expect(out(r).hookSpecificOutput.additionalContext).toBe(msg);
     expect(fs.readdirSync(paths().home)).toEqual([]);
@@ -771,6 +771,22 @@ describe('answers command and turn origin', () => {
     expect((await loadConfig()).answersFromApp).toBe(false);
   });
 
+  it('isCcCommand parses terminal on/off', () => {
+    expect(isCcCommand('/cc terminal on')).toBe('terminal-on');
+    expect(isCcCommand('/ai-chat-center:cc  Terminal  OFF ')).toBe('terminal-off');
+    expect(isCcCommand('/cc terminal')).toBe('unknown');
+  });
+
+  it('/cc terminal on|off saves terminal mode, works without a session', async () => {
+    const on = await handleHook('prompt-submit', inp({ prompt: '/cc terminal on' }), ctx());
+    expect(out(on).hookSpecificOutput.additionalContext).toContain(TERMINAL_ON);
+    expect(out(on).systemMessage).toContain('/ai-chat-center:cc terminal off');
+    expect((await loadConfig()).terminalMode).toBe(true);
+    const off = await handleHook('prompt-submit', inp({ prompt: '/cc terminal off' }), ctx());
+    expect(out(off).hookSpecificOutput.additionalContext).toContain(TERMINAL_OFF);
+    expect((await loadConfig()).terminalMode).toBe(false);
+  });
+
   it('isCcCommand parses window on/off', () => {
     expect(isCcCommand('/cc window on')).toBe('window-on');
     expect(isCcCommand('/ai-chat-center:cc  WINDOW  off ')).toBe('window-off');
@@ -925,7 +941,7 @@ describe('answers command and turn origin', () => {
     });
 
     it('flag on: /cc opens the app window at #pair=<code>, never with the token, and still shows the link', async () => {
-      await saveConfig({ openWindow: true });
+      await saveConfig({ openWindow: true, terminalMode: false });
       const r = await handleHook('prompt-submit', inp({ prompt: '/ai-chat-center:cc' }), winCtx());
       expect(out(r).systemMessage).toBe(`AI Chat Center is ready: ${HUB}`);
       expect(fetched).toEqual(['http://127.0.0.1:7777/api/pair-code']);
@@ -936,7 +952,7 @@ describe('answers command and turn origin', () => {
     });
 
     it('flag on, the app is already open: /cc opens no second window', async () => {
-      await saveConfig({ openWindow: true });
+      await saveConfig({ openWindow: true, terminalMode: false });
       const r = await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ live: true }));
       expect(out(r).hookSpecificOutput.additionalContext).toContain('AI Chat Center: connected');
       expect(out(r).systemMessage).toBe(`AI Chat Center is ready: ${HUB}`);
@@ -945,7 +961,7 @@ describe('answers command and turn origin', () => {
     });
 
     it('flag on, no browser: no window, no pair code, same reply', async () => {
-      await saveConfig({ openWindow: true });
+      await saveConfig({ openWindow: true, terminalMode: false });
       const r = await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ browser: null }));
       expect(out(r).hookSpecificOutput.additionalContext).toContain('AI Chat Center: connected');
       expect(fetched).toHaveLength(0);
@@ -953,7 +969,7 @@ describe('answers command and turn origin', () => {
     });
 
     it('no Chrome: opens a tab of the default browser with #pair=<code>; on macOS the reply gives the Add to Dock tip', async () => {
-      await saveConfig({ openWindow: true });
+      await saveConfig({ openWindow: true, terminalMode: false });
       const r = await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ browser: null, opener: true, platform: 'darwin' }));
       expect(spawned).toEqual([{ cmd: '/usr/bin/open', args: [`http://127.0.0.1:7777/#pair=${CODE}`] }]);
       expect(out(r).systemMessage).toBe(`AI Chat Center is ready: ${HUB}\nOpened in a browser tab. In Safari (macOS Sonoma or newer), File > Add to Dock gives the app its own window.`);
@@ -962,7 +978,7 @@ describe('answers command and turn origin', () => {
     });
 
     it('no Chrome on Linux: a tab, no Safari tip; an app tab already open: nothing opens and no tip', async () => {
-      await saveConfig({ openWindow: true });
+      await saveConfig({ openWindow: true, terminalMode: false });
       const r = await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ browser: null, opener: true }));
       expect(spawned).toHaveLength(1);
       expect(out(r).systemMessage).toBe(`AI Chat Center is ready: ${HUB}`);
@@ -973,7 +989,7 @@ describe('answers command and turn origin', () => {
     });
 
     it('flag on, hub refuses the pair code: /cc still connects, the failure goes to hook.log only', async () => {
-      await saveConfig({ openWindow: true });
+      await saveConfig({ openWindow: true, terminalMode: false });
       const r = await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ status: 401 }));
       expect(r.exitCode).toBe(0);
       expect(out(r).systemMessage).toBe(`AI Chat Center is ready: ${HUB}`);
@@ -985,7 +1001,7 @@ describe('answers command and turn origin', () => {
     });
 
     it('flag on, the browser fails to start later: the async error goes to hook.log without the url', async () => {
-      await saveConfig({ openWindow: true });
+      await saveConfig({ openWindow: true, terminalMode: false });
       let handler: ((e: Error) => void) | undefined;
       const c = {
         ...winCtx(),
@@ -1000,7 +1016,7 @@ describe('answers command and turn origin', () => {
     });
 
     it('flag on, hub failed to start: no window attempt', async () => {
-      await saveConfig({ openWindow: true });
+      await saveConfig({ openWindow: true, terminalMode: false });
       const c = { ...winCtx(), ensureHub: async () => { throw new Error('boom'); } };
       await handleHook('prompt-submit', inp({ prompt: '/cc' }), c);
       expect(fetched).toHaveLength(0);

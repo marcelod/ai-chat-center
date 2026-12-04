@@ -2,7 +2,7 @@
 // (which shows its connected/disconnected notice), so both always agree.
 const CC_RE = /^\s*\/(?:ai-chat-center:)?cc(?:\s+(\S[\s\S]*?))?\s*$/i;
 
-export type CcCommand = 'on' | 'off' | 'answers-on' | 'answers-off' | 'window-on' | 'window-off' | 'usage-on' | 'usage-off' | 'unknown';
+export type CcCommand = 'on' | 'off' | 'answers-on' | 'answers-off' | 'window-on' | 'window-off' | 'usage-on' | 'usage-off' | 'terminal-on' | 'terminal-off' | 'unknown';
 
 export function isCcCommand(prompt: unknown): CcCommand | null {
   if (typeof prompt !== 'string') return null;
@@ -17,5 +17,7 @@ export function isCcCommand(prompt: unknown): CcCommand | null {
   if (arg === 'window off') return 'window-off';
   if (arg === 'usage on') return 'usage-on';
   if (arg === 'usage off') return 'usage-off';
+  if (arg === 'terminal on') return 'terminal-on';
+  if (arg === 'terminal off') return 'terminal-off';
   return 'unknown';
 }

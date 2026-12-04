@@ -552,7 +552,11 @@ export async function createHub(
       fanOut({ type: 'sessions' });
       return sendJson(res, 201, { ok: true, bgId: r.bgId });
     }
-    if (p === '/api/config' && method === 'GET') return sendJson(res, 200, await loadConfig());
+    if (p === '/api/config' && method === 'GET') {
+      // `terminal`: whether the app may offer terminal mode (spec 2026-12-03-terminal-mode): on and not Windows.
+      const c = await loadConfig();
+      return sendJson(res, 200, { ...c, terminal: c.terminalMode && bgPlatform !== 'win32' });
+    }
     if (p === '/api/config' && method === 'PUT') {
       const body = (await readJsonBody(req)) as { language?: unknown } | null;
       if (!body || typeof body !== 'object' || !LANGS.includes(body.language as Lang)) throw new HttpError(400, 'invalid language');

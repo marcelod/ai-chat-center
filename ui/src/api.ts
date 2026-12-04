@@ -5,7 +5,7 @@ import type { SuggestedReply } from '@shared/quickReplies';
 import type { WindowSize } from '@shared/windowSize';
 
 export type Language = 'en' | 'pt-BR';
-export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize };
+export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize; terminal?: boolean };
 
 const TOKEN_KEY = 'acc.token';
 
