@@ -1,0 +1,134 @@
+import path from 'node:path';
+import { assertSessionId } from '../../core/paths.js';
+import { setDisplayName, validDisplayName } from '../../core/names.js';
+import { setPinned } from '../../core/pins.js';
+import { readBackgroundImage, saveBackgroundImage, setBackground, validBackgroundPreset } from '../../core/background.js';
+import { BACKGROUND_IMAGE_MAX } from '../../shared/background.js';
+import { getRegistration, isActive, isRemoved, markDisconnected, markRemoved, type Registration } from '../../core/registry.js';
+import { resumeInBackground } from '../bgSessions.js';
+import { failResume, isResuming, startResume } from '../resumeState.js';
+import { HttpError, readJsonBody, readRawBody, sendJson } from '../http.js';
+import type { HubContext, Route, SessionRoute } from './context.js';
+
+/**
+ * The session list and `/api/sessions/<id>/<action>`: the session id is checked here, once, then the action goes
+ * to its handler: name, pin, background, disconnect, remove and resume here, the others in `more` (messages,
+ * background controls). An action no handler takes ends in the hub's 404.
+ */
+export function createSessionRoutes(ctx: HubContext, more: SessionRoute[]): Route {
+  const { opts, provider, log, now, listLive, liveFailed, fanOut } = ctx;
+  const resume = opts.bg?.resume ?? ((reg: Registration) => resumeInBackground(reg));
+  return async (req, res, url) => {
+    const p = url.pathname;
+    const method = req.method ?? 'GET';
+    // Usually the list the last poll built: the app asks for it right after a poll said it changed.
+    if (p === '/api/sessions' && method === 'GET') return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
+    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
+    if (m) {
+      let sid: string;
+      try {
+        sid = decodeURIComponent(m[1]);
+      } catch {
+        throw new HttpError(404, 'not found');
+      }
+      try {
+        assertSessionId(sid);
+      } catch {
+        throw new HttpError(404, 'not found');
+      }
+      for (const r of more) if ((await r({ req, res, url, method, sid, m })) !== false) return;
+      if (m[2] === 'name' && method === 'PUT') {
+        const body = (await readJsonBody(req)) as { name?: unknown } | null;
+        const name = body && typeof body === 'object' && !Array.isArray(body) ? validDisplayName(body.name) : null;
+        if (name === null) throw new HttpError(400, 'invalid name');
+        const reg = await getRegistration(sid);
+        if (!reg) throw new HttpError(404, 'no such session');
+        await setDisplayName(sid, name);
+        let shown = name;
+        if (!shown) shown = (await provider.listSessions()).connected.find((s) => s.sessionId === sid)?.name ?? path.basename(reg.cwd);
+        return sendJson(res, 200, { name: shown });
+      }
+      if (m[2] === 'pin' && method === 'PUT') {
+        const body = (await readJsonBody(req)) as { pinned?: unknown } | null;
+        if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.pinned !== 'boolean') throw new HttpError(400, 'invalid body');
+        if (!(await getRegistration(sid))) throw new HttpError(404, 'no such session');
+        await setPinned(sid, body.pinned);
+        fanOut({ type: 'sessions' });
+        return sendJson(res, 200, { pinned: body.pinned });
+      }
+      if (m[2] === 'disconnect' && method === 'POST') {
+        // Like /cc off, from the app: the session keeps running in the terminal and stays in the list.
+        req.resume();
+        const reg = await getRegistration(sid);
+        if (!reg) throw new HttpError(404, 'no such session');
+        if (!isActive(reg)) throw new HttpError(409, 'already disconnected');
+        await markDisconnected(sid, 'off');
+        fanOut({ type: 'sessions' });
+        return sendJson(res, 200, { ok: true });
+      }
+      if (m[2] === 'remove' && method === 'POST') {
+        // Takes the session out of the app (spec 2026-11-24-chat-menu-remove): an active one is disconnected.
+        req.resume();
+        if (!(await markRemoved(sid))) throw new HttpError(404, 'no such session');
+        // Every open page drops it now, not at the next poll.
+        fanOut({ type: 'sessions' });
+        return sendJson(res, 200, { ok: true });
+      }
+      if (m[2] === 'resume' && method === 'POST') {
+        // Resumes an ended session in the background, reconnected by a /cc (spec 2026-11-24-background-sessions).
+        req.resume();
+        const reg = await getRegistration(sid);
+        if (!reg || isRemoved(reg)) throw new HttpError(404, 'no such session');
+        if (isActive(reg)) throw new HttpError(409, 'session is connected');
+        if (isResuming(sid)) throw new HttpError(409, 'already resuming');
+        // A session left with /cc off (or replaced by /clear) may still run in its terminal: two copies of
+        // one conversation must never run. A failed lookup refuses rather than guess.
+        const live = await listLive();
+        if (live === null) throw liveFailed();
+        if (live.some((l) => l.sessionId === sid)) throw new HttpError(409, 'session is still running');
+        startResume(sid, now());
+        fanOut({ type: 'sessions' });
+        void resume(reg)
+          .then((r) => {
+            if (!r.ok) {
+              log(`resume of ${sid} failed: ${r.error}`);
+              failResume(sid, r.error, now());
+              fanOut({ type: 'sessions' });
+            }
+          })
+          .catch((e) => {
+            failResume(sid, (e as Error).message, now());
+            fanOut({ type: 'sessions' });
+          });
+        return sendJson(res, 202, { ok: true });
+      }
+      if (m[2] === 'background' && method === 'PUT') {
+        // Preset ids only (never CSS from the client); null clears. Images come by the upload route below.
+        const v = validBackgroundPreset(await readJsonBody(req));
+        if (!v.ok) throw new HttpError(400, 'invalid background');
+        if (!(await getRegistration(sid))) throw new HttpError(404, 'no such session');
+        await setBackground(sid, v.value);
+        fanOut({ type: 'sessions' });
+        return sendJson(res, 200, { background: v.value });
+      }
+      if (m[2] === 'background-image' && method === 'POST') {
+        if (!(await getRegistration(sid))) {
+          req.resume();
+          throw new HttpError(404, 'no such session');
+        }
+        const data = await readRawBody(req, BACKGROUND_IMAGE_MAX);
+        const background = await saveBackgroundImage(sid, data); // the format comes from the bytes, not the headers
+        if (!background) throw new HttpError(415, 'png, jpeg, webp or gif only');
+        fanOut({ type: 'sessions' });
+        return sendJson(res, 200, { background });
+      }
+      if (m[2] === 'background-image' && method === 'GET') {
+        const img = await readBackgroundImage(sid);
+        if (!img) throw new HttpError(404, 'no background image');
+        res.writeHead(200, { 'Content-Type': img.type, 'Content-Length': img.data.length });
+        return void res.end(img.data);
+      }
+    }
+    return false;
+  };
+}

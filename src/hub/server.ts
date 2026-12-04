@@ -1,31 +1,13 @@
 import http from 'node:http';
-import { isCcCommand } from '../core/ccCommand.js';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import os from 'node:os';
 import type { AddressInfo } from 'node:net';
-import { redactAppSecrets } from '../shared/redact.js';
-import type { Provider } from './providerApi.js';
-import { SessionDisconnectedError, SessionProtocolError, assertSameProtocol } from './providerApi.js';
-import { assertSessionId } from '../core/paths.js';
-import { isMessageId } from '../core/inbox.js';
-import { loadConfig, saveConfig, type Lang } from '../core/config.js';
-import { normalizeWindowSize } from '../shared/windowSize.js';
-import { parseChangelog } from '../shared/changelog.js';
+import { SessionDisconnectedError, SessionProtocolError } from './providerApi.js';
 import { writePresence } from '../core/presence.js';
-import { assertToolUseId, getPending, validAnswers, writeAnswer, type AnswerFile } from '../core/questions.js';
-import { setDisplayName, validDisplayName } from '../core/names.js';
-import { setPinned } from '../core/pins.js';
-import { readBackgroundImage, saveBackgroundImage, setBackground, validBackgroundPreset } from '../core/background.js';
-import { BACKGROUND_IMAGE_MAX } from '../shared/background.js';
-import { getRegistration, isActive, listRegistrations, isRemoved, markDisconnected, markRemoved, trustedKeys, type Registration } from '../core/registry.js';
-import { VERSION } from '../core/version.js';
-import { isBusy } from '../core/busy.js';
-import { CHALLENGE_RE, healthProof } from '../core/healthProof.js';
 import { createPairing } from './pairing.js';
 import type { HubOptions } from './hubOptions.js';
 import { createStaticHandler } from './staticFiles.js';
-import { createHubContext } from './routes/context.js';
+import { createEventStream } from './eventStream.js';
+import { HttpError, sendJson, tokenOk } from './http.js';
+import { createHubContext, type Route } from './routes/context.js';
 import { createPublicRoutes } from './routes/public.js';
 import { createWindowRoutes } from './routes/windows.js';
 import { createFolderRoutes } from './routes/folders.js';
@@ -33,51 +15,17 @@ import { createConfigRoutes } from './routes/config.js';
 import { createTerminalRoutes } from './routes/terminal.js';
 import { createBackgroundRoutes } from './routes/background.js';
 import { createSidePanelRoutes } from './routes/sidePanel.js';
-import { createEventStream } from './eventStream.js';
-import { fileHttpError, folderHttpError, HttpError, readJsonBody, readRawBody, sendJson, tokenOk } from './http.js';
-import { AttachmentTooLargeError, storeAttachment } from '../core/attachments.js';
-import { MAX_ATTACHMENT_BYTES } from '../shared/attachments.js';
-import { queryLiveSessions, queryStoppedBackground, type LiveList } from './status.js';
-import type { StoppedBackground } from '../shared/types.js';
-import {
-  CommandUnsupportedError,
-  isBgId,
-  isEffort,
-  isModel,
-  manageBackground,
-  type BgAction,
-  isSessionName,
-  isWorktreeName,
-  isValidCommand,
-  RESUME_PROMPT,
-  resumeInBackground,
-  startInBackground,
-  typeCommand,
-  type NewSession,
-  type ResumeResult,
-  type StartResult,
-} from './bgSessions.js';
-import { configDirOf, isGitFolder, knownFolders, sameFolder } from './folders.js';
-import { browseFolder, FolderError, resolveHomeFolder } from './folderBrowse.js';
-import { searchAll } from './search.js';
-import { MAX_QUERY, MIN_QUERY } from '../shared/search.js';
-import { failResume, isResuming, startResume } from './resumeState.js';
-import { openTerminal, type OpenTerminalResult, type TerminalTarget } from './openTerminal.js';
-import { existingSessionFiles, listSessionFolder, readSessionFile, SessionFileError, type FileRoots } from './sessionFiles.js';
-import { isAgentId, listSubagents, subagentEvents, subagentsDir } from './subagents.js';
-import { readScreen, screenText } from './sessionScreen.js';
-import { TerminalManager, TooManyTerminalsError, MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, type CloseReason } from './terminal.js';
-import { loadSecret } from '../core/secret.js';
-import { sessionAttachmentsDir } from '../core/attachments.js';
-import { claudeConfigDir } from '../core/registry.js';
-import { createSuggestionCache, suggestReplies } from './suggestions.js';
-import { MAX_MESSAGE_BODY, MAX_MESSAGE_TEXT } from '../shared/limits.js';
+import { createMessageRoutes } from './routes/messages.js';
+import { createSessionRoutes } from './routes/sessions.js';
 
 export type { HubOptions } from './hubOptions.js';
 export { WINDOW_FRESH_MS } from './routes/windows.js';
 export { CONNECT_COOLDOWN_MS, isUntrustedError } from './routes/background.js';
 
-
+/**
+ * The hub's HTTP server on 127.0.0.1. Every request passes the Host/Origin check; an API request then goes to the
+ * public routes (health, pair), the token check, and the route groups in `routes/`, in a fixed order.
+ */
 export async function createHub(
   opts: HubOptions,
 ): Promise<{ url: string; clients(): number; windows(): number; close(): Promise<void>; server: http.Server }> {
@@ -89,21 +37,27 @@ export async function createHub(
   const pairing = createPairing();
   const stream = createEventStream({ provider, pollMs, pollTimeoutMs: opts.pollTimeoutMs ?? 10_000, log });
   const ctx = createHubContext(opts, stream.fanOut);
-  const { fanOut, listLive, liveFailed, isGit, bgPlatform, folders, typing, now } = ctx;
   const publicRoutes = createPublicRoutes(ctx, pairing, () => port);
   const { route: windowRoutes, liveWindows } = createWindowRoutes(ctx, stream, pairing);
-  const folderRoutes = createFolderRoutes(ctx);
-  const configRoutes = createConfigRoutes(ctx);
   const { route: terminalRoutes, terminals, stopWatch: stopTerminalWatch } = createTerminalRoutes(ctx);
   const backgroundRoutes = createBackgroundRoutes(ctx, terminals);
-  const sidePanelRoutes = createSidePanelRoutes(ctx);
-  const resume = opts.bg?.resume ?? ((reg: Registration) => resumeInBackground(reg));
+  const messageRoutes = createMessageRoutes(ctx);
+  /** After the token check, tried in this order: the first group that takes the request answers it. */
+  const routes: Route[] = [
+    windowRoutes,
+    createFolderRoutes(ctx),
+    createConfigRoutes(ctx),
+    backgroundRoutes.route,
+    terminalRoutes,
+    createSidePanelRoutes(ctx),
+    messageRoutes.route,
+    createSessionRoutes(ctx, [messageRoutes.session, backgroundRoutes.session]),
+  ];
 
   const serveStatic = createStaticHandler(staticDir);
 
   const handleApi = async (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => {
     const p = url.pathname;
-    const method = req.method ?? 'GET';
     if ((await publicRoutes(req, res, url)) !== false) return;
 
     const bearer = /^Bearer (.+)$/.exec(String(req.headers.authorization ?? ''))?.[1];
@@ -112,264 +66,7 @@ export async function createHub(
     const given = streamPath ? (bearer ?? url.searchParams.get('token')) : bearer;
     if (!tokenOk(given, token)) return sendJson(res, 401, { error: 'unauthorized' });
 
-    if ((await windowRoutes(req, res, url)) !== false) return;
-    if ((await folderRoutes(req, res, url)) !== false) return;
-    if ((await configRoutes(req, res, url)) !== false) return;
-
-    // Usually the list the last poll built: the app asks for it right after a poll said it changed.
-    if (p === '/api/sessions' && method === 'GET') return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
-    if ((await backgroundRoutes.route(req, res, url)) !== false) return;
-    if ((await terminalRoutes(req, res, url)) !== false) return;
-    if ((await sidePanelRoutes(req, res, url)) !== false) return;
-    // A queued app message (spec 2026-12-01-queue-edit): POST edit|cancel|restore, PUT the edited text; POST now
-    // (spec 2026-12-02-send-now).
-    const qm = /^\/api\/sessions\/([^/]+)\/messages\/([^/]+?)(?:\/(edit|cancel|restore|now))?$/.exec(p);
-    if (qm) {
-      let sid: string;
-      let id: string;
-      try {
-        sid = decodeURIComponent(qm[1]);
-        id = decodeURIComponent(qm[2]);
-        assertSessionId(sid);
-      } catch {
-        req.resume();
-        throw new HttpError(404, 'not found');
-      }
-      if (!isMessageId(id)) {
-        req.resume();
-        throw new HttpError(404, 'not found');
-      }
-      const action = qm[3];
-      const gone = (r: { ok: true } | { ok: false; reason: string }, code: string) => {
-        if (r.ok) return;
-        if (r.reason === 'editing') throw new HttpError(409, 'in edit', 'editing');
-        throw new HttpError(409, code === 'already-delivered' ? 'already delivered' : 'not in edit', code);
-      };
-      if (action !== undefined && method === 'POST') {
-        req.resume();
-        if (action === 'edit' && provider.editQueued) {
-          const r = await provider.editQueued(sid, id);
-          gone(r, 'already-delivered');
-          return sendJson(res, 200, r.ok ? { id, text: r.value.text, createdAt: r.value.createdAt } : {});
-        }
-        if (action === 'cancel' && provider.cancelQueued) {
-          gone(await provider.cancelQueued(sid, id), 'already-delivered');
-          return sendJson(res, 200, { ok: true });
-        }
-        if (action === 'restore' && provider.restoreQueued) {
-          gone(await provider.restoreQueued(sid, id), 'not-editing');
-          return sendJson(res, 200, { ok: true });
-        }
-        if (action === 'now' && provider.sendQueuedNow) {
-          gone(await provider.sendQueuedNow(sid, id), 'already-delivered');
-          return sendJson(res, 200, { ok: true });
-        }
-      }
-      if (action === undefined && method === 'PUT' && provider.resendQueued) {
-        const body = (await readJsonBody(req, MAX_MESSAGE_BODY)) as { text?: unknown; now?: unknown } | null;
-        const text = body && typeof body === 'object' ? body.text : undefined;
-        if (typeof text !== 'string' || text.trim() === '' || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, 'invalid text');
-        const now = Boolean(body && typeof body === 'object' && body.now === true);
-        gone(await (now ? provider.resendQueued(sid, id, text, { now }) : provider.resendQueued(sid, id, text)), 'not-editing');
-        return sendJson(res, 202, { id });
-      }
-      req.resume();
-      throw new HttpError(404, 'not found');
-    }
-    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
-    if (m) {
-      let sid: string;
-      try {
-        sid = decodeURIComponent(m[1]);
-      } catch {
-        throw new HttpError(404, 'not found');
-      }
-      try {
-        assertSessionId(sid);
-      } catch {
-        throw new HttpError(404, 'not found');
-      }
-      if (m[3] !== undefined && method === 'POST') {
-        let toolUseId: string;
-        try {
-          toolUseId = decodeURIComponent(m[3]);
-          assertToolUseId(toolUseId);
-        } catch {
-          req.resume();
-          throw new HttpError(400, 'invalid tool use id');
-        }
-        if (!(await loadConfig()).answersFromApp) {
-          req.resume();
-          throw new HttpError(403, 'answers from the app are off');
-        }
-        const body = (await readJsonBody(req)) as { answers?: unknown; release?: unknown } | null;
-        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'invalid body');
-        const hasRelease = Object.hasOwn(body, 'release');
-        const hasAnswers = Object.hasOwn(body, 'answers');
-        if (hasRelease === hasAnswers) throw new HttpError(400, 'invalid body');
-        // A pending question of a session that is no longer connected is stale: nothing will read the answer.
-        const reg = await getRegistration(sid);
-        if (!reg || !isActive(reg)) throw new HttpError(404, 'no such pending question');
-        const pending = await getPending(sid);
-        let answer: AnswerFile;
-        if (hasRelease) {
-          if (body.release !== true) throw new HttpError(400, 'invalid body');
-          if (!pending || pending.toolUseId !== toolUseId) throw new HttpError(404, 'no such pending question');
-          answer = { release: true };
-        } else {
-          if (!pending || pending.toolUseId !== toolUseId) throw new HttpError(404, 'no such pending question');
-          const answers = validAnswers(pending.questions, body.answers);
-          if (!answers) throw new HttpError(400, 'invalid answers');
-          answer = { answers };
-        }
-        const r = await writeAnswer(sid, toolUseId, answer);
-        if (r === 'not-found') throw new HttpError(404, 'no such pending question');
-        if (r === 'conflict') throw new HttpError(409, 'already answered');
-        return sendJson(res, 202, { ok: true });
-      }
-      if (m[2] === 'name' && method === 'PUT') {
-        const body = (await readJsonBody(req)) as { name?: unknown } | null;
-        const name = body && typeof body === 'object' && !Array.isArray(body) ? validDisplayName(body.name) : null;
-        if (name === null) throw new HttpError(400, 'invalid name');
-        const reg = await getRegistration(sid);
-        if (!reg) throw new HttpError(404, 'no such session');
-        await setDisplayName(sid, name);
-        let shown = name;
-        if (!shown) shown = (await provider.listSessions()).connected.find((s) => s.sessionId === sid)?.name ?? path.basename(reg.cwd);
-        return sendJson(res, 200, { name: shown });
-      }
-      if (m[2] === 'pin' && method === 'PUT') {
-        const body = (await readJsonBody(req)) as { pinned?: unknown } | null;
-        if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.pinned !== 'boolean') throw new HttpError(400, 'invalid body');
-        if (!(await getRegistration(sid))) throw new HttpError(404, 'no such session');
-        await setPinned(sid, body.pinned);
-        fanOut({ type: 'sessions' });
-        return sendJson(res, 200, { pinned: body.pinned });
-      }
-      if (m[2] === 'disconnect' && method === 'POST') {
-        // Like /cc off, from the app: the session keeps running in the terminal and stays in the list.
-        req.resume();
-        const reg = await getRegistration(sid);
-        if (!reg) throw new HttpError(404, 'no such session');
-        if (!isActive(reg)) throw new HttpError(409, 'already disconnected');
-        await markDisconnected(sid, 'off');
-        fanOut({ type: 'sessions' });
-        return sendJson(res, 200, { ok: true });
-      }
-      if (m[2] === 'remove' && method === 'POST') {
-        // Takes the session out of the app (spec 2026-11-24-chat-menu-remove): an active one is disconnected.
-        req.resume();
-        if (!(await markRemoved(sid))) throw new HttpError(404, 'no such session');
-        // Every open page drops it now, not at the next poll.
-        fanOut({ type: 'sessions' });
-        return sendJson(res, 200, { ok: true });
-      }
-      if (m[2] === 'resume' && method === 'POST') {
-        // Resumes an ended session in the background, reconnected by a /cc (spec 2026-11-24-background-sessions).
-        req.resume();
-        const reg = await getRegistration(sid);
-        if (!reg || isRemoved(reg)) throw new HttpError(404, 'no such session');
-        if (isActive(reg)) throw new HttpError(409, 'session is connected');
-        if (isResuming(sid)) throw new HttpError(409, 'already resuming');
-        // A session left with /cc off (or replaced by /clear) may still run in its terminal: two copies of
-        // one conversation must never run. A failed lookup refuses rather than guess.
-        const live = await listLive();
-        if (live === null) throw liveFailed();
-        if (live.some((l) => l.sessionId === sid)) throw new HttpError(409, 'session is still running');
-        startResume(sid, now());
-        fanOut({ type: 'sessions' });
-        void resume(reg)
-          .then((r) => {
-            if (!r.ok) {
-              log(`resume of ${sid} failed: ${r.error}`);
-              failResume(sid, r.error, now());
-              fanOut({ type: 'sessions' });
-            }
-          })
-          .catch((e) => {
-            failResume(sid, (e as Error).message, now());
-            fanOut({ type: 'sessions' });
-          });
-        return sendJson(res, 202, { ok: true });
-      }
-      if ((await backgroundRoutes.session({ req, res, url, method, sid, m })) !== false) return;
-      if (m[2] === 'background' && method === 'PUT') {
-        // Preset ids only (never CSS from the client); null clears. Images come by the upload route below.
-        const v = validBackgroundPreset(await readJsonBody(req));
-        if (!v.ok) throw new HttpError(400, 'invalid background');
-        if (!(await getRegistration(sid))) throw new HttpError(404, 'no such session');
-        await setBackground(sid, v.value);
-        fanOut({ type: 'sessions' });
-        return sendJson(res, 200, { background: v.value });
-      }
-      if (m[2] === 'background-image' && method === 'POST') {
-        if (!(await getRegistration(sid))) {
-          req.resume();
-          throw new HttpError(404, 'no such session');
-        }
-        const data = await readRawBody(req, BACKGROUND_IMAGE_MAX);
-        const background = await saveBackgroundImage(sid, data); // the format comes from the bytes, not the headers
-        if (!background) throw new HttpError(415, 'png, jpeg, webp or gif only');
-        fanOut({ type: 'sessions' });
-        return sendJson(res, 200, { background });
-      }
-      if (m[2] === 'background-image' && method === 'GET') {
-        const img = await readBackgroundImage(sid);
-        if (!img) throw new HttpError(404, 'no background image');
-        res.writeHead(200, { 'Content-Type': img.type, 'Content-Length': img.data.length });
-        return void res.end(img.data);
-      }
-      if (m[2] === 'attachments' && method === 'POST') {
-        // Raw body (any Content-Type), file name URI-encoded in X-File-Name. Only for a connected session:
-        // the file is meant for its next message. Never logs the content.
-        const reg = await getRegistration(sid);
-        if (!reg) {
-          req.resume();
-          throw new HttpError(404, 'no such session');
-        }
-        if (!isActive(reg)) {
-          req.resume();
-          throw new SessionDisconnectedError(sid);
-        }
-        try {
-          assertSameProtocol(reg); // a send to it would be refused: do not leave the file behind
-        } catch (e) {
-          req.resume();
-          throw e;
-        }
-        const rawName = req.headers['x-file-name'];
-        let name: string;
-        try {
-          if (typeof rawName !== 'string' || rawName === '') throw new Error('missing');
-          name = decodeURIComponent(rawName);
-        } catch {
-          req.resume();
-          throw new HttpError(400, 'invalid file name');
-        }
-        const declared = Number(req.headers['content-length']);
-        if (Number.isFinite(declared) && declared > MAX_ATTACHMENT_BYTES) {
-          req.resume();
-          throw new HttpError(413, 'file too large');
-        }
-        try {
-          const stored = await storeAttachment(sid, name, req, MAX_ATTACHMENT_BYTES);
-          return sendJson(res, 200, { path: stored });
-        } catch (e) {
-          if (e instanceof AttachmentTooLargeError) throw new HttpError(413, 'file too large');
-          throw e;
-        }
-      }
-      if (m[2] === 'events' && method === 'GET') return sendJson(res, 200, await provider.events(sid));
-      if (m[2] === 'messages' && method === 'POST') {
-        const body = (await readJsonBody(req, MAX_MESSAGE_BODY)) as { text?: unknown; now?: unknown } | null;
-        const text = body && typeof body === 'object' ? body.text : undefined;
-        if (typeof text !== 'string' || text.trim() === '' || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, 'invalid text');
-        // `now: true` (spec 2026-12-02-send-now): delivered into the running turn, not at its end.
-        const now = Boolean(body && typeof body === 'object' && body.now === true);
-        const { id } = await (now ? provider.send(sid, text, { now }) : provider.send(sid, text));
-        return sendJson(res, 202, { id });
-      }
-    }
+    for (const route of routes) if ((await route(req, res, url)) !== false) return;
     sendJson(res, 404, { error: 'not found' });
   };
 
