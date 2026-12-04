@@ -635,8 +635,9 @@ export async function createHub(
     }
     if (p === '/api/config' && method === 'GET') {
       // `terminal`: whether the app may offer terminal mode (spec 2026-12-03-terminal-mode): on and not Windows.
+      // `platform`: the app hides the session screen, the commands and "Connect", which Windows does not have yet.
       const c = await loadConfig();
-      return sendJson(res, 200, { ...c, terminal: c.terminalMode && bgPlatform !== 'win32' });
+      return sendJson(res, 200, { ...c, terminal: c.terminalMode && bgPlatform !== 'win32', platform: bgPlatform });
     }
     if (p === '/api/config' && method === 'PUT') {
       const body = (await readJsonBody(req)) as { language?: unknown } | null;

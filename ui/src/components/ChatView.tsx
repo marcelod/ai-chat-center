@@ -171,6 +171,10 @@ function SessionBar({ session, hubVersion, runCommand }: { session: SessionView;
         <SessionControls key={session.sessionId} onCommand={runCommand} working={session.state !== 'idle'} model={session.model} effort={session.effort} />
       )}
       {live && !session.bgId && <SessionControls onCommand={async () => {}} working={false} unavailable model={session.model} effort={session.effort} />}
+      {/* A background session the app cannot type into (the hub runs on Windows). */}
+      {live && session.bgId && !runCommand && (
+        <SessionControls onCommand={async () => {}} working={false} unavailable unavailableHint="ui.chat.controlsWindows" model={session.model} effort={session.effort} />
+      )}
       {session.mode && (
         <span
           title={t('ui.chat.mode')}

@@ -176,7 +176,8 @@ function OtherNote({ o, onConnect, resume, onResume }: { o: OtherSession; onConn
     <div data-testid="other-note" className="relative z-10 flex flex-col gap-2 px-4 pb-3 pl-[35px] text-[13px] text-muted">
       {bgId ? (
         <>
-          <p>{t('ui.overview.connectHint')}</p>
+          {/* No onConnect: the hub cannot type /cc into the session (Windows), so only the manual way is given. */}
+          <p>{t(onConnect ? 'ui.overview.connectHint' : 'ui.overview.connectHintManual')}</p>
           <AttachCommand id={bgId} bullet={false} />
           {canConnect && (
             <div className="flex flex-wrap items-center gap-3">
@@ -197,7 +198,7 @@ function OtherNote({ o, onConnect, resume, onResume }: { o: OtherSession; onConn
               )}
             </div>
           )}
-          {!canConnect && o.status !== 'idle' && <p>{t('ui.overview.connect.notNow')}</p>}
+          {!canConnect && onConnect && o.status !== 'idle' && <p>{t('ui.overview.connect.notNow')}</p>}
         </>
       ) : (
         <p>{t('ui.othersHint')}</p>

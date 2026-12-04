@@ -257,10 +257,10 @@ describe('api', () => {
   });
   it('config roundtrip', async () => {
     const u = await start(fakeProvider());
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: false, terminal: false });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: false, terminal: false, platform: process.platform });
     const put = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR' }) });
     expect(put.status).toBe(200);
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: false, terminal: false });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: false, terminal: false, platform: process.platform });
   });
   it('invalid language returns 400', async () => {
     const u = await start(fakeProvider());
@@ -407,6 +407,12 @@ describe('answers endpoint', () => {
     expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ terminalMode: true, terminal: true });
     const w = await start(fakeProvider(), { bg: { platform: 'win32' } });
     expect(JSON.parse((await req(w, '/api/config', { headers: auth })).body)).toMatchObject({ terminalMode: true, terminal: false });
+  });
+  it('GET /api/config reports the platform the hub runs on, so the app hides what Windows cannot do', async () => {
+    const u = await start(fakeProvider(), { bg: { platform: 'linux' } });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body).platform).toBe('linux');
+    const w = await start(fakeProvider(), { bg: { platform: 'win32' } });
+    expect(JSON.parse((await req(w, '/api/config', { headers: auth })).body).platform).toBe('win32');
   });
   it('PUT /api/config never turns terminal mode on', async () => {
     const u = await start(fakeProvider());
