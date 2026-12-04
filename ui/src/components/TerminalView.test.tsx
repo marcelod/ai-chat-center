@@ -102,7 +102,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.openTerminalSession.mockResolvedValue({ ticket: 'T', lease: 'L' });
   api.terminalInput.mockImplementation(async () => {});
-  api.terminalStream.mockImplementation((_sid: string, _t: string, h: Handlers) => {
+  api.terminalStream.mockImplementation((_sid: string, _t: string, _l: string, h: Handlers) => {
     api.handlers.push(h);
     return api.closeStream;
   });
@@ -116,7 +116,7 @@ describe('TerminalView', () => {
     setup();
     await flush();
     expect(api.openTerminalSession).toHaveBeenCalledWith('s1', { cols: 100, rows: 30 });
-    expect(api.terminalStream).toHaveBeenCalledWith('s1', 'T', expect.any(Object));
+    expect(api.terminalStream).toHaveBeenCalledWith('s1', 'T', 'L', expect.any(Object));
     act(() => api.handlers[0].frame('\x1b[1;1Hhello'));
     expect(term.instances[0].written).toEqual(['\x1b[1;1Hhello']);
   });

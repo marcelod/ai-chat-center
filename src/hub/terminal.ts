@@ -93,8 +93,10 @@ interface Term {
   /**
    * One lease per open (a view in a tab): leaving releases only that one, and the terminal closes when the last
    * is released, so a view that leaves after a new one joined (quick switch, StrictMode, another tab) keeps it.
+   * A lease holds only while its stream is up or for graceMs after the open: a tab closed without leaving
+   * (no DELETE) must not keep the terminal from closing when the last real view leaves.
    */
-  leases: Set<string>;
+  leases: Map<string, { at: number; subs: number }>;
   attachPid: number | null;
   cols: number;
   rows: number;
@@ -154,7 +156,7 @@ export class TerminalManager {
       child: undefined as unknown as ChildProcess,
       mirror: this.newMirror(c, r),
       subs: new Set(),
-      leases: new Set(),
+      leases: new Map(),
       attachPid: null,
       cols: c,
       rows: r,
@@ -179,7 +181,7 @@ export class TerminalManager {
 
   private newLease(t: Term): string {
     const lease = randomBytes(16).toString('hex');
-    t.leases.add(lease);
+    t.leases.set(lease, { at: Date.now(), subs: 0 });
     return lease;
   }
 
@@ -187,6 +189,8 @@ export class TerminalManager {
   leave(sid: string, lease: string): void {
     const t = this.terms.get(sid);
     if (!t || typeof lease !== 'string' || !t.leases.delete(lease)) return;
+    const now = Date.now();
+    for (const [k, l] of t.leases) if (l.subs === 0 && now - l.at >= this.graceMs) t.leases.delete(k);
     if (t.leases.size === 0) this.close(sid, 'detached');
   }
 
@@ -208,12 +212,15 @@ export class TerminalManager {
     return a.length === b.length && timingSafeEqual(a, b);
   }
 
-  subscribe(sid: string, s: TerminalSubscriber): () => void {
+  /** `lease`: the open this stream belongs to (it holds the terminal while the stream is up). */
+  subscribe(sid: string, s: TerminalSubscriber, lease?: string): () => void {
     const t = this.terms.get(sid);
     if (!t) {
       s.closed('detached');
       return () => {};
     }
+    const held = lease === undefined ? undefined : t.leases.get(lease);
+    if (held) held.subs++;
     // Bring the others up to date first: the full frame below marks every row as sent.
     this.flush(t);
     t.subs.add(s);
@@ -222,6 +229,10 @@ export class TerminalManager {
     const full = t.mirror.frame(true);
     if (full) s.frame(full);
     return () => {
+      if (held && held.subs > 0) {
+        held.subs--;
+        held.at = Date.now();
+      }
       t.subs.delete(s);
       if (t.subs.size === 0 && !t.closed) this.startGrace(t);
     };
@@ -306,6 +317,8 @@ export class TerminalManager {
       void t.mirror.write(typeof d === 'string' ? d : new Uint8Array(d)).then(() => this.schedule(t));
     });
     child.stderr?.resume();
+    // Keys still pending when the attach is killed (leave, reopen) fail with EPIPE: an unheard error would crash the hub.
+    child.stdin?.on('error', () => {});
     child.on('error', () => {
       if (t.child === child) this.close(t.sid, 'error');
     });

@@ -244,6 +244,13 @@ describe('TerminalManager', () => {
     expect(s.closes).toEqual([]);
   });
 
+  it('a write error on the attach stdin (EPIPE once it is killed with keys pending) does not crash the hub', () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    t.input('sid-1', 'x');
+    expect(() => children[0].stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))).not.toThrow();
+  });
+
   it('input is taken (not refused) while reopening or after close: those keys are dropped on purpose', async () => {
     const t = manager();
     expect(t.input('nope', 'x')).toBe(true);
@@ -514,13 +521,28 @@ describe('TerminalManager', () => {
     const t = manager();
     const a = t.open('sid-1', '0123abcd', 120, 40);
     const sa = sub();
-    t.subscribe('sid-1', sa);
-    t.open('sid-1', '0123abcd', 120, 40);
+    t.subscribe('sid-1', sa, a.lease);
+    const b = t.open('sid-1', '0123abcd', 120, 40);
     const sb = sub();
-    t.subscribe('sid-1', sb);
+    t.subscribe('sid-1', sb, b.lease);
     t.leave('sid-1', a.lease);
     expect(sb.closes).toEqual([]);
     expect(t.isOpen('0123abcd')).toBe(true);
+  });
+
+  it('a tab closed without leaving does not hold the terminal: the last view leaving still closes it at once', async () => {
+    const t = manager();
+    const a = t.open('sid-1', '0123abcd', 120, 40);
+    const offA = t.subscribe('sid-1', sub(), a.lease);
+    const b = t.open('sid-1', '0123abcd', 120, 40);
+    const sb = sub();
+    t.subscribe('sid-1', sb, b.lease);
+    offA(); // tab A closed or reloaded: its stream ends, its DELETE never comes
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(t.isOpen('0123abcd')).toBe(true);
+    t.leave('sid-1', b.lease);
+    expect(sb.closes).toEqual(['detached']);
+    expect(t.isOpen('0123abcd')).toBe(false);
   });
 
   it('the last holder leaving closes at once; an unknown lease changes nothing', () => {

@@ -153,7 +153,7 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
         ticket = tk;
         lease = ls;
         setState({ kind: 'open' });
-        closeStream = terminalStream(sessionId, tk, {
+        closeStream = terminalStream(sessionId, tk, ls, {
           frame: (ansi) => term.write(ansi),
           notice: () => showNotice('agentView'),
           closed: (reason) => {

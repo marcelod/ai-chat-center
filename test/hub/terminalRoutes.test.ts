@@ -47,8 +47,10 @@ function stubTerminals(): Stub {
     },
     isOpen: () => s.openState,
     ticketOk: (sid: string, t: string) => sid === 's1' && t === TICKET,
-    subscribe(_sid: string, sub: TerminalSubscriber) {
+    subLeases: [] as (string | undefined)[],
+    subscribe(_sid: string, sub: TerminalSubscriber, lease?: string) {
       s.subs.push(sub);
+      s.subLeases.push(lease);
       sub.frame('FULL');
       return () => {};
     },
@@ -215,6 +217,14 @@ describe('terminal stream, input, resize, close', () => {
     expect((await req(u, '/api/sessions/s1/terminal/input', { method: 'POST', headers: ticketH, body: Buffer.alloc(65 * 1024, 97) })).status).toBe(413);
     const all = await Promise.all(Array.from({ length: 101 }, () => req(u, '/api/sessions/s1/terminal/input', { method: 'POST', headers: ticketH, body: 'a' })));
     expect(all.some((r) => r.status === 429)).toBe(true);
+  });
+  it('the stream says which open it belongs to (its lease)', async () => {
+    const t = stubTerminals();
+    const u = await start(t);
+    const s = await stream(u, `/api/sessions/s1/terminal/stream?token=${TOKEN}&ticket=${TICKET}&lease=${LEASE}`);
+    await s.next(/FULL/);
+    s.close();
+    expect((t as unknown as { subLeases: unknown[] }).subLeases).toEqual([LEASE]);
   });
   it('input the attach cannot take yet (pipe full): 429 terminal-busy, so the app sends it again', async () => {
     const t = stubTerminals();

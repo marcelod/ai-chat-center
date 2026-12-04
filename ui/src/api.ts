@@ -584,8 +584,8 @@ export async function openTerminalSession(sid: string, size: TerminalSize): Prom
 }
 
 /** The terminal's frames as an event stream; returns a function that closes it. */
-export function terminalStream(sid: string, ticket: string, h: TerminalHandlers): () => void {
-  const es = new EventSource(`${terminalPath(sid)}/stream?token=${encodeURIComponent(token ?? '')}&ticket=${encodeURIComponent(ticket)}`);
+export function terminalStream(sid: string, ticket: string, lease: string, h: TerminalHandlers): () => void {
+  const es = new EventSource(`${terminalPath(sid)}/stream?token=${encodeURIComponent(token ?? '')}&ticket=${encodeURIComponent(ticket)}&lease=${encodeURIComponent(lease)}`);
   const data = (e: Event) => {
     try {
       return JSON.parse((e as MessageEvent).data) as unknown;

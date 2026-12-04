@@ -1214,6 +1214,7 @@ export async function createHub(
       const send = (event: string, data: unknown) => {
         if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       };
+      const lease = url.searchParams.get('lease') ?? undefined;
       const off = terminals.subscribe(sid, {
         frame: (d) => send('frame', d),
         notice: (code) => send('notice', { code }),
@@ -1221,7 +1222,7 @@ export async function createHub(
           send('closed', { reason });
           res.end();
         },
-      });
+      }, lease);
       res.on('close', off);
       return;
     }
