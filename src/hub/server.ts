@@ -7,7 +7,6 @@ import type { AddressInfo } from 'node:net';
 import { redactAppSecrets } from '../shared/redact.js';
 import type { Provider } from './providerApi.js';
 import { SessionDisconnectedError, SessionProtocolError, assertSameProtocol } from './providerApi.js';
-import type { ProviderChange } from '../shared/types.js';
 import { assertSessionId } from '../core/paths.js';
 import { isMessageId } from '../core/inbox.js';
 import { loadConfig, saveConfig, type Lang } from '../core/config.js';
@@ -25,6 +24,7 @@ import { isBusy } from '../core/busy.js';
 import { CHALLENGE_RE, healthProof } from '../core/healthProof.js';
 import { createPairing } from './pairing.js';
 import { createStaticHandler } from './staticFiles.js';
+import { createEventStream } from './eventStream.js';
 import { fileHttpError, folderHttpError, HttpError, readJsonBody, readRawBody, sendJson, tokenOk } from './http.js';
 import { AttachmentTooLargeError, storeAttachment } from '../core/attachments.js';
 import { MAX_ATTACHMENT_BYTES } from '../shared/attachments.js';
@@ -62,7 +62,6 @@ import { loadSecret } from '../core/secret.js';
 import { sessionAttachmentsDir } from '../core/attachments.js';
 import { claudeConfigDir } from '../core/registry.js';
 import { createSuggestionCache, suggestReplies } from './suggestions.js';
-import { repeatFilter } from '../core/logFile.js';
 import { MAX_MESSAGE_BODY, MAX_MESSAGE_TEXT } from '../shared/limits.js';
 
 export interface HubOptions {
@@ -115,7 +114,6 @@ export interface HubOptions {
 /** Terminal mode: how often an open terminal rechecks `/cc terminal off` and the keys to mask. */
 const TERMINAL_WATCH_MS = 2000;
 
-const HEARTBEAT_MS = 15_000;
 /** Terminal mode: the largest key input (a paste) and how many inputs a terminal takes per second. */
 const MAX_TERMINAL_INPUT = 64 * 1024;
 const MAX_TERMINAL_INPUTS_PER_S = 100;
@@ -257,90 +255,8 @@ export async function createHub(
     for (const [id, at] of windows) if (t - at >= WINDOW_FRESH_MS) windows.delete(id);
     return windows.size;
   };
-  const clients = new Set<http.ServerResponse>();
-  let pollTimer: NodeJS.Timeout | null = null;
-  let heartbeat: NodeJS.Timeout | null = null;
-  let closed = false;
-
-  const publishPresence = () => {
-    writePresence(clients.size).catch((e) => log(`presence write failed: ${(e as Error).message}`));
-  };
-  const fanOut = (c: ProviderChange) => {
-    const frame = `event: ${c.type}\ndata: ${JSON.stringify(c)}\n\n`;
-    for (const r of clients) r.write(frame);
-  };
-  let pollGen = 0;
-  let inFlight: Promise<void> | null = null;
-  const pollTimeoutMs = opts.pollTimeoutMs ?? 10_000;
-  // A failing poll fails again twice a second: the same line is written once, then counted (logFile.ts).
-  const pollLog = repeatFilter(log);
-  const schedulePoll = (gen: number) => {
-    pollTimer = setTimeout(async () => {
-      if (gen !== pollGen) return;
-      // Never overlap polls, even across generations: wait for any in-flight poll first.
-      while (inFlight) {
-        await inFlight;
-        if (gen !== pollGen) return;
-      }
-      let changes: ProviderChange[] = [];
-      let timer: NodeJS.Timeout | undefined;
-      // One source of truth: the timeout wins only while the poll has not settled; then its result is late.
-      let settled = false;
-      let timedOut = false;
-      try {
-        const real = Promise.resolve().then(() => provider.poll());
-        // A poll that outlives the timeout has already taken its changes from the provider: they are sent
-        // when it ends (once: the timed-out path sends nothing). The next poll waits for this one (inFlight).
-        const tracked: Promise<void> = real.then(
-          (late) => {
-            settled = true;
-            if (!timedOut || closed || gen !== pollGen) return;
-            pollLog(`late poll ended with ${late.length} change(s)`);
-            for (const c of late) fanOut(c);
-          },
-          (e) => {
-            settled = true;
-            if (timedOut) pollLog(`late poll failed: ${(e as Error).message}`);
-          },
-        ).finally(() => {
-          if (inFlight === tracked) inFlight = null;
-        });
-        inFlight = tracked;
-        const timeout = new Promise<null>((resolve) => {
-          timer = setTimeout(() => {
-            if (settled) return;
-            timedOut = true;
-            resolve(null);
-          }, pollTimeoutMs);
-        });
-        const r = await Promise.race([real, timeout]);
-        if (timedOut) pollLog('poll timed out');
-        else if (r) changes = r;
-      } catch (e) {
-        pollLog(`poll failed: ${(e as Error).message}`);
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-      if (gen !== pollGen) return;
-      for (const c of changes) fanOut(c);
-      if (clients.size > 0 && !closed) schedulePoll(gen);
-      else pollTimer = null;
-    }, pollMs);
-  };
-  const startTimers = () => {
-    if (pollTimer || heartbeat) return;
-    schedulePoll(++pollGen);
-    heartbeat = setInterval(() => {
-      for (const r of clients) r.write(': heartbeat\n\n');
-      publishPresence();
-    }, HEARTBEAT_MS);
-  };
-  const stopTimers = () => {
-    pollGen++;
-    if (pollTimer) clearTimeout(pollTimer);
-    if (heartbeat) clearInterval(heartbeat);
-    pollTimer = heartbeat = null;
-  };
+  const stream = createEventStream({ provider, pollMs, pollTimeoutMs: opts.pollTimeoutMs ?? 10_000, log });
+  const fanOut = stream.fanOut;
 
   const serveStatic = createStaticHandler(staticDir);
 
@@ -374,16 +290,7 @@ export async function createHub(
     if (!tokenOk(given, token)) return sendJson(res, 401, { error: 'unauthorized' });
 
     if (p === '/api/stream' && method === 'GET') {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
-      res.write('retry: 3000\n\n');
-      clients.add(res);
-      startTimers();
-      publishPresence();
-      res.on('close', () => {
-        clients.delete(res);
-        if (!closed) publishPresence();
-        if (clients.size === 0) stopTimers();
-      });
+      stream.open(res);
       return;
     }
     if (p === '/api/pair-code' && method === 'POST') {
@@ -399,7 +306,7 @@ export async function createHub(
             assertSessionId(sid);
             focus = { seq: (focus?.seq ?? 0) + 1, sessionId: sid };
             // A visible page holds a stream: tell it now instead of at its next ping (up to 20 s later).
-            for (const r of clients) r.write('event: focus\ndata: {}\n\n');
+            stream.writeAll('event: focus\ndata: {}\n\n');
           } catch {
             /* no valid session to show: the open page stays as it is */
           }
@@ -1195,19 +1102,17 @@ export async function createHub(
 
   return {
     url: `http://127.0.0.1:${port}`,
-    clients: () => clients.size,
+    clients: () => stream.size(),
     windows: () => liveWindows(),
     server,
     close: () =>
       new Promise<void>((resolve) => {
-        closed = true;
-        stopTimers();
+        stream.stop();
         stopTerminalWatch();
         void terminals.closeAll();
         // The open pages learn that this hub is going away (stopped, or replaced by a newer version): the
         // window /cc opened closes itself, a tab says it can be closed (spec 2026-11-27-old-window-after-update).
-        for (const r of clients) r.end('event: bye\ndata: {"reason":"stopped"}\n\n');
-        clients.clear();
+        stream.sayBye();
         writePresence(0).catch(() => {}).finally(() => {
           server.close(() => resolve());
           closeAllConnections(server, sockets);
