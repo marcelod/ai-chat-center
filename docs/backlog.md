@@ -83,6 +83,18 @@ No primeiro teste no Windows (2026-11-24), o atalho funcionou, mas a pessoa teve
 
 Ideia antiga, ainda sem detalhes. Aguardando (2026-11-24).
 
+### Modo terminal: pontos menores da revisão de 0.8.0
+- Teclas vão em `fetch` separados e podem chegar fora de ordem; um 429 (mais de 100 envios por segundo) ou 413 (colar mais de 64 KB) some sem aviso. Manter um envio por vez e avisar.
+- Trocar rápido Terminal → Chat → Terminal (e o StrictMode no dev) pode fechar o terminal da tela nova; sair numa aba fecha o terminal das outras abas. Fechar só quando sair o último inscrito.
+- Uma segunda aba não manda o tamanho dela até redimensionar ou ganhar foco.
+- Sem limite de reaberturas se a visão de agentes voltar sempre; depois de reabrir, modos (mouse, foco) e linhas antigas podem ficar nas outras abas.
+- O 409 `terminal-open` (comando do app com o terminal aberto) não tem mensagem própria no app.
+- Abrir o terminal não confere se um comando `/` do app está sendo digitado naquele instante.
+- Uma enxurrada de teclas não respeita o limite de escrita do `claude attach` (memória do hub).
+- Falta teste de rota que garanta que `PUT /api/config` com `terminalMode` é ignorado.
+- `claude attach` não recebe o `CLAUDE_CONFIG_DIR` da sessão (mesma falha do `typeCommand`).
+- A primeira tela da visão de agentes pode piscar no app antes do rodapé aparecer (conferir no teste ao vivo).
+
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
 Itens 1 a 4 feitos na 0.6.19 (ver "Feito" e "A testar no uso"; specs `docs/superpowers/specs/2026-12-01-perf-{search,long-chat,hub}-design.md`). Sobrou:
