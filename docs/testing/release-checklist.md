@@ -52,4 +52,6 @@ Bump the version (see "Releasing" in the README) for every release that changes 
 
 Add the version's `## X.Y.Z` entry at the top of `CHANGELOG.md` in the same commit as `build: X.Y.Z`: one short line per change, written for people who use the app (a test requires it).
 
+The version bump and the regenerated `plugin/dist` go in that same commit too: a test takes the commit that set the latest version of `CHANGELOG.md` in `plugin.json` and fails when `plugin/dist` differs from it without a newer version (it needs the full git history and skips in a shallow clone).
+
 Tag the release commit `vX.Y.Z` and push the tag (see "Releasing" in the README).
