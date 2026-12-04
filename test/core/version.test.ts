@@ -6,10 +6,24 @@ import { PROTOCOL, VERSION } from '../../src/core/version.js';
 import { verifyMessage } from '../../src/core/secret.js';
 
 const git = (...args: string[]) => spawnSync('git', args, { encoding: 'utf8' });
-/** The latest release tag reachable from HEAD (v*), or null (no git, shallow clone, no tags yet). */
-const lastTag = (() => {
-  const r = git('describe', '--tags', '--abbrev=0', '--match', 'v*');
-  return r.status === 0 ? r.stdout.trim() : null;
+/** Versions in CHANGELOG.md, newest first. */
+const changelogVersions = (): string[] => [...fs.readFileSync('CHANGELOG.md', 'utf8').matchAll(/^## (\S+)\s*$/gm)].map((m) => m[1]);
+/** The oldest commit that set plugin.json to `version`, or null (not committed yet, no git, shallow history). */
+const releaseCommit = (version: string): string | null => {
+  const r = git('log', '--reverse', '--format=%H', `-S"version": "${version}"`, '--', 'plugin/.claude-plugin/plugin.json');
+  return r.status === 0 ? (r.stdout?.split('\n')[0]?.trim() || null) : null;
+};
+/**
+ * The newest version of CHANGELOG.md that already has a commit, with that commit: the current version once its
+ * `build: X.Y.Z` commit exists, the previous one while the bump is not committed yet. Null without git history.
+ */
+const baseline = (() => {
+  if (git('rev-parse', '--is-shallow-repository').stdout?.trim() !== 'false') return null;
+  for (const version of changelogVersions()) {
+    const commit = releaseCommit(version);
+    if (commit) return { version, commit };
+  }
+  return null;
 })();
 
 describe('version', () => {
@@ -27,13 +41,14 @@ describe('version', () => {
   });
 
   // Installed copies update only when plugin.json's version changes: a dist change without a bump
-  // would never reach users (and the hub replacement logic keys on VERSION too).
-  it.skipIf(!lastTag)('plugin/dist changed since the last release tag only together with a version bump', () => {
-    const diff = git('diff', '--quiet', lastTag!, '--', 'plugin/dist');
+  // would never reach users (and the hub replacement logic keys on VERSION too). The released dist of a
+  // version is the one of the commit that set it (the `build: X.Y.Z` commit, docs/testing/release-checklist.md).
+  it.skipIf(!baseline)('plugin/dist changed since the latest version in CHANGELOG.md only together with a version bump', () => {
+    const { version, commit } = baseline!;
+    const diff = git('diff', '--quiet', commit, '--', 'plugin/dist');
     expect([0, 1]).toContain(diff.status);
     if (diff.status === 0) return;
-    const tagged = JSON.parse(git('show', `${lastTag}:plugin/.claude-plugin/plugin.json`).stdout).version;
-    expect(VERSION, `plugin/dist differs from ${lastTag}: bump the version (see README, Releasing)`).not.toBe(tagged);
+    expect(VERSION, `plugin/dist differs from ${version} (${commit.slice(0, 7)}): bump the version (see README, Releasing)`).not.toBe(version);
   });
 
   // Audit R5-M1: a hub refuses sends to a session whose registration carries another PROTOCOL. The number

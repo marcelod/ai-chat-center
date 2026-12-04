@@ -1120,6 +1120,19 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
             </div>
           </div>
         )}
+        {session.transcriptUnrecognized && (
+          <div
+            data-testid="transcript-unrecognized"
+            role="status"
+            className="flex items-start gap-3 self-stretch rounded-xl border border-banner-border bg-banner-bg p-3.5 text-waiting-text"
+          >
+            <WarningIcon className="mt-0.5 shrink-0" />
+            <div>
+              <p className="text-sm font-semibold">{t('ui.chat.transcriptUnrecognized.title')}</p>
+              <p className="mt-1 text-sm">{t('ui.chat.transcriptUnrecognized.body')}</p>
+            </div>
+          </div>
+        )}
         {(session.undeliveredUnsigned ?? 0) > 0 && state !== 'disconnected' && (
           <div
             data-testid="undelivered-unsigned"

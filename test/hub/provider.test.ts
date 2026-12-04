@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ClaudeCodeProvider, LIVE_CHANGE_MS, RESTART_GRACE_MS, SNAPSHOT_MS, SessionDisconnectedError, SessionProtocolError } from '../../src/hub/provider.js';
 import { TranscriptReader } from '../../src/hub/transcript/reader.js';
+import { readTranscriptTail } from '../../src/hub/transcript/tail.js';
 import { PROTOCOL, VERSION } from '../../src/core/version.js';
 import { listLiveSessions } from '../../src/hub/status.js';
 import type { LiveSession } from '../../src/shared/types.js';
@@ -1281,6 +1282,156 @@ describe('provider: one list per poll', () => {
     release();
     await old;
     expect((await p.currentSessions()).connected[0].name).toBe('renamed');
+  });
+});
+
+// Review 2026-11-27: a transcript in a newer format showed as an empty conversation, with no word why.
+describe('provider: transcript in a format the app does not recognise', () => {
+  const unknown = JSON.stringify({ type: 'user', id: 'u1', time: '2026-01-01T00:00:00Z', message: { role: 'user', content: 'hi' } }) + '\n';
+  it('a connected conversation is flagged, and no longer once something can be shown', async () => {
+    fs.writeFileSync(transcript, unknown);
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    expect((await p.listSessions()).connected[0].transcriptUnrecognized).toBe(true);
+    fs.appendFileSync(transcript, line('a1', 'hello'));
+    await p.poll();
+    expect((await p.listSessions()).connected[0].transcriptUnrecognized).toBeUndefined();
+  });
+  it('an ended conversation too', async () => {
+    fs.writeFileSync(transcript, unknown);
+    await reg();
+    await markDisconnected('s1', 'off');
+    const s = (await new ClaudeCodeProvider(async () => [], { isAlive: () => true }).listSessions()).connected[0];
+    expect(s.transcriptUnrecognized).toBe(true);
+  });
+  it('not for a conversation with bookkeeping lines only, or with something to show', async () => {
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'permission-mode', permissionMode: 'auto', sessionId: 's1' }) + '\n');
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    expect((await p.listSessions()).connected[0].transcriptUnrecognized).toBeUndefined();
+    fs.writeFileSync(transcript, line('a1', 'hello') + unknown);
+    expect((await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0].transcriptUnrecognized).toBeUndefined();
+  });
+  it('a change shows up as a sessions change', async () => {
+    fs.writeFileSync(transcript, '');
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    await p.poll();
+    fs.writeFileSync(transcript, unknown);
+    expect((await p.poll()).some((c) => c.type === 'sessions')).toBe(true);
+  });
+});
+
+describe('readTranscriptTail: unrecognized', () => {
+  it('says so when the whole file gave nothing and had lines it cannot read', async () => {
+    fs.writeFileSync(transcript, 'not json\n');
+    expect((await readTranscriptTail(transcript)).unrecognized).toBe(true);
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'permission-mode', permissionMode: 'auto' }) + '\n');
+    expect((await readTranscriptTail(transcript)).unrecognized).toBeUndefined();
+    fs.writeFileSync(transcript, 'not json\n' + line('a1', 'hello'));
+    expect((await readTranscriptTail(transcript)).unrecognized).toBeUndefined();
+  });
+});
+
+// Rodada de desempenho: connected conversations were read whole at hub start. Now only their end, and the rest
+// when the conversation is opened.
+describe('provider: a connected conversation is read from its end until opened', () => {
+  const at = (min: number) => new Date(Date.parse('2026-01-01T00:00:00Z') + min * 60_000).toISOString();
+  const longTranscript = (turns: number) => {
+    const lines: string[] = [];
+    for (let i = 0; i < turns; i++) {
+      lines.push(JSON.stringify({ type: 'user', uuid: `u${i}`, timestamp: at(i * 40), message: { role: 'user', content: `q${i} needle${i} ${'x'.repeat(400)}` } }));
+      lines.push(JSON.stringify({ type: 'assistant', uuid: `a${i}`, timestamp: at(i * 40 + 1), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: `a${i} ${'y'.repeat(400)}` }] } }));
+    }
+    return lines.join('\n') + '\n';
+  };
+  const fullEvents = async () => {
+    const r = new TranscriptReader(transcript);
+    await r.readNew();
+    return r.all();
+  };
+  /** The readers the provider creates, to look at what they read. */
+  const watchReaders = () => {
+    const seen = new Set<TranscriptReader>();
+    const orig = TranscriptReader.prototype.readNew;
+    const spy = vi.spyOn(TranscriptReader.prototype, 'readNew').mockImplementation(function (this: TranscriptReader) {
+      seen.add(this);
+      return orig.call(this);
+    });
+    onTestFinished(() => spy.mockRestore());
+    return seen;
+  };
+
+  it('the list reads only the end of a large transcript, with the same last event and model', async () => {
+    fs.writeFileSync(transcript, longTranscript(3000)); // about 2.6 MB
+    await reg();
+    const readers = watchReaders();
+    const s = (await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0];
+    expect(s.lastEvent).toEqual((await fullEvents()).at(-1));
+    expect(s.model).toBe('Opus 5.5');
+    const [r] = [...readers];
+    expect(r.headUnread()).toBe(true);
+    expect(r.bytesRead()).toBeLessThan(300 * 1024);
+  });
+
+  it('opening the conversation gives every event, and nothing old comes out of the next poll', async () => {
+    fs.writeFileSync(transcript, longTranscript(1000));
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    await p.poll(); // hub start: the end of the file
+    expect(await p.events('s1')).toEqual(await fullEvents());
+    expect((await p.poll()).filter((c) => c.type === 'events')).toEqual([]);
+    fs.appendFileSync(transcript, line('new1', 'after opening'));
+    const changes = (await p.poll()).filter((c) => c.type === 'events');
+    expect(changes).toEqual([{ type: 'events', sessionId: 's1', events: [expect.objectContaining({ id: 'new1' })] }]);
+    expect(await p.events('s1')).toEqual(await fullEvents());
+  });
+
+  it('a line appended before the conversation is opened comes out once', async () => {
+    fs.writeFileSync(transcript, longTranscript(1000));
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    await p.poll();
+    fs.appendFileSync(transcript, line('new1', 'before opening'));
+    await p.events('s1');
+    const ids = (await p.poll()).flatMap((c) => (c.type === 'events' ? c.events.map((e) => e.id) : []));
+    expect(ids).toEqual(['new1']);
+    expect((await p.poll()).filter((c) => c.type === 'events')).toEqual([]);
+  });
+
+  it('a compaction in the part not read shows once the conversation is opened (accepted trade-off)', async () => {
+    const compact = JSON.stringify({ type: 'system', subtype: 'compact_boundary', uuid: 'c1', timestamp: at(0), compactMetadata: { trigger: 'auto', postTokens: 1000 } });
+    const usage = { input_tokens: 10, cache_read_input_tokens: 5000 };
+    const reply = JSON.stringify({ type: 'assistant', uuid: 'last', timestamp: at(99_999), message: { role: 'assistant', model: 'claude-opus-5-5', usage, content: [{ type: 'text', text: 'done' }] } });
+    fs.writeFileSync(transcript, compact + '\n' + longTranscript(1000) + reply + '\n');
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    const before = (await p.listSessions()).connected[0].context;
+    expect(before?.used).toBe(5010);
+    expect(before?.lastCompactAt).toBeUndefined();
+    await p.events('s1');
+    p.invalidateSessions();
+    expect((await p.listSessions()).connected[0].context?.lastCompactAt).toBe(at(0));
+  });
+
+  it('search (no diffs) sees the beginning too', async () => {
+    fs.writeFileSync(transcript, longTranscript(1000));
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    await p.listSessions();
+    const evs = await p.events('s1', { diffs: false });
+    expect(evs.some((e) => e.kind === 'user' && e.text.includes('needle0 '))).toBe(true);
+  });
+
+  it('a list built while the conversation opens never sees a half-read state', async () => {
+    fs.writeFileSync(transcript, longTranscript(3000));
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    const before = (await p.listSessions()).connected[0];
+    p.invalidateSessions();
+    const [, during] = await Promise.all([p.events('s1'), p.listSessions().then((r) => r.connected[0])]);
+    expect(during.lastEvent).toEqual(before.lastEvent);
+    expect(during.model).toBe(before.model);
   });
 });
 

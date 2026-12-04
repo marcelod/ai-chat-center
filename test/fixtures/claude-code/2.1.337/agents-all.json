@@ -1,0 +1,47 @@
+[
+  {
+    "id": "a0000001",
+    "cwd": "/home/user/project-1",
+    "kind": "background",
+    "startedAt": 1768471260000,
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "name": "session-1",
+    "state": "done"
+  },
+  {
+    "id": "a0000002",
+    "cwd": "/home/user/project-2",
+    "kind": "background",
+    "startedAt": 1768471320000,
+    "sessionId": "00000000-0000-4000-8000-000000000002",
+    "state": "done"
+  },
+  {
+    "id": "a0000003",
+    "cwd": "/home/user/project-3",
+    "kind": "background",
+    "startedAt": 1768471380000,
+    "sessionId": "00000000-0000-4000-8000-000000000003",
+    "name": "session-3",
+    "state": "blocked"
+  },
+  {
+    "id": "a0000004",
+    "cwd": "/home/user/project-4",
+    "kind": "background",
+    "startedAt": 1768471440000,
+    "sessionId": "00000000-0000-4000-8000-000000000004",
+    "state": "failed"
+  },
+  {
+    "pid": 40005,
+    "id": "a0000005",
+    "cwd": "/home/user/project-5",
+    "kind": "background",
+    "startedAt": 1768471500000,
+    "sessionId": "00000000-0000-4000-8000-000000000005",
+    "name": "session-5",
+    "status": "busy",
+    "state": "working"
+  }
+]

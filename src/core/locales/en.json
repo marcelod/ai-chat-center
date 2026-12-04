@@ -278,6 +278,10 @@
         "title": "This session does not save its history",
         "body": "Claude Code is not writing this session's transcript, so the app cannot show your messages or the replies (messages sent from here still reach the terminal). This happens when claude is started in a terminal opened by another Claude Code session, which passes its CLAUDE_CODE_* variables on. Open a new terminal, start claude there and type /cc."
       },
+      "transcriptUnrecognized": {
+        "title": "This conversation can't be shown",
+        "body": "Claude Code saved this conversation in a format this version of AI Chat Center doesn't recognise, probably after a Claude Code update. Messages sent from here still reach the session. Update the plugin to see the conversation; if the newest version still shows this, report it."
+      },
       "undeliveredUnsigned": "A message from an older version of AI Chat Center was not delivered. Send it again from here.",
       "messages": "Messages",
       "image": "[image]",

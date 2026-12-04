@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatEvent, SessionView } from '@shared/types';
@@ -294,6 +294,19 @@ describe('ChatView', () => {
   it('transcript missing says why the app shows nothing and how to fix it', () => {
     setup({ session: session({ state: 'idle', transcriptMissing: true }) });
     expect(screen.getByTestId('transcript-missing').textContent).toContain('Open a new terminal, start claude there');
+  });
+
+  // Review 2026-11-27: a newer transcript format showed as an empty conversation, with no word why.
+  it('a transcript in a format the app does not recognise says so instead of an empty chat, connected or ended', () => {
+    setup({ session: session({ state: 'idle', transcriptUnrecognized: true }) });
+    expect(screen.getByTestId('transcript-unrecognized').textContent).toContain("in a format this version of AI Chat Center doesn't recognise");
+    cleanup();
+    setup({ session: session({ state: 'disconnected', transcriptUnrecognized: true }) });
+    expect(screen.getByTestId('transcript-unrecognized')).toBeInTheDocument();
+  });
+  it('no unrecognised-format notice by default', () => {
+    setup({ session: session({ state: 'idle' }) });
+    expect(screen.queryByTestId('transcript-unrecognized')).toBeNull();
   });
 
   // Audit R3-F1 (b): queued messages with no waiter to deliver them: say what resumes delivery.

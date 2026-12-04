@@ -163,6 +163,11 @@ export type SessionView = {
    */
   transcriptMissing?: boolean;
   /**
+   * The transcript gave nothing to show and has lines the hub cannot read: most likely a newer Claude Code
+   * format. The app says so instead of showing an empty conversation.
+   */
+  transcriptUnrecognized?: boolean;
+  /**
    * App messages that failed the signature check (sent through an older version's hub, typically) and were
    * kept aside, not delivered. The app says so.
    */

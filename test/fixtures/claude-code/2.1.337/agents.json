@@ -1,0 +1,22 @@
+[
+  {
+    "id": "a0000001",
+    "cwd": "/home/user/project-1",
+    "kind": "background",
+    "startedAt": 1768471260000,
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "name": "session-1",
+    "state": "blocked"
+  },
+  {
+    "pid": 40002,
+    "id": "a0000002",
+    "cwd": "/home/user/project-2",
+    "kind": "background",
+    "startedAt": 1768471320000,
+    "sessionId": "00000000-0000-4000-8000-000000000002",
+    "name": "session-2",
+    "status": "busy",
+    "state": "working"
+  }
+]

@@ -77,6 +77,19 @@ describe('provider: next-message suggestion from the hooks module', () => {
     expect((await first(new ClaudeCodeProvider(async () => [live()]))).suggestion).toBeUndefined();
   });
 
+  // A connected conversation is read from its end until opened: its last user message may be in the part not read.
+  it('a large transcript read from its end: a suggestion older than that end is not taken as fresh', async () => {
+    await reg();
+    turn();
+    const lines: string[] = [];
+    for (let i = 1; i <= 3000; i++) lines.push(JSON.stringify({ type: 'assistant', uuid: `b${i}`, timestamp: iso(T0 + i * 60_000), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: `step ${i} ${'y'.repeat(400)}` }] } }));
+    fs.appendFileSync(transcript, lines.join('\n') + '\n');
+    writeSuggestion('maybe stale', T0 + 10 * 60_000);
+    expect((await first(new ClaudeCodeProvider(async () => [live()]))).suggestion).toBeUndefined();
+    writeSuggestion('fresh', T0 + 3001 * 60_000);
+    expect((await first(new ClaudeCodeProvider(async () => [live()]))).suggestion).toBe('fresh');
+  });
+
   it('a malformed, foreign or oversized file means no suggestion, without error', async () => {
     await reg();
     turn();
