@@ -130,7 +130,7 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
           {t('ui.terminal.agentView')}
         </p>
       )}
-      <div ref={host} className="terminal-view min-h-0 flex-1 px-3 py-2" />
+      <div ref={host} className="terminal-view min-h-0 flex-1" />
       {state.kind === 'opening' && (
         <p role="status" className="absolute inset-x-0 top-1/3 text-center text-sm text-[#9aa1b2]">
           {t('ui.terminal.opening')}

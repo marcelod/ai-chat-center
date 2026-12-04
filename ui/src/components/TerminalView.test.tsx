@@ -6,7 +6,7 @@ import { LangProvider } from '../i18n';
 // Terminal mode (spec 2026-12-03-terminal-mode): the app side of the hub's terminal.
 
 const term = vi.hoisted(() => ({
-  instances: [] as { written: string[]; onDataCb: ((d: string) => void) | null; disposed: boolean; focused: number }[],
+  instances: [] as { written: string[]; onDataCb: ((d: string) => void) | null; disposed: boolean; focused: number; host: HTMLElement | null }[],
 }));
 
 vi.mock('@xterm/xterm', () => ({
@@ -15,6 +15,7 @@ vi.mock('@xterm/xterm', () => ({
     onDataCb: ((d: string) => void) | null = null;
     disposed = false;
     focused = 0;
+    host: HTMLElement | null = null;
     cols = 80;
     rows = 24;
     unicode = { activeVersion: '6' };
@@ -22,7 +23,9 @@ vi.mock('@xterm/xterm', () => ({
       term.instances.push(this);
     }
     loadAddon() {}
-    open() {}
+    open(el: HTMLElement) {
+      this.host = el;
+    }
     write(d: string) {
       this.written.push(d);
     }
@@ -188,6 +191,13 @@ describe('TerminalView', () => {
       window.dispatchEvent(new Event('focus'));
     });
     expect(api.terminalResize).toHaveBeenCalledWith('s1', 'T', { cols: 100, rows: 30 });
+  });
+
+  it('the element xterm opens in has no padding (the fit addon counts it as room for columns)', async () => {
+    setup();
+    await flush();
+    const host = term.instances[0].host!;
+    expect(host.className).not.toMatch(/(^|\s)p[xytrbl]?-/);
   });
 
   it('shows the keys hint and that secrets are masked', async () => {
