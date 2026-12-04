@@ -224,3 +224,8 @@ body {
 /* 0.6.9: keys (JSON, YAML, TOML) and decorators / annotations (spec 2026-11-27-side-panel-leftovers). */
 .code-view .tok-p { color: var(--c-avatar-text); }
 .code-view .tok-d { color: color-mix(in srgb, var(--c-accent) 55%, var(--c-danger)); }
+
+/* Terminal mode (spec 2026-12-03-terminal-mode): xterm.js fills its pane; the pane is dark in both themes. */
+.terminal-view { overflow: hidden; }
+.terminal-view .xterm { height: 100%; }
+.terminal-view .xterm-viewport { background-color: #14161c; }

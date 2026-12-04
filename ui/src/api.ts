@@ -5,7 +5,7 @@ import type { SuggestedReply } from '@shared/quickReplies';
 import type { WindowSize } from '@shared/windowSize';
 
 export type Language = 'en' | 'pt-BR';
-export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize };
+export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize; terminal?: boolean };
 
 const TOKEN_KEY = 'acc.token';
 
@@ -559,3 +559,64 @@ export async function pingWindow(id: string, closing = false): Promise<WindowFoc
   const f = r?.focus;
   return f && typeof f.seq === 'number' && typeof f.sessionId === 'string' ? f : null;
 }
+
+// Terminal mode (spec 2026-12-03-terminal-mode): a background session's real terminal, streamed by the hub.
+export type TerminalSize = { cols: number; rows: number };
+export type TerminalHandlers = { frame(ansi: string): void; notice(code: 'agent-view'): void; closed(reason: string): void; error(): void };
+const terminalPath = (sid: string) => `/api/sessions/${encodeURIComponent(sid)}/terminal`;
+
+/** Opens (or joins) the terminal of a background session; the ticket is needed by every other terminal call. */
+export async function openTerminalSession(sid: string, size: TerminalSize): Promise<{ ticket: string }> {
+  return request<{ ticket: string }>(terminalPath(sid), { method: 'POST', body: JSON.stringify(size) });
+}
+
+/** The terminal's frames as an event stream; returns a function that closes it. */
+export function terminalStream(sid: string, ticket: string, h: TerminalHandlers): () => void {
+  const es = new EventSource(`${terminalPath(sid)}/stream?token=${encodeURIComponent(token ?? '')}&ticket=${encodeURIComponent(ticket)}`);
+  const data = (e: Event) => {
+    try {
+      return JSON.parse((e as MessageEvent).data) as unknown;
+    } catch {
+      return undefined;
+    }
+  };
+  es.addEventListener('frame', (e) => {
+    const d = data(e);
+    if (typeof d === 'string') h.frame(d);
+  });
+  es.addEventListener('notice', (e) => {
+    if ((data(e) as { code?: unknown } | undefined)?.code === 'agent-view') h.notice('agent-view');
+  });
+  es.addEventListener('closed', (e) => {
+    es.close();
+    const r = (data(e) as { reason?: unknown } | undefined)?.reason;
+    h.closed(typeof r === 'string' ? r : 'error');
+  });
+  // A dropped connection is retried by the browser; a refused one (ticket gone) ends the stream.
+  es.onerror = () => {
+    if (es.readyState === EventSource.CLOSED) h.error();
+  };
+  return () => es.close();
+}
+
+async function terminalSend(sid: string, ticket: string, sub: string, init: RequestInit & { contentType?: string }): Promise<void> {
+  const res = await fetch(`${terminalPath(sid)}${sub}`, {
+    method: init.method,
+    body: init.body,
+    keepalive: init.keepalive,
+    headers: {
+      ...(init.contentType ? { 'Content-Type': init.contentType } : {}),
+      Authorization: `Bearer ${token ?? ''}`,
+      'X-Terminal-Ticket': ticket,
+    },
+  });
+  if (res.status === 401) dropToken();
+  if (!res.ok) throw new ApiError(res.status, await errorCode(res));
+}
+
+export const terminalInput = (sid: string, ticket: string, data: string) =>
+  terminalSend(sid, ticket, '/input', { method: 'POST', body: data, contentType: 'text/plain; charset=utf-8' });
+export const terminalResize = (sid: string, ticket: string, size: TerminalSize) =>
+  terminalSend(sid, ticket, '/resize', { method: 'POST', body: JSON.stringify(size), contentType: 'application/json' });
+/** Closes the terminal at once (a keepalive request, so it still goes out while the page unloads). */
+export const closeTerminalSession = (sid: string, ticket: string) => terminalSend(sid, ticket, '', { method: 'DELETE', keepalive: true });

@@ -35,8 +35,43 @@ Pedido do autor em 2026-12-02: o app deve mostrar o que o Claude Code mostra, se
 - Hooks: `asyncRewake` entregando no meio do turno (enviar agora, 0.6.20), saída 2 do waiter, `SessionStart`/`Stop`/`UserPromptSubmit`.
 - Módulo `prompt.suggest` (interface "early access", 0.6.21) e `~/.claude/jobs/<id>/state.json` (`suggestedReply`, `tempo`).
 - `claude logs`/`claude attach` (tela da sessão, comandos digitados, "Conectar") e o filtro do token.
+- Modo terminal (0.8.0): o rodapé da visão de agentes ("enter to return · space to reply", `AGENT_VIEW_RE` em `src/hub/terminalScreen.ts`), as teclas que a abrem (← duas vezes, Ctrl+C duas vezes), o `claude attach` virando `claude agents` no `/proc/<pid>/cmdline`, e o Ctrl+Z que fecha o attach.
 - `claude --bg`, `--resume`, `stop`, `respawn`, `rm`.
 Ideia: guardar amostras reais anonimizadas de cada formato em `test/fixtures/claude-code/<versão>/` e um roteiro curto em `docs/testing/` para conferir ao vivo.
+
+### Lista do `/`: a seta passa do que está visível e a lista não acompanha
+
+Visto pelo autor em 2026-12-03 (0.7.0), bug. Ao digitar `/` no campo, ↑/↓ andam pela lista de comandos, mas depois do último item visível a escolha continua, e a lista não rola para mostrar o item escolhido. O autor pode mandar mais detalhes.
+
+Causa provável, conferida no código: a lista é uma caixa com altura máxima e rolagem (`max-h-72 overflow-y-auto`, `ui/src/components/Composer.tsx:572`), e nada rola o item ativo para dentro da área visível (não há `scrollIntoView`).
+
+Correção sugerida: ao mudar o item ativo, chamar `scrollIntoView({ block: 'nearest' })` nele, e também dar `aria-activedescendant` para leitores de tela. Teste: com mais comandos do que cabem, ↓ até passar do último visível e conferir que a lista rola; ↑ de volta ao topo; a lista começa no topo a cada abertura.
+
+### Botão "Abrir no terminal" quando a sessão espera aprovação
+
+Pedido do autor em 2026-12-03: quando a sessão precisa do terminal para aprovar algo, o app já deve mostrar o botão para abrir o terminal.
+
+O que existe hoje (conferido em `ui/src/components/ChatView.tsx:1020-1050`): a faixa "O Claude está esperando você aprovar uma ação no terminal" já mostra "Abrir no terminal", mas só nas sessões em segundo plano (com `bgId`). Nas sessões abertas num terminal, a faixa mostra só o texto: não há o que abrir, porque a sessão já roda numa janela de terminal e o `claude attach` só serve para as de segundo plano.
+
+A confirmar com o autor: em que tipo de sessão faltou o botão. Se foi numa de segundo plano, é bug (a faixa ou o botão não apareceram: conferir `waitingKind` e o `openTerminal`). Se foi numa de terminal, a ideia seria trazer para a frente a janela do terminal onde a sessão roda. É bem mais difícil: o hub precisaria achar a janela pelo pid, com `wmctrl`/`xdotool` no X11, sem caminho geral no Wayland, e outro caminho no Windows e no macOS. Nesse caso, avaliar antes de prometer.
+
+Resposta do autor (2026-12-03): não lembra o tipo de sessão; viu uma ou duas vezes. Ele quer o botão sempre que precisar ir ao terminal, em dois casos:
+- **Pedido de permissão:** o caso principal, a confirmação que ainda só dá para fazer no terminal. Nas sessões em segundo plano a faixa já tem o botão; conferir se a faixa aparece mesmo nesses momentos (o `claude agents` precisa mostrar `blocked` e o `waitingKind` ser `permission`).
+- **O Claude pede algo no terminal pelo texto:** por exemplo, "rode isto no terminal", ou "responda no terminal" quando uma mensagem do app não vale como aprovação (regra do `/cc`). Nesse caso não há estado de espera nem faixa, então hoje nada aparece.
+
+Sugestão: nas sessões em segundo plano, deixar "Abrir no terminal" sempre à mão, perto do campo de mensagem (hoje só no ⋮ e na faixa). Opcionalmente, destacar o botão quando a última resposta do Claude pede algo "no terminal" (detecção simples pelo texto, nos dois idiomas). Nas sessões de terminal, continua valendo a dificuldade de trazer a janela para a frente.
+
+### Explorador de arquivos no painel lateral
+
+Pedido do autor em 2026-12-03. No menu ⋮ da conversa, uma opção nova ("Arquivos" ou "Explorar pasta") abre no painel direito uma árvore da pasta da sessão: pastas que abrem e fecham e arquivos que, ao clicar, abrem no próprio painel, com o visualizador que já existe (Markdown, código com realce, imagem, PDF).
+
+Base que já existe: o painel lateral (`SidePanel.tsx`, com pilha e "Voltar"), as regras do hub sobre o que pode ser servido (sem arquivos ocultos da home nem nomes de segredo, desde a 0.6.10) e o `FolderBrowser.tsx` do diálogo de nova sessão. Cuidados: listar a pasta pelo hub com as mesmas regras do painel; esconder `.git` e `node_modules` (ou mostrar recolhidos); pastas grandes carregam aos poucos; usar a pasta do worktree quando a sessão estiver num; Windows e macOS (`AppData`, `Library`, já citados na revisão geral).
+
+### Mais temas
+
+Pedido do autor em 2026-12-03: além do claro e do escuro, outros temas. Exemplos dados: Dracula, um com visual de terminal (fundo preto, texto em fonte mono, verde ou âmbar) e outro claro. Mais uns 3 a escolher: por exemplo Solarized claro, Nord e um de alto contraste. Os temas devem ser originais ou de paletas de licença aberta: Dracula, Solarized e Nord são MIT.
+
+Base: as cores do app já são variáveis CSS (`--c-*` em `ui/src/index.css`, um bloco para o claro e outro para o escuro). Cada tema novo é mais um bloco com as mesmas variáveis, mais uma escolha nas configurações (hoje há claro/escuro/sistema). Cuidados: as regras `.md` do `index.css` (código, tabelas), o realce de código do painel lateral, as cores do diff, o fundo por conversa e o véu de 76%, o contraste das etiquetas (laranja de "esperando", âmbar de "trabalhando") e a impressão e o PDF, que continuam claros.
 
 ### Instalação mais fácil no Windows
 
@@ -47,6 +82,18 @@ No primeiro teste no Windows (2026-11-24), o atalho funcionou, mas a pessoa teve
 ### Entrada por voz
 
 Ideia antiga, ainda sem detalhes. Aguardando (2026-11-24).
+
+### Modo terminal: pontos menores da revisão de 0.8.0
+- Teclas vão em `fetch` separados e podem chegar fora de ordem; um 429 (mais de 100 envios por segundo) ou 413 (colar mais de 64 KB) some sem aviso. Manter um envio por vez e avisar.
+- Trocar rápido Terminal → Chat → Terminal (e o StrictMode no dev) pode fechar o terminal da tela nova; sair numa aba fecha o terminal das outras abas. Fechar só quando sair o último inscrito.
+- Uma segunda aba não manda o tamanho dela até redimensionar ou ganhar foco.
+- Sem limite de reaberturas se a visão de agentes voltar sempre; depois de reabrir, modos (mouse, foco) e linhas antigas podem ficar nas outras abas.
+- O 409 `terminal-open` (comando do app com o terminal aberto) não tem mensagem própria no app.
+- Abrir o terminal não confere se um comando `/` do app está sendo digitado naquele instante.
+- Uma enxurrada de teclas não respeita o limite de escrita do `claude attach` (memória do hub).
+- Falta teste de rota que garanta que `PUT /api/config` com `terminalMode` é ignorado.
+- `claude attach` não recebe o `CLAUDE_CONFIG_DIR` da sessão (mesma falha do `typeCommand`).
+- A primeira tela da visão de agentes pode piscar no app antes do rodapé aparecer (conferir no teste ao vivo).
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
@@ -100,13 +147,17 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
     - A busca ignora os grupos e mostra os resultados direto.
 
 ### Permissões
-20. **Responder permissões pelo app:** hoje proibido por segurança. Estudar uma versão restrita (só em segundo plano, só ferramentas de leitura, confirmação dupla). Exige decisão do autor antes.
+20. ✅ 0.8.0 (no modo terminal) **Responder permissões pelo app:** liberado só no modo terminal, que é o próprio teclado da sessão: desligado por padrão, ligado com `/ai-chat-center:cc terminal on`, só em 127.0.0.1. No modo chat continua proibido.
 
 ### Acesso de outros lugares
 21. ★ **Celular na rede de casa:** o hub escuta só no `127.0.0.1`. Pareamento por QR code e token; o `src/hub/pairing.ts` pode servir de base.
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
 ## A testar no uso
+
+- 0.8.0 (modo terminal; rode `/cc` depois do `/reload-plugins` e ligue com `/ai-chat-center:cc terminal on`): roteiro completo em `docs/testing/terminal-mode.md`. Principais: entrar e sair pelo ícone; aprovar uma permissão pelo app; Esc e Tab; comandos com `/` (e o que `/exit`, `/clear` e `/resume` fazem); rolar; temas claro e escuro e conversa com fundo; redimensionar com um terminal de verdade aberto na mesma sessão; visão de agentes bloqueada; o link do `/cc` mascarado; nada de `claude attach` sobrando.
+
+- Windows (CI da 0.7.0): o teste do `FileCache` falhou uma vez porque a pasta da fila ainda não mostrava a mensagem nova no `stat` logo depois da escrita. O teste agora espera o `stat` mudar. No uso, conferir no Windows se uma mensagem nova da fila aparece no app em poucos segundos; se demorar até ~10 s, é essa folga do NTFS (a conferência periódica do cache cobre e então desliga o cache naquele hub).
 
 - 0.7.0 (rode `/cc` depois do `/reload-plugins`):
   - Painel geral igual ao `claude agents`: sessões em segundo plano marcadas "Needs input" com o processo parado (ex.: Teste, meetaone-v4 prs 550 551, ai-chat-center-session) aparecem em "Esperando você"; uma sessão "busy" com pergunta na tela (ex.: gold excel 4) aparece em "Trabalhando". O número laranja é igual ao filtro e ao "awaiting input" do `claude agents` (menos as removidas do app).
@@ -305,6 +356,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 
 ## Feito
 
+- 0.8.0 (modo terminal): numa conversa em segundo plano, dois ícones no cabeçalho trocam entre o chat e o Claude Code de verdade daquela sessão, desenhado com o xterm.js; o hub mantém um `claude attach` aberto, mascara o link do `/cc`, o token e as chaves na própria cópia da tela, bloqueia a visão de agentes e fecha o terminal ao trocar de conversa (no máximo dois). Ligado só com `/ai-chat-center:cc terminal on` (por máquina; o app não liga sozinho), só em 127.0.0.1, Linux e macOS. Os botões de comando do app somem nesse modo. Decisões do autor na spec de 2026-12-03 (aprovações pelo app no modo terminal: ideia 20).
 - 0.7.0 (Painel geral, a pedido do autor a versão do painel): o painel classifica como o `claude agents`: sessão em segundo plano "precisa de você" com o processo parado conta como esperando (e "Responder" leva ao "Retomar"); sessão ocupada com pergunta na tela conta como trabalhando.
 - 0.6.22: Painel geral (ícone no rodapé da lista com o número de sessões que esperam por você; resumo, filtros por estado, grupos por pasta, linhas com estado, última mensagem, chips e tempo; "Responder" nas que esperam; sessões não conectadas com "Conectar", que digita só `/ai-chat-center:cc` numa sessão em segundo plano parada; o hub passa o "precisa de você" do `claude agents` e o início do turno). Lista numerada (ou com `-`, `*`, `+`) colada na linha de texto de cima abre a lista no app e na exportação, como no terminal, em vez de virar parágrafo corrido; código, tabelas, títulos sublinhados e citações não mudam.
 - 0.6.21: sugestão da próxima mensagem do Claude Code aparece em cinza no campo vazio do app (Tab, → ou toque preenche sem enviar; digitar esconde), lida por um módulo do plugin no evento `prompt.suggest`, com o `suggestedReply` do `state.json` das sessões em segundo plano como reserva; mensagens mandadas a partir de uma sugestão aceita ganham "· sugestão". Investigação na spec.

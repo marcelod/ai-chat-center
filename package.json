@@ -1,6 +1,6 @@
 {
   "name": "ai-chat-center",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Follow and reply to terminal AI coding sessions from a WhatsApp-style web UI",
   "type": "module",
   "license": "MIT",
@@ -14,6 +14,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@xterm/addon-unicode11": "^0.9.0",
     "@xterm/headless": "^6.0.0",
     "esbuild": "^0.28.2",
     "node-pty": "^1.1.0",

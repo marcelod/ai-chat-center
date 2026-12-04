@@ -11,9 +11,11 @@ import { SettingsMenu } from './SettingsMenu';
 import { UsageMeter } from './UsageMeter';
 import type { Language } from '../api';
 import { groupActivity, groupByFolder, type SessionGroup } from '../groups';
-import { toggleClosedGroup, useClosedGroups, useGroupByProject } from '../prefs';
+import { toggleClosedGroup, useClosedGroups, useGroupByProject, useTerminalModeIds } from '../prefs';
 
 type Props = {
+  /** Terminal mode is available: a conversation in it says so instead of its last message. */
+  terminalAvailable?: boolean;
   connected: SessionView[];
   others: OtherSession[];
   /** The account's rate-limit usage, when `/cc usage on` records it. */
@@ -148,8 +150,9 @@ function OverviewButton({ open, count, collapsed, onClick }: { open: boolean; co
   );
 }
 
-export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0 }: Props) {
+export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, terminalAvailable = false }: Props) {
   const t = useT();
+  const terminalIds = useTerminalModeIds();
   // The hub also lists background sessions not connected (for the overview panel); this section keeps the
   // interactive ones, whose hint ("/cc in the terminal") fits them.
   const others = allOthers.filter((o): o is LiveSession => o.kind === 'interactive' && !('stopped' in o));
@@ -309,7 +312,7 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                     <span
                       className={`flex-1 truncate text-sm ${s.state === 'waiting' ? 'text-waiting-text' : 'text-muted'}`}
                     >
-                      {previewText(s, t)}
+                      {terminalAvailable && s.bgId && s.state !== 'disconnected' && terminalIds.includes(s.sessionId) ? t('ui.terminal.inList') : previewText(s, t)}
                     </span>
                     {(s.agentsWorking ?? 0) > 0 && s.state !== 'disconnected' && (
                       <span

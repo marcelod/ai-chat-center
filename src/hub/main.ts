@@ -11,6 +11,7 @@ import { ClaudeCodeProvider } from './provider.js';
 import { acquireLock, releaseLock, isAlive } from '../core/lock.js';
 import { isActive, listRegistrations, pruneRegistrations, type Registration } from '../core/registry.js';
 import { createHub } from './server.js';
+import { reapOrphans } from './terminal.js';
 import { installSecret } from '../core/secret.js';
 import { loggedLiveLookup, type LiveList } from './status.js';
 import os from 'node:os';
@@ -166,6 +167,8 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
   let hub: Awaited<ReturnType<typeof createHub>> | undefined;
   try {
     if (await liveHubExists()) return deferred('under the lock');
+    // Terminal mode: `script`/`claude attach` processes a previous hub left when it died with a terminal open.
+    await reapOrphans().catch((e) => log(`reaping old terminals failed: ${(e as Error).message}`));
     const token = await rotateToken();
     secret = token;
 

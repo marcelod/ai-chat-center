@@ -49,7 +49,9 @@ function build(home) {
     usageFile: path.join(home, "usage.json"),
     statuslineFile: path.join(home, "statusline.json"),
     statuslineScript: path.join(home, "bin", "statusline.mjs"),
-    logDir: path.join(home, "logs")
+    logDir: path.join(home, "logs"),
+    /** Pids of the hub's open terminals (terminal mode), reaped by the next hub. */
+    terminalsFile: path.join(home, "terminals.json")
   };
 }
 

@@ -44,6 +44,7 @@ export interface Paths {
   /** A copy of dist/statusline.mjs at a path that survives plugin updates (settings.json points to it). */
   statuslineScript: string;
   logDir: string;
+  terminalsFile: string;
 }
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -95,5 +96,7 @@ function build(home: string): Paths {
     statuslineFile: path.join(home, 'statusline.json'),
     statuslineScript: path.join(home, 'bin', 'statusline.mjs'),
     logDir: path.join(home, 'logs'),
+    /** Pids of the hub's open terminals (terminal mode), reaped by the next hub. */
+    terminalsFile: path.join(home, 'terminals.json'),
   };
 }

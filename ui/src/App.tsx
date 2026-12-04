@@ -52,6 +52,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const t = useT();
   const lang = useLang();
   const [answersFromApp, setAnswersFromApp] = useState(false);
+  const [terminalAvailable, setTerminalAvailable] = useState(false);
   const [collapsed, toggleCollapsed] = useCollapsedList();
   const live = useLiveSessions();
   const { data, eventsById, pending, unread, selectedId, select: selectSession, send, retry, error, loading, loadFailed, reload } = live;
@@ -137,7 +138,10 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
     // `/cc answers on|off` is typed in the terminal, so re-read the setting whenever a question shows up.
     api
       .getConfig()
-      .then((c) => setAnswersFromApp(Boolean(c.answersFromApp)))
+      .then((c) => {
+        setAnswersFromApp(Boolean(c.answersFromApp));
+        setTerminalAvailable(c.terminal === true);
+      })
       .catch(() => {});
   }, [pendingId, selectedId]);
 
@@ -174,6 +178,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
       >
         <SessionList
           connected={data.connected}
+          terminalAvailable={terminalAvailable}
           others={data.others}
           usage={data.usage}
           hubVersion={data.hubVersion}
@@ -229,6 +234,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             onRetry={(id) => void retry(selected.sessionId, id)}
             onQueue={queueActions}
             answersFromApp={answersFromApp}
+            terminalAvailable={terminalAvailable}
             onAnswer={(id, answers) => api.answerQuestion(selected.sessionId, id, answers)}
             onRelease={(id) => api.releaseQuestion(selected.sessionId, id)}
             onRename={(name) => api.renameSession(selected.sessionId, name)}

@@ -257,10 +257,10 @@ describe('api', () => {
   });
   it('config roundtrip', async () => {
     const u = await start(fakeProvider());
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'en', answersFromApp: false, openWindow: true });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: false, terminal: false });
     const put = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR' }) });
     expect(put.status).toBe(200);
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: false, terminal: false });
   });
   it('invalid language returns 400', async () => {
     const u = await start(fakeProvider());
@@ -286,7 +286,7 @@ describe('api', () => {
     expect((await req(u, '/api/window-size', { method: 'PUT', headers: { ...auth, 'content-type': 'text/plain' }, body })).status).toBe(415);
     expect((await loadConfig()).windowSize).toBeUndefined();
     await req(u, '/api/window-size', { method: 'PUT', headers: json, body });
-    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, windowSize: { width: 1400, height: 900 } });
+    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, terminalMode: false, windowSize: { width: 1400, height: 900 } });
   });
   it('PUT /api/config keeps the saved window size', async () => {
     const u = await start(fakeProvider());
@@ -401,18 +401,31 @@ describe('answers endpoint', () => {
     expect(await readAnswer('s1', 'tu1')).toBeNull();
     expect(await readAnswer('s2', 'tu1')).toBeNull();
   });
+  it('GET /api/config says terminal mode is available only when on and not on Windows', async () => {
+    await saveConfig({ terminalMode: true });
+    const u = await start(fakeProvider(), { bg: { platform: 'linux' } });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ terminalMode: true, terminal: true });
+    const w = await start(fakeProvider(), { bg: { platform: 'win32' } });
+    expect(JSON.parse((await req(w, '/api/config', { headers: auth })).body)).toMatchObject({ terminalMode: true, terminal: false });
+  });
+  it('PUT /api/config never turns terminal mode on', async () => {
+    const u = await start(fakeProvider());
+    const r = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'en', terminalMode: true }) });
+    expect(r.status).toBe(200);
+    expect((await loadConfig()).terminalMode).toBe(false);
+  });
   it('PUT /api/config ignores answersFromApp in the body', async () => {
     const u = await start(fakeProvider());
     await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', answersFromApp: true }) });
     expect((await loadConfig()).answersFromApp).toBe(false);
     await saveConfig({ answersFromApp: true });
     await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'en', answersFromApp: false }) });
-    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: true, openWindow: true });
+    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: true, openWindow: true, terminalMode: false });
   });
   it('PUT /api/config preserves openWindow', async () => {
     const u = await start(fakeProvider());
     await saveConfig({ openWindow: false });
-    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', openWindow: true }) });
+    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', openWindow: true, terminalMode: false }) });
     expect(await loadConfig()).toMatchObject({ language: 'pt-BR', openWindow: false });
   });
 });

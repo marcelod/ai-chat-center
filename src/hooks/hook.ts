@@ -82,7 +82,7 @@ export interface HookResult {
 
 const MAX_PREVIOUS_KEYS = 20;
 
-export const UNKNOWN_ARG = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on or /ai-chat-center:cc usage off.';
+export const UNKNOWN_ARG = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.';
 export const WINDOW_ON = 'AI Chat Center: opening the app in its own window is ON';
 export const WINDOW_OFF = 'AI Chat Center: opening the app in its own window is OFF';
 export const USAGE_ON = 'AI Chat Center: showing the 5-hour usage in the app is ON';
@@ -90,6 +90,8 @@ export const USAGE_OFF = 'AI Chat Center: showing the 5-hour usage in the app is
 export const USAGE_FAILED = 'AI Chat Center: the status line could not be changed';
 export const ANSWERS_ON = 'AI Chat Center: answering questions from the app is ON';
 export const ANSWERS_OFF = 'AI Chat Center: answering questions from the app is OFF';
+export const TERMINAL_ON = 'AI Chat Center: terminal mode in the app is ON';
+export const TERMINAL_OFF = 'AI Chat Center: terminal mode in the app is OFF';
 export const CONNECTED = 'AI Chat Center: connected';
 export const PID_UNKNOWN =
   'AI Chat Center: could not identify the Claude process; closing the terminal will be detected by the hub.';
@@ -279,6 +281,11 @@ export async function handleHook(event: HookEvent, input: HookInput, ctx: HookCo
       const on = cmd === 'answers-on';
       const { language } = await saveConfig({ answersFromApp: on });
       answersResult = output(on ? ANSWERS_ON : ANSWERS_OFF, t(language, on ? 'hook.answersOn' : 'hook.answersOff'));
+    }
+    if (cmd === 'terminal-on' || cmd === 'terminal-off') {
+      const on = cmd === 'terminal-on';
+      const { language } = await saveConfig({ terminalMode: on });
+      answersResult = output(on ? TERMINAL_ON : TERMINAL_OFF, t(language, on ? 'hook.terminalOn' : 'hook.terminalOff'));
     }
     if (cmd === 'usage-on' || cmd === 'usage-off') answersResult = await usageCommand(cmd === 'usage-on', ctx);
     if (cmd === 'on') return connect(input, resolve, ctx);

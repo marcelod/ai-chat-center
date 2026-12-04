@@ -217,6 +217,16 @@ describe('main', () => {
     }
   });
 
+  it('reaps the terminals a previous hub left (terminal mode) and removes their pid file', async () => {
+    await fsp.writeFile(path.join(home, 'terminals.json'), JSON.stringify({ pids: [2_000_000_000] }));
+    const h = await startHub();
+    try {
+      await expect(fsp.stat(path.join(home, 'terminals.json'))).rejects.toThrow();
+    } finally {
+      await h!.close();
+    }
+  });
+
   // Audit AI-F11: the hub exits on its own after 2 h with no browser connected and no active session.
   it('calls onIdle once nothing has used it for idleMs, and not while a session is active', async () => {
     const { register, markDisconnected } = await import('../../src/core/registry.js');

@@ -1024,9 +1024,8 @@ describe('waiter: send now (spec 2026-12-02-send-now)', () => {
     fs.writeFileSync(path.join(dir, `${forged}.now`), '');
     let done = false;
     const p = wait('prompt', { prompt: 'hi' }, promptOpts()).then((r) => ((done = true), r));
-    await sleep(80);
+    await vi.waitFor(() => expect(fs.readdirSync(dir).some((n) => n.endsWith('.msg.unsigned'))).toBe(true), { timeout: 5000, interval: 10 });
     expect(done).toBe(false);
-    expect(fs.readdirSync(dir).some((n) => n.endsWith('.msg.unsigned'))).toBe(true);
     await enqueue('s1', 'real', { now: true });
     expect(unwrapMessages((await p).stderr).map((x) => x.text)).toEqual(['real']);
   });

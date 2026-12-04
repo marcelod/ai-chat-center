@@ -2,9 +2,11 @@
   "hook": {
     "ready": "AI Chat Center pronto: {url}",
     "hubFailed": "AI Chat Center: o hub não iniciou. Veja {log}",
-    "unknownArg": "AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on ou /ai-chat-center:cc usage off.",
+    "unknownArg": "AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on ou /ai-chat-center:cc terminal off.",
     "answersOn": "AI Chat Center: agora você pode responder pelo app as perguntas de múltipla escolha, inclusive confirmações. Para desligar: /ai-chat-center:cc answers off",
     "answersOff": "AI Chat Center: perguntas de múltipla escolha voltam a ser respondidas só no terminal.",
+    "terminalOn": "AI Chat Center: modo terminal ligado. As sessões em segundo plano já podem ser abertas como terminal de verdade no app, inclusive para aprovar ações. Para desligar: /ai-chat-center:cc terminal off",
+    "terminalOff": "AI Chat Center: modo terminal desligado; o app mostra só o modo chat.",
     "windowOn": "AI Chat Center: o app vai abrir em janela própria ao conectar. Para desligar: /ai-chat-center:cc window off",
     "windowOff": "AI Chat Center: o app não abre mais em janela própria.",
     "windowNoBrowser": "Nenhum Chrome, Chromium ou Edge encontrado: o link continua sendo mostrado.",
@@ -21,6 +23,7 @@
     "statuslineNone": "(nenhuma)"
   },
   "ui": {
+    "terminal": {"mode": "Modo da conversa", "modeChat": "Modo chat", "modeTerminal": "Modo terminal", "badge": "terminal aberto", "hint": "As teclas vão direto para o Claude Code. Esc interrompe · Tab aceita a sugestão · a roda do mouse rola.", "masked": "O link do /cc e as chaves aparecem mascarados (••••).", "agentView": "A visão de agentes não está disponível no app. Voltamos para esta sessão.", "closed": {"exited": "A sessão parou ou saiu do terminal (/exit, Ctrl+Z).", "detached": "O terminal foi fechado.", "error": "A conexão com o terminal falhou.", "hub-stopped": "O servidor do app parou.", "disabled": "O modo terminal foi desligado (/cc terminal off)."}, "reconnect": "Reconectar", "backToChat": "Voltar ao chat", "opening": "Abrindo o terminal…", "tooMany": "Já há dois terminais abertos: feche um antes.", "needsBackground": "O modo terminal só funciona com sessões em segundo plano.", "queued": "Mensagens do app na fila: {n}. Elas são entregues no fim do turno, mesmo no modo terminal.", "openAnyway": "Abrir terminal", "stayChat": "Ficar no chat", "openFromBanner": "Abrir no modo terminal", "inList": "no modo terminal"},
     "panel": {
       "label": "Painel lateral",
       "close": "Fechar painel",
