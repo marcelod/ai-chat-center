@@ -30,6 +30,12 @@ describe('asksForTerminal', () => {
     'I added a terminal theme.',
     'O modo terminal abre mais rápido.',
     'The terminalScreen parser reads the footer.',
+    'The fix is in the terminal mode code.',
+    'Pick it in the Terminal theme.',
+    'The footer shows on the terminal screen.',
+    'It renders in the terminal pane.',
+    'No terminal was found on this machine.',
+    'No terminal emulator is installed.',
   ])('ignores: %s', (text) => {
     expect(asksForTerminal(text)).toBe(false);
   });
