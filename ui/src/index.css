@@ -227,6 +227,9 @@ body {
 
 /* Terminal mode (spec 2026-12-03-terminal-mode): xterm.js fills its pane; the pane is dark in both themes. */
 .terminal-view { overflow: hidden; }
-/* The margin sits on .xterm, not on its parent: the fit addon subtracts only this padding from the width it fits. */
-.terminal-view .xterm { height: 100%; padding: 8px 16px; }
-.terminal-view .xterm-viewport { background-color: #14161c; }
+/* The margin sits on .xterm, not on its parent: the fit addon subtracts only this padding from the size it fits.
+   The screen is centred, so what is left of the cell grid is split between the two sides. xterm.css loads after this
+   file (lazy chunk): the viewport rule needs the extra class to beat its black background and native scrollbar. */
+.terminal-view .xterm { height: 100%; padding: 6px; display: flex; align-items: center; justify-content: center; background-color: #14161c; }
+.terminal-view .xterm .xterm-viewport { background-color: #14161c; overflow-y: hidden; }
+.terminal-view .xterm .xterm-scrollable-element { flex: none; }
