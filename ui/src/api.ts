@@ -7,7 +7,8 @@ import type { ChangelogEntry } from '@shared/changelog';
 import type { FolderEntries } from '@shared/fileTypes';
 
 export type Language = 'en' | 'pt-BR';
-export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize; terminal?: boolean };
+/** `platform`: the hub's (`win32`, `linux`, `darwin`…); absent from an older hub. */
+export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize; terminal?: boolean; platform?: string };
 
 const TOKEN_KEY = 'acc.token';
 

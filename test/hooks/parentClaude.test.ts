@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createClaudeProcessCheck, isClaudeArgv, parentClaudePid } from '../../src/hooks/parentClaude.js';
+import { createClaudeProcessCheck, isClaudeArgv, macPsArgv, parentClaudePid } from '../../src/hooks/parentClaude.js';
 
 describe('parentClaudePid', () => {
   it('recognizes the claude binary and node running the npm package', () => {
@@ -39,5 +39,23 @@ describe('createClaudeProcessCheck', () => {
   it('never on Windows or for init', () => {
     expect(createClaudeProcessCheck('win32', () => ['claude'])(42)).toBe(false);
     expect(createClaudeProcessCheck('linux', () => ['claude'])(1)).toBe(false);
+  });
+});
+
+// Review 2026-11-27 (macOS): `ps -o args=` is one line, so a path with a space was cut into words.
+describe('macPsArgv', () => {
+  it('keeps a claude path with a space whole, taking the executable from ps -o comm=', () => {
+    const argv = macPsArgv('/Users/a b/My Tools/claude\n', '/Users/a b/My Tools/claude --resume x\n');
+    expect(argv[0]).toBe('/Users/a b/My Tools/claude');
+    expect(isClaudeArgv(argv)).toBe(true);
+  });
+  it('node running the npm package from a folder with a space', () => {
+    const argv = macPsArgv('/usr/local/bin/node', 'node /Users/a b/.npm-global/lib/node_modules/@anthropic-ai/claude-code/cli.js --bg');
+    expect(isClaudeArgv(argv)).toBe(true);
+  });
+  it('still tells other programs apart', () => {
+    expect(isClaudeArgv(macPsArgv('/usr/bin/vim', 'vim /tmp/claude'))).toBe(false);
+    expect(isClaudeArgv(macPsArgv('/usr/local/bin/node', 'node /x/vitest.mjs'))).toBe(false);
+    expect(isClaudeArgv(macPsArgv('/bin/sh', '/bin/sh -c claude'))).toBe(false);
   });
 });

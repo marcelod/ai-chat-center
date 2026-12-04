@@ -20,11 +20,13 @@ type Props = {
   working: boolean;
   /** Not a background session: the chip only shows the model, nothing can be sent. */
   unavailable?: boolean;
+  /** Why the chip is unavailable (a translation key): not a background session, or a hub on Windows. */
+  unavailableHint?: string;
   model?: string;
   effort?: string;
 };
 
-export function SessionControls({ onCommand, working, unavailable = false, model, effort }: Props) {
+export function SessionControls({ onCommand, working, unavailable = false, unavailableHint = 'ui.chat.controlsTerminal', model, effort }: Props) {
   const t = useT();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -112,8 +114,8 @@ export function SessionControls({ onCommand, working, unavailable = false, model
       {waiting && <span className="truncate text-[11px] text-muted">{t('ui.chat.switchWhenIdle')}</span>}
       {unavailable ? (
         <span
-          title={t('ui.chat.controlsTerminal')}
-          aria-label={`${label}. ${t('ui.chat.controlsTerminal')}`}
+          title={t(unavailableHint)}
+          aria-label={`${label}. ${t(unavailableHint)}`}
           className={`${chipCls} border-line bg-field text-muted`}
         >
           <span className="truncate">{label}</span>

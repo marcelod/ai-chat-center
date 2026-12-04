@@ -59,6 +59,8 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const lang = useLang();
   const [answersFromApp, setAnswersFromApp] = useState(false);
   const [terminalAvailable, setTerminalAvailable] = useState(false);
+  // The hub runs on Windows: it cannot type commands into a session nor read its screen yet, so those are hidden.
+  const [windowsHub, setWindowsHub] = useState(false);
   const [collapsed, toggleCollapsed] = useCollapsedList();
   const live = useLiveSessions();
   const { data, eventsById, pending, unread, selectedId, select: selectSession, send, retry, error, loading, loadFailed, reload } = live;
@@ -113,7 +115,12 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
     if (data.hubVersion) setChangelog({ kind: 'changelog', from: null, to: data.hubVersion });
   };
   const waiting = useMemo(() => waitingCount(data.connected, data.others), [data.connected, data.others]);
-  const panel = useMemo(() => (selectedId ? api.panelApi(selectedId) : undefined), [selectedId]);
+  const panel = useMemo(() => {
+    const p = selectedId ? api.panelApi(selectedId) : undefined;
+    if (!p || !windowsHub) return p;
+    const { screen: _screen, ...rest } = p;
+    return rest;
+  }, [selectedId, windowsHub]);
   const { editQueued, cancelQueued, resendQueued, restoreQueued, sendQueuedNow } = live;
   const queueActions = useMemo(
     () =>
@@ -159,6 +166,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
       .then((c) => {
         setAnswersFromApp(Boolean(c.answersFromApp));
         setTerminalAvailable(c.terminal === true);
+        setWindowsHub(c.platform === 'win32');
       })
       .catch(() => {});
   }, [pendingId, selectedId]);
@@ -233,10 +241,14 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             onOpen={(sid) => openFromOverview(sid, 'view')}
             onReply={(sid) => openFromOverview(sid, 'reply')}
             onClose={closeOverview}
-            onConnect={async (bgId) => {
-              await api.connectBackground(bgId);
-              await live.refresh();
-            }}
+            onConnect={
+              windowsHub
+                ? undefined
+                : async (bgId) => {
+                    await api.connectBackground(bgId);
+                    await live.refresh();
+                  }
+            }
             onResume={async (bgId) => {
               await api.respawnBackground(bgId);
               await live.refresh();
@@ -278,7 +290,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
               await api.resumeSession(selected.sessionId);
               await live.refresh();
             }}
-            onCommand={(text) => api.sendCommand(selected.sessionId, text)}
+            onCommand={windowsHub ? undefined : (text) => api.sendCommand(selected.sessionId, text)}
             onOpenTerminal={() => api.openTerminal(selected.sessionId)}
             onStop={async () => {
               await api.stopSession(selected.sessionId);

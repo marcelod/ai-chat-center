@@ -40,7 +40,7 @@ import { isCcCommand } from '../core/ccCommand.js';
 export { isCcCommand };
 import { resolveClaudePid } from './claudePid.js';
 import { parentClaudePid } from './parentClaude.js';
-import { findBrowser, findDefaultOpener, launchAppWindow, type DefaultOpener } from './openWindow.js';
+import { findBrowser, findDefaultOpener, hasDisplay, launchAppWindow, type DefaultOpener } from './openWindow.js';
 import { installLauncher, removeLauncher } from './launcher.js';
 
 export type HookEvent = 'prompt-submit' | 'notification';
@@ -68,6 +68,8 @@ export interface HookContext {
   findDefaultOpener?: () => DefaultOpener | null;
   /** For tests: the platform the /cc tips are for. Default: process.platform. */
   platform?: NodeJS.Platform;
+  /** For tests: the environment that tells whether a window can show (hasDisplay). Default: process.env. */
+  env?: Record<string, string | undefined>;
   /** For tests: the pair-code request and the browser launch. Default: global fetch, child_process.spawn. */
   fetch?: typeof fetch;
   spawn?: typeof import('node:child_process').spawn;
@@ -180,6 +182,7 @@ async function connect(input: HookInput, resolve: (sid: string) => Promise<numbe
       const opened = await openWindowQuietly(url, ctx, sid);
       // Safari (or another default browser) got an ordinary tab: say how to get the app in its own window.
       if (opened === 'tab' && (ctx.platform ?? process.platform) === 'darwin') shown += `\n${t(language, 'hook.tabMacTip')}`;
+      if (opened === 'no-display') shown += `\n${t(language, 'hook.noDisplay')}`;
     }
   } catch (e) {
     // Keep the registration: the hub will show the session once it is up.
@@ -246,9 +249,12 @@ function refreshLauncher(ctx: HookContext, language: Lang): boolean {
 }
 
 /** Opens the app window (spec 2026-11-23-app-window); never fails or delays the /cc reply beyond a short timeout. */
-async function openWindowQuietly(url: string, ctx: HookContext, sid: string): Promise<'opened' | 'tab' | 'reused' | false> {
+const windowCanShow = (ctx: HookContext) => hasDisplay(ctx.platform ?? process.platform, ctx.env ?? process.env);
+
+async function openWindowQuietly(url: string, ctx: HookContext, sid: string): Promise<'opened' | 'tab' | 'reused' | 'no-display' | false> {
   try {
     return await launchAppWindow(url, {
+      display: windowCanShow(ctx),
       findBrowser: ctx.findBrowser ?? (() => findBrowser()),
       findDefaultOpener: ctx.findDefaultOpener ?? (() => findDefaultOpener()),
       ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
@@ -290,6 +296,7 @@ export async function handleHook(event: HookEvent, input: HookInput, ctx: HookCo
       const opener = on && browser === null ? (ctx.findDefaultOpener ?? (() => findDefaultOpener()))() : null;
       let note = '';
       if (on && browser === null) note = `\n${t(language, opener ? 'hook.windowDefaultBrowser' : 'hook.windowNoBrowser')}`;
+      if (on && (browser !== null || opener !== null) && !windowCanShow(ctx)) note += `\n${t(language, 'hook.noDisplay')}`;
       if (on && (browser !== null || opener !== null) && refreshLauncher(ctx, language)) note += `\n${t(language, 'hook.windowLauncher')}`;
       if (!on) {
         try {

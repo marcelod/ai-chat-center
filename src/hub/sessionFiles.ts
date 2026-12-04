@@ -54,8 +54,9 @@ export class SessionFileError extends Error {
  * `base`: the folder a relative path is taken from (the session folder); `roots`: the folders files may be in.
  * `home`: the user's home, whose dot folders and dot files are never shown (a session may run in `~`);
  * `open`: folders exempt from the private-file rules (the app's own attachments).
+ * `platform`: picks the home's system folder that is never shown (default process.platform; see SYSTEM_FOLDER).
  */
-export type FileRoots = { base: string; roots: string[]; home?: string; open?: string[] };
+export type FileRoots = { base: string; roots: string[]; home?: string; open?: string[]; platform?: NodeJS.Platform };
 export type SessionFile = { data: Buffer; type: string; kind: FileType['kind'] };
 
 const errCode = (e: unknown) => (e as NodeJS.ErrnoException | null)?.code;
@@ -111,7 +112,25 @@ function isPrivate(p: string, homes: string[]): boolean {
   return false;
 }
 
-type Ctx = { roots: Root[]; open: Root[]; homes: string[] };
+/**
+ * The folder of the home where the system keeps app data, tokens and browser profiles: `~/AppData` on Windows,
+ * `~/Library` on macOS. Both file systems ignore case by default, so the name is compared without case.
+ */
+const SYSTEM_FOLDER: Partial<Record<NodeJS.Platform, string>> = { win32: 'appdata', darwin: 'library' };
+
+/** The home's system folder (as given or real path) that holds `p`, or null. */
+function systemFolderOf(p: string, ctx: Ctx): string | null {
+  const name = SYSTEM_FOLDER[ctx.platform];
+  if (!name) return null;
+  for (const h of ctx.homes) {
+    if (!isInside(h, p)) continue;
+    const first = path.relative(h, p).split(path.sep)[0];
+    if (first.toLowerCase() === name) return path.join(h, first);
+  }
+  return null;
+}
+
+type Ctx = { roots: Root[]; open: Root[]; homes: string[]; platform: NodeJS.Platform };
 async function context(r: FileRoots): Promise<Ctx> {
   const homes: string[] = [];
   if (r.home) {
@@ -122,13 +141,18 @@ async function context(r: FileRoots): Promise<Ctx> {
       /* no home: only the given path */
     }
   }
-  return { roots: await realRoots(r.roots), open: await realRoots(r.open ?? []), homes };
+  return { roots: await realRoots(r.roots), open: await realRoots(r.open ?? []), homes, platform: r.platform ?? process.platform };
 }
 
 /** Refuses a private file (see isPrivate), unless it is in an `open` folder. */
 function assertNotPrivate(p: string, ctx: Ctx, which: 'given' | 'real'): void {
   if (insideAny(ctx.open, p, which)) return;
   if (isPrivate(p, ctx.homes)) throw new SessionFileError('private');
+  // A session whose own folder is inside ~/Library (iCloud Drive, CloudStorage) still opens its files: only
+  // a file inside a root that is itself inside the system folder.
+  const sys = systemFolderOf(p, ctx);
+  const own = (root: string) => isInside(sys!, root) && isInside(root, p);
+  if (sys && !ctx.roots.some((r) => own(r.given) || own(r.real))) throw new SessionFileError('private');
 }
 
 const insideAny = (roots: Root[], p: string, which: 'given' | 'real' | 'both') =>

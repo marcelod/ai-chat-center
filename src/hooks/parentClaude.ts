@@ -24,13 +24,28 @@ export function parentClaudePid(
   return argv && isClaudeArgv(argv) ? ppid : null;
 }
 
+/**
+ * argv from `ps` on macOS, which has no /proc: `args=` is one line with the words joined by spaces, so a path
+ * with a space (`/Users/a b/claude`) cannot be split back. The executable comes from `comm=` (the full path on
+ * macOS) instead; the rest of the line stays one item, so a script path with a space is kept whole too.
+ */
+export function macPsArgv(comm: string, args: string): string[] {
+  const exe = comm.trim();
+  const line = args.trim();
+  // argv[0] as typed (`node`, `claude`) when it is not the full path that comm= shows.
+  const rest = exe && line.startsWith(exe) ? line.slice(exe.length).trim() : line.replace(/^\S+\s*/, '');
+  return rest ? [exe, rest] : [exe];
+}
+
 function readProcessArgv(pid: number, platform: NodeJS.Platform): string[] | null {
   try {
     if (platform === 'linux') {
       return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
     }
-    const out = execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
-    return out.trim().split(/\s+/).filter(Boolean);
+    const ps = (field: string) => execFileSync('ps', ['-o', field, '-p', String(pid)], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const comm = ps('comm=');
+    if (!comm.trim()) return null;
+    return macPsArgv(comm, ps('args='));
   } catch {
     return null;
   }

@@ -67,6 +67,10 @@ export interface BgDeps {
 export type ResumeResult = { ok: true } | { ok: false; error: string };
 export type StartResult = { ok: true; bgId?: string } | { ok: false; error: string };
 
+/** A Windows network path (`\\server\share\…`, also written `//server/share/…`). */
+export const isUncPath = (p: string) => /^[\\/]{2}[^\\/]/.test(p);
+const UNC_ERROR = 'Windows cannot start a session in a network folder (\\\\server\\share): map it to a drive letter and start the session there.';
+
 const RESUME_TIMEOUT_MS = 60_000;
 const MANAGE_TIMEOUT_MS = 30_000;
 const MAX_ERROR = 500;
@@ -76,7 +80,10 @@ const MAX_ERROR = 500;
  * exit 0 is success, with its output (the short id is in it); anything else gives the first lines of its
  * output as the error ("Workspace not trusted", claude missing...).
  */
-function runBg(args: string[], cwd: string, configDir: string | undefined, deps: BgDeps): Promise<{ ok: true; out: string } | { ok: false; error: string }> {
+async function runBg(args: string[], cwd: string, configDir: string | undefined, deps: BgDeps): Promise<{ ok: true; out: string } | { ok: false; error: string }> {
+  // cmd.exe cannot use a network folder as its current folder: it warns and runs in %windir%, so the session
+  // would start in C:\Windows. The folder never goes on the command line (pushd would need it there).
+  if ((deps.platform ?? process.platform) === 'win32' && isUncPath(cwd)) return { ok: false, error: UNC_ERROR };
   return runClaude(['--bg', ...args], cwd, configDir, deps, RESUME_TIMEOUT_MS);
 }
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
-import { findBrowser, findDefaultOpener, openAppWindow, openDefaultBrowser, launchAppWindow, isExecutableFile } from '../../src/hooks/openWindow.js';
+import { findBrowser, findDefaultOpener, openAppWindow, openDefaultBrowser, launchAppWindow, isExecutableFile, hasDisplay } from '../../src/hooks/openWindow.js';
 
 const CODE = 'c0de'.repeat(16);
 const onlyExists = (...files: string[]) => (p: string) => files.includes(p);
@@ -221,6 +221,34 @@ describe('launchAppWindow', () => {
     const r = await launchAppWindow(HUB, { findBrowser: () => null, findDefaultOpener: () => ({ cmd: '/usr/bin/open', args: [] }), fetch: live, spawn: fakeSpawn(calls) }, 's1');
     expect(r).toBe('reused');
     expect(calls).toHaveLength(0);
+  });
+
+  it('no graphical display (SSH): starts nothing, says so, and still reuses an open app page', async () => {
+    const calls: Call[] = [];
+    const r = await launchAppWindow(HUB, { findBrowser: () => '/usr/bin/chromium', fetch: okFetch([]), spawn: fakeSpawn(calls), display: false }, 's1');
+    expect(r).toBe('no-display');
+    expect(calls).toHaveLength(0);
+    const live = (async () => new Response(JSON.stringify({ live: true }), { status: 200 })) as never;
+    expect(await launchAppWindow(HUB, { findBrowser: () => '/b', fetch: live, spawn: fakeSpawn(calls), display: false }, 's1')).toBe('reused');
+  });
+
+  it('hasDisplay: Linux needs DISPLAY or WAYLAND_DISPLAY; macOS and Windows always have one', () => {
+    expect(hasDisplay('linux', {})).toBe(false);
+    expect(hasDisplay('linux', { DISPLAY: '' })).toBe(false);
+    expect(hasDisplay('linux', { DISPLAY: ':0' })).toBe(true);
+    expect(hasDisplay('linux', { WAYLAND_DISPLAY: 'wayland-0' })).toBe(true);
+    expect(hasDisplay('freebsd', {})).toBe(false);
+    expect(hasDisplay('darwin', {})).toBe(true);
+    expect(hasDisplay('win32', {})).toBe(true);
+  });
+
+  it('hasDisplay: WSL without WSLg keeps opening (xdg-open/wslview reach the Windows browser)', () => {
+    const plain = () => 'Linux version 6.8.0-generic (gcc)';
+    expect(hasDisplay('linux', {}, plain)).toBe(false);
+    expect(hasDisplay('linux', { WSL_DISTRO_NAME: 'Ubuntu' }, plain)).toBe(true);
+    expect(hasDisplay('linux', { WSL_INTEROP: '/run/WSL/1_interop' }, plain)).toBe(true);
+    expect(hasDisplay('linux', {}, () => 'Linux version 5.15.153.1-microsoft-standard-WSL2')).toBe(true);
+    expect(hasDisplay('linux', {}, () => { throw new Error('no /proc'); })).toBe(false);
   });
 
   it('no browser at all: does not call the hub nor spawn', async () => {

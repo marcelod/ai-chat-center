@@ -69,6 +69,31 @@ export function findBrowser(
   return candidates.find(ok) ?? null;
 }
 
+/**
+ * Whether a window can show: on Linux (and the BSDs) a browser needs an X11 or Wayland display, which an SSH
+ * session or a headless machine does not have. macOS and Windows always have one. WSL counts as having one
+ * even without WSLg: xdg-open/wslview open the Windows browser there.
+ */
+export function hasDisplay(
+  platform: NodeJS.Platform = process.platform,
+  env: Env = process.env,
+  procVersion: () => string = () => fs.readFileSync('/proc/version', 'utf8'),
+): boolean {
+  if (platform === 'darwin' || platform === 'win32') return true;
+  if (env.DISPLAY || env.WAYLAND_DISPLAY) return true;
+  return isWsl(env, procVersion);
+}
+
+/** Running inside WSL: its environment variables, or a Microsoft kernel in /proc/version. */
+function isWsl(env: Env, procVersion: () => string): boolean {
+  if (env.WSL_DISTRO_NAME || env.WSL_INTEROP) return true;
+  try {
+    return /microsoft/i.test(procVersion());
+  } catch {
+    return false;
+  }
+}
+
 /** How to open a URL in the default browser: the command and the arguments before the URL. */
 export interface DefaultOpener {
   cmd: string;
@@ -163,6 +188,8 @@ export interface LaunchDeps extends OpenDeps {
   fetch?: typeof fetch;
   /** Timeout of the pair-code request, ms. */
   timeoutMs?: number;
+  /** False when no window can show (see hasDisplay): nothing is started. Default true. */
+  display?: boolean;
 }
 
 /** The hub issues 32 random bytes in hex. */
@@ -173,9 +200,9 @@ const CODE_RE = /^[0-9a-f]{64}$/;
  * is already open: then the hub asks that page to show `sessionId` and no window is opened ('reused'), so
  * only one window stays open (an ordinary tab of the app counts as open too). With no Chrome, Chromium or
  * Edge, the app opens in a tab of the default browser ('tab'). False when there is neither (nothing else is
- * attempted). Throws when the hub gives no pairing code or the spawn fails; error messages never carry the token.
+ * attempted). 'no-display' when no window can show here (an open app page is still reused). Throws when the hub gives no pairing code or the spawn fails; error messages never carry the token.
  */
-export async function launchAppWindow(hubUrl: string, deps: LaunchDeps = {}, sessionId?: string): Promise<'opened' | 'tab' | 'reused' | false> {
+export async function launchAppWindow(hubUrl: string, deps: LaunchDeps = {}, sessionId?: string): Promise<'opened' | 'tab' | 'reused' | 'no-display' | false> {
   const browser = (deps.findBrowser ?? (() => findBrowser()))();
   const opener = browser ? null : (deps.findDefaultOpener ?? (() => findDefaultOpener()))();
   if (!browser && !opener) return false;
@@ -197,6 +224,7 @@ export async function launchAppWindow(hubUrl: string, deps: LaunchDeps = {}, ses
     throw new Error('app window: pair-code answer is not JSON');
   }
   if (answer?.live === true) return 'reused';
+  if (deps.display === false) return 'no-display';
   const code = answer?.code;
   if (typeof code !== 'string' || !CODE_RE.test(code)) throw new Error('app window: pair-code answer has no valid code');
   const appUrl = `${u.origin}/#pair=${code}`;

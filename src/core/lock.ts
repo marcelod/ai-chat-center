@@ -36,22 +36,60 @@ export function lockPid(content: string): number | null {
   return typeof pid === 'number' && Number.isInteger(pid) && pid > 0 ? pid : null;
 }
 
+/** link() errors of a file system without hard links: EPERM on exFAT/FAT (Linux), the others on some network shares. */
+const NO_LINKS = ['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS'];
+
+const exists = async (p: string) => {
+  try {
+    await fs.lstat(p);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** Publish the lock atomically: write `{pid, ts}` to a unique tmp file, then link() it
- *  (fails with EEXIST if held). The lock file is never observable empty. Returns the content
- *  published, or null when the lock is held. */
+ *  (fails with EEXIST if held). The lock file is never observable empty. On a file system without
+ *  hard links (exFAT, SMB) it falls back to an exclusive create (see publishExclusive). Returns the
+ *  content published, or null when the lock is held. */
 async function publish(file: string): Promise<string | null> {
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;
   const content = JSON.stringify({ pid: process.pid, ts: new Date().toISOString() });
+  let noLinks = false;
   try {
     await fs.writeFile(tmp, content, { flag: 'wx' });
     await fs.link(tmp, file);
     return content;
   } catch (e) {
-    if (['EEXIST', 'EPERM', 'EBUSY'].includes(code(e) ?? '')) return null;
-    throw e;
+    const c = code(e) ?? '';
+    // EPERM is also how Windows may answer a link onto a held lock: only a missing lock file means no links.
+    if (NO_LINKS.includes(c) || (c === 'EPERM' && !(await exists(file)))) noLinks = true;
+    else if (['EEXIST', 'EPERM', 'EBUSY'].includes(c)) return null;
+    else throw e;
   } finally {
     await fs.rm(tmp, { force: true });
   }
+  return noLinks ? publishExclusive(file, content) : null;
+}
+
+/**
+ * Creates the lock with O_CREAT|O_EXCL (atomic on local disks and SMB2+) and then writes it. Unlike the
+ * link() path the file is empty for a moment; staleContent treats an empty lock as held for EMPTY_GRACE_MS.
+ */
+async function publishExclusive(file: string, content: string): Promise<string | null> {
+  let fh: fs.FileHandle;
+  try {
+    fh = await fs.open(file, 'wx');
+  } catch (e) {
+    if (['EEXIST', 'EPERM', 'EBUSY'].includes(code(e) ?? '')) return null;
+    throw e;
+  }
+  try {
+    await fh.writeFile(content);
+  } finally {
+    await fh.close();
+  }
+  return content;
 }
 
 /**

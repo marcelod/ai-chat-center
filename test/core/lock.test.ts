@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { acquireLock, releaseLock, reclaimStaleLock, touchLock, withLock, LOCK_STALE_MS } from '../../src/core/lock.js';
@@ -112,4 +113,29 @@ describe('lock', () => {
     expect(Date.now() - t).toBeGreaterThanOrEqual(90);
     expect(fs.existsSync(file)).toBe(true); // someone else's lock is left alone
   });
+});
+
+describe('lock without hard links (exFAT, SMB)', () => {
+  // link() fails there: EPERM on exFAT/FAT (Linux), ENOTSUP/EOPNOTSUPP/ENOSYS on some network shares.
+  for (const errCode of ['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS']) {
+    it(`falls back to an exclusive create when link() fails with ${errCode}`, async () => {
+      const spy = vi.spyOn(fsp, 'link').mockRejectedValue(Object.assign(new Error(errCode), { code: errCode }));
+      try {
+        expect(await acquireLock(file)).toBe(true);
+        expect(owner(file).pid).toBe(process.pid);
+        expect(await acquireLock(file)).toBe(false);
+        await releaseLock(file);
+        expect(await acquireLock(file)).toBe(true);
+        await releaseLock(file);
+        fs.writeFileSync(file, String(await deadPid()));
+        expect(await acquireLock(file)).toBe(true);
+        expect(owner(file).pid).toBe(process.pid);
+        expect(fs.readdirSync(path.dirname(file))).toEqual(['x.lock']);
+        const r = await Promise.all(Array.from({ length: 10 }, () => acquireLock(`${file}2`)));
+        expect(r.filter(Boolean)).toHaveLength(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  }
 });

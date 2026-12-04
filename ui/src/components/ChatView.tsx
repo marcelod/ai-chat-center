@@ -173,6 +173,10 @@ function SessionBar({ session, hubVersion, runCommand }: { session: SessionView;
         <SessionControls key={session.sessionId} onCommand={runCommand} working={session.state !== 'idle'} model={session.model} effort={session.effort} />
       )}
       {live && !session.bgId && <SessionControls onCommand={async () => {}} working={false} unavailable model={session.model} effort={session.effort} />}
+      {/* A background session the app cannot type into (the hub runs on Windows). */}
+      {live && session.bgId && !runCommand && (
+        <SessionControls onCommand={async () => {}} working={false} unavailable unavailableHint="ui.chat.controlsWindows" model={session.model} effort={session.effort} />
+      )}
       {session.mode && (
         <span
           title={t('ui.chat.mode')}
@@ -1193,7 +1197,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
       <Composer key={session.sessionId} sessionId={session.sessionId} name={session.name} disabled={state === 'disconnected'}
         blockedByQuestion={Boolean(session.pendingQuestion)} onSend={send} onUpload={onUpload}
         onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
-        onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={!session.bgId && state !== 'disconnected'}
+        onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={state === 'disconnected' ? false : !session.bgId ? true : runCommand ? false : 'ui.composer.commandWindows'}
         controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />}
         beforeSend={openTerminal && <ComposerTerminalButton onOpen={openTerminal} highlight={terminalAsked} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}

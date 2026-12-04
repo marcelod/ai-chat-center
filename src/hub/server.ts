@@ -47,7 +47,7 @@ import {
   type ResumeResult,
   type StartResult,
 } from './bgSessions.js';
-import { configDirOf, isGitFolder, knownFolders } from './folders.js';
+import { configDirOf, isGitFolder, knownFolders, sameFolder } from './folders.js';
 import { browseFolder, FolderError, resolveHomeFolder } from './folderBrowse.js';
 import { searchAll } from './search.js';
 import { MAX_QUERY, MIN_QUERY } from '../shared/search.js';
@@ -288,8 +288,8 @@ export async function createHub(
     }
   };
   const isGit = opts.bg?.isGitFolder ?? isGitFolder;
-  const folders = async () => knownFolders(await listRegistrations(), await listLive(), opts.bg?.folderExists, isGit);
   const bgPlatform = opts.bg?.platform ?? process.platform;
+  const folders = async () => knownFolders(await listRegistrations(), await listLive(), opts.bg?.folderExists, isGit, bgPlatform);
   const screenOf = opts.bg?.screen ?? ((bgId: string, configDir?: string) => readScreen(bgId, { configDir, platform: bgPlatform }));
   // Terminal mode: the secrets masked on its screens, refreshed when a terminal opens and while one is open (a
   // key minted later, by any session, is masked as well).
@@ -614,7 +614,7 @@ export async function createHub(
       if (!opt(effort) && !isEffort(effort)) throw new HttpError(400, 'invalid effort');
       if (!opt(worktree) && !isWorktreeName(worktree)) throw new HttpError(400, 'invalid worktree name');
       let dir = cwd;
-      if (!(await folders()).some((f) => f.cwd === cwd)) {
+      if (!(await folders()).some((f) => sameFolder(f.cwd, cwd, bgPlatform))) {
         try {
           dir = await resolveHomeFolder(cwd, opts.bg?.home);
         } catch (e) {
@@ -632,7 +632,7 @@ export async function createHub(
         effort: opt(effort) ? undefined : (effort as NewSession['effort']),
         // A folder with no earlier session gets undefined: the default config dir, never passed explicitly
         // (see configDirFor, fix 291854c).
-        configDir: configDirOf(await listRegistrations(), dir),
+        configDir: configDirOf(await listRegistrations(), dir, bgPlatform),
       });
       if (!r.ok) {
         log(`new session in ${dir} failed: ${r.error}`);
@@ -643,8 +643,9 @@ export async function createHub(
     }
     if (p === '/api/config' && method === 'GET') {
       // `terminal`: whether the app may offer terminal mode (spec 2026-12-03-terminal-mode): on and not Windows.
+      // `platform`: the app hides the session screen, the commands and "Connect", which Windows does not have yet.
       const c = await loadConfig();
-      return sendJson(res, 200, { ...c, terminal: c.terminalMode && bgPlatform !== 'win32' });
+      return sendJson(res, 200, { ...c, terminal: c.terminalMode && bgPlatform !== 'win32', platform: bgPlatform });
     }
     if (p === '/api/config' && method === 'PUT') {
       const body = (await readJsonBody(req)) as { language?: unknown } | null;

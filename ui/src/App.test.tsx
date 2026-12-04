@@ -229,6 +229,60 @@ describe('App', () => {
     });
   });
 
+  // Review 2026-11-27 (Windows): the hub cannot type commands nor read the screen there, so the app hides them.
+  describe('hub on Windows', () => {
+    const bgConnected = { sessionId: 'b2', name: 'bg conn', cwd: '/home/me/bgc', state: 'idle' as const, bgId: 'abcdef34', model: 'opus', pendingAppMessageIds: [] };
+    const panel = { file: vi.fn(), filesExist: vi.fn(async () => []), subagents: vi.fn(async () => []), subagentEvents: vi.fn(async () => []), screen: vi.fn(async () => '') };
+    const open = async (platform: string) => {
+      vi.mocked(api.getConfig).mockResolvedValue({ language: 'en', answersFromApp: false, platform } as never);
+      vi.mocked(api.panelApi).mockReturnValue(panel as never);
+      vi.mocked(api.getSessions).mockResolvedValue({ ...sessions, connected: [...sessions.connected, bgConnected] });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click((await screen.findByText('bg conn')).closest('button') as HTMLElement);
+      await screen.findByRole('region', { name: 'bg conn' });
+      return user;
+    };
+
+    it('elsewhere: model and effort and the session screen are offered for a background session', async () => {
+      const user = await open('linux');
+      expect(await screen.findByRole('button', { name: /^Switch model/ })).toBeInTheDocument();
+      await user.click(screen.getAllByRole('button', { name: 'Conversation actions' })[0]);
+      expect(screen.getByRole('menuitem', { name: /Session screen/ })).toBeInTheDocument();
+    });
+
+    it('on Windows: no session screen, and model and effort say they change in the terminal', async () => {
+      const user = await open('win32');
+      const controls = await screen.findByTestId('session-controls');
+      await vi.waitFor(() => expect(within(controls).queryByRole('button', { name: /^Switch model/ })).not.toBeInTheDocument());
+      expect(within(controls).getByLabelText(/not available on Windows yet/)).toBeInTheDocument();
+      await user.click(screen.getAllByRole('button', { name: 'Conversation actions' })[0]);
+      expect(screen.queryByRole('menuitem', { name: /Session screen/ })).not.toBeInTheDocument();
+      await user.keyboard('{Escape}');
+      // Typing a command: no command list, and a note that commands do not work from the app on Windows.
+      await user.type(screen.getByRole('textbox', { name: /Message/i }), '/mod');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(screen.getByTestId('terminal-commands-hint')).toHaveTextContent('Commands from the app do not work on Windows yet.');
+    });
+
+    it('on Windows: the overview has no Connect button and says how to connect by hand', async () => {
+      vi.mocked(api.getConfig).mockResolvedValue({ language: 'en', answersFromApp: false, platform: 'win32' } as never);
+      vi.mocked(api.getSessions).mockResolvedValue({
+        ...sessions,
+        others: [...sessions.others, { pid: 9, cwd: '/home/me/bg', kind: 'background', bgId: 'abcdef12', sessionId: 'b1', name: 'bg one', status: 'idle' }],
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await screen.findByText('billing-api');
+      await vi.waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+      await user.click(screen.getByTestId('overview-button'));
+      await user.click(document.querySelector('[data-group="/home/me/bg"]') as HTMLElement);
+      await user.click(document.querySelector('[data-open="other:b1"]') as HTMLElement);
+      expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+      expect(screen.getByText(/run claude attach and type \/cc in it/)).toBeInTheDocument();
+    });
+  });
+
   it('missing token shows instructions', () => {
     vi.mocked(api.hasToken).mockReturnValue(false);
     render(<App />);

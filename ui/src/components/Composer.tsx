@@ -30,8 +30,11 @@ type Props = {
    * there (/status, /context…) are sent too, and this is called with the command once the hub typed it.
    */
   onScreenCommand?: (cmd: string) => void;
-  /** Interactive (terminal) session: a typed command name gets a line saying why the app cannot run it. */
-  terminalHint?: boolean;
+  /**
+   * The app cannot type commands into this session: a typed command name gets a line saying why. `true`: an
+   * interactive (terminal) session; a string: the translation key of another reason (a hub on Windows).
+   */
+  terminalHint?: boolean | string;
   /** Shown right of the keyboard hint (ChatView: model and effort, mode, plugin version). */
   controls?: React.ReactNode;
   /** Shown left of Send (ChatView: "Open in a terminal" for a background session). */
@@ -128,7 +131,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
   useEffect(() => {
     if (active >= 0) menuList.current?.children[active]?.scrollIntoView?.({ block: 'nearest' });
   }, [active, menuKey]);
-  const showTerminalHint = terminalHint && !onCommand && !disabled && asText === null && suggestions(text).length > 0;
+  const showTerminalHint = Boolean(terminalHint) && !onCommand && !disabled && asText === null && suggestions(text).length > 0;
   const menuId = `${sessionId}-commands`;
   // The suggestion as grey text in the empty field (spec 2026-12-02-next-message-suggestion). Esc puts it
   // away until Claude Code proposes another one.
@@ -512,7 +515,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
       )}
       {showTerminalHint && (
         <p data-testid="terminal-commands-hint" role="note" className="mb-2 text-sm text-muted">
-          {t('ui.chat.controlsTerminal')}
+          {t(typeof terminalHint === 'string' ? terminalHint : 'ui.chat.controlsTerminal')}
         </p>
       )}
       {asText !== null && asText === text.trim() && (
