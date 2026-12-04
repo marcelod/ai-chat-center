@@ -351,7 +351,9 @@ export class ClaudeCodeProvider implements Provider {
         const loc = await this.locator.locate(r);
         located.set(sid, loc);
         await this.transcripts.refresh(sid, this.transcripts.entry(loc.reg));
-      } else if (!(await this.transcripts.evict(sid))) {
+      } else if (this.transcripts.hasReader(sid)) {
+        await this.transcripts.evict(sid);
+      } else {
         this.transcripts.takePending(sid);
         continue;
       }

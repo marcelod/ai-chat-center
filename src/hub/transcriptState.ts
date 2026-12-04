@@ -83,12 +83,16 @@ export class TranscriptState {
     return this.unrecognizedEnded.get(sid) ?? this.readers.get(sid)?.reader.unrecognized() ?? false;
   }
 
+  /** Whether the session has a cached reader. */
+  hasReader(sid: string): boolean {
+    return this.readers.has(sid);
+  }
+
   /**
-   * A session that just disconnected: its final read, then its reader is evicted (its last event, model and
-   * unreadable lines are kept). False when it had no reader.
+   * A session that just disconnected (it has a reader): its final read, then its reader is evicted (its last
+   * event, model and unreadable lines are kept).
    */
-  async evict(sid: string): Promise<boolean> {
-    if (!this.readers.has(sid)) return false;
+  async evict(sid: string): Promise<void> {
     // final read of a just-disconnected session, then evict its reader
     const e = this.readers.get(sid)!;
     await this.refresh(sid, e);
@@ -96,7 +100,6 @@ export class TranscriptState {
     this.lastModels.set(sid, e.reader.model());
     this.unrecognizedEnded.set(sid, e.reader.unrecognized());
     this.readers.delete(sid);
-    return true;
   }
 
   /** The events read since the last poll, taken (the next call gets only newer ones). */
