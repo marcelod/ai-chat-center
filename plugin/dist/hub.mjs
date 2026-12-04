@@ -6930,9 +6930,9 @@ ${r3.join("\n")}
 });
 
 // src/hub/main.ts
-import fs27 from "node:fs/promises";
+import fs30 from "node:fs/promises";
 import fsSync from "node:fs";
-import path25 from "node:path";
+import path28 from "node:path";
 import crypto11 from "node:crypto";
 import { fileURLToPath } from "node:url";
 
@@ -7145,50 +7145,6 @@ async function setDisplayName(sid, name) {
   else await writeJsonAtomic(file, { name });
 }
 
-// src/core/gitBranch.ts
-import fs3 from "node:fs/promises";
-import path3 from "node:path";
-var HASH_RE = /^[0-9a-f]{40,64}$/i;
-function parseHead(head) {
-  const text = head.trim();
-  const ref = /^ref:\s*(\S+)$/.exec(text)?.[1];
-  if (ref) return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) || null : ref;
-  return HASH_RE.test(text) ? text.slice(0, 7) : null;
-}
-async function gitHeadFile(cwd, read = plainReader) {
-  try {
-    if (typeof cwd !== "string" || !path3.isAbsolute(cwd)) return null;
-    let dir = path3.resolve(cwd);
-    for (; ; ) {
-      const dotGit = path3.join(dir, ".git");
-      let st;
-      try {
-        st = await fs3.stat(dotGit);
-      } catch {
-        st = null;
-      }
-      if (st) {
-        let gitDir = dotGit;
-        if (st.isFile()) {
-          const target = /^gitdir:\s*(.+?)\s*$/m.exec(await read.text(dotGit) ?? "")?.[1];
-          if (!target) return null;
-          gitDir = path3.resolve(dir, target);
-        }
-        return path3.join(gitDir, "HEAD");
-      }
-      const parent = path3.dirname(dir);
-      if (parent === dir) return null;
-      dir = parent;
-    }
-  } catch {
-    return null;
-  }
-}
-async function branchOfHead(headFile, read = plainReader) {
-  const head = await read.text(headFile);
-  return head === null ? null : parseHead(head);
-}
-
 // src/shared/context.ts
 var DEFAULT_CONTEXT_WINDOW = 2e5;
 var LARGE_CONTEXT_WINDOW = 1e6;
@@ -7249,8 +7205,8 @@ async function readUsage(read = plainReader) {
 }
 
 // src/core/background.ts
-import fs4 from "node:fs/promises";
-import path4 from "node:path";
+import fs3 from "node:fs/promises";
+import path3 from "node:path";
 import crypto3 from "node:crypto";
 
 // src/shared/background.ts
@@ -7298,12 +7254,12 @@ async function getBackground(sid, read = plainReader) {
 async function removeImages(sid, keep) {
   let names;
   try {
-    names = await fs4.readdir(paths().backgroundsDir);
+    names = await fs3.readdir(paths().backgroundsDir);
   } catch {
     return;
   }
   const re = imageRe(sid);
-  for (const n of names) if (n !== keep && re.test(n)) await removeFile(path4.join(paths().backgroundsDir, n)).catch(() => {
+  for (const n of names) if (n !== keep && re.test(n)) await removeFile(path3.join(paths().backgroundsDir, n)).catch(() => {
   });
 }
 async function setBackground(sid, bg) {
@@ -7320,14 +7276,14 @@ async function saveBackgroundImage(sid, data) {
   if (!ext) return null;
   return serial(sid, async () => {
     const name = `${sid}-${crypto3.randomBytes(8).toString("hex")}.${ext}`;
-    const target = path4.join(paths().backgroundsDir, name);
+    const target = path3.join(paths().backgroundsDir, name);
     await ensureDir(paths().backgroundsDir);
     const tmp = `${target}.${crypto3.randomUUID()}.tmp`;
     try {
-      await fs4.writeFile(tmp, data, { mode: FILE_MODE });
-      await withFsRetry(() => fs4.rename(tmp, target));
+      await fs3.writeFile(tmp, data, { mode: FILE_MODE });
+      await withFsRetry(() => fs3.rename(tmp, target));
     } catch (e) {
-      await fs4.rm(tmp, { force: true });
+      await fs3.rm(tmp, { force: true });
       throw e;
     }
     const bg = { kind: "image", file: name };
@@ -7339,9 +7295,9 @@ async function saveBackgroundImage(sid, data) {
 async function readBackgroundImage(sid) {
   const bg = await getBackground(sid);
   if (bg?.kind !== "image") return null;
-  const ext = path4.extname(bg.file).slice(1);
+  const ext = path3.extname(bg.file).slice(1);
   try {
-    return { data: await fs4.readFile(path4.join(paths().backgroundsDir, bg.file)), type: MIME[ext] };
+    return { data: await fs3.readFile(path3.join(paths().backgroundsDir, bg.file)), type: MIME[ext] };
   } catch {
     return null;
   }
@@ -7355,27 +7311,27 @@ async function clearBackground(sid) {
 }
 
 // src/hub/provider.ts
-import fs16 from "node:fs/promises";
-import path15 from "node:path";
+import fs18 from "node:fs/promises";
+import path16 from "node:path";
 
 // src/core/registry.ts
-import fs10 from "node:fs/promises";
+import fs9 from "node:fs/promises";
 import os2 from "node:os";
-import path8 from "node:path";
+import path7 from "node:path";
 
 // src/core/inbox.ts
-import fs7 from "node:fs/promises";
-import path6 from "node:path";
+import fs6 from "node:fs/promises";
+import path5 from "node:path";
 import crypto6 from "node:crypto";
 
 // src/core/secret.ts
-import fs5 from "node:fs/promises";
+import fs4 from "node:fs/promises";
 import crypto4 from "node:crypto";
 var SECRET_RE = /^[0-9a-f]{64}$/;
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function readOnce() {
   try {
-    const s = (await fs5.readFile(paths().secret, "utf8")).trim();
+    const s = (await fs4.readFile(paths().secret, "utf8")).trim();
     return SECRET_RE.test(s) ? { ok: true, secret: s } : { ok: false, reason: "malformed" };
   } catch (e) {
     return { ok: false, reason: e.code === "ENOENT" ? "missing" : "unreadable" };
@@ -7401,7 +7357,7 @@ async function installSecret() {
   const fresh = crypto4.randomBytes(32).toString("hex");
   if (have.reason === "missing") {
     try {
-      await fs5.writeFile(file, fresh, { flag: "wx", mode: FILE_MODE });
+      await fs4.writeFile(file, fresh, { flag: "wx", mode: FILE_MODE });
       return fresh;
     } catch (e) {
       if (e.code !== "EEXIST") throw e;
@@ -7414,8 +7370,8 @@ async function installSecret() {
     }
   }
   const tmp = `${file}.${crypto4.randomUUID()}.tmp`;
-  await fs5.writeFile(tmp, fresh, { mode: FILE_MODE });
-  await withFsRetry(() => fs5.rename(tmp, file));
+  await fs4.writeFile(tmp, fresh, { mode: FILE_MODE });
+  await withFsRetry(() => fs4.rename(tmp, file));
   const after = await readOnce();
   return after.ok ? after.secret : fresh;
 }
@@ -7427,8 +7383,8 @@ async function signMessage(sid, m) {
 }
 
 // src/core/lock.ts
-import fs6 from "node:fs/promises";
-import path5 from "node:path";
+import fs5 from "node:fs/promises";
+import path4 from "node:path";
 import crypto5 from "node:crypto";
 var EMPTY_GRACE_MS = 1e4;
 var LOCK_STALE_MS = 9e4;
@@ -7454,31 +7410,59 @@ function lockPid(content) {
   }
   return typeof pid === "number" && Number.isInteger(pid) && pid > 0 ? pid : null;
 }
+var NO_LINKS = ["ENOTSUP", "EOPNOTSUPP", "ENOSYS"];
+var exists = async (p) => {
+  try {
+    await fs5.lstat(p);
+    return true;
+  } catch {
+    return false;
+  }
+};
 async function publish(file) {
   const tmp = `${file}.${crypto5.randomUUID()}.tmp`;
   const content = JSON.stringify({ pid: process.pid, ts: (/* @__PURE__ */ new Date()).toISOString() });
+  let noLinks = false;
   try {
-    await fs6.writeFile(tmp, content, { flag: "wx" });
-    await fs6.link(tmp, file);
+    await fs5.writeFile(tmp, content, { flag: "wx" });
+    await fs5.link(tmp, file);
     return content;
+  } catch (e) {
+    const c = code(e) ?? "";
+    if (NO_LINKS.includes(c) || c === "EPERM" && !await exists(file)) noLinks = true;
+    else if (["EEXIST", "EPERM", "EBUSY"].includes(c)) return null;
+    else throw e;
+  } finally {
+    await fs5.rm(tmp, { force: true });
+  }
+  return noLinks ? publishExclusive(file, content) : null;
+}
+async function publishExclusive(file, content) {
+  let fh;
+  try {
+    fh = await fs5.open(file, "wx");
   } catch (e) {
     if (["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "")) return null;
     throw e;
-  } finally {
-    await fs6.rm(tmp, { force: true });
   }
+  try {
+    await fh.writeFile(content);
+  } finally {
+    await fh.close();
+  }
+  return content;
 }
 async function staleContent(file) {
   let content;
   let mtimeMs;
   try {
-    content = await fs6.readFile(file, "utf8");
+    content = await fs5.readFile(file, "utf8");
   } catch (e) {
     if (code(e) === "ENOENT") return null;
     content = "";
   }
   try {
-    mtimeMs = (await fs6.stat(file)).mtimeMs;
+    mtimeMs = (await fs5.stat(file)).mtimeMs;
   } catch {
     return null;
   }
@@ -7493,8 +7477,8 @@ async function underGuard(file, fn) {
   const guard = `${file}.reclaim`;
   if (await publish(guard) === null) {
     try {
-      const st = await fs6.stat(guard);
-      if (Date.now() - st.mtimeMs > GUARD_STALE_MS) await fs6.rm(guard, { force: true });
+      const st = await fs5.stat(guard);
+      if (Date.now() - st.mtimeMs > GUARD_STALE_MS) await fs5.rm(guard, { force: true });
     } catch {
     }
     return null;
@@ -7503,7 +7487,7 @@ async function underGuard(file, fn) {
     return await fn();
   } finally {
     try {
-      if (lockPid(await fs6.readFile(guard, "utf8")) === process.pid) await fs6.rm(guard, { force: true });
+      if (lockPid(await fs5.readFile(guard, "utf8")) === process.pid) await fs5.rm(guard, { force: true });
     } catch {
     }
   }
@@ -7511,7 +7495,7 @@ async function underGuard(file, fn) {
 async function unlinkIfStill(file, seen) {
   if (await staleContent(file) !== seen) return false;
   try {
-    await fs6.unlink(file);
+    await fs5.unlink(file);
   } catch (e) {
     if (code(e) !== "ENOENT") {
       if (contention(e)) return false;
@@ -7532,7 +7516,7 @@ async function acquireLock(file) {
   return await acquireLockContent(file) !== null;
 }
 async function acquireLockContent(file) {
-  await ensureDir(path5.dirname(file));
+  await ensureDir(path4.dirname(file));
   const mine = await publish(file);
   if (mine !== null) return mine;
   const seen = await staleContent(file);
@@ -7541,11 +7525,11 @@ async function acquireLockContent(file) {
 }
 async function releaseLock(file) {
   try {
-    if (lockPid(await fs6.readFile(file, "utf8")) !== process.pid) return;
+    if (lockPid(await fs5.readFile(file, "utf8")) !== process.pid) return;
   } catch {
     return;
   }
-  await fs6.rm(file, { force: true });
+  await fs5.rm(file, { force: true });
 }
 async function withLock(file, waitMs, fn) {
   const deadline = Date.now() + waitMs;
@@ -7575,15 +7559,15 @@ async function enqueue(sid, text, opts = {}) {
   const msg = await signMessage(sid, { id: crypto6.randomUUID(), text, createdAt: new Date(now).toISOString() });
   counter = (counter + 1) % 1e6;
   const name = `${String(now).padStart(15, "0")}-${String(counter).padStart(6, "0")}-${msg.id}.msg`;
-  const tmp = path6.join(dir, `.${msg.id}.tmp`);
-  const mark = path6.join(dir, `${name}${NOW_MARK}`);
+  const tmp = path5.join(dir, `.${msg.id}.tmp`);
+  const mark = path5.join(dir, `${name}${NOW_MARK}`);
   try {
-    if (opts.now) await fs7.writeFile(mark, "", { mode: FILE_MODE });
-    await fs7.writeFile(tmp, JSON.stringify(msg), { encoding: "utf8", mode: FILE_MODE });
-    await withFsRetry(() => fs7.rename(tmp, path6.join(dir, name)));
+    if (opts.now) await fs6.writeFile(mark, "", { mode: FILE_MODE });
+    await fs6.writeFile(tmp, JSON.stringify(msg), { encoding: "utf8", mode: FILE_MODE });
+    await withFsRetry(() => fs6.rename(tmp, path5.join(dir, name)));
   } catch (e) {
-    await fs7.rm(tmp, { force: true });
-    if (opts.now) await fs7.rm(mark, { force: true }).catch(() => {
+    await fs6.rm(tmp, { force: true });
+    if (opts.now) await fs6.rm(mark, { force: true }).catch(() => {
     });
     throw e;
   }
@@ -7593,7 +7577,7 @@ var NOW_MARK = ".now";
 var CLAIM_MARK = ".claim";
 async function removeMarker(marker) {
   try {
-    await withFsRetry(() => fs7.rm(marker, { force: true }));
+    await withFsRetry(() => fs6.rm(marker, { force: true }));
   } catch {
   }
 }
@@ -7602,7 +7586,7 @@ async function clearInbox(sid) {
   const dir = paths().inboxDir(sid);
   let names;
   try {
-    names = await fs7.readdir(dir);
+    names = await fs6.readdir(dir);
   } catch (e) {
     if (e.code === "ENOENT") return;
     throw e;
@@ -7610,7 +7594,7 @@ async function clearInbox(sid) {
   for (const n of names) {
     if (!n.endsWith(".msg") && !n.endsWith(".tmp") && !n.includes(".msg.claimed-") && !n.endsWith(`.msg${CLAIM_MARK}`) && !n.endsWith(`.msg${UNSIGNED}`) && !n.endsWith(EDITING_SUFFIX) && !n.endsWith(`.msg${NOW_MARK}`)) continue;
     try {
-      await withFsRetry(() => fs7.rm(path6.join(dir, n), { force: true }));
+      await withFsRetry(() => fs6.rm(path5.join(dir, n), { force: true }));
     } catch (e) {
       if (!isRace(e)) throw e;
     }
@@ -7625,8 +7609,8 @@ async function findById(sid, id, suffix) {
   const dir = paths().inboxDir(sid);
   const tail = `-${id}${suffix}`;
   try {
-    const n = (await fs7.readdir(dir)).find((x) => x.endsWith(tail));
-    return n ? path6.join(dir, n) : null;
+    const n = (await fs6.readdir(dir)).find((x) => x.endsWith(tail));
+    return n ? path5.join(dir, n) : null;
   } catch (e) {
     if (e.code === "ENOENT") return null;
     throw e;
@@ -7637,7 +7621,7 @@ async function withClaim(sid, id, act) {
   if (!file) return GONE;
   const marker = `${file}${CLAIM_MARK}`;
   try {
-    await fs7.writeFile(marker, String(process.pid), { flag: "wx", mode: FILE_MODE });
+    await fs6.writeFile(marker, String(process.pid), { flag: "wx", mode: FILE_MODE });
   } catch (e) {
     const code2 = e.code;
     if (code2 === "EEXIST" || code2 === "EACCES" || isRace(e)) return GONE;
@@ -7652,7 +7636,7 @@ async function withClaim(sid, id, act) {
     await removeMarker(marker);
   }
 }
-var readStrict = async (file) => JSON.parse(await fs7.readFile(file, "utf8"));
+var readStrict = async (file) => JSON.parse(await fs6.readFile(file, "utf8"));
 async function beginEdit(sid, id) {
   const editing = await findById(sid, id, EDITING_SUFFIX);
   if (editing) {
@@ -7664,7 +7648,7 @@ async function beginEdit(sid, id) {
     }
   }
   return withClaim(sid, id, async (file) => {
-    await withFsRetry(() => fs7.rename(file, `${file}.editing`));
+    await withFsRetry(() => fs6.rename(file, `${file}.editing`));
     return readStrict(`${file}.editing`);
   });
 }
@@ -7672,7 +7656,7 @@ async function cancelQueued(sid, id) {
   const editing = await findById(sid, id, EDITING_SUFFIX);
   if (editing) {
     try {
-      await withFsRetry(() => fs7.unlink(editing));
+      await withFsRetry(() => fs6.unlink(editing));
       await removeMarker(`${editing.slice(0, -".editing".length)}${NOW_MARK}`);
       return { ok: true, value: void 0 };
     } catch (e) {
@@ -7681,22 +7665,22 @@ async function cancelQueued(sid, id) {
     }
   }
   return withClaim(sid, id, async (file) => {
-    await withFsRetry(() => fs7.unlink(file));
+    await withFsRetry(() => fs6.unlink(file));
     await removeMarker(`${file}${NOW_MARK}`);
   });
 }
 async function markNow(sid, id) {
   if (await findById(sid, id, EDITING_SUFFIX)) return { ok: false, reason: "editing" };
   return withClaim(sid, id, async (file) => {
-    await fs7.access(file);
-    await fs7.writeFile(`${file}${NOW_MARK}`, "", { mode: FILE_MODE });
+    await fs6.access(file);
+    await fs6.writeFile(`${file}${NOW_MARK}`, "", { mode: FILE_MODE });
   });
 }
 async function restoreEdited(sid, id) {
   const editing = await findById(sid, id, EDITING_SUFFIX);
   if (!editing) return GONE;
   try {
-    await withFsRetry(() => fs7.rename(editing, editing.slice(0, -".editing".length)));
+    await withFsRetry(() => fs6.rename(editing, editing.slice(0, -".editing".length)));
     return { ok: true, value: void 0 };
   } catch (e) {
     if (isRace(e)) return GONE;
@@ -7707,21 +7691,21 @@ async function resendEdited(sid, id, text, opts = {}) {
   const editing = await findById(sid, id, EDITING_SUFFIX);
   if (!editing) return GONE;
   const msg = await signMessage(sid, { id, text, createdAt: (/* @__PURE__ */ new Date()).toISOString() });
-  const tmp = path6.join(path6.dirname(editing), `.${id}-${crypto6.randomUUID()}.tmp`);
+  const tmp = path5.join(path5.dirname(editing), `.${id}-${crypto6.randomUUID()}.tmp`);
   const mark = `${editing.slice(0, -".editing".length)}${NOW_MARK}`;
   try {
-    await fs7.writeFile(tmp, JSON.stringify(msg), { encoding: "utf8", mode: FILE_MODE });
-    await fs7.access(editing);
-    if (opts.now) await fs7.writeFile(mark, "", { mode: FILE_MODE });
+    await fs6.writeFile(tmp, JSON.stringify(msg), { encoding: "utf8", mode: FILE_MODE });
+    await fs6.access(editing);
+    if (opts.now) await fs6.writeFile(mark, "", { mode: FILE_MODE });
     else await removeMarker(mark);
-    await withFsRetry(() => fs7.rename(tmp, editing));
-    await withFsRetry(() => fs7.rename(editing, editing.slice(0, -".editing".length)));
+    await withFsRetry(() => fs6.rename(tmp, editing));
+    await withFsRetry(() => fs6.rename(editing, editing.slice(0, -".editing".length)));
     return { ok: true, value: msg };
   } catch (e) {
     if (isRace(e)) return GONE;
     throw e;
   } finally {
-    await fs7.rm(tmp, { force: true }).catch(() => {
+    await fs6.rm(tmp, { force: true }).catch(() => {
     });
   }
 }
@@ -7738,7 +7722,7 @@ async function inboxState(sid, read) {
     const out = [];
     for (const n of names) {
       if (!n.endsWith(suffix)) continue;
-      const m = await read.json(path6.join(dir, n));
+      const m = await read.json(path5.join(dir, n));
       if (m) out.push(suffix === ".msg" && marked.has(n) ? { ...m, now: true } : m);
     }
     return out;
@@ -7751,13 +7735,13 @@ async function inboxState(sid, read) {
 }
 
 // src/core/busy.ts
-import fs8 from "node:fs/promises";
+import fs7 from "node:fs/promises";
 async function clearBusy(sid) {
   await removeFile(paths().busyFile(sid));
 }
 async function isBusy(sid) {
   try {
-    await fs8.access(paths().busyFile(sid));
+    await fs7.access(paths().busyFile(sid));
     return true;
   } catch {
     return false;
@@ -7769,7 +7753,7 @@ async function busyAge(sid, now = Date.now()) {
 }
 async function busySince(sid) {
   try {
-    return (await fs8.stat(paths().busyFile(sid))).mtimeMs;
+    return (await fs7.stat(paths().busyFile(sid))).mtimeMs;
   } catch {
     return null;
   }
@@ -7789,8 +7773,8 @@ async function clearDelivered(sid) {
 }
 
 // src/core/attachments.ts
-import fs9 from "node:fs/promises";
-import path7 from "node:path";
+import fs8 from "node:fs/promises";
+import path6 from "node:path";
 import crypto7 from "node:crypto";
 var ATTACHMENT_MAX_AGE_MS = 30 * 864e5;
 var NAME_MAX_BYTES = 200;
@@ -7803,7 +7787,7 @@ var AttachmentTooLargeError = class extends Error {
 };
 function sessionAttachmentsDir(sid) {
   assertSessionId(sid);
-  return path7.join(paths().attachmentsDir, sid);
+  return path6.join(paths().attachmentsDir, sid);
 }
 function sanitizeFileName(raw) {
   const base = (raw.split(/[\\/]/).pop() ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, "").replace(/[:*?"<>|]/g, "_").trim().replace(/^\.+/, "").trim();
@@ -7827,12 +7811,12 @@ function truncateUtf8(s, max) {
 async function storeAttachment(sid, rawName, src, max) {
   const dir = sessionAttachmentsDir(sid);
   await ensureDir(dir);
-  await fs9.chmod(paths().attachmentsDir, DIR_MODE).catch(() => {
+  await fs8.chmod(paths().attachmentsDir, DIR_MODE).catch(() => {
   });
-  await fs9.chmod(dir, DIR_MODE).catch(() => {
+  await fs8.chmod(dir, DIR_MODE).catch(() => {
   });
-  const file = path7.join(dir, `${crypto7.randomBytes(8).toString("hex")}-${sanitizeFileName(rawName)}`);
-  const fh = await fs9.open(file, "wx", FILE_MODE);
+  const file = path6.join(dir, `${crypto7.randomBytes(8).toString("hex")}-${sanitizeFileName(rawName)}`);
+  const fh = await fs8.open(file, "wx", FILE_MODE);
   let ok = false;
   try {
     await new Promise((resolve2, reject) => {
@@ -7863,7 +7847,7 @@ async function storeAttachment(sid, rawName, src, max) {
   } finally {
     await fh.close().catch(() => {
     });
-    if (!ok) await fs9.rm(file, { force: true }).catch(() => {
+    if (!ok) await fs8.rm(file, { force: true }).catch(() => {
     });
   }
   return file;
@@ -7872,12 +7856,12 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
   const root = paths().attachmentsDir;
   let entries;
   try {
-    entries = await fs9.readdir(root);
+    entries = await fs8.readdir(root);
   } catch {
     return;
   }
   for (const name of entries) {
-    const dir = path7.join(root, name);
+    const dir = path6.join(root, name);
     let valid = true;
     try {
       assertSessionId(name);
@@ -7885,21 +7869,21 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
       valid = false;
     }
     if (!valid || !alive.has(name) && !(stillAlive && await stillAlive(name).catch(() => true))) {
-      await fs9.rm(dir, { recursive: true, force: true }).catch(() => {
+      await fs8.rm(dir, { recursive: true, force: true }).catch(() => {
       });
       continue;
     }
     let files;
     try {
-      files = await fs9.readdir(dir);
+      files = await fs8.readdir(dir);
     } catch {
       continue;
     }
     for (const f of files) {
-      const file = path7.join(dir, f);
+      const file = path6.join(dir, f);
       try {
-        const st = await fs9.lstat(file);
-        if (now - st.mtimeMs > maxAgeMs) await fs9.rm(file, { recursive: true, force: true });
+        const st = await fs8.lstat(file);
+        if (now - st.mtimeMs > maxAgeMs) await fs8.rm(file, { recursive: true, force: true });
       } catch {
       }
     }
@@ -7907,7 +7891,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.8.6";
+var VERSION = "0.9.0";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -7915,17 +7899,17 @@ var SESSION_LOCK_WAIT_MS = 2e3;
 var locked = (sid, fn) => withLock(paths().sessionLock(sid), SESSION_LOCK_WAIT_MS, fn);
 function regFile(sid) {
   assertSessionId(sid);
-  return path8.join(paths().sessionsDir, `${sid}.json`);
+  return path7.join(paths().sessionsDir, `${sid}.json`);
 }
 var isActive = (r) => !r.disconnectedAt;
 var isRemoved = (r) => !!r.removedAt;
 function claudeConfigDir() {
   const raw = process.env.CLAUDE_CONFIG_DIR;
-  return path8.resolve(raw && raw.trim() ? raw : path8.join(os2.homedir(), ".claude"));
+  return path7.resolve(raw && raw.trim() ? raw : path7.join(os2.homedir(), ".claude"));
 }
 function sameConfigDir(r, mine = claudeConfigDir()) {
   if (!r.configDir) return true;
-  const a = path8.resolve(r.configDir);
+  const a = path7.resolve(r.configDir);
   return process.platform === "win32" ? a.toLowerCase() === mine.toLowerCase() : a === mine;
 }
 var trustedKeys = (r) => [...r.previousKeys ?? [], ...r.key ? [r.key] : []];
@@ -7954,7 +7938,7 @@ async function listRegistrations(read = plainReader) {
   const out = [];
   for (const n of names) {
     if (!n.endsWith(".json")) continue;
-    const r = await read.json(path8.join(paths().sessionsDir, n));
+    const r = await read.json(path7.join(paths().sessionsDir, n));
     if (r) out.push(r);
   }
   return out;
@@ -8005,7 +7989,7 @@ async function pruneRegistrations(maxAgeMs, now = Date.now()) {
     });
     if (!pruned.includes(sid)) continue;
     await clearInbox(sid);
-    await fs10.rm(paths().inboxDir(sid), { recursive: true, force: true }).catch(() => {
+    await fs9.rm(paths().inboxDir(sid), { recursive: true, force: true }).catch(() => {
     });
     await clearBusy(sid);
     await clearWaiting(sid);
@@ -8016,7 +8000,7 @@ async function pruneRegistrations(maxAgeMs, now = Date.now()) {
     });
     for (const f of [paths().metaFile(sid), paths().turnFile(sid), paths().namesFile(sid), paths().suggestionFile(sid)]) await removeFile(f).catch(() => {
     });
-    await fs10.rm(paths().questionsDir(sid), { recursive: true, force: true }).catch(() => {
+    await fs9.rm(paths().questionsDir(sid), { recursive: true, force: true }).catch(() => {
     });
     await removeStaleLock(paths().waiterLock(sid)).catch(() => {
     });
@@ -8026,69 +8010,10 @@ async function pruneRegistrations(maxAgeMs, now = Date.now()) {
   return pruned;
 }
 
-// src/hub/relocateTranscript.ts
-import fs11 from "node:fs/promises";
-import path9 from "node:path";
-var CWD_TAIL_BYTES = 64 * 1024;
-async function regularFile(p) {
-  try {
-    const st = await fs11.lstat(p);
-    return st.isFile() ? st.mtimeMs : null;
-  } catch {
-    return null;
-  }
-}
-async function newest(dirs, projectsDir, name) {
-  let best = null;
-  for (const d of dirs) {
-    const p = path9.join(projectsDir, d, name);
-    const m = await regularFile(p);
-    if (m !== null && (!best || m > best.m)) best = { p, m };
-  }
-  return best?.p ?? null;
-}
-async function findMovedTranscript(oldPath, sid, projectsDir) {
-  assertSessionId(sid);
-  let dirs;
-  try {
-    dirs = (await fs11.readdir(projectsDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
-  } catch {
-    return null;
-  }
-  const project = path9.basename(path9.dirname(oldPath));
-  const name = `${sid}.jsonl`;
-  const prefix = `${project}--claude-worktrees-`;
-  const own = dirs.filter((d) => d.startsWith(prefix));
-  return await newest(own, projectsDir, name) ?? await newest(dirs.filter((d) => d !== project && !d.startsWith(prefix)), projectsDir, name);
-}
-async function transcriptCwd(file) {
-  let fh;
-  try {
-    fh = await fs11.open(file, "r");
-    const { size } = await fh.stat();
-    const len = Math.min(size, CWD_TAIL_BYTES);
-    const buf = Buffer.alloc(len);
-    await fh.read(buf, 0, len, size - len);
-    const lines2 = buf.toString("utf8").split("\n");
-    for (let i = lines2.length - 1; i >= 0; i--) {
-      try {
-        const cwd = JSON.parse(lines2[i])?.cwd;
-        if (typeof cwd === "string" && cwd) return cwd;
-      } catch {
-      }
-    }
-    return void 0;
-  } catch {
-    return void 0;
-  } finally {
-    await fh?.close();
-  }
-}
-
 // src/core/questions.ts
-import fs12 from "node:fs/promises";
+import fs10 from "node:fs/promises";
 import crypto8 from "node:crypto";
-import path10 from "node:path";
+import path8 from "node:path";
 var TOOL_USE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 function assertToolUseId(id) {
   if (typeof id !== "string" || !TOOL_USE_ID_RE.test(id)) {
@@ -8117,8 +8042,8 @@ function parseQuestions(input) {
   }
   return out;
 }
-var pendingFile = (sid, id) => (assertToolUseId(id), path10.join(paths().questionsDir(sid), `${id}.json`));
-var answerFile = (sid, id) => (assertToolUseId(id), path10.join(paths().questionsDir(sid), `${id}.answer.json`));
+var pendingFile = (sid, id) => (assertToolUseId(id), path8.join(paths().questionsDir(sid), `${id}.json`));
+var answerFile = (sid, id) => (assertToolUseId(id), path8.join(paths().questionsDir(sid), `${id}.answer.json`));
 async function getPending(sid, read = plainReader) {
   let names;
   try {
@@ -8130,10 +8055,10 @@ async function getPending(sid, read = plainReader) {
   let removedStale = false;
   for (const n of names) {
     if (!n.endsWith(".json") || n.endsWith(".answer.json")) continue;
-    const p = await read.json(path10.join(paths().questionsDir(sid), n));
+    const p = await read.json(path8.join(paths().questionsDir(sid), n));
     if (p && typeof p.pid === "number" && !isAlive(p.pid)) {
       if (typeof p.toolUseId === "string" && `${p.toolUseId}.json` === n) await removePending(sid, p.toolUseId);
-      else await removeFile(path10.join(paths().questionsDir(sid), n));
+      else await removeFile(path8.join(paths().questionsDir(sid), n));
       removedStale = true;
       continue;
     }
@@ -8158,7 +8083,7 @@ async function writeAnswer(sid, toolUseId, a) {
   const signed = signAnswer(sid, toolUseId, a, await installSecret());
   await ensureDir(paths().questionsDir(sid));
   try {
-    await fs12.writeFile(answerFile(sid, toolUseId), JSON.stringify(signed, null, 2), { encoding: "utf8", flag: "wx", mode: FILE_MODE });
+    await fs10.writeFile(answerFile(sid, toolUseId), JSON.stringify(signed, null, 2), { encoding: "utf8", flag: "wx", mode: FILE_MODE });
     return "ok";
   } catch (e) {
     if (e.code === "EEXIST") return "conflict";
@@ -8179,12 +8104,8 @@ function validAnswers(questions, answers) {
   return out;
 }
 
-// src/hub/subagents.ts
-import fs13 from "node:fs/promises";
-import path11 from "node:path";
-
 // src/hub/transcript/reader.ts
-import { open, stat } from "node:fs/promises";
+import { open as open2, stat } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 
 // src/core/protocol.ts
@@ -8440,6 +8361,12 @@ function blockedReason(full) {
 function isRecord(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
+function unknownShape(entry) {
+  if (entry.type !== "user" && entry.type !== "assistant") return false;
+  if (typeof entry.uuid !== "string" || typeof entry.timestamp !== "string" || !isRecord(entry.message)) return true;
+  const c = entry.message.content;
+  return typeof c !== "string" && !Array.isArray(c);
+}
 var isTokenCount = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0;
 function contextTokens(usage) {
   if (!isRecord(usage)) return void 0;
@@ -8550,9 +8477,21 @@ var TranscriptParser = class {
   contextTokens;
   /** The latest compaction (`compact_boundary`): when, and whether `/compact` or automatic. */
   lastCompact;
+  /**
+   * User and assistant entries dropped for their shape (no uuid or timestamp, no message, content neither text
+   * nor blocks): a sign that Claude Code changed its transcript format. Other entry types are not counted: Claude
+   * Code adds bookkeeping types often, and the parser ignores them on purpose.
+   */
+  unrecognized = 0;
+  /**
+   * Subagent hand-backs shown without a name because the Agent call that names them was not seen. A full read
+   * may know the name: a reader of the end of the file reads more when this grows (see tail.ts).
+   */
+  agentNameMisses = 0;
   /** Returns new or updated events (same id = replace). */
   push(entry) {
     if (!isRecord(entry)) return [];
+    if (unknownShape(entry)) this.unrecognized++;
     const uuid = entry.uuid;
     const ts = entry.timestamp;
     if (typeof uuid !== "string" || typeof ts !== "string") return [];
@@ -8783,6 +8722,10 @@ var TranscriptParser = class {
         if (name && !msgs[0].from) msgs[0].from = name;
       }
     }
+    for (const m of text.matchAll(AGENT_BLOCK)) {
+      const id = m[1] === "agent-message" ? attr(m[2], "from") : void 0;
+      if (id && !this.agentNames.has(id)) this.agentNameMisses++;
+    }
     this.open = null;
     return msgs.map((m, i, all) => ({ kind: "agent", id: all.length > 1 ? `${uuid}#${i}` : uuid, ts, ...m }));
   }
@@ -8837,11 +8780,121 @@ var TranscriptParser = class {
   }
 };
 
+// src/hub/transcript/tail.ts
+import { open } from "node:fs/promises";
+var TAIL_BYTES = 64 * 1024;
+function syncs(ev) {
+  if (ev.kind === "user") return ev.origin === "app" || ev.shell === true;
+  return ev.kind === "assistant" || ev.kind === "recap" || ev.kind === "question" || ev.kind === "toAgent";
+}
+var MAX_TAIL_BYTES = 4 * 1024 * 1024;
+async function scanTail(file, keys, first, max = Infinity, everyEvent = false) {
+  let fh;
+  try {
+    fh = await open(file, "r");
+  } catch (err) {
+    if (err.code === "ENOENT") return null;
+    throw err;
+  }
+  try {
+    const { size } = await fh.stat();
+    for (let len = Math.min(first, size); ; len = Math.min(size, len * 4)) {
+      const start = size - len;
+      if (len > max && start > 0) return { r: { settled: false, from: 0, hidden: /* @__PURE__ */ new Set(), firstTs: NaN }, start: 0, bytes: 0 };
+      const buf = Buffer.allocUnsafe(len);
+      let got = 0;
+      while (got < len) {
+        const { bytesRead } = await fh.read(buf, got, len - got, start + got);
+        if (bytesRead === 0) break;
+        got += bytesRead;
+      }
+      const r = parseTail(buf.subarray(0, got), start === 0, keys, everyEvent);
+      if (r.settled || start === 0) return { r, start: start + r.from, bytes: got };
+    }
+  } finally {
+    await fh.close();
+  }
+}
+async function readTranscriptTail(file, keys, first = TAIL_BYTES) {
+  const found = await scanTail(file, keys, first);
+  if (!found) return { bytes: 0 };
+  const { r, bytes } = found;
+  return { ...r.last ? { last: r.last } : {}, ...r.model ? { model: r.model } : {}, bytes, ...r.unrecognized ? { unrecognized: true } : {} };
+}
+async function findTailStart(file, keys, first = TAIL_BYTES, max = MAX_TAIL_BYTES) {
+  const found = await scanTail(file, keys, first, max, true);
+  if (!found) return null;
+  return found.start === 0 ? { start: 0, hidden: /* @__PURE__ */ new Set(), firstTs: NaN } : { start: found.start, hidden: found.r.hidden, firstTs: found.r.firstTs };
+}
+function parseTail(buf, whole, keys, everyEvent = false) {
+  let from = 0;
+  if (!whole) {
+    const nl = buf.indexOf(10);
+    if (nl === -1) return { settled: false, from: 0, hidden: /* @__PURE__ */ new Set(), firstTs: NaN };
+    from = nl + 1;
+  }
+  const end = buf.lastIndexOf(10) + 1;
+  const lines2 = end > from ? buf.toString("utf8", from, end).split("\n") : [];
+  const parser = new TranscriptParser(keys);
+  const events = /* @__PURE__ */ new Map();
+  const createdAt = /* @__PURE__ */ new Map();
+  let sync = -1;
+  let missesAtSync = 0;
+  let firstTs = NaN;
+  let entry = 0;
+  let skipped = 0;
+  for (const raw of lines2) {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (!line.trim()) continue;
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      skipped++;
+      continue;
+    }
+    entry++;
+    if (Number.isNaN(firstTs)) {
+      const ts = parsed?.timestamp;
+      if (typeof ts === "string") firstTs = Date.parse(ts);
+    }
+    for (const ev of parser.push(parsed)) {
+      if (!events.has(ev.id)) {
+        createdAt.set(ev.id, entry);
+        if (sync === -1 && syncs(ev)) {
+          sync = entry;
+          missesAtSync = parser.agentNameMisses;
+        }
+      }
+      events.set(ev.id, ev);
+    }
+  }
+  const last = [...events.values()].at(-1);
+  const model = parser.model;
+  const hidden = new Set([...createdAt].filter(([, at]) => sync === -1 || at < sync).map(([id]) => id));
+  const base = { from, hidden, firstTs };
+  const no = { ...base, settled: false };
+  if (whole) return { ...base, last, model, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
+  if (!last || model === void 0 || sync === -1 || createdAt.get(last.id) <= sync) return no;
+  if (last.kind === "agent" || parser.agentNameMisses > missesAtSync) return no;
+  for (const ev of events.values()) {
+    if (ev.kind !== "user" || ev.shell || createdAt.get(ev.id) < sync) continue;
+    if (ev.origin === "app" && !everyEvent) continue;
+    if (!(Date.parse(ev.ts) - QUEUED_DEDUP_MS >= firstTs)) return no;
+  }
+  return { ...base, last, model, settled: true };
+}
+
 // src/hub/transcript/reader.ts
 var CHUNK = 64 * 1024;
-var TranscriptReader = class {
-  constructor(path26, keys, opts = {}) {
-    this.path = path26;
+var TranscriptReader = class _TranscriptReader {
+  /**
+   * @param opts.tail when the transcript is larger than this many bytes, the first read parses only its end (from
+   * a point where the result is the full read's, see findTailStart) and `readAll` reads the rest when the
+   * conversation is opened. Without it the whole file is read.
+   */
+  constructor(path29, keys, opts = {}) {
+    this.path = path29;
     this.keys = keys;
     this.opts = opts;
     this.parser = new TranscriptParser(keys, opts);
@@ -8855,10 +8908,57 @@ var TranscriptReader = class {
   decoder = new StringDecoder("utf8");
   parser;
   events = /* @__PURE__ */ new Map();
-  // insertion order = first appearance
+  // insertion order = first appearance (replaced by readAll)
   chain = Promise.resolve();
   /** Number of non-empty lines that were not valid JSON. */
   skipped = 0;
+  /** The first read may start near the end (opts.tail); done once per reader. */
+  tailTried = false;
+  /** Offset where reading started: the bytes before it (the head) are not read yet. */
+  headEnd = 0;
+  /** Ids of events that the entries of the tail before its sync point create or update (see findTailStart). */
+  hidden = /* @__PURE__ */ new Set();
+  /** Epoch ms of the first entry of the tail (NaN: unknown), while the head is not read. */
+  tailFirstTs = NaN;
+  /** Bytes read from the file so far, the head included once read (for tests and measures). */
+  read = 0;
+  /** The beginning of the transcript is not read yet (a tail start): `all()` holds only the latest events. */
+  headUnread() {
+    return this.headEnd > 0;
+  }
+  /** Epoch ms before which every unread event lies, while partial; undefined otherwise. */
+  unreadBefore() {
+    return this.headEnd > 0 && !Number.isNaN(this.tailFirstTs) ? this.tailFirstTs : void 0;
+  }
+  /** Bytes read so far. */
+  bytesRead() {
+    return this.read;
+  }
+  /**
+   * Reads the beginning left out by a tail start, so that `all()` and the session details are the full read's.
+   * Emits nothing: the events it finds are older than those already given (the next `readNew` goes on from where
+   * reading stopped). Runs in turn with readNew.
+   */
+  readAll() {
+    const run2 = this.chain.then(() => this.doReadAll());
+    this.chain = run2.catch(() => void 0);
+    return run2;
+  }
+  async doReadAll() {
+    if (this.headEnd === 0) return;
+    const fresh = new _TranscriptReader(this.path, this.keys, { diffs: this.opts.diffs, sidechain: this.opts.sidechain });
+    await fresh.doRead(this.offset);
+    if (fresh.offset !== this.offset) return;
+    this.partial = fresh.partial;
+    this.decoder = fresh.decoder;
+    this.parser = fresh.parser;
+    this.events = fresh.events;
+    this.skipped = fresh.skipped;
+    this.read += fresh.read;
+    this.headEnd = 0;
+    this.hidden = /* @__PURE__ */ new Set();
+    this.tailFirstTs = NaN;
+  }
   /** Events produced since the last call (updated events keep their id). */
   readNew() {
     const run2 = this.chain.then(() => this.doRead());
@@ -8885,6 +8985,14 @@ var TranscriptReader = class {
   claudeVersion() {
     return this.parser.claudeVersion;
   }
+  /**
+   * Nothing could be shown and some lines were of a shape the parser does not know (not JSON, or user and
+   * assistant entries it cannot read): most likely a newer Claude Code transcript format. The app says so
+   * instead of showing an empty chat. Bookkeeping lines alone (a new session) do not count.
+   */
+  unrecognized() {
+    return this.events.size === 0 && this.skipped + this.parser.unrecognized > 0;
+  }
   /** Tokens in the context now, and the last compaction (see TranscriptParser). */
   context() {
     const { contextTokens: tokens, lastCompact } = this.parser;
@@ -8896,9 +9004,32 @@ var TranscriptReader = class {
     this.decoder = new StringDecoder("utf8");
     this.parser = new TranscriptParser(this.keys, this.opts);
     this.events.clear();
+    this.skipped = 0;
+    this.headEnd = 0;
+    this.hidden.clear();
+    this.tailFirstTs = NaN;
   }
-  async doRead() {
-    if (this.offset > 0) {
+  /** On the first read of a large transcript (opts.tail), where to start instead of 0. */
+  async startTail() {
+    this.tailTried = true;
+    const limit = this.opts.tail;
+    if (limit === void 0) return;
+    try {
+      if ((await stat(this.path)).size <= limit) return;
+    } catch {
+      return;
+    }
+    const t = await findTailStart(this.path, this.keys, limit);
+    if (!t || t.start === 0) return;
+    this.offset = t.start;
+    this.headEnd = t.start;
+    this.hidden = t.hidden;
+    this.tailFirstTs = t.firstTs;
+  }
+  /** @param until read up to this offset only (readAll), not to the end of the file. */
+  async doRead(until) {
+    if (!this.tailTried && this.offset === 0) await this.startTail();
+    if (this.offset > 0 && until === void 0) {
       try {
         if ((await stat(this.path)).size === this.offset) return [];
       } catch (err) {
@@ -8908,20 +9039,22 @@ var TranscriptReader = class {
     }
     let handle;
     try {
-      handle = await open(this.path, "r");
+      handle = await open2(this.path, "r");
     } catch (err) {
       if (err.code === "ENOENT") return [];
       throw err;
     }
     const out = /* @__PURE__ */ new Map();
     try {
-      const { size } = await handle.stat();
-      if (size < this.offset) this.reset();
+      const { size: fileSize } = await handle.stat();
+      if (fileSize < this.offset) this.reset();
+      const size = until === void 0 ? fileSize : Math.min(until, fileSize);
       const buf = Buffer.allocUnsafe(CHUNK);
       while (this.offset < size) {
         const { bytesRead } = await handle.read(buf, 0, Math.min(CHUNK, size - this.offset), this.offset);
         if (bytesRead === 0) break;
         this.offset += bytesRead;
+        this.read += bytesRead;
         const text = this.decoder.write(buf.subarray(0, bytesRead));
         let start = 0;
         for (let nl = text.indexOf("\n"); nl !== -1; nl = text.indexOf("\n", start)) {
@@ -8949,6 +9082,7 @@ var TranscriptReader = class {
       return;
     }
     for (const ev of this.parser.push(entry)) {
+      if (this.hidden.has(ev.id)) continue;
       this.events.set(ev.id, ev);
       out.delete(ev.id);
       out.set(ev.id, ev);
@@ -8956,310 +9090,9 @@ var TranscriptReader = class {
   }
 };
 
-// src/hub/subagents.ts
-var STALE_MS = 10 * 6e4;
-var MAX_LIST = 50;
-var HEAD_BYTES = 16 * 1024;
-var TAIL_BYTES = 256 * 1024;
-var MAX_META = 64 * 1024;
-var AGENT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-var isAgentId = (v) => typeof v === "string" && AGENT_ID_RE.test(v);
-function subagentsDir(transcriptPath, sid) {
-  assertSessionId(sid);
-  return path11.join(path11.dirname(transcriptPath), sid, "subagents");
-}
-var cache = /* @__PURE__ */ new Map();
-var MAX_CACHE = 2e3;
-var cacheLimit = MAX_CACHE;
-function remember(key, e) {
-  cache.delete(key);
-  cache.set(key, e);
-  for (const k of cache.keys()) {
-    if (cache.size <= cacheLimit) break;
-    cache.delete(k);
-  }
-}
-var str = (v, max = 300) => typeof v === "string" ? v.slice(0, max) : void 0;
-function parseMeta(raw) {
-  let j;
-  try {
-    j = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!j || typeof j !== "object" || Array.isArray(j)) return null;
-  const m = j;
-  return {
-    description: str(m.description) ?? "",
-    agentType: str(m.agentType, 100) ?? "",
-    model: str(m.model, 100) ? shortModel(str(m.model, 100)) : void 0,
-    background: m.requestShape === "background",
-    finished: m.finished === true || m.stoppedByUser === true,
-    stopped: m.stoppedByUser === true
-  };
-}
-async function readRange(file, start, length) {
-  const fh = await fs13.open(file, "r");
-  try {
-    const buf = Buffer.alloc(length);
-    const { bytesRead } = await fh.read(buf, 0, length, start);
-    return buf.subarray(0, bytesRead).toString("utf8");
-  } finally {
-    await fh.close();
-  }
-}
-function jsonLines(text, cutStart) {
-  const lines2 = text.split("\n");
-  if (cutStart) lines2.shift();
-  const out = [];
-  for (const l of lines2) {
-    if (!l.trim()) continue;
-    try {
-      const j = JSON.parse(l);
-      if (j && typeof j === "object" && !Array.isArray(j)) out.push(j);
-    } catch {
-    }
-  }
-  return out;
-}
-function lastToolOf(lines2) {
-  for (let i = lines2.length - 1; i >= 0; i--) {
-    const l = lines2[i];
-    if (l.type !== "assistant") continue;
-    const content = l.message?.content;
-    if (!Array.isArray(content)) continue;
-    for (let k = content.length - 1; k >= 0; k--) {
-      const b = content[k];
-      if (b && b.type === "tool_use" && typeof b.name === "string") return b.name.slice(0, 100);
-    }
-  }
-  return void 0;
-}
-var NOTIFIED_RE = /<tool-use-id>([^<\s]{1,200})<\/tool-use-id>/g;
-function userText(content) {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content.map((b) => b && typeof b === "object" && b.type === "text" ? String(b.text ?? "") : "").join("\n");
-}
-function pendingTasks(lines2) {
-  const launched = /* @__PURE__ */ new Set();
-  for (const l of lines2) {
-    const content = l.message?.content;
-    if (l.type === "assistant" && Array.isArray(content)) {
-      for (const b of content) {
-        const u = b;
-        if (u?.type === "tool_use" && typeof u.id === "string" && u.input?.run_in_background === true) launched.add(u.id);
-      }
-    } else if (l.type === "user") {
-      if (Array.isArray(content)) {
-        for (const b of content) {
-          const r = b;
-          if (r?.type !== "tool_result" || typeof r.tool_use_id !== "string") continue;
-          const refused = r.is_error === true || typeof r.content === "string" && r.content.startsWith("<tool_use_error>");
-          if (refused) launched.delete(r.tool_use_id);
-        }
-      }
-      const text = userText(content);
-      if (text.includes("<task-notification>")) for (const m of text.matchAll(NOTIFIED_RE)) launched.delete(m[1]);
-    }
-  }
-  return launched.size;
-}
-async function readTail(file, size, prev, onRead) {
-  onRead?.(file);
-  let startedAt = prev?.startedAt;
-  if (!startedAt) {
-    const head = jsonLines(await readRange(file, 0, Math.min(size, HEAD_BYTES)), false);
-    startedAt = head.map((l) => str(l.timestamp, 40)).find(Boolean);
-  }
-  const from = Math.max(0, size - TAIL_BYTES);
-  const tail = jsonLines(await readRange(file, from, size - from), from > 0);
-  let lastAt;
-  for (let i = tail.length - 1; i >= 0 && !lastAt; i--) lastAt = str(tail[i].timestamp, 40);
-  return { startedAt, lastAt: lastAt ?? prev?.lastAt, lastTool: lastToolOf(tail) ?? prev?.lastTool, pending: pendingTasks(tail) };
-}
-async function readAgent(dir, id, onRead) {
-  const metaFile = path11.join(dir, `agent-${id}.meta.json`);
-  const logFile = path11.join(dir, `agent-${id}.jsonl`);
-  let metaSt;
-  try {
-    metaSt = await fs13.stat(metaFile);
-  } catch {
-    return null;
-  }
-  const logSt = await fs13.stat(logFile).catch(() => null);
-  const metaKey = `${metaSt.size}:${metaSt.mtimeMs}`;
-  const logKey = logSt ? `${logSt.size}:${logSt.mtimeMs}` : "";
-  const prev = cache.get(metaFile);
-  if (prev && prev.metaKey === metaKey && prev.logKey === logKey) {
-    remember(metaFile, prev);
-    return prev;
-  }
-  let meta = prev?.meta ?? null;
-  if (!prev || prev.metaKey !== metaKey) {
-    meta = null;
-    if (metaSt.size <= MAX_META) {
-      onRead?.(metaFile);
-      meta = parseMeta(await fs13.readFile(metaFile, "utf8").catch(() => ""));
-    }
-  }
-  let tail = prev?.tail ?? {};
-  if (logSt && (!prev || prev.logKey !== logKey)) tail = await readTail(logFile, logSt.size, prev?.tail, onRead).catch(() => tail);
-  if (!tail.startedAt && logSt && logSt.birthtimeMs > 0) tail = { ...tail, startedAt: new Date(logSt.birthtimeMs).toISOString() };
-  const entry = { metaKey, meta, logKey, tail, mtimeMs: logSt?.mtimeMs ?? metaSt.mtimeMs };
-  remember(metaFile, entry);
-  return entry;
-}
-function info(id, e, now) {
-  if (!e.meta) return null;
-  const lineAt = e.tail.lastAt ? Date.parse(e.tail.lastAt) : NaN;
-  const last = Math.max(Number.isFinite(lineAt) ? lineAt : 0, e.mtimeMs);
-  const fresh = now - last < STALE_MS;
-  const waiting = e.meta.finished && !e.meta.stopped && (e.tail.pending ?? 0) > 0 && fresh;
-  const status = waiting ? "waiting" : e.meta.finished ? "finished" : fresh ? "running" : "stale";
-  const out = { id, description: e.meta.description, agentType: e.meta.agentType, background: e.meta.background, status };
-  if (e.meta.model) out.model = e.meta.model;
-  if (e.tail.startedAt) out.startedAt = e.tail.startedAt;
-  if (last > 0) out.lastActivityAt = new Date(last).toISOString();
-  if (e.tail.lastTool) out.lastTool = e.tail.lastTool;
-  return out;
-}
-async function agentIds(dir) {
-  let names;
-  try {
-    names = await fs13.readdir(dir);
-  } catch {
-    return [];
-  }
-  const ids = [];
-  for (const n of names) {
-    const m = /^agent-(.+)\.meta\.json$/.exec(n);
-    if (m && isAgentId(m[1])) ids.push(m[1]);
-  }
-  return ids;
-}
-async function listSubagents(dir, opts = {}) {
-  const now = (opts.now ?? Date.now)();
-  const out = [];
-  for (const id of await agentIds(dir)) {
-    const e = await readAgent(dir, id, opts.onRead).catch(() => null);
-    const i = e && info(id, e, now);
-    if (i) out.push(i);
-  }
-  const at = (a) => a.lastActivityAt ? Date.parse(a.lastActivityAt) : 0;
-  out.sort((a, b) => at(b) - at(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return out.slice(0, opts.limit ?? MAX_LIST);
-}
-async function runningSubagents(dir, now = Date.now) {
-  const t = now();
-  let n = 0;
-  for (const id of await agentIds(dir)) {
-    const known = cache.get(path11.join(dir, `agent-${id}.meta.json`));
-    if (known?.meta?.finished && (known.meta.stopped || !known.tail.pending)) continue;
-    const e = await readAgent(dir, id).catch(() => null);
-    const status = e && info(id, e, t)?.status;
-    if (status === "running" || status === "waiting") n++;
-  }
-  return n;
-}
-async function subagentEvents(dir, id) {
-  if (!isAgentId(id)) throw new Error("invalid agent id");
-  const file = path11.join(dir, `agent-${id}.jsonl`);
-  try {
-    await fs13.stat(file);
-  } catch {
-    return null;
-  }
-  const r = new TranscriptReader(file, void 0, { diffs: false, sidechain: true });
-  await r.readNew();
-  return r.all();
-}
-
-// src/hub/transcript/tail.ts
-import { open as open2 } from "node:fs/promises";
-var TAIL_BYTES2 = 64 * 1024;
-function syncs(ev) {
-  if (ev.kind === "user") return ev.origin === "app" || ev.shell === true;
-  return ev.kind === "assistant" || ev.kind === "recap" || ev.kind === "question" || ev.kind === "toAgent";
-}
-async function readTranscriptTail(file, keys, first = TAIL_BYTES2) {
-  let fh;
-  try {
-    fh = await open2(file, "r");
-  } catch (err) {
-    if (err.code === "ENOENT") return { bytes: 0 };
-    throw err;
-  }
-  try {
-    const { size } = await fh.stat();
-    for (let len = Math.min(first, size); ; len = Math.min(size, len * 4)) {
-      const start = size - len;
-      const buf = Buffer.allocUnsafe(len);
-      let got = 0;
-      while (got < len) {
-        const { bytesRead } = await fh.read(buf, got, len - got, start + got);
-        if (bytesRead === 0) break;
-        got += bytesRead;
-      }
-      const r = parseTail(buf.subarray(0, got), start === 0, keys);
-      if (r.settled || start === 0) return { ...r.last ? { last: r.last } : {}, ...r.model ? { model: r.model } : {}, bytes: got };
-    }
-  } finally {
-    await fh.close();
-  }
-}
-function parseTail(buf, whole, keys) {
-  let from = 0;
-  if (!whole) {
-    const nl = buf.indexOf(10);
-    if (nl === -1) return { settled: false };
-    from = nl + 1;
-  }
-  const end = buf.lastIndexOf(10) + 1;
-  const lines2 = end > from ? buf.toString("utf8", from, end).split("\n") : [];
-  const parser = new TranscriptParser(keys);
-  const events = /* @__PURE__ */ new Map();
-  const createdAt = /* @__PURE__ */ new Map();
-  let sync = -1;
-  let firstTs = NaN;
-  let entry = 0;
-  for (const raw of lines2) {
-    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
-    if (!line.trim()) continue;
-    let parsed;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    entry++;
-    if (Number.isNaN(firstTs)) {
-      const ts = parsed?.timestamp;
-      if (typeof ts === "string") firstTs = Date.parse(ts);
-    }
-    for (const ev of parser.push(parsed)) {
-      if (!events.has(ev.id)) {
-        createdAt.set(ev.id, entry);
-        if (sync === -1 && syncs(ev)) sync = entry;
-      }
-      events.set(ev.id, ev);
-    }
-  }
-  const last = [...events.values()].at(-1);
-  const model = parser.model;
-  if (whole) return { last, model, settled: true };
-  if (!last || model === void 0 || sync === -1 || createdAt.get(last.id) <= sync) return { settled: false };
-  if (last.kind === "agent") return { settled: false };
-  for (const ev of events.values()) {
-    if (ev.kind !== "user" || ev.origin !== "terminal" || ev.shell || createdAt.get(ev.id) <= sync) continue;
-    if (!(Date.parse(ev.ts) - QUEUED_DEDUP_MS >= firstTs)) return { settled: false };
-  }
-  return { last, model, settled: true };
-}
-
 // src/hub/fileCache.ts
-import fs14 from "node:fs/promises";
-import path12 from "node:path";
+import fs11 from "node:fs/promises";
+import path9 from "node:path";
 var SETTLE_MS = 2e3;
 var LISTING_MS = 200;
 var VERIFY_MS = 1e4;
@@ -9300,12 +9133,12 @@ var FileCache = class {
   /** For tests: how many files or folders were actually read. */
   reads = 0;
   underHome(p) {
-    return p.startsWith(this.home() + path12.sep);
+    return p.startsWith(this.home() + path9.sep);
   }
   async cached(k, file, read, missing) {
     let st;
     try {
-      st = await fs14.stat(file);
+      st = await fs11.stat(file);
     } catch {
       this.entries.delete(k);
       return missing;
@@ -9327,7 +9160,7 @@ var FileCache = class {
     }
     this.reads++;
     if (trusted && !this.disabled && !same(hit.value, value)) {
-      const again = await fs14.stat(file).catch(() => null);
+      const again = await fs11.stat(file).catch(() => null);
       if (again && keyOf(again) === key) {
         this.disabled = true;
         this.onStale?.(file);
@@ -9343,13 +9176,13 @@ var FileCache = class {
     if (memo2 && t >= memo2.at && t - memo2.at < LISTING_MS) return memo2.value;
     const value = (async () => {
       if (parentCheck && this.underHome(dir)) {
-        const up = await this.listing(path12.dirname(dir), false);
-        if (up !== null && !up.has(path12.basename(dir))) {
+        const up = await this.listing(path9.dirname(dir), false);
+        if (up !== null && !up.has(path9.basename(dir))) {
           this.entries.delete(`dir:${dir}`);
           return null;
         }
       }
-      return this.cached(`dir:${dir}`, dir, async () => new Set(await fs14.readdir(dir)), null);
+      return this.cached(`dir:${dir}`, dir, async () => new Set(await fs11.readdir(dir)), null);
     })();
     this.listings.set(dir, { at: t, value });
     return value;
@@ -9357,8 +9190,8 @@ var FileCache = class {
   /** False when the file is surely missing (its folder under the state folder does not list it). */
   async has(file) {
     if (!this.underHome(file)) return true;
-    const names = await this.listing(path12.dirname(file));
-    return names !== null && names.has(path12.basename(file));
+    const names = await this.listing(path9.dirname(file));
+    return names !== null && names.has(path9.basename(file));
   }
   /** Parsed JSON (frozen: it is shared between lookups), or null when missing or invalid, like readJson. */
   async json(file) {
@@ -9367,7 +9200,7 @@ var FileCache = class {
       this.entries.delete(k);
       return null;
     }
-    return this.cached(k, file, async () => deepFreeze(JSON.parse(await fs14.readFile(file, "utf8"))), null);
+    return this.cached(k, file, async () => deepFreeze(JSON.parse(await fs11.readFile(file, "utf8"))), null);
   }
   /** The file's text, or null when it cannot be read. */
   async text(file) {
@@ -9376,7 +9209,7 @@ var FileCache = class {
       this.entries.delete(k);
       return null;
     }
-    return this.cached(k, file, () => fs14.readFile(file, "utf8"), null);
+    return this.cached(k, file, () => fs11.readFile(file, "utf8"), null);
   }
   /** The names in a folder (a new array each time); throws ENOENT when it is missing, like fs.readdir. */
   async dir(dir) {
@@ -9430,7 +9263,7 @@ function runClaudeAgentsJson(platform = process.platform, all = false) {
 // src/hub/bgSessions.ts
 import { spawn as nodeSpawn } from "node:child_process";
 import os4 from "node:os";
-import path13 from "node:path";
+import path10 from "node:path";
 var BG_ID_RE = /^[0-9a-f]{8}$/;
 var isBgId = (id) => typeof id === "string" && BG_ID_RE.test(id);
 var MAX_COMMAND = 200;
@@ -9451,15 +9284,18 @@ function cleanEnv(env, configDir) {
 }
 function configDirFor(configDir, home = os4.homedir(), platform = process.platform) {
   if (!configDir) return void 0;
-  const a = path13.resolve(configDir);
-  const b = path13.resolve(home, ".claude");
+  const a = path10.resolve(configDir);
+  const b = path10.resolve(home, ".claude");
   const same2 = platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
   return same2 ? void 0 : configDir;
 }
+var isUncPath = (p) => /^[\\/]{2}[^\\/]/.test(p);
+var UNC_ERROR = "Windows cannot start a session in a network folder (\\\\server\\share): map it to a drive letter and start the session there.";
 var RESUME_TIMEOUT_MS = 6e4;
 var MANAGE_TIMEOUT_MS = 3e4;
 var MAX_ERROR = 500;
-function runBg(args, cwd, configDir, deps) {
+async function runBg(args, cwd, configDir, deps) {
+  if ((deps.platform ?? process.platform) === "win32" && isUncPath(cwd)) return { ok: false, error: UNC_ERROR };
   return runClaude(["--bg", ...args], cwd, configDir, deps, RESUME_TIMEOUT_MS);
 }
 function runClaude(argv, cwd, configDir, deps, timeoutMs) {
@@ -9532,6 +9368,8 @@ var isEffort = (v) => typeof v === "string" && EFFORTS.includes(v);
 var isModel = (v) => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(\[1m\])?$/.test(v);
 var MAX_NAME = 60;
 var isSessionName = (v) => typeof v === "string" && v.length <= MAX_NAME && /^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(v) && v.trim() === v;
+var MAX_WORKTREE = 64;
+var isWorktreeName = (v) => typeof v === "string" && v.length <= MAX_WORKTREE && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v) && !v.includes("..") && !v.endsWith(".") && !v.endsWith(".lock");
 function bgIdFromOutput(out) {
   const all = out.match(/\b[0-9a-f]{8}\b/g);
   return all?.[all.length - 1];
@@ -9540,8 +9378,11 @@ async function startInBackground(s, deps = {}) {
   if (s.name !== void 0 && !isSessionName(s.name)) throw new Error("invalid session name");
   if (s.model !== void 0 && !isModel(s.model)) throw new Error("invalid model");
   if (s.effort !== void 0 && !isEffort(s.effort)) throw new Error("invalid effort");
+  if (s.worktree !== void 0 && !isWorktreeName(s.worktree)) throw new Error("invalid worktree name");
   const args = [
     ...s.name ? ["-n", s.name] : [],
+    // One argument with `=`: `--worktree` takes an optional value, so a separate one could be read otherwise.
+    ...s.worktree ? [`--worktree=${s.worktree}`] : [],
     ...s.model ? ["--model", s.model] : [],
     ...s.effort ? ["--effort", s.effort] : [],
     RESUME_PROMPT
@@ -9747,21 +9588,819 @@ async function queryStoppedBackground(run2 = () => runClaudeAgentsJson(process.p
   }
 }
 
+// src/hub/liveCache.ts
+var LIVE_TTL_MS = 5e3;
+var LIVE_IDLE_TTL_MS = 3e4;
+var LIVE_CHANGE_MS = 3e4;
+var LiveCache = class {
+  constructor(listLive, now) {
+    this.listLive = listLive;
+    this.now = now;
+  }
+  listLive;
+  now;
+  liveCache = null;
+  /** Until when the short lookup TTL holds (expectLiveChange). */
+  liveChangeUntil = 0;
+  lastGood = null;
+  async live(force = false, ttl = LIVE_TTL_MS) {
+    const t = this.now();
+    if (!force && this.liveCache && t >= this.liveCache.at && t - this.liveCache.at < ttl) {
+      return { list: this.liveCache.value, parked: this.liveCache.value.parked ?? [], ok: true, fresh: false };
+    }
+    const value = await this.listLive();
+    if (value === null) return { list: this.lastGood ?? [], parked: this.lastGood?.parked ?? [], ok: false, fresh: false };
+    this.liveCache = { at: t, value };
+    this.lastGood = value;
+    return { list: value, parked: value.parked ?? [], ok: true, fresh: true };
+  }
+  /** The last lookup kept and when it ran; null before the first one and after expectChange. */
+  cached() {
+    return this.liveCache;
+  }
+  /** Something not connected was restarted: drop the cached answer and look up often for LIVE_CHANGE_MS. */
+  expectChange() {
+    this.liveCache = null;
+    this.liveChangeUntil = this.now() + LIVE_CHANGE_MS;
+  }
+  /** Within LIVE_CHANGE_MS of expectChange. */
+  changing() {
+    return this.now() < this.liveChangeUntil;
+  }
+  /** The lookup says it cannot find the `claude` command. */
+  claudeMissing() {
+    return this.listLive.claudeMissing?.() === true;
+  }
+};
+
+// src/hub/exitDetection.ts
+var GRACE_MS = 15e3;
+var MISSES_TO_EXIT = 3;
+var RESTART_GRACE_MS = 9e4;
+var ExitTracker = class {
+  /** `restarting`: sessions being restarted (`claude respawn`), until when their absence is not an exit. */
+  constructor(now, alive, restarting) {
+    this.now = now;
+    this.alive = alive;
+    this.restarting = restarting;
+  }
+  now;
+  alive;
+  restarting;
+  misses = /* @__PURE__ */ new Map();
+  shouldMarkExited(reg, live) {
+    const { sessionId: sid, connectedAt } = reg;
+    if (!sameConfigDir(reg)) return false;
+    let m = this.misses.get(sid);
+    if (!m || m.connectedAt !== connectedAt) {
+      m = { connectedAt, count: 0 };
+      this.misses.set(sid, m);
+    }
+    if (!live.ok) return false;
+    const until = this.restarting.get(sid);
+    if (until !== void 0) {
+      if (this.now() < until && !live.list.some((l) => l.sessionId === sid)) {
+        m.count = 0;
+        return false;
+      }
+      this.restarting.delete(sid);
+    }
+    if (reg.pid !== null && this.alive(reg.pid) && !live.list.some((l) => l.pid === reg.pid)) {
+      m.count = 0;
+      return false;
+    }
+    if (live.fresh) m.count++;
+    const age = this.now() - (Date.parse(connectedAt) || 0);
+    return m.count >= MISSES_TO_EXIT && age > GRACE_MS;
+  }
+  /** Listed again, or just marked exited: its misses start over. */
+  forget(sid) {
+    this.misses.delete(sid);
+  }
+  expectRestart(sid) {
+    this.restarting.set(sid, this.now() + RESTART_GRACE_MS);
+    this.misses.delete(sid);
+  }
+  /** Forgets the sessions no longer registered; a restart mark also ends with its grace. */
+  prune(known) {
+    for (const sid of [...this.misses.keys()]) if (!known.has(sid)) this.misses.delete(sid);
+    for (const [sid, until] of [...this.restarting]) if (!known.has(sid) || this.now() >= until) this.restarting.delete(sid);
+  }
+};
+
+// src/hub/transcriptLocation.ts
+import fs13 from "node:fs/promises";
+import path12 from "node:path";
+
+// src/hub/relocateTranscript.ts
+import fs12 from "node:fs/promises";
+import path11 from "node:path";
+var CWD_TAIL_BYTES = 64 * 1024;
+async function regularFile(p) {
+  try {
+    const st = await fs12.lstat(p);
+    return st.isFile() ? st.mtimeMs : null;
+  } catch {
+    return null;
+  }
+}
+async function newest(dirs, projectsDir, name) {
+  let best = null;
+  for (const d of dirs) {
+    const p = path11.join(projectsDir, d, name);
+    const m = await regularFile(p);
+    if (m !== null && (!best || m > best.m)) best = { p, m };
+  }
+  return best?.p ?? null;
+}
+async function findMovedTranscript(oldPath, sid, projectsDir) {
+  assertSessionId(sid);
+  let dirs;
+  try {
+    dirs = (await fs12.readdir(projectsDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
+  } catch {
+    return null;
+  }
+  const project = path11.basename(path11.dirname(oldPath));
+  const name = `${sid}.jsonl`;
+  const prefix = `${project}--claude-worktrees-`;
+  const own = dirs.filter((d) => d.startsWith(prefix));
+  return await newest(own, projectsDir, name) ?? await newest(dirs.filter((d) => d !== project && !d.startsWith(prefix)), projectsDir, name);
+}
+async function transcriptCwd(file) {
+  let fh;
+  try {
+    fh = await fs12.open(file, "r");
+    const { size } = await fh.stat();
+    const len = Math.min(size, CWD_TAIL_BYTES);
+    const buf = Buffer.alloc(len);
+    await fh.read(buf, 0, len, size - len);
+    const lines2 = buf.toString("utf8").split("\n");
+    for (let i = lines2.length - 1; i >= 0; i--) {
+      try {
+        const cwd = JSON.parse(lines2[i])?.cwd;
+        if (typeof cwd === "string" && cwd) return cwd;
+      } catch {
+      }
+    }
+    return void 0;
+  } catch {
+    return void 0;
+  } finally {
+    await fh?.close();
+  }
+}
+
+// src/hub/transcriptLocation.ts
+var TRANSCRIPT_MISSING_AFTER_MS = 15e3;
+var RELOCATE_RETRY_MS = 1e4;
+var RELOCATE_RETRY_MAX_MS = 60 * 6e4;
+var TranscriptLocator = class {
+  constructor(now) {
+    this.now = now;
+  }
+  now;
+  /** Per session: when the last search for its moved transcript ran, and how long to wait before the next. */
+  relocateTries = /* @__PURE__ */ new Map();
+  /**
+   * The registered transcript is gone: Claude Code moved it (a session that entered a worktree writes under
+   * <project>--claude-worktrees-<name>). Finds <id>.jsonl in the other project folders of its Claude config
+   * dir and records the new path and folder, so reading (and the subagents beside it) goes on. Searched at
+   * most every RELOCATE_RETRY_MS per connected session; for an ended one (whose transcript may simply have
+   * been deleted) the wait doubles after each miss, up to RELOCATE_RETRY_MAX_MS.
+   */
+  async relocated(reg) {
+    return (await this.locate(reg)).reg;
+  }
+  /** relocated, also telling whether the transcript is there (one stat serves both, see transcriptMissing). */
+  async locate(reg) {
+    try {
+      await fs13.stat(reg.transcriptPath);
+      this.relocateTries.delete(reg.sessionId);
+      return { reg, exists: true };
+    } catch (err) {
+      if (err.code !== "ENOENT") return { reg, exists: null };
+    }
+    const sid = reg.sessionId;
+    const t = this.now();
+    const last = this.relocateTries.get(sid);
+    if (last !== void 0 && t >= last.at && t - last.at < last.wait) return { reg, exists: false };
+    const wait = !isActive(reg) && last ? Math.min(last.wait * 2, RELOCATE_RETRY_MAX_MS) : RELOCATE_RETRY_MS;
+    this.relocateTries.set(sid, { at: t, wait });
+    const projects = path12.join(reg.configDir ? path12.resolve(reg.configDir) : claudeConfigDir(), "projects");
+    const found = await findMovedTranscript(reg.transcriptPath, sid, projects).catch(() => null);
+    if (!found) return { reg, exists: false };
+    this.relocateTries.delete(sid);
+    const cwd = await transcriptCwd(found);
+    const patch = { transcriptPath: found, ...cwd ? { cwd } : {} };
+    const next = await updateRegistration(sid, patch, isActive(reg) ? { ifConnectedAt: reg.connectedAt } : {});
+    return { reg: next ?? { ...reg, ...patch }, exists: true };
+  }
+  /**
+   * The session's transcript does not exist some time after it connected: Claude Code is not writing it
+   * (a claude started from a terminal that inherited another session's CLAUDE_CODE_* variables runs as a
+   * child session and keeps no transcript). Messages are still delivered, but the app sees neither them nor
+   * the replies, so it says why instead of showing them as not delivered.
+   */
+  transcriptMissing(exists2, connectedAt) {
+    return exists2 === false && this.now() - (Date.parse(connectedAt) || 0) >= TRANSCRIPT_MISSING_AFTER_MS;
+  }
+  /** Forgets the sessions no longer registered. */
+  prune(known) {
+    for (const sid of [...this.relocateTries.keys()]) if (!known.has(sid)) this.relocateTries.delete(sid);
+  }
+};
+
+// src/hub/transcriptState.ts
+var TranscriptState = class {
+  readers = /* @__PURE__ */ new Map();
+  // active sessions only
+  pending = /* @__PURE__ */ new Map();
+  // read but not yet emitted by poll
+  lastEvents = /* @__PURE__ */ new Map();
+  // disconnected sessions
+  lastModels = /* @__PURE__ */ new Map();
+  // disconnected sessions
+  /** Disconnected sessions whose transcript gave nothing and has lines the hub cannot read. */
+  unrecognizedEnded = /* @__PURE__ */ new Map();
+  /** Cached reader of an active session; replaced when its transcript (resume) or keys change. */
+  entry(reg) {
+    const sid = reg.sessionId;
+    const keys = trustedKeys(reg);
+    let e = this.readers.get(sid);
+    let seen;
+    if (e && (e.reader.path !== reg.transcriptPath || (e.reader.keys ?? []).join() !== keys.join())) {
+      if ((e.reader.keys ?? []).join() === keys.join()) seen = new Set(e.reader.all().map((ev) => ev.id));
+      else this.pending.delete(sid);
+      this.readers.delete(sid);
+      e = void 0;
+    }
+    if (!e) {
+      e = { reader: new TranscriptReader(reg.transcriptPath, keys, { tail: TAIL_BYTES }), read: false, ...seen ? { seen } : {} };
+      this.readers.set(sid, e);
+    }
+    return e;
+  }
+  /** Read new events, buffering them for the next poll so no consumer steals them. */
+  async refresh(sid, e) {
+    let evs = await e.reader.readNew();
+    e.read = true;
+    if (e.seen) {
+      const seen = e.seen;
+      const pendingIds = new Set((this.pending.get(sid) ?? []).map((ev) => ev.id));
+      evs = evs.filter((ev) => !seen.has(ev.id) && !pendingIds.has(ev.id));
+      delete e.seen;
+    }
+    if (evs.length) this.pending.set(sid, [...this.pending.get(sid) ?? [], ...evs]);
+  }
+  async lastEventOf(reg) {
+    const sid = reg.sessionId;
+    if (this.lastEvents.has(sid)) return this.lastEvents.get(sid);
+    const existing = this.readers.get(sid);
+    if (existing) {
+      await this.refresh(sid, existing);
+      return existing.reader.all().at(-1);
+    }
+    const { last, model, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
+    this.lastEvents.set(sid, last);
+    this.lastModels.set(sid, model);
+    this.unrecognizedEnded.set(sid, unrecognized === true);
+    return last;
+  }
+  /** The cached reader of a session, if it has one (active, or ended since the last poll). */
+  reader(sid) {
+    return this.readers.get(sid)?.reader;
+  }
+  /** The model of an ended session (its tail, or the reader not yet evicted). */
+  endedModel(sid) {
+    return this.lastModels.get(sid) ?? this.readers.get(sid)?.reader.model();
+  }
+  /** Whether an ended session's transcript has lines the hub cannot read. */
+  endedUnrecognized(sid) {
+    return this.unrecognizedEnded.get(sid) ?? this.readers.get(sid)?.reader.unrecognized() ?? false;
+  }
+  /** Whether the session has a cached reader. */
+  hasReader(sid) {
+    return this.readers.has(sid);
+  }
+  /**
+   * A session that just disconnected (it has a reader): its final read, then its reader is evicted (its last
+   * event, model and unreadable lines are kept).
+   */
+  async evict(sid) {
+    const e = this.readers.get(sid);
+    await this.refresh(sid, e);
+    this.lastEvents.set(sid, e.reader.all().at(-1));
+    this.lastModels.set(sid, e.reader.model());
+    this.unrecognizedEnded.set(sid, e.reader.unrecognized());
+    this.readers.delete(sid);
+  }
+  /** The events read since the last poll, taken (the next call gets only newer ones). */
+  takePending(sid) {
+    const events = this.pending.get(sid);
+    this.pending.delete(sid);
+    return events;
+  }
+  /** Forgets the sessions no longer registered. */
+  prune(known) {
+    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.unrecognizedEnded]) {
+      for (const sid of [...m.keys()]) if (!known.has(sid)) m.delete(sid);
+    }
+  }
+};
+
+// src/hub/sessionStatus.ts
+import fs14 from "node:fs/promises";
+var STALE_BUSY_MS = 1e4;
+var WAITER_HEARTBEAT_STALE_MS = 3e4;
+var STALLED_AFTER_MS = 15e3;
+function lastUserTime(events) {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (ev.kind !== "user") continue;
+    const t = Date.parse(ev.ts);
+    if (Number.isFinite(t)) return t;
+  }
+  return void 0;
+}
+function deriveState(o) {
+  const { disconnected, l, busy, waiting, pendingQuestion } = o;
+  let state;
+  let waitingKind;
+  if (disconnected) state = "disconnected";
+  else if (o.liveOk && l) {
+    state = l.status === "busy" && busy === null ? "idle" : l.status;
+    if (l.status === "waiting") waitingKind = waiting?.kind ?? "permission";
+  } else if (waiting) {
+    state = "waiting";
+    waitingKind = waiting.kind;
+  } else state = l?.status ?? "idle";
+  if (pendingQuestion) {
+    state = "waiting";
+    waitingKind = "question";
+  }
+  return { state, waitingKind };
+}
+var TurnMarkers = class {
+  constructor(files, now) {
+    this.files = files;
+    this.now = now;
+  }
+  files;
+  now;
+  /** The turn marker's age (busy.ts), null when absent; its folder's listing spares a failed stat per idle session. */
+  async busyAge(sid) {
+    const at = await this.busyStart(sid);
+    return at === null ? null : this.now() - at;
+  }
+  /** When the turn marker was written (epoch ms), null when absent; one stat, as busyAge. */
+  async busyStart(sid) {
+    return await this.files.has(paths().busyFile(sid)) ? busySince(sid) : null;
+  }
+  /**
+   * A turn ended by Esc or an error fires no Stop hook, so its busy marker stays; with a background task
+   * still running, `claude agents` keeps saying busy and the session showed "working" for good. The
+   * transcript shows the end: a marker written before it is dropped (one written after is the next turn).
+   * `age`: the marker's age just read (null: none). Returns the age left (null once dropped).
+   */
+  async dropEndedBusy(sid, endedAt, age) {
+    const ended = Date.parse(endedAt);
+    if (!Number.isFinite(ended) || age === null) return age;
+    if (this.now() - age < ended) {
+      await clearBusy(sid);
+      return null;
+    }
+    return age;
+  }
+  /** `age`: the marker's age read earlier in the cycle; checked again right before the drop (a new turn may have begun). */
+  async dropStaleBusy(sid, age) {
+    if (age === null || age <= STALE_BUSY_MS) return;
+    const now = await busyAge(sid, this.now());
+    if (now !== null && now > STALE_BUSY_MS) await clearBusy(sid);
+  }
+  /**
+   * Messages have waited a while for an idle session and no waiter holds a fresh lock: nothing will
+   * deliver them until the next turn (a waiter that hit its 24 h budget, or one that died). The app then
+   * tells the user to send any prompt in the terminal.
+   */
+  async deliveryStalled(sid, queued) {
+    const oldest = Math.min(...queued.map((m) => Date.parse(m.createdAt)).filter((n) => !Number.isNaN(n)));
+    if (!Number.isFinite(oldest) || this.now() - oldest < STALLED_AFTER_MS) return false;
+    try {
+      return this.now() - (await fs14.stat(paths().waiterLock(sid))).mtimeMs > WAITER_HEARTBEAT_STALE_MS;
+    } catch {
+      return true;
+    }
+  }
+};
+function sessionsSignature({ connected, others, usage }) {
+  return JSON.stringify({
+    others,
+    // updatedAt left out: an unchanged value refreshed every minute is not a change worth a refetch.
+    usage: usage ? [usage.fiveHour ?? null, usage.sevenDay ?? null] : null,
+    connected: connected.map((s) => [
+      s.sessionId,
+      s.state,
+      s.waitingKind ?? null,
+      s.needsInput ?? false,
+      s.liveBusy ?? false,
+      s.busySince ?? null,
+      s.pendingQuestion?.toolUseId ?? null,
+      s.name,
+      s.originalName ?? null,
+      s.lastEvent?.id ?? null,
+      s.pendingAppMessageIds,
+      (s.pendingAppMessages ?? []).filter((m) => m.now).map((m) => m.id),
+      (s.editingAppMessages ?? []).map((m) => m.id),
+      s.deliveryStalled ?? false,
+      s.transcriptMissing ?? false,
+      s.transcriptUnrecognized ?? false,
+      s.undeliveredUnsigned ?? 0,
+      s.branch ?? null,
+      s.model ?? null,
+      s.effort ?? null,
+      s.mode ?? null,
+      s.background ?? null,
+      s.pinned ?? false,
+      s.bgId ?? null,
+      s.context ?? null,
+      s.resuming ?? false,
+      s.resumeError ?? null,
+      s.agentsWorking ?? 0,
+      s.suggestion ?? null
+    ])
+  });
+}
+
+// src/core/gitBranch.ts
+import fs15 from "node:fs/promises";
+import path13 from "node:path";
+var HASH_RE = /^[0-9a-f]{40,64}$/i;
+function parseHead(head) {
+  const text = head.trim();
+  const ref = /^ref:\s*(\S+)$/.exec(text)?.[1];
+  if (ref) return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) || null : ref;
+  return HASH_RE.test(text) ? text.slice(0, 7) : null;
+}
+async function gitHeadFile(cwd, read = plainReader) {
+  try {
+    if (typeof cwd !== "string" || !path13.isAbsolute(cwd)) return null;
+    let dir = path13.resolve(cwd);
+    for (; ; ) {
+      const dotGit = path13.join(dir, ".git");
+      let st;
+      try {
+        st = await fs15.stat(dotGit);
+      } catch {
+        st = null;
+      }
+      if (st) {
+        let gitDir = dotGit;
+        if (st.isFile()) {
+          const target = /^gitdir:\s*(.+?)\s*$/m.exec(await read.text(dotGit) ?? "")?.[1];
+          if (!target) return null;
+          gitDir = path13.resolve(dir, target);
+        }
+        return path13.join(gitDir, "HEAD");
+      }
+      const parent = path13.dirname(dir);
+      if (parent === dir) return null;
+      dir = parent;
+    }
+  } catch {
+    return null;
+  }
+}
+async function branchOfHead(headFile, read = plainReader) {
+  const head = await read.text(headFile);
+  return head === null ? null : parseHead(head);
+}
+
+// src/hub/subagents.ts
+import fs16 from "node:fs/promises";
+import path14 from "node:path";
+var STALE_MS = 10 * 6e4;
+var MAX_LIST = 50;
+var HEAD_BYTES = 16 * 1024;
+var TAIL_BYTES2 = 256 * 1024;
+var MAX_META = 64 * 1024;
+var AGENT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+var isAgentId = (v) => typeof v === "string" && AGENT_ID_RE.test(v);
+function subagentsDir(transcriptPath, sid) {
+  assertSessionId(sid);
+  return path14.join(path14.dirname(transcriptPath), sid, "subagents");
+}
+var cache = /* @__PURE__ */ new Map();
+var MAX_CACHE = 2e3;
+var cacheLimit = MAX_CACHE;
+function remember(key, e) {
+  cache.delete(key);
+  cache.set(key, e);
+  for (const k of cache.keys()) {
+    if (cache.size <= cacheLimit) break;
+    cache.delete(k);
+  }
+}
+var str = (v, max = 300) => typeof v === "string" ? v.slice(0, max) : void 0;
+function parseMeta(raw) {
+  let j;
+  try {
+    j = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!j || typeof j !== "object" || Array.isArray(j)) return null;
+  const m = j;
+  return {
+    description: str(m.description) ?? "",
+    agentType: str(m.agentType, 100) ?? "",
+    model: str(m.model, 100) ? shortModel(str(m.model, 100)) : void 0,
+    background: m.requestShape === "background",
+    finished: m.finished === true || m.stoppedByUser === true,
+    stopped: m.stoppedByUser === true
+  };
+}
+async function readRange(file, start, length) {
+  const fh = await fs16.open(file, "r");
+  try {
+    const buf = Buffer.alloc(length);
+    const { bytesRead } = await fh.read(buf, 0, length, start);
+    return buf.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    await fh.close();
+  }
+}
+function jsonLines(text, cutStart) {
+  const lines2 = text.split("\n");
+  if (cutStart) lines2.shift();
+  const out = [];
+  for (const l of lines2) {
+    if (!l.trim()) continue;
+    try {
+      const j = JSON.parse(l);
+      if (j && typeof j === "object" && !Array.isArray(j)) out.push(j);
+    } catch {
+    }
+  }
+  return out;
+}
+function lastToolOf(lines2) {
+  for (let i = lines2.length - 1; i >= 0; i--) {
+    const l = lines2[i];
+    if (l.type !== "assistant") continue;
+    const content = l.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (let k = content.length - 1; k >= 0; k--) {
+      const b = content[k];
+      if (b && b.type === "tool_use" && typeof b.name === "string") return b.name.slice(0, 100);
+    }
+  }
+  return void 0;
+}
+var NOTIFIED_RE = /<tool-use-id>([^<\s]{1,200})<\/tool-use-id>/g;
+function userText(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.map((b) => b && typeof b === "object" && b.type === "text" ? String(b.text ?? "") : "").join("\n");
+}
+function pendingTasks(lines2) {
+  const launched = /* @__PURE__ */ new Set();
+  for (const l of lines2) {
+    const content = l.message?.content;
+    if (l.type === "assistant" && Array.isArray(content)) {
+      for (const b of content) {
+        const u = b;
+        if (u?.type === "tool_use" && typeof u.id === "string" && u.input?.run_in_background === true) launched.add(u.id);
+      }
+    } else if (l.type === "user") {
+      if (Array.isArray(content)) {
+        for (const b of content) {
+          const r = b;
+          if (r?.type !== "tool_result" || typeof r.tool_use_id !== "string") continue;
+          const refused = r.is_error === true || typeof r.content === "string" && r.content.startsWith("<tool_use_error>");
+          if (refused) launched.delete(r.tool_use_id);
+        }
+      }
+      const text = userText(content);
+      if (text.includes("<task-notification>")) for (const m of text.matchAll(NOTIFIED_RE)) launched.delete(m[1]);
+    }
+  }
+  return launched.size;
+}
+async function readTail(file, size, prev, onRead) {
+  onRead?.(file);
+  let startedAt = prev?.startedAt;
+  if (!startedAt) {
+    const head = jsonLines(await readRange(file, 0, Math.min(size, HEAD_BYTES)), false);
+    startedAt = head.map((l) => str(l.timestamp, 40)).find(Boolean);
+  }
+  const from = Math.max(0, size - TAIL_BYTES2);
+  const tail = jsonLines(await readRange(file, from, size - from), from > 0);
+  let lastAt;
+  for (let i = tail.length - 1; i >= 0 && !lastAt; i--) lastAt = str(tail[i].timestamp, 40);
+  return { startedAt, lastAt: lastAt ?? prev?.lastAt, lastTool: lastToolOf(tail) ?? prev?.lastTool, pending: pendingTasks(tail) };
+}
+async function readAgent(dir, id, onRead) {
+  const metaFile = path14.join(dir, `agent-${id}.meta.json`);
+  const logFile = path14.join(dir, `agent-${id}.jsonl`);
+  let metaSt;
+  try {
+    metaSt = await fs16.stat(metaFile);
+  } catch {
+    return null;
+  }
+  const logSt = await fs16.stat(logFile).catch(() => null);
+  const metaKey = `${metaSt.size}:${metaSt.mtimeMs}`;
+  const logKey = logSt ? `${logSt.size}:${logSt.mtimeMs}` : "";
+  const prev = cache.get(metaFile);
+  if (prev && prev.metaKey === metaKey && prev.logKey === logKey) {
+    remember(metaFile, prev);
+    return prev;
+  }
+  let meta = prev?.meta ?? null;
+  if (!prev || prev.metaKey !== metaKey) {
+    meta = null;
+    if (metaSt.size <= MAX_META) {
+      onRead?.(metaFile);
+      meta = parseMeta(await fs16.readFile(metaFile, "utf8").catch(() => ""));
+    }
+  }
+  let tail = prev?.tail ?? {};
+  if (logSt && (!prev || prev.logKey !== logKey)) tail = await readTail(logFile, logSt.size, prev?.tail, onRead).catch(() => tail);
+  if (!tail.startedAt && logSt && logSt.birthtimeMs > 0) tail = { ...tail, startedAt: new Date(logSt.birthtimeMs).toISOString() };
+  const entry = { metaKey, meta, logKey, tail, mtimeMs: logSt?.mtimeMs ?? metaSt.mtimeMs };
+  remember(metaFile, entry);
+  return entry;
+}
+function info(id, e, now) {
+  if (!e.meta) return null;
+  const lineAt = e.tail.lastAt ? Date.parse(e.tail.lastAt) : NaN;
+  const last = Math.max(Number.isFinite(lineAt) ? lineAt : 0, e.mtimeMs);
+  const fresh = now - last < STALE_MS;
+  const waiting = e.meta.finished && !e.meta.stopped && (e.tail.pending ?? 0) > 0 && fresh;
+  const status = waiting ? "waiting" : e.meta.finished ? "finished" : fresh ? "running" : "stale";
+  const out = { id, description: e.meta.description, agentType: e.meta.agentType, background: e.meta.background, status };
+  if (e.meta.model) out.model = e.meta.model;
+  if (e.tail.startedAt) out.startedAt = e.tail.startedAt;
+  if (last > 0) out.lastActivityAt = new Date(last).toISOString();
+  if (e.tail.lastTool) out.lastTool = e.tail.lastTool;
+  return out;
+}
+async function agentIds(dir) {
+  let names;
+  try {
+    names = await fs16.readdir(dir);
+  } catch {
+    return [];
+  }
+  const ids = [];
+  for (const n of names) {
+    const m = /^agent-(.+)\.meta\.json$/.exec(n);
+    if (m && isAgentId(m[1])) ids.push(m[1]);
+  }
+  return ids;
+}
+async function listSubagents(dir, opts = {}) {
+  const now = (opts.now ?? Date.now)();
+  const out = [];
+  for (const id of await agentIds(dir)) {
+    const e = await readAgent(dir, id, opts.onRead).catch(() => null);
+    const i = e && info(id, e, now);
+    if (i) out.push(i);
+  }
+  const at = (a) => a.lastActivityAt ? Date.parse(a.lastActivityAt) : 0;
+  out.sort((a, b) => at(b) - at(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return out.slice(0, opts.limit ?? MAX_LIST);
+}
+async function runningSubagents(dir, now = Date.now) {
+  const t = now();
+  let n = 0;
+  for (const id of await agentIds(dir)) {
+    const known = cache.get(path14.join(dir, `agent-${id}.meta.json`));
+    if (known?.meta?.finished && (known.meta.stopped || !known.tail.pending)) continue;
+    const e = await readAgent(dir, id).catch(() => null);
+    const status = e && info(id, e, t)?.status;
+    if (status === "running" || status === "waiting") n++;
+  }
+  return n;
+}
+async function subagentEvents(dir, id) {
+  if (!isAgentId(id)) throw new Error("invalid agent id");
+  const file = path14.join(dir, `agent-${id}.jsonl`);
+  try {
+    await fs16.stat(file);
+  } catch {
+    return null;
+  }
+  const r = new TranscriptReader(file, void 0, { diffs: false, sidechain: true });
+  await r.readNew();
+  return r.all();
+}
+
+// src/hub/sessionCaches.ts
+var AGENTS_TTL_MS = 5e3;
+var GIT_HEAD_TTL_MS = 1e4;
+var GitBranches = class {
+  constructor(files, now) {
+    this.files = files;
+    this.now = now;
+  }
+  files;
+  now;
+  /** Per folder: its git HEAD file, found at `at` (see branch). */
+  gitHeads = /* @__PURE__ */ new Map();
+  /**
+   * The git branch of `cwd`. Finding the HEAD file walks up the folders (a stat each, plus the `.git` file
+   * of a worktree): done every GIT_HEAD_TTL_MS. The HEAD file itself is checked on every build, so a
+   * checkout shows at once.
+   */
+  async branch(cwd) {
+    const t = this.now();
+    let g = this.gitHeads.get(cwd);
+    if (!g || t < g.at || t - g.at >= GIT_HEAD_TTL_MS) {
+      g = { at: t, head: await gitHeadFile(cwd, this.files) };
+      if (this.gitHeads.size > 500) this.gitHeads.clear();
+      this.gitHeads.set(cwd, g);
+    }
+    if (g.head === null) return null;
+    const branch = await branchOfHead(g.head, this.files);
+    if (branch === null) this.gitHeads.delete(cwd);
+    return branch;
+  }
+};
+var WorkingAgents = class {
+  constructor(now) {
+    this.now = now;
+  }
+  now;
+  agentCounts = /* @__PURE__ */ new Map();
+  /**
+   * Subagents of an active session still working (spec 2026-11-26-side-panel): not finished, with a new line
+   * in their transcript in the last STALE_MS (an orphan never holds the state). Looked up at most every
+   * AGENTS_TTL_MS per session.
+   */
+  async count(reg) {
+    const t = this.now();
+    const c = this.agentCounts.get(reg.sessionId);
+    if (c && t >= c.at && t - c.at < AGENTS_TTL_MS) return c.n;
+    const n = await runningSubagents(subagentsDir(reg.transcriptPath, reg.sessionId), this.now).catch(() => 0);
+    this.agentCounts.set(reg.sessionId, { at: t, n });
+    return n;
+  }
+  /** Forgets the sessions no longer registered. */
+  prune(known) {
+    for (const sid of [...this.agentCounts.keys()]) if (!known.has(sid)) this.agentCounts.delete(sid);
+  }
+};
+
+// src/hub/providerApi.ts
+var SessionDisconnectedError = class extends Error {
+  constructor(sessionId) {
+    super(`Session ${sessionId} is disconnected`);
+    this.sessionId = sessionId;
+    this.name = "SessionDisconnectedError";
+  }
+  sessionId;
+};
+var SessionProtocolError = class extends Error {
+  constructor(sessionId, direction) {
+    super(`Session ${sessionId} runs a ${direction} version of AI Chat Center`);
+    this.sessionId = sessionId;
+    this.direction = direction;
+    this.name = "SessionProtocolError";
+  }
+  sessionId;
+  direction;
+};
+function assertSameProtocol(reg) {
+  if (reg.protocol !== PROTOCOL) {
+    throw new SessionProtocolError(reg.sessionId, typeof reg.protocol === "number" && reg.protocol > PROTOCOL ? "newer" : "older");
+  }
+}
+
 // src/hooks/parentClaude.ts
-import fs15 from "node:fs";
+import fs17 from "node:fs";
 import { execFileSync } from "node:child_process";
 function isClaudeArgv(argv) {
   const base = (s) => s.split(/[\\/]/).pop() ?? "";
   if (/^claude(\.exe)?$/i.test(base(argv[0] ?? ""))) return true;
   return /^node(\.exe)?$/i.test(base(argv[0] ?? "")) && /[\\/]@anthropic-ai[\\/]claude-code[\\/]/.test(argv[1] ?? "");
 }
+function macPsArgv(comm, args) {
+  const exe = comm.trim();
+  const line = args.trim();
+  const rest = exe && line.startsWith(exe) ? line.slice(exe.length).trim() : line.replace(/^\S+\s*/, "");
+  return rest ? [exe, rest] : [exe];
+}
 function readProcessArgv(pid, platform) {
   try {
     if (platform === "linux") {
-      return fs15.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      return fs17.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
     }
-    const out = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
-    return out.trim().split(/\s+/).filter(Boolean);
+    const ps = (field) => execFileSync("ps", ["-o", field, "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
+    const comm = ps("comm=");
+    if (!comm.trim()) return null;
+    return macPsArgv(comm, ps("args="));
   } catch {
     return null;
   }
@@ -9818,7 +10457,7 @@ function resumeView(sid, connectedAt, now = Date.now()) {
 }
 
 // src/hub/nextSuggestion.ts
-import path14 from "node:path";
+import path15 from "node:path";
 
 // src/shared/nextSuggestion.ts
 var SUGGESTION_MAX_LENGTH = 1e3;
@@ -9841,7 +10480,7 @@ function parseSuggestionFile(d, sid) {
 // src/hub/nextSuggestion.ts
 async function jobSuggestion(q, read) {
   if (!isBgId(q.bgId)) return null;
-  const d = await read.json(path14.join(q.configDir, "jobs", q.bgId, "state.json"));
+  const d = await read.json(path15.join(q.configDir, "jobs", q.bgId, "state.json"));
   if (!d || typeof d !== "object" || Array.isArray(d)) return null;
   if (d.sessionId !== void 0 && d.sessionId !== q.sessionId) return null;
   if (d.tempo === "active") return null;
@@ -9858,80 +10497,23 @@ async function currentSuggestion(q, read) {
 }
 
 // src/hub/provider.ts
-function lastUserTime(events) {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const ev = events[i];
-    if (ev.kind !== "user") continue;
-    const t = Date.parse(ev.ts);
-    if (Number.isFinite(t)) return t;
-  }
-  return void 0;
-}
-var SessionDisconnectedError = class extends Error {
-  constructor(sessionId) {
-    super(`Session ${sessionId} is disconnected`);
-    this.sessionId = sessionId;
-    this.name = "SessionDisconnectedError";
-  }
-  sessionId;
-};
-var SessionProtocolError = class extends Error {
-  constructor(sessionId, direction) {
-    super(`Session ${sessionId} runs a ${direction} version of AI Chat Center`);
-    this.sessionId = sessionId;
-    this.direction = direction;
-    this.name = "SessionProtocolError";
-  }
-  sessionId;
-  direction;
-};
-function assertSameProtocol(reg) {
-  if (reg.protocol !== PROTOCOL) {
-    throw new SessionProtocolError(reg.sessionId, typeof reg.protocol === "number" && reg.protocol > PROTOCOL ? "newer" : "older");
-  }
-}
-var LIVE_TTL_MS = 5e3;
-var LIVE_IDLE_TTL_MS = 3e4;
-var STALE_BUSY_MS = 1e4;
-var GRACE_MS = 15e3;
-var WAITER_HEARTBEAT_STALE_MS = 3e4;
-var STALLED_AFTER_MS = 15e3;
-var TRANSCRIPT_MISSING_AFTER_MS = 15e3;
-var MISSES_TO_EXIT = 3;
-var RESTART_GRACE_MS = 9e4;
-var AGENTS_TTL_MS = 5e3;
-var LIVE_CHANGE_MS = 3e4;
-var GIT_HEAD_TTL_MS = 1e4;
-var RELOCATE_RETRY_MS = 1e4;
-var RELOCATE_RETRY_MAX_MS = 60 * 6e4;
 var SNAPSHOT_MS = 1e3;
 var ClaudeCodeProvider = class {
-  constructor(listLive = queryLiveSessions, opts = {}) {
-    this.listLive = listLive;
-    this.now = opts.now ?? Date.now;
-    this.alive = opts.isAlive ?? createClaudeProcessCheck();
-    const log = opts.log;
-    this.files = new FileCache(Date.now, void 0, (file) => log?.(`state file changed without a new file time (${path15.basename(file)}): file cache off`));
-  }
-  listLive;
-  readers = /* @__PURE__ */ new Map();
-  // active sessions only
-  pending = /* @__PURE__ */ new Map();
-  // read but not yet emitted by poll
-  lastEvents = /* @__PURE__ */ new Map();
-  // disconnected sessions
-  lastModels = /* @__PURE__ */ new Map();
-  // disconnected sessions
-  misses = /* @__PURE__ */ new Map();
-  /** Sessions being restarted (`claude respawn`): until when their absence is not an exit. */
+  /** The transcripts read so far. */
+  transcripts = new TranscriptState();
+  /** Sessions being restarted (`claude respawn`): until when their absence is not an exit (kept by `exits`). */
   restarting = /* @__PURE__ */ new Map();
-  liveCache = null;
-  /** Until when the short lookup TTL holds (expectLiveChange). */
-  liveChangeUntil = 0;
-  agentCounts = /* @__PURE__ */ new Map();
-  /** Per session: when the last search for its moved transcript ran, and how long to wait before the next. */
-  relocateTries = /* @__PURE__ */ new Map();
-  lastGood = null;
+  exits;
+  /** Where each transcript is (moved by a worktree, or never written). */
+  locator;
+  /** The `claude agents` lookup. */
+  lives;
+  /** How many subagents of each session are working. */
+  agents;
+  /** The turn markers and waiter locks. */
+  markers;
+  /** The git branch of each session folder. */
+  branches;
   lastSignature = null;
   /** The small state files, read again only when they change. */
   files;
@@ -9939,193 +10521,19 @@ var ClaudeCodeProvider = class {
   snapshot = null;
   /** Bumped by invalidateSessions: a list whose build started before is not kept as the snapshot. */
   snapshotGen = 0;
-  /** Per folder: its git HEAD file, found at `at` (see branch). */
-  gitHeads = /* @__PURE__ */ new Map();
   now;
   alive;
-  async live(force = false, ttl = LIVE_TTL_MS) {
-    const t = this.now();
-    if (!force && this.liveCache && t >= this.liveCache.at && t - this.liveCache.at < ttl) {
-      return { list: this.liveCache.value, parked: this.liveCache.value.parked ?? [], ok: true, fresh: false };
-    }
-    const value = await this.listLive();
-    if (value === null) return { list: this.lastGood ?? [], parked: this.lastGood?.parked ?? [], ok: false, fresh: false };
-    this.liveCache = { at: t, value };
-    this.lastGood = value;
-    return { list: value, parked: value.parked ?? [], ok: true, fresh: true };
-  }
-  /** Cached reader of an active session; replaced when its transcript (resume) or keys change. */
-  entry(reg) {
-    const sid = reg.sessionId;
-    const keys = trustedKeys(reg);
-    let e = this.readers.get(sid);
-    let seen;
-    if (e && (e.reader.path !== reg.transcriptPath || (e.reader.keys ?? []).join() !== keys.join())) {
-      if ((e.reader.keys ?? []).join() === keys.join()) seen = new Set(e.reader.all().map((ev) => ev.id));
-      else this.pending.delete(sid);
-      this.readers.delete(sid);
-      e = void 0;
-    }
-    if (!e) {
-      e = { reader: new TranscriptReader(reg.transcriptPath, keys), read: false, ...seen ? { seen } : {} };
-      this.readers.set(sid, e);
-    }
-    return e;
-  }
-  /** Read new events, buffering them for the next poll so no consumer steals them. */
-  async refresh(sid, e) {
-    let evs = await e.reader.readNew();
-    e.read = true;
-    if (e.seen) {
-      const seen = e.seen;
-      const pendingIds = new Set((this.pending.get(sid) ?? []).map((ev) => ev.id));
-      evs = evs.filter((ev) => !seen.has(ev.id) && !pendingIds.has(ev.id));
-      delete e.seen;
-    }
-    if (evs.length) this.pending.set(sid, [...this.pending.get(sid) ?? [], ...evs]);
-  }
-  async lastEventOf(reg) {
-    const sid = reg.sessionId;
-    if (this.lastEvents.has(sid)) return this.lastEvents.get(sid);
-    const existing = this.readers.get(sid);
-    if (existing) {
-      await this.refresh(sid, existing);
-      return existing.reader.all().at(-1);
-    }
-    const { last, model } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
-    this.lastEvents.set(sid, last);
-    this.lastModels.set(sid, model);
-    return last;
-  }
-  shouldMarkExited(reg, live) {
-    const { sessionId: sid, connectedAt } = reg;
-    if (!sameConfigDir(reg)) return false;
-    let m = this.misses.get(sid);
-    if (!m || m.connectedAt !== connectedAt) {
-      m = { connectedAt, count: 0 };
-      this.misses.set(sid, m);
-    }
-    if (!live.ok) return false;
-    const until = this.restarting.get(sid);
-    if (until !== void 0) {
-      if (this.now() < until && !live.list.some((l) => l.sessionId === sid)) {
-        m.count = 0;
-        return false;
-      }
-      this.restarting.delete(sid);
-    }
-    if (reg.pid !== null && this.alive(reg.pid) && !live.list.some((l) => l.pid === reg.pid)) {
-      m.count = 0;
-      return false;
-    }
-    if (live.fresh) m.count++;
-    const age = this.now() - (Date.parse(connectedAt) || 0);
-    return m.count >= MISSES_TO_EXIT && age > GRACE_MS;
-  }
-  /**
-   * Messages have waited a while for an idle session and no waiter holds a fresh lock: nothing will
-   * deliver them until the next turn (a waiter that hit its 24 h budget, or one that died). The app then
-   * tells the user to send any prompt in the terminal.
-   */
-  async deliveryStalled(sid, queued) {
-    const oldest = Math.min(...queued.map((m) => Date.parse(m.createdAt)).filter((n) => !Number.isNaN(n)));
-    if (!Number.isFinite(oldest) || this.now() - oldest < STALLED_AFTER_MS) return false;
-    try {
-      return this.now() - (await fs16.stat(paths().waiterLock(sid))).mtimeMs > WAITER_HEARTBEAT_STALE_MS;
-    } catch {
-      return true;
-    }
-  }
-  /**
-   * The registered transcript is gone: Claude Code moved it (a session that entered a worktree writes under
-   * <project>--claude-worktrees-<name>). Finds <id>.jsonl in the other project folders of its Claude config
-   * dir and records the new path and folder, so reading (and the subagents beside it) goes on. Searched at
-   * most every RELOCATE_RETRY_MS per connected session; for an ended one (whose transcript may simply have
-   * been deleted) the wait doubles after each miss, up to RELOCATE_RETRY_MAX_MS.
-   */
-  async relocated(reg) {
-    return (await this.locate(reg)).reg;
-  }
-  /** relocated, also telling whether the transcript is there (one stat serves both, see transcriptMissing). */
-  async locate(reg) {
-    try {
-      await fs16.stat(reg.transcriptPath);
-      this.relocateTries.delete(reg.sessionId);
-      return { reg, exists: true };
-    } catch (err) {
-      if (err.code !== "ENOENT") return { reg, exists: null };
-    }
-    const sid = reg.sessionId;
-    const t = this.now();
-    const last = this.relocateTries.get(sid);
-    if (last !== void 0 && t >= last.at && t - last.at < last.wait) return { reg, exists: false };
-    const wait = !isActive(reg) && last ? Math.min(last.wait * 2, RELOCATE_RETRY_MAX_MS) : RELOCATE_RETRY_MS;
-    this.relocateTries.set(sid, { at: t, wait });
-    const projects = path15.join(reg.configDir ? path15.resolve(reg.configDir) : claudeConfigDir(), "projects");
-    const found = await findMovedTranscript(reg.transcriptPath, sid, projects).catch(() => null);
-    if (!found) return { reg, exists: false };
-    this.relocateTries.delete(sid);
-    const cwd = await transcriptCwd(found);
-    const patch = { transcriptPath: found, ...cwd ? { cwd } : {} };
-    const next = await updateRegistration(sid, patch, isActive(reg) ? { ifConnectedAt: reg.connectedAt } : {});
-    return { reg: next ?? { ...reg, ...patch }, exists: true };
-  }
-  /**
-   * The session's transcript does not exist some time after it connected: Claude Code is not writing it
-   * (a claude started from a terminal that inherited another session's CLAUDE_CODE_* variables runs as a
-   * child session and keeps no transcript). Messages are still delivered, but the app sees neither them nor
-   * the replies, so it says why instead of showing them as not delivered.
-   */
-  transcriptMissing(exists, connectedAt) {
-    return exists === false && this.now() - (Date.parse(connectedAt) || 0) >= TRANSCRIPT_MISSING_AFTER_MS;
-  }
-  /**
-   * The git branch of `cwd`. Finding the HEAD file walks up the folders (a stat each, plus the `.git` file
-   * of a worktree): done every GIT_HEAD_TTL_MS. The HEAD file itself is checked on every build, so a
-   * checkout shows at once.
-   */
-  async branch(cwd) {
-    const t = this.now();
-    let g = this.gitHeads.get(cwd);
-    if (!g || t < g.at || t - g.at >= GIT_HEAD_TTL_MS) {
-      g = { at: t, head: await gitHeadFile(cwd, this.files) };
-      if (this.gitHeads.size > 500) this.gitHeads.clear();
-      this.gitHeads.set(cwd, g);
-    }
-    if (g.head === null) return null;
-    const branch = await branchOfHead(g.head, this.files);
-    if (branch === null) this.gitHeads.delete(cwd);
-    return branch;
-  }
-  /** The turn marker's age (busy.ts), null when absent; its folder's listing spares a failed stat per idle session. */
-  async busyAge(sid) {
-    const at = await this.busyStart(sid);
-    return at === null ? null : this.now() - at;
-  }
-  /** When the turn marker was written (epoch ms), null when absent; one stat, as busyAge. */
-  async busyStart(sid) {
-    return await this.files.has(paths().busyFile(sid)) ? busySince(sid) : null;
-  }
-  /**
-   * A turn ended by Esc or an error fires no Stop hook, so its busy marker stays; with a background task
-   * still running, `claude agents` keeps saying busy and the session showed "working" for good. The
-   * transcript shows the end: a marker written before it is dropped (one written after is the next turn).
-   * `age`: the marker's age just read (null: none). Returns the age left (null once dropped).
-   */
-  async dropEndedBusy(sid, endedAt, age) {
-    const ended = Date.parse(endedAt);
-    if (!Number.isFinite(ended) || age === null) return age;
-    if (this.now() - age < ended) {
-      await clearBusy(sid);
-      return null;
-    }
-    return age;
-  }
-  /** `age`: the marker's age read earlier in the cycle; checked again right before the drop (a new turn may have begun). */
-  async dropStaleBusy(sid, age) {
-    if (age === null || age <= STALE_BUSY_MS) return;
-    const now = await busyAge(sid, this.now());
-    if (now !== null && now > STALE_BUSY_MS) await clearBusy(sid);
+  constructor(listLive = queryLiveSessions, opts = {}) {
+    this.now = opts.now ?? Date.now;
+    this.alive = opts.isAlive ?? createClaudeProcessCheck();
+    this.lives = new LiveCache(listLive, this.now);
+    this.exits = new ExitTracker(this.now, this.alive, this.restarting);
+    this.locator = new TranscriptLocator(this.now);
+    const log = opts.log;
+    this.files = new FileCache(Date.now, void 0, (file) => log?.(`state file changed without a new file time (${path16.basename(file)}): file cache off`));
+    this.agents = new WorkingAgents(this.now);
+    this.markers = new TurnMarkers(this.files, this.now);
+    this.branches = new GitBranches(this.files, this.now);
   }
   /**
    * Exit detection on its own, for the hub's background check (no browser needed). Same rules as
@@ -10134,7 +10542,7 @@ var ClaudeCodeProvider = class {
    * Returns the sessions marked exited.
    */
   async detectExits() {
-    const live = await this.live(true);
+    const live = await this.lives.live(true);
     if (!live.ok) return [];
     const listed = new Set(live.list.map((l) => l.sessionId));
     const gone = [];
@@ -10142,10 +10550,10 @@ var ClaudeCodeProvider = class {
       const sid = reg.sessionId;
       if (!isActive(reg)) continue;
       if (listed.has(sid)) {
-        this.misses.delete(sid);
-      } else if (this.shouldMarkExited(reg, live)) {
+        this.exits.forget(sid);
+      } else if (this.exits.shouldMarkExited(reg, live)) {
         await markDisconnected(sid, "exited");
-        this.misses.delete(sid);
+        this.exits.forget(sid);
         gone.push(sid);
       }
     }
@@ -10153,31 +10561,30 @@ var ClaudeCodeProvider = class {
   }
   /** The lookup age to accept now: short while anything may change soon, long when all is idle (see LIVE_IDLE_TTL_MS). */
   async liveTtl(regs) {
-    const last = this.liveCache?.value;
-    if (!last || this.now() < this.liveChangeUntil) return LIVE_TTL_MS;
+    const cached = this.lives.cached();
+    const last = cached?.value;
+    if (!last || this.lives.changing()) return LIVE_TTL_MS;
     const byId = new Map(last.map((l) => [l.sessionId, l]));
     for (const reg of regs) {
       if (!isActive(reg)) continue;
       const sid = reg.sessionId;
       const l = byId.get(sid);
-      if ((Date.parse(reg.connectedAt) || 0) > this.liveCache.at) return LIVE_TTL_MS;
+      if ((Date.parse(reg.connectedAt) || 0) > cached.at) return LIVE_TTL_MS;
       if (l) {
         if (l.status === "waiting" || reg.pid !== null && !this.alive(reg.pid)) return LIVE_TTL_MS;
       } else if (sameConfigDir(reg) && !(reg.pid !== null && this.alive(reg.pid) && !last.some((x) => x.pid === reg.pid))) {
         return LIVE_TTL_MS;
       }
-      if (await this.busyAge(sid) !== null || await getWaiting(sid, this.files) || await getPending(sid, this.files)) return LIVE_TTL_MS;
+      if (await this.markers.busyAge(sid) !== null || await getWaiting(sid, this.files) || await getPending(sid, this.files)) return LIVE_TTL_MS;
     }
     return LIVE_IDLE_TTL_MS;
   }
   expectLiveChange() {
-    this.liveCache = null;
-    this.liveChangeUntil = this.now() + LIVE_CHANGE_MS;
+    this.lives.expectChange();
     this.invalidateSessions();
   }
   expectRestart(sid) {
-    this.restarting.set(sid, this.now() + RESTART_GRACE_MS);
-    this.misses.delete(sid);
+    this.exits.expectRestart(sid);
   }
   async listSessions() {
     return this.buildList(await listRegistrations(this.files));
@@ -10205,7 +10612,7 @@ var ClaudeCodeProvider = class {
     }
   }
   async build(regs, located, gen) {
-    const live = await this.live(false, await this.liveTtl(regs));
+    const live = await this.lives.live(false, await this.liveTtl(regs));
     this.files.forgetListings();
     const liveById = new Map(live.list.map((l) => [l.sessionId, l]));
     const parkedIds = new Set(live.parked.map((p) => p.sessionId));
@@ -10213,16 +10620,16 @@ var ClaudeCodeProvider = class {
     const activeIds = /* @__PURE__ */ new Set();
     for (let reg of regs) {
       if (isRemoved(reg)) continue;
-      const loc = located.get(reg.sessionId) ?? await this.locate(reg);
+      const loc = located.get(reg.sessionId) ?? await this.locator.locate(reg);
       reg = loc.reg;
       const sid = reg.sessionId;
       const l = liveById.get(sid);
       let disconnected = !isActive(reg);
       if (!disconnected) {
-        if (l) this.misses.delete(sid);
-        else if (this.shouldMarkExited(reg, live)) {
+        if (l) this.exits.forget(sid);
+        else if (this.exits.shouldMarkExited(reg, live)) {
           await markDisconnected(sid, "exited");
-          this.misses.delete(sid);
+          this.exits.forget(sid);
           disconnected = true;
         }
       }
@@ -10232,42 +10639,32 @@ var ClaudeCodeProvider = class {
       let effortCommand;
       let turnEndedAt;
       let lastUserAt;
+      let unrecognized;
       if (disconnected) {
-        lastEvent = await this.lastEventOf(reg);
-        rawModel = this.lastModels.get(sid) ?? this.readers.get(sid)?.reader.model();
+        lastEvent = await this.transcripts.lastEventOf(reg);
+        rawModel = this.transcripts.endedModel(sid);
+        unrecognized = this.transcripts.endedUnrecognized(sid);
       } else {
-        const e = this.entry(reg);
-        if (!e.read) await this.refresh(sid, e);
+        const e = this.transcripts.entry(reg);
+        if (!e.read) await this.transcripts.refresh(sid, e);
         lastEvent = e.reader.all().at(-1);
         rawModel = e.reader.model();
         effortCommand = e.reader.effortCommand();
         turnEndedAt = e.reader.turnEndedAt();
-        lastUserAt = lastUserTime(e.reader.all());
+        lastUserAt = lastUserTime(e.reader.all()) ?? e.reader.unreadBefore();
+        unrecognized = e.reader.unrecognized();
       }
-      const busyAt = disconnected ? null : await this.busyStart(sid);
+      const busyAt = disconnected ? null : await this.markers.busyStart(sid);
       let busy = busyAt === null ? null : this.now() - busyAt;
-      if (turnEndedAt !== void 0) busy = await this.dropEndedBusy(sid, turnEndedAt, busy);
+      if (turnEndedAt !== void 0) busy = await this.markers.dropEndedBusy(sid, turnEndedAt, busy);
       const waiting = disconnected ? null : await getWaiting(sid, this.files);
       const pendingQuestion = disconnected ? null : await getPending(sid, this.files);
-      let state;
-      let waitingKind;
-      if (disconnected) state = "disconnected";
-      else if (live.ok && l) {
-        state = l.status === "busy" && busy === null ? "idle" : l.status;
-        if (l.status === "waiting") waitingKind = waiting?.kind ?? "permission";
-      } else if (waiting) {
-        state = "waiting";
-        waitingKind = waiting.kind;
-      } else state = l?.status ?? "idle";
-      if (pendingQuestion) {
-        state = "waiting";
-        waitingKind = "question";
-      }
-      if (!disconnected && live.ok && l?.status === "idle") await this.dropStaleBusy(sid, busy);
+      const { state, waitingKind } = deriveState({ disconnected, liveOk: live.ok, l, busy, waiting, pendingQuestion });
+      if (!disconnected && live.ok && l?.status === "idle") await this.markers.dropStaleBusy(sid, busy);
       const cwd = l?.cwd ?? reg.cwd;
       const inbox = disconnected ? { queued: [], editing: [], unsigned: 0 } : await inboxState(sid, this.files);
       const { queued, editing } = inbox;
-      const originalName = l?.name || path15.basename(cwd);
+      const originalName = l?.name || path16.basename(cwd);
       const custom = await getDisplayName(sid, this.files);
       const view = {
         sessionId: sid,
@@ -10287,11 +10684,12 @@ var ClaudeCodeProvider = class {
       if (state === "busy" && busy !== null && busyAt !== null) view.busySince = new Date(Math.floor(busyAt / 1e3) * 1e3).toISOString();
       if (pendingQuestion) view.pendingQuestion = pendingQuestion;
       if (editing.length > 0) view.editingAppMessages = editing.map(({ id, text, createdAt }) => ({ id, text, createdAt }));
-      if (state === "idle" && await this.deliveryStalled(sid, queued)) view.deliveryStalled = true;
-      if (!disconnected && this.transcriptMissing(loc.exists, reg.connectedAt)) view.transcriptMissing = true;
+      if (state === "idle" && await this.markers.deliveryStalled(sid, queued)) view.deliveryStalled = true;
+      if (!disconnected && this.locator.transcriptMissing(loc.exists, reg.connectedAt)) view.transcriptMissing = true;
+      else if (unrecognized) view.transcriptUnrecognized = true;
       if (inbox.unsigned > 0) view.undeliveredUnsigned = inbox.unsigned;
       if (lastEvent) view.lastEvent = lastEvent;
-      const branch = await this.branch(cwd);
+      const branch = await this.branches.branch(cwd);
       if (branch) view.branch = branch;
       if (rawModel) view.model = shortModel(rawModel);
       const meta = await getSessionMeta(sid, this.files);
@@ -10301,20 +10699,20 @@ var ClaudeCodeProvider = class {
       const background = await getBackground(sid, this.files);
       if (background) view.background = background;
       if (!disconnected && reg.version) view.pluginVersion = reg.version;
-      const claudeVersion = disconnected ? void 0 : this.readers.get(sid)?.reader.claudeVersion();
+      const claudeVersion = disconnected ? void 0 : this.transcripts.reader(sid)?.claudeVersion();
       if (claudeVersion) view.claudeVersion = claudeVersion;
       if (!disconnected && l?.bgId) view.bgId = l.bgId;
-      const ctx = disconnected ? void 0 : this.readers.get(sid)?.reader.context();
+      const ctx = disconnected ? void 0 : this.transcripts.reader(sid)?.context();
       if (ctx?.tokens !== void 0) {
         const { size, exact } = contextWindowSize(rawModel, ctx.tokens, meta.contextWindow);
         view.context = { used: ctx.tokens, size, ...exact ? { exact: true } : {}, ...ctx.lastCompactAt ? { lastCompactAt: ctx.lastCompactAt } : {} };
       }
       if (!disconnected) {
-        const n = await this.agentsWorking(reg);
+        const n = await this.agents.count(reg);
         if (n > 0) view.agentsWorking = n;
       }
       if (state === "idle" && queued.length === 0 && editing.length === 0) {
-        const configDir = reg.configDir ? path15.resolve(reg.configDir) : claudeConfigDir();
+        const configDir = reg.configDir ? path16.resolve(reg.configDir) : claudeConfigDir();
         const suggestion = await currentSuggestion({ sessionId: sid, lastUserAt, configDir, ...view.bgId ? { bgId: view.bgId } : {} }, this.files);
         if (suggestion) view.suggestion = suggestion;
       }
@@ -10334,36 +10732,24 @@ var ClaudeCodeProvider = class {
     const shown = new Set(connected.map((s) => s.sessionId));
     const others = [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))];
     const recorded = await readUsage(this.files);
-    const usage = recorded && await statuslineDetached(path15.join(claudeConfigDir(), "settings.json"), this.files) ? { ...recorded, detached: true } : recorded;
-    const missing = this.listLive.claudeMissing?.() === true;
+    const usage = recorded && await statuslineDetached(path16.join(claudeConfigDir(), "settings.json"), this.files) ? { ...recorded, detached: true } : recorded;
+    const missing = this.lives.claudeMissing();
     const value = { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...usage ? { usage } : {}, ...missing ? { claudeMissing: true } : {} };
     if (gen === this.snapshotGen) this.snapshot = { at: this.now(), value };
     return value;
   }
-  /**
-   * Subagents of an active session still working (spec 2026-11-26-side-panel): not finished, with a new line
-   * in their transcript in the last STALE_MS (an orphan never holds the state). Looked up at most every
-   * AGENTS_TTL_MS per session.
-   */
-  async agentsWorking(reg) {
-    const t = this.now();
-    const c = this.agentCounts.get(reg.sessionId);
-    if (c && t >= c.at && t - c.at < AGENTS_TTL_MS) return c.n;
-    const n = await runningSubagents(subagentsDir(reg.transcriptPath, reg.sessionId), this.now).catch(() => 0);
-    this.agentCounts.set(reg.sessionId, { at: t, n });
-    return n;
-  }
   async events(sid, opts = {}) {
     const found = await getRegistration(sid);
     if (!found) return [];
-    const reg = await this.relocated(found);
+    const reg = await this.locator.relocated(found);
     if (!isActive(reg)) {
       const tmp = new TranscriptReader(reg.transcriptPath, trustedKeys(reg), opts);
       await tmp.readNew();
       return tmp.all();
     }
-    const e = this.entry(reg);
-    await this.refresh(sid, e);
+    const e = this.transcripts.entry(reg);
+    await this.transcripts.refresh(sid, e);
+    if (e.reader.headUnread()) await e.reader.readAll();
     return e.reader.all();
   }
   async poll() {
@@ -10374,63 +10760,24 @@ var ClaudeCodeProvider = class {
     for (const r of regs) {
       const sid = r.sessionId;
       if (isActive(r)) {
-        const loc = await this.locate(r);
+        const loc = await this.locator.locate(r);
         located.set(sid, loc);
-        await this.refresh(sid, this.entry(loc.reg));
-      } else if (this.readers.has(sid)) {
-        const e = this.readers.get(sid);
-        await this.refresh(sid, e);
-        this.lastEvents.set(sid, e.reader.all().at(-1));
-        this.lastModels.set(sid, e.reader.model());
-        this.readers.delete(sid);
+        await this.transcripts.refresh(sid, this.transcripts.entry(loc.reg));
+      } else if (this.transcripts.hasReader(sid)) {
+        await this.transcripts.evict(sid);
       } else {
-        this.pending.delete(sid);
+        this.transcripts.takePending(sid);
         continue;
       }
-      const events = this.pending.get(sid);
-      this.pending.delete(sid);
+      const events = this.transcripts.takePending(sid);
       if (events?.length) changes.push({ type: "events", sessionId: sid, events });
     }
-    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.misses, this.agentCounts, this.relocateTries]) {
-      for (const sid of [...m.keys()]) if (!known.has(sid)) m.delete(sid);
-    }
-    for (const [sid, until] of [...this.restarting]) if (!known.has(sid) || this.now() >= until) this.restarting.delete(sid);
-    const { connected, others, usage } = await this.buildList(regs, located);
-    const signature = JSON.stringify({
-      others,
-      // updatedAt left out: an unchanged value refreshed every minute is not a change worth a refetch.
-      usage: usage ? [usage.fiveHour ?? null, usage.sevenDay ?? null] : null,
-      connected: connected.map((s) => [
-        s.sessionId,
-        s.state,
-        s.waitingKind ?? null,
-        s.needsInput ?? false,
-        s.liveBusy ?? false,
-        s.busySince ?? null,
-        s.pendingQuestion?.toolUseId ?? null,
-        s.name,
-        s.originalName ?? null,
-        s.lastEvent?.id ?? null,
-        s.pendingAppMessageIds,
-        (s.pendingAppMessages ?? []).filter((m) => m.now).map((m) => m.id),
-        (s.editingAppMessages ?? []).map((m) => m.id),
-        s.deliveryStalled ?? false,
-        s.transcriptMissing ?? false,
-        s.undeliveredUnsigned ?? 0,
-        s.branch ?? null,
-        s.model ?? null,
-        s.effort ?? null,
-        s.mode ?? null,
-        s.background ?? null,
-        s.pinned ?? false,
-        s.bgId ?? null,
-        s.context ?? null,
-        s.resuming ?? false,
-        s.resumeError ?? null,
-        s.agentsWorking ?? 0,
-        s.suggestion ?? null
-      ])
-    });
+    this.transcripts.prune(known);
+    this.agents.prune(known);
+    this.exits.prune(known);
+    this.locator.prune(known);
+    const list = await this.buildList(regs, located);
+    const signature = sessionsSignature(list);
     if (signature !== this.lastSignature) {
       this.lastSignature = signature;
       changes.push({ type: "sessions" });
@@ -10446,8 +10793,8 @@ var ClaudeCodeProvider = class {
     if (!again || !isActive(again)) {
       const dir = paths().inboxDir(sid);
       try {
-        for (const n of await fs16.readdir(dir)) {
-          if (n.endsWith(`-${msg.id}.msg`) || n.endsWith(`-${msg.id}.msg${NOW_MARK}`)) await fs16.rm(path15.join(dir, n), { force: true });
+        for (const n of await fs18.readdir(dir)) {
+          if (n.endsWith(`-${msg.id}.msg`) || n.endsWith(`-${msg.id}.msg${NOW_MARK}`)) await fs18.rm(path16.join(dir, n), { force: true });
         }
       } catch {
       }
@@ -10498,57 +10845,6 @@ var ClaudeCodeProvider = class {
 
 // src/hub/server.ts
 import http from "node:http";
-import fs25 from "node:fs/promises";
-import path23 from "node:path";
-import crypto10 from "node:crypto";
-import os9 from "node:os";
-
-// src/shared/windowSize.ts
-var MIN_WINDOW_SIZE = { width: 480, height: 480 };
-var MAX_WINDOW_SIZE = { width: 8192, height: 8192 };
-var clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, Math.round(n)));
-var finite = (n) => typeof n === "number" && Number.isFinite(n);
-function normalizeWindowSize(v) {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-  const { width, height } = v;
-  if (!finite(width) || !finite(height)) return null;
-  return {
-    width: clamp(width, MIN_WINDOW_SIZE.width, MAX_WINDOW_SIZE.width),
-    height: clamp(height, MIN_WINDOW_SIZE.height, MAX_WINDOW_SIZE.height)
-  };
-}
-
-// src/core/config.ts
-var LANGS = ["en", "pt-BR"];
-async function loadConfig() {
-  const c = await readJson(paths().config);
-  const language = LANGS.includes(c?.language) ? c.language : "en";
-  const windowSize = normalizeWindowSize(c?.windowSize);
-  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode === true, ...windowSize ? { windowSize } : {} };
-}
-async function saveConfig(patch) {
-  const next = { ...await loadConfig(), ...patch };
-  await writeJsonAtomic(paths().config, next);
-  return next;
-}
-
-// src/shared/changelog.ts
-function parseChangelog(text) {
-  const out = [];
-  let cur = null;
-  const flush = () => {
-    if (cur) out.push({ version: cur.version, body: cur.lines.join("\n").trim() });
-  };
-  for (const line of text.split(/\r?\n/)) {
-    const h = /^##\s+(.+?)\s*$/.exec(line);
-    if (h) {
-      flush();
-      cur = { version: h[1], lines: [] };
-    } else if (cur) cur.lines.push(line);
-  }
-  flush();
-  return out;
-}
 
 // src/core/presence.ts
 async function writePresence(clients) {
@@ -10589,44 +10885,407 @@ function createPairing(now = Date.now) {
   };
 }
 
+// src/hub/staticFiles.ts
+import fs19 from "node:fs/promises";
+import path17 from "node:path";
+
+// src/hub/http.ts
+import crypto10 from "node:crypto";
+var MAX_BODY = 64 * 1024;
+var HttpError = class extends Error {
+  constructor(status, message, code2) {
+    super(message);
+    this.status = status;
+    this.code = code2;
+  }
+  status;
+  code;
+};
+var FOLDER_STATUS = { invalid: 400, outside: 403, "not-found": 404, denied: 403 };
+var folderHttpError = (e, status = FOLDER_STATUS[e.code]) => new HttpError(status, e.message, `folder-${e.code}`);
+var FILE_STATUS = { invalid: 400, type: 415, outside: 403, "not-found": 404, "too-large": 413, denied: 403, private: 403 };
+var fileHttpError = (e) => new HttpError(FILE_STATUS[e.code], e.message, `file-${e.code}`);
+function tokenOk(given, expected) {
+  if (!given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto10.timingSafeEqual(a, b);
+}
+var sendJson = (res, status, body2) => {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(body2));
+  return true;
+};
+function readRawBody(req, max) {
+  return new Promise((resolve2, reject) => {
+    const declared = Number(req.headers["content-length"]);
+    if (Number.isFinite(declared) && declared > max) {
+      req.resume();
+      return reject(new HttpError(413, "body too large"));
+    }
+    const chunks = [];
+    let size = 0;
+    let tooBig = false;
+    req.on("data", (c) => {
+      if (tooBig) return;
+      size += c.length;
+      if (size > max) {
+        tooBig = true;
+        chunks.length = 0;
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => tooBig ? reject(new HttpError(413, "body too large")) : resolve2(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+async function readBody(req, max) {
+  return (await readRawBody(req, max)).toString("utf8");
+}
+async function readJsonBody(req, max = MAX_BODY) {
+  const ct = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  if (ct !== "application/json") {
+    req.resume();
+    throw new HttpError(415, "content-type must be application/json");
+  }
+  const raw = await readBody(req, max);
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, "invalid JSON");
+  }
+}
+
+// src/hub/staticFiles.ts
+var CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+var MIME2 = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".txt": "text/plain; charset=utf-8",
+  ".map": "application/json; charset=utf-8"
+};
+var FALLBACK_PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>AI Chat Center</title></head><body><h1>UI not built</h1><p>Run the build to generate the web UI.</p></body></html>';
+function createStaticHandler(staticDir) {
+  return async (req, res, pathname) => {
+    if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 404, { error: "not found" });
+    let rel;
+    try {
+      rel = decodeURIComponent(pathname);
+    } catch {
+      return sendJson(res, 404, { error: "not found" });
+    }
+    if (rel.includes("\0")) return sendJson(res, 404, { error: "not found" });
+    const root = path17.resolve(staticDir);
+    const target = path17.resolve(root, "." + path17.sep + rel);
+    if (target !== root && !target.startsWith(root + path17.sep)) return sendJson(res, 404, { error: "not found" });
+    const send = async (file) => {
+      try {
+        const st = await fs19.stat(file);
+        if (!st.isFile()) return false;
+        const data = await fs19.readFile(file);
+        const ext = path17.extname(file).toLowerCase();
+        const type = MIME2[ext] ?? "application/octet-stream";
+        const headers = { "Content-Type": type, "Content-Length": data.length };
+        if (ext === ".html") headers["Content-Security-Policy"] = CSP;
+        res.writeHead(200, headers);
+        res.end(req.method === "HEAD" ? void 0 : data);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    let rootExists = true;
+    try {
+      rootExists = (await fs19.stat(root)).isDirectory();
+    } catch {
+      rootExists = false;
+    }
+    const accepts = String(req.headers.accept ?? "").includes("text/html");
+    const spaEligible = req.method === "GET" && accepts && path17.extname(pathname) === "";
+    const isRoot = pathname === "/";
+    if (!rootExists) {
+      if (isRoot || spaEligible) {
+        res.writeHead(200, { "Content-Type": MIME2[".html"], "Content-Security-Policy": CSP });
+        return void res.end(FALLBACK_PAGE);
+      }
+      return sendJson(res, 404, { error: "not found" });
+    }
+    if (target !== root && await send(target)) return;
+    if (isRoot || spaEligible) {
+      if (await send(path17.join(root, "index.html"))) return;
+    }
+    sendJson(res, 404, { error: "not found" });
+  };
+}
+
+// src/hub/eventStream.ts
+var HEARTBEAT_MS = 15e3;
+function createEventStream(o) {
+  const { provider, pollMs, pollTimeoutMs, log } = o;
+  const clients = /* @__PURE__ */ new Set();
+  let pollTimer = null;
+  let heartbeat = null;
+  let closed = false;
+  const publishPresence = () => {
+    writePresence(clients.size).catch((e) => log(`presence write failed: ${e.message}`));
+  };
+  const fanOut = (c) => {
+    const frame = `event: ${c.type}
+data: ${JSON.stringify(c)}
+
+`;
+    for (const r of clients) r.write(frame);
+  };
+  let pollGen = 0;
+  let inFlight = null;
+  const pollLog = repeatFilter(log);
+  const schedulePoll = (gen) => {
+    pollTimer = setTimeout(async () => {
+      if (gen !== pollGen) return;
+      while (inFlight) {
+        await inFlight;
+        if (gen !== pollGen) return;
+      }
+      let changes = [];
+      let timer;
+      let settled = false;
+      let timedOut = false;
+      try {
+        const real = Promise.resolve().then(() => provider.poll());
+        const tracked = real.then(
+          (late) => {
+            settled = true;
+            if (!timedOut || closed || gen !== pollGen) return;
+            pollLog(`late poll ended with ${late.length} change(s)`);
+            for (const c of late) fanOut(c);
+          },
+          (e) => {
+            settled = true;
+            if (timedOut) pollLog(`late poll failed: ${e.message}`);
+          }
+        ).finally(() => {
+          if (inFlight === tracked) inFlight = null;
+        });
+        inFlight = tracked;
+        const timeout = new Promise((resolve2) => {
+          timer = setTimeout(() => {
+            if (settled) return;
+            timedOut = true;
+            resolve2(null);
+          }, pollTimeoutMs);
+        });
+        const r = await Promise.race([real, timeout]);
+        if (timedOut) pollLog("poll timed out");
+        else if (r) changes = r;
+      } catch (e) {
+        pollLog(`poll failed: ${e.message}`);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      if (gen !== pollGen) return;
+      for (const c of changes) fanOut(c);
+      if (clients.size > 0 && !closed) schedulePoll(gen);
+      else pollTimer = null;
+    }, pollMs);
+  };
+  const startTimers = () => {
+    if (pollTimer || heartbeat) return;
+    schedulePoll(++pollGen);
+    heartbeat = setInterval(() => {
+      for (const r of clients) r.write(": heartbeat\n\n");
+      publishPresence();
+    }, HEARTBEAT_MS);
+  };
+  const stopTimers = () => {
+    pollGen++;
+    if (pollTimer) clearTimeout(pollTimer);
+    if (heartbeat) clearInterval(heartbeat);
+    pollTimer = heartbeat = null;
+  };
+  return {
+    size: () => clients.size,
+    open(res) {
+      res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive" });
+      res.write("retry: 3000\n\n");
+      clients.add(res);
+      startTimers();
+      publishPresence();
+      res.on("close", () => {
+        clients.delete(res);
+        if (!closed) publishPresence();
+        if (clients.size === 0) stopTimers();
+      });
+    },
+    fanOut,
+    writeAll(frame) {
+      for (const r of clients) r.write(frame);
+    },
+    stop() {
+      closed = true;
+      stopTimers();
+    },
+    sayBye() {
+      for (const r of clients) r.end('event: bye\ndata: {"reason":"stopped"}\n\n');
+      clients.clear();
+    }
+  };
+}
+
 // src/hub/folders.ts
-import fs17 from "node:fs/promises";
-import path16 from "node:path";
+import fs20 from "node:fs/promises";
+import path18 from "node:path";
+var isGitFolder = async (cwd) => await gitHeadFile(cwd) !== null;
 var MAX_FOLDERS = 50;
 var isDir = async (p) => {
   try {
-    return (await fs17.stat(p)).isDirectory();
+    return (await fs20.stat(p)).isDirectory();
   } catch {
     return false;
   }
 };
-async function knownFolders(regs, live, exists = isDir) {
+function sameFolder(a, b, platform = process.platform) {
+  return platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+async function knownFolders(regs, live, exists2 = isDir, isGit = isGitFolder, platform = process.platform) {
+  const win = platform === "win32";
+  const isAbs = win ? path18.win32.isAbsolute : path18.posix.isAbsolute;
   const seen = /* @__PURE__ */ new Map();
   const add = (cwd, at) => {
-    if (!cwd || !path16.isAbsolute(cwd)) return;
-    const prev = seen.get(cwd);
-    if (!prev || prev < at) seen.set(cwd, at);
+    if (!cwd || !isAbs(cwd)) return;
+    const key = win ? cwd.toLowerCase() : cwd;
+    const prev = seen.get(key);
+    if (!prev || prev.lastUsed < at) seen.set(key, { cwd, lastUsed: at });
   };
   for (const r of regs) add(r.cwd, r.disconnectedAt ?? r.connectedAt ?? "");
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   for (const l of live ?? []) add(l.cwd, nowIso);
-  const all = [...seen].map(([cwd, lastUsed]) => ({ cwd, lastUsed })).sort((a, b) => a.lastUsed < b.lastUsed ? 1 : a.lastUsed > b.lastUsed ? -1 : 0);
+  const all = [...seen.values()].sort((a, b) => a.lastUsed < b.lastUsed ? 1 : a.lastUsed > b.lastUsed ? -1 : 0);
   const out = [];
   for (const f of all) {
     if (out.length >= MAX_FOLDERS) break;
-    if (await exists(f.cwd)) out.push(f);
+    if (await exists2(f.cwd)) out.push({ ...f, git: await isGit(f.cwd).catch(() => false) });
   }
   return out;
 }
-function configDirOf(regs, cwd) {
-  const inDir = regs.filter((r) => r.cwd === cwd).sort((a, b) => a.connectedAt < b.connectedAt ? 1 : -1);
+function configDirOf(regs, cwd, platform = process.platform) {
+  const inDir = regs.filter((r) => sameFolder(r.cwd, cwd, platform)).sort((a, b) => a.connectedAt < b.connectedAt ? 1 : -1);
   return inDir[0]?.configDir;
 }
 
+// src/hub/routes/context.ts
+function createHubContext(opts, fanOut) {
+  const { provider, token } = opts;
+  const log = opts.log ?? (() => {
+  });
+  const listLive = opts.bg?.listLive ?? (() => queryLiveSessions());
+  const liveFailed = () => listLive.claudeMissing?.() ? new HttpError(503, "claude not found on the PATH", "claude-missing") : new HttpError(503, "could not list running sessions");
+  const isGit = opts.bg?.isGitFolder ?? isGitFolder;
+  const bgPlatform = opts.bg?.platform ?? process.platform;
+  const folders = async () => knownFolders(await listRegistrations(), await listLive(), opts.bg?.folderExists, isGit, bgPlatform);
+  const typing = /* @__PURE__ */ new Set();
+  const now = opts.now ?? Date.now;
+  return { opts, provider, token, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing };
+}
+
+// src/hub/routes/public.ts
+function createPublicRoutes(ctx, pairing, port) {
+  const { token } = ctx;
+  return async (req, res, url) => {
+    const p = url.pathname;
+    const method = req.method ?? "GET";
+    if (p === "/api/health" && method === "GET") {
+      const challenge = url.searchParams.get("challenge");
+      if (challenge === null) return sendJson(res, 200, { ok: true, version: VERSION });
+      if (!CHALLENGE_RE.test(challenge)) throw new HttpError(400, "invalid challenge");
+      const proof = healthProof(token, challenge, port(), process.pid, VERSION);
+      return sendJson(res, 200, { ok: true, version: VERSION, pid: process.pid, proof });
+    }
+    if (p === "/api/pair" && method === "POST") {
+      const body2 = await readJsonBody(req);
+      const code2 = body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.code : void 0;
+      if (typeof code2 !== "string" || !pairing.redeem(code2)) throw new HttpError(400, "invalid code");
+      return sendJson(res, 200, { token });
+    }
+    return false;
+  };
+}
+
+// src/hub/routes/windows.ts
+var WINDOW_FRESH_MS = 15e4;
+var MAX_WINDOWS = 20;
+var WINDOW_ID_RE = /^[0-9a-f]{32}$/;
+function createWindowRoutes(ctx, stream, pairing) {
+  const { now } = ctx;
+  const windows = /* @__PURE__ */ new Map();
+  let focus = null;
+  const liveWindows = () => {
+    const t = now();
+    for (const [id, at] of windows) if (t - at >= WINDOW_FRESH_MS) windows.delete(id);
+    return windows.size;
+  };
+  const route = async (req, res, url) => {
+    const p = url.pathname;
+    const method = req.method ?? "GET";
+    if (p === "/api/stream" && method === "GET") {
+      stream.open(res);
+      return;
+    }
+    if (p === "/api/pair-code" && method === "POST") {
+      const json = String(req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
+      const body2 = json ? await readJsonBody(req) : (req.resume(), null);
+      const sid = body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.sessionId : void 0;
+      if (liveWindows() > 0) {
+        if (typeof sid === "string") {
+          try {
+            assertSessionId(sid);
+            focus = { seq: (focus?.seq ?? 0) + 1, sessionId: sid };
+            stream.writeAll("event: focus\ndata: {}\n\n");
+          } catch {
+          }
+        }
+        return sendJson(res, 200, { live: true });
+      }
+      return sendJson(res, 200, { code: pairing.issue() });
+    }
+    if (p === "/api/window" && method === "POST") {
+      const body2 = await readJsonBody(req);
+      const id = body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.id : void 0;
+      if (typeof id !== "string" || !WINDOW_ID_RE.test(id)) throw new HttpError(400, "invalid window id");
+      windows.delete(id);
+      if (body2.closing !== true) {
+        liveWindows();
+        while (windows.size >= MAX_WINDOWS) windows.delete(windows.keys().next().value);
+        windows.set(id, now());
+      }
+      return sendJson(res, 200, { focus });
+    }
+    return false;
+  };
+  return { route, liveWindows };
+}
+
+// src/hub/routes/folders.ts
+import path21 from "node:path";
+
 // src/hub/folderBrowse.ts
-import fs18 from "node:fs/promises";
+import fs21 from "node:fs/promises";
 import os5 from "node:os";
-import path17 from "node:path";
+import path19 from "node:path";
 var MESSAGES = {
   invalid: "invalid folder path",
   outside: "folder outside the home folder",
@@ -10644,39 +11303,39 @@ var FolderError = class extends Error {
 var MAX_ENTRIES = 500;
 var MAX_PATH = 4096;
 function isInside(root, p) {
-  const rel = path17.relative(root, p);
-  return rel === "" || rel !== ".." && !rel.startsWith(".." + path17.sep) && !path17.isAbsolute(rel);
+  const rel = path19.relative(root, p);
+  return rel === "" || rel !== ".." && !rel.startsWith(".." + path19.sep) && !path19.isAbsolute(rel);
 }
 var errCode = (e) => e?.code;
 async function realHome(home) {
   try {
-    return { given: path17.resolve(home), real: await fs18.realpath(home) };
+    return { given: path19.resolve(home), real: await fs21.realpath(home) };
   } catch {
     throw new FolderError("not-found");
   }
 }
 async function assertAncestorInside(given, home) {
-  let dir = path17.dirname(given);
+  let dir = path19.dirname(given);
   for (; ; ) {
     try {
-      const real = await fs18.realpath(dir);
+      const real = await fs21.realpath(dir);
       if (!isInside(home.real, real)) throw new FolderError("outside");
       return;
     } catch (e) {
       if (e instanceof FolderError) throw e;
-      const parent = path17.dirname(dir);
+      const parent = path19.dirname(dir);
       if (parent === dir) return;
       dir = parent;
     }
   }
 }
 async function resolveIn(p, home) {
-  if (typeof p !== "string" || !p || p.length > MAX_PATH || p.includes("\0") || !path17.isAbsolute(p)) throw new FolderError("invalid");
-  const given = path17.resolve(p);
+  if (typeof p !== "string" || !p || p.length > MAX_PATH || p.includes("\0") || !path19.isAbsolute(p)) throw new FolderError("invalid");
+  const given = path19.resolve(p);
   if (!isInside(home.given, given) && !isInside(home.real, given)) throw new FolderError("outside");
   let real;
   try {
-    real = await fs18.realpath(given);
+    real = await fs21.realpath(given);
   } catch (e) {
     if (errCode(e) === "EACCES" || errCode(e) === "EPERM") throw new FolderError("denied");
     if (errCode(e) === "ENOENT" || errCode(e) === "ENOTDIR") await assertAncestorInside(given, home);
@@ -10684,7 +11343,7 @@ async function resolveIn(p, home) {
   }
   if (!isInside(home.real, real)) throw new FolderError("outside");
   try {
-    if (!(await fs18.stat(real)).isDirectory()) throw new FolderError("not-found");
+    if (!(await fs21.stat(real)).isDirectory()) throw new FolderError("not-found");
   } catch (e) {
     if (e instanceof FolderError) throw e;
     throw new FolderError(errCode(e) === "EACCES" ? "denied" : "not-found");
@@ -10705,19 +11364,19 @@ async function browseFolder(p, opts = {}) {
   const dir = p === void 0 ? homeReal : await resolveIn(p, home);
   let dirents;
   try {
-    dirents = await fs18.readdir(dir, { withFileTypes: true });
+    dirents = await fs21.readdir(dir, { withFileTypes: true });
   } catch (e) {
     throw new FolderError(errCode(e) === "EACCES" || errCode(e) === "EPERM" ? "denied" : "not-found");
   }
   const entries = [];
   for (const d of dirents) {
     if (!opts.hidden && d.name.startsWith(".")) continue;
-    const full = path17.join(dir, d.name);
+    const full = path19.join(dir, d.name);
     if (d.isDirectory()) entries.push({ name: d.name, path: full });
     else if (d.isSymbolicLink()) {
       try {
-        const target = await fs18.realpath(full);
-        if (isInside(homeReal, target) && (await fs18.stat(target)).isDirectory()) entries.push({ name: d.name, path: full });
+        const target = await fs21.realpath(full);
+        if (isInside(homeReal, target) && (await fs21.stat(target)).isDirectory()) entries.push({ name: d.name, path: full });
       } catch {
       }
     }
@@ -10726,14 +11385,14 @@ async function browseFolder(p, opts = {}) {
   const limit = opts.limit ?? MAX_ENTRIES;
   return {
     path: dir,
-    parent: dir === homeReal ? null : path17.dirname(dir),
+    parent: dir === homeReal ? null : path19.dirname(dir),
     entries: entries.slice(0, limit),
     truncated: entries.length > limit
   };
 }
 
 // src/hub/search.ts
-import fs19 from "node:fs/promises";
+import fs22 from "node:fs/promises";
 
 // src/shared/search.ts
 var MIN_QUERY = 2;
@@ -10823,7 +11482,7 @@ async function endedSignature(sid) {
   const reg = await getRegistration(sid).catch(() => null);
   if (!reg || isActive(reg)) return null;
   try {
-    const st = await fs19.stat(reg.transcriptPath);
+    const st = await fs22.stat(reg.transcriptPath);
     return [reg.transcriptPath, st.size, st.mtimeMs, trustedKeys(reg).join(",")].join("\0");
   } catch {
     return null;
@@ -10866,583 +11525,317 @@ async function searchAll(provider, q, cache2 = defaultCache) {
   return hits.slice(0, MAX_HITS);
 }
 
-// src/hub/openTerminal.ts
-import { spawn as nodeSpawn2 } from "node:child_process";
-import fs21 from "node:fs";
-import os6 from "node:os";
-import path19 from "node:path";
-
-// src/hooks/openWindow.ts
-import fs20 from "node:fs";
-function isExecutableFile(p, platform = process.platform, checks = {}) {
-  const stat2 = checks.stat ?? fs20.statSync;
-  const access = checks.access ?? fs20.accessSync;
-  try {
-    if (!stat2(p).isFile()) return false;
-    if (platform !== "win32") access(p, fs20.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// src/hooks/launcherMac.ts
-import path18 from "node:path";
-
-// src/hooks/launcherFiles.ts
-var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-
-// src/hooks/launcherMac.ts
-var EXECUTABLE = "ai-chat-center";
-var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
-var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path18.join("Contents", "MacOS"), path18.join("Contents", "Resources")]);
-var OUR_EXEC = path18.join("Contents", "MacOS", EXECUTABLE);
-var OUR_ICON = path18.join("Contents", "Resources", "icon.icns");
-
-// src/hub/openTerminal.ts
-var LINUX_TERMINALS = [
-  ["gnome-terminal", (cwd, run2) => [`--working-directory=${cwd}`, "--", ...run2]],
-  // Ptyxis (Ubuntu's default terminal since 25.10): `-d` applies to --new-window/-x; the arguments after
-  // `--` are the command's argv. Its `-x` takes ONE string it parses itself, so it is not used.
-  ["ptyxis", (cwd, run2) => ["--new-window", "--working-directory", cwd, "--", ...run2]],
-  // GNOME Console (kgx): the arguments after `--` are the command's argv.
-  ["kgx", (cwd, run2) => ["--working-directory", cwd, "--", ...run2]],
-  ["konsole", (cwd, run2) => ["--workdir", cwd, "-e", ...run2]],
-  ["xfce4-terminal", (cwd, run2) => [`--working-directory=${cwd}`, "-x", ...run2]],
-  ["kitty", (cwd, run2) => ["--directory", cwd, ...run2]],
-  ["alacritty", (cwd, run2) => ["--working-directory", cwd, "-e", ...run2]],
-  ["xterm", (_cwd, run2) => ["-e", ...run2]]
-];
-var X_TERMINAL_EMULATOR = "x-terminal-emulator";
-function findInPath(name, dirs, exists) {
-  for (const d of dirs) {
-    const p = path19.posix.join(d, name);
-    try {
-      if (exists(p)) return p;
-    } catch {
-    }
-  }
-  return null;
-}
-function linuxTerminal(id, cwd, env, exists, realpath = fs21.realpathSync) {
-  const run2 = ["claude", "attach", id];
-  const dirs = (env.PATH ?? "").split(path19.posix.delimiter).filter((d) => path19.posix.isAbsolute(d));
-  for (const [name, argsFor] of LINUX_TERMINALS) {
-    const p = findInPath(name, dirs, exists);
-    if (p) return { cmd: p, args: argsFor(cwd, run2) };
-  }
-  const x = findInPath(X_TERMINAL_EMULATOR, dirs, exists);
-  if (!x) return null;
-  let target = null;
-  try {
-    target = realpath(x);
-  } catch {
-    target = null;
-  }
-  if (target && path19.posix.isAbsolute(target)) {
-    const base = path19.posix.basename(target);
-    const known = LINUX_TERMINALS.find(([name]) => name === base);
-    if (known) return { cmd: target, args: known[1](cwd, run2) };
-  }
-  return { cmd: x, args: ["-e", run2.join(" ")] };
-}
-function macCommandScript(id, cwd, file, configDir) {
-  if (!isBgId(id)) throw new Error("invalid background session id");
-  return [
-    "#!/bin/sh",
-    `rm -f ${shQuote(file)}`,
-    `rmdir ${shQuote(path19.posix.dirname(file))} 2>/dev/null`,
-    ...configDir ? [`export CLAUDE_CONFIG_DIR=${shQuote(configDir)}`] : [],
-    `cd ${shQuote(cwd)} || exit 1`,
-    `exec claude attach ${id}`,
-    ""
-  ].join("\n");
-}
-async function openTerminal(t, deps = {}) {
-  if (!isBgId(t.bgId)) throw new Error("invalid background session id");
-  const platform = deps.platform ?? process.platform;
-  const env = deps.env ?? process.env;
-  const spawn = deps.spawn ?? nodeSpawn2;
-  const configDir = configDirFor(t.configDir, deps.home, platform);
-  const isAbs = platform === "win32" ? path19.win32.isAbsolute : path19.posix.isAbsolute;
-  if (!isAbs(t.cwd)) return { ok: false, code: "spawn-failed", error: "the session folder is not an absolute path" };
-  let isDir3 = false;
-  try {
-    isDir3 = (deps.isDir ?? ((p) => fs21.statSync(p).isDirectory()))(t.cwd);
-  } catch {
-    isDir3 = false;
-  }
-  if (!isDir3) return { ok: false, code: "folder-missing", error: "the session folder does not exist" };
-  let cmd;
-  let args;
-  let procEnv = cleanEnv(env, configDir);
-  if (platform === "darwin") {
-    let dir;
-    try {
-      dir = (deps.mkdtemp ?? (() => fs21.mkdtempSync(path19.join(os6.tmpdir(), "ai-chat-center-term-"))))();
-      const file = path19.posix.join(dir, `attach-${t.bgId}.command`);
-      (deps.writeFile ?? ((p, d, mode) => fs21.writeFileSync(p, d, { mode, flag: "wx" })))(file, macCommandScript(t.bgId, t.cwd, file, configDir), 448);
-      cmd = "/usr/bin/open";
-      args = ["-a", "Terminal", file];
-    } catch (e) {
-      return { ok: false, code: "spawn-failed", error: `could not write the terminal script: ${e.message}` };
-    }
-  } else if (platform === "win32") {
-    const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
-    if (!root || !path19.win32.isAbsolute(root)) return { ok: false, code: "no-terminal", error: "SystemRoot is not set" };
-    const cmdExe = path19.win32.join(root, "System32", "cmd.exe");
-    const run2 = [cmdExe, "/k", "claude", "attach", t.bgId];
-    procEnv = { ...procEnv, NoDefaultCurrentDirectoryInExePath: "1" };
-    const local = env.LOCALAPPDATA;
-    const wt = local && path19.win32.isAbsolute(local) ? path19.win32.join(local, "Microsoft", "WindowsApps", "wt.exe") : null;
-    const has = deps.exists ?? ((p) => fs21.existsSync(p));
-    if (wt && has(wt)) {
-      cmd = wt;
-      args = ["-d", ".", ...run2];
-    } else {
-      cmd = cmdExe;
-      args = ["/d", "/c", "start", "", ...run2];
-    }
-  } else {
-    const term = linuxTerminal(t.bgId, t.cwd, env, deps.exists ?? ((p) => isExecutableFile(p, platform)), deps.realpath);
-    if (!term) return { ok: false, code: "no-terminal", error: "no terminal program found" };
-    cmd = term.cmd;
-    args = term.args;
-  }
-  return new Promise((resolve2) => {
-    let child;
-    try {
-      child = spawn(cmd, args, {
-        cwd: t.cwd,
-        env: procEnv,
-        detached: true,
-        stdio: "ignore",
-        shell: false
-        // The terminal window must show: no windowsHide.
-      });
-    } catch (e) {
-      return resolve2({ ok: false, code: "spawn-failed", error: `could not start ${cmd}: ${e.message}` });
-    }
-    child.once("error", (e) => resolve2({ ok: false, code: "spawn-failed", error: `could not start ${cmd}: ${e.message}` }));
-    child.once("spawn", () => {
-      child.unref();
-      resolve2({ ok: true });
-    });
-  });
-}
-
-// src/hub/sessionFiles.ts
-import fs22 from "node:fs/promises";
+// src/hub/suggestions.ts
+import fs23 from "node:fs";
+import fsp from "node:fs/promises";
 import path20 from "node:path";
+import readline from "node:readline";
 
-// src/shared/fileTypes.ts
-var MARKDOWN_EXTENSIONS = ["md", "markdown"];
-var IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp"];
-var TEXT_EXTENSIONS = [
-  "ts",
-  "tsx",
-  "mts",
-  "cts",
-  "js",
-  "jsx",
-  "mjs",
-  "cjs",
-  "json",
-  "jsonc",
-  "css",
-  "scss",
-  "sass",
-  "less",
-  "html",
-  "htm",
-  "vue",
-  "svelte",
-  "astro",
-  "py",
-  "rb",
-  "php",
-  "go",
-  "rs",
-  "java",
-  "kt",
-  "kts",
-  "scala",
-  "swift",
-  "dart",
-  "lua",
-  "c",
-  "h",
-  "cc",
-  "cpp",
-  "cxx",
-  "hpp",
-  "cs",
-  "sh",
-  "bash",
-  "zsh",
-  "fish",
-  "ps1",
-  "sql",
-  "graphql",
-  "gql",
-  "proto",
-  "yaml",
-  "yml",
-  "toml",
-  "xml",
-  "txt",
-  "log",
-  "csv",
-  "tsv"
-];
-var PDF_EXTENSIONS = ["pdf"];
-var KIND = new Map([
-  ...MARKDOWN_EXTENSIONS.map((e) => [e, "markdown"]),
-  ...IMAGE_EXTENSIONS.map((e) => [e, "image"]),
-  ...TEXT_EXTENSIONS.map((e) => [e, "text"]),
-  ...PDF_EXTENSIONS.map((e) => [e, "pdf"])
-]);
-var PANEL_EXTENSIONS = [...KIND.keys()].sort((a, b) => b.length - a.length);
-function panelFileKind(name) {
-  const m = /\.([A-Za-z0-9]+)$/.exec(name);
-  return m && KIND.get(m[1].toLowerCase()) || null;
+// src/shared/quickReplies.ts
+function normalizeReply(s) {
+  return fold(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-// src/hub/sessionFiles.ts
-var MAX_MARKDOWN_BYTES = 2 * 1024 * 1024;
-var MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-var MAX_TEXT_BYTES = 1024 * 1024;
-var MAX_PDF_BYTES = 20 * 1024 * 1024;
-var BINARY_SNIFF = 8e3;
-var MAX_PATH2 = 4096;
-var MAX_EXISTS = 200;
-var MARKDOWN = { kind: "markdown", type: "text/markdown; charset=utf-8", max: MAX_MARKDOWN_BYTES };
-var TEXT = { kind: "text", type: "text/plain; charset=utf-8", max: MAX_TEXT_BYTES };
-var PDF = { kind: "pdf", type: "application/pdf", max: MAX_PDF_BYTES };
-var IMAGES = {
-  ".png": { kind: "image", type: "image/png", max: MAX_IMAGE_BYTES, image: "png" },
-  ".jpg": { kind: "image", type: "image/jpeg", max: MAX_IMAGE_BYTES, image: "jpg" },
-  ".jpeg": { kind: "image", type: "image/jpeg", max: MAX_IMAGE_BYTES, image: "jpg" },
-  ".gif": { kind: "image", type: "image/gif", max: MAX_IMAGE_BYTES, image: "gif" },
-  ".webp": { kind: "image", type: "image/webp", max: MAX_IMAGE_BYTES, image: "webp" }
-};
-var MESSAGES2 = {
-  invalid: "invalid file path",
-  type: "file type not supported",
-  outside: "file outside the session folder",
-  "not-found": "no such file",
-  "too-large": "file too large",
-  denied: "permission denied",
-  private: "private file"
-};
-var SessionFileError = class extends Error {
-  constructor(code2) {
-    super(MESSAGES2[code2]);
-    this.code = code2;
-    this.name = "SessionFileError";
+// src/hub/suggestions.ts
+var SUGGEST_MIN_COUNT = 3;
+var SUGGEST_WINDOW_MS = 30 * 864e5;
+var SUGGEST_MAX_LENGTH = 80;
+var SUGGEST_LIMIT = 10;
+var SUGGEST_TTL_MS = 10 * 6e4;
+var SUGGEST_MAX_BYTES = 8 * 1024 * 1024;
+var SUGGEST_MAX_FILES = 200;
+var MAX_LINE = 64 * 1024;
+var QUEUED_DEDUP_MS2 = 30 * 6e4;
+var APP_MARK = "[AI Chat Center message";
+var APP_CLOSE = "[/AI Chat Center message]";
+var AGENT_MESSAGE_PREFIX2 = "Another Claude session sent a message:";
+var INTERRUPTED2 = "[Request interrupted by user";
+var SYSTEM_TEXT = /<\/?(?:command-|local-command-|system-reminder|task-notification|bash-|pasted_content|teammate-message|agent-message)/;
+var isRecord2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function promptText(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content) || content.length === 0) return null;
+  const texts = [];
+  for (const b of content) {
+    if (!isRecord2(b) || b.type !== "text" || typeof b.text !== "string") return null;
+    texts.push(b.text);
   }
-  code;
-};
-var errCode2 = (e) => e?.code;
-function typeOf(p) {
-  const ext = path20.extname(p).toLowerCase();
-  switch (ext && panelFileKind(ext)) {
-    case "markdown":
-      return MARKDOWN;
-    case "text":
-      return TEXT;
-    case "pdf":
-      return PDF;
-    case "image":
-      return IMAGES[ext];
-    default:
-      return void 0;
-  }
+  return texts.join("\n");
 }
-var isPdf = (b) => b.subarray(0, 5).toString("latin1") === "%PDF-";
-async function realRoots(folders) {
-  const out = [];
-  for (const g of folders) {
-    try {
-      out.push({ given: path20.resolve(g), real: await fs22.realpath(g) });
-    } catch {
-    }
-  }
-  return out;
+function typed(text) {
+  const t = text.trim();
+  if (!t || t.startsWith(INTERRUPTED2) || t.startsWith(AGENT_MESSAGE_PREFIX2)) return null;
+  if (SYSTEM_TEXT.test(t) || t.includes(APP_MARK) || t.includes(APP_CLOSE)) return null;
+  return t;
 }
-var SECRET_NAME = /^\.env(?:\.|$)|\.(?:pem|key)(?:\.|$)|^id_(?:rsa|dsa|ecdsa|ed25519)|credentials|^\.(?:netrc|npmrc|pypirc)(?:\.|$)/i;
-function isPrivate(p, homes) {
-  if (SECRET_NAME.test(path20.basename(p))) return true;
-  for (const h of homes) {
-    if (!isInside(h, p)) continue;
-    const first = path20.relative(h, p).split(path20.sep)[0];
-    if (first.startsWith(".") && first !== "." && first !== "..") return true;
-  }
-  return false;
-}
-async function context(r) {
-  const homes = [];
-  if (r.home) {
-    homes.push(path20.resolve(r.home));
-    try {
-      homes.push(await fs22.realpath(r.home));
-    } catch {
-    }
-  }
-  return { roots: await realRoots(r.roots), open: await realRoots(r.open ?? []), homes };
-}
-function assertNotPrivate(p, ctx, which) {
-  if (insideAny(ctx.open, p, which)) return;
-  if (isPrivate(p, ctx.homes)) throw new SessionFileError("private");
-}
-var insideAny = (roots, p, which) => roots.some((r) => which !== "real" && isInside(r.given, p) || which !== "given" && isInside(r.real, p));
-async function assertAncestorInside2(given, roots) {
-  let dir = path20.dirname(given);
-  for (; ; ) {
-    try {
-      const real = await fs22.realpath(dir);
-      if (!insideAny(roots, real, "real")) throw new SessionFileError("outside");
-      return;
-    } catch (e) {
-      if (e instanceof SessionFileError) throw e;
-      const parent = path20.dirname(dir);
-      if (parent === dir) return;
-      dir = parent;
-    }
-  }
-}
-async function resolve(p, r, ctx) {
-  const roots = ctx.roots;
-  if (typeof p !== "string" || !p || p.length > MAX_PATH2 || p.includes("\0")) throw new SessionFileError("invalid");
-  const given = path20.resolve(r.base, p);
-  const ft = typeOf(given);
-  if (!ft) throw new SessionFileError("type");
-  if (!insideAny(roots, given, "both")) throw new SessionFileError("outside");
-  assertNotPrivate(given, ctx, "given");
-  let real;
+function userTexts(line, keys) {
+  let entry;
   try {
-    real = await fs22.realpath(given);
-  } catch (e) {
-    if (errCode2(e) === "EACCES" || errCode2(e) === "EPERM") throw new SessionFileError("denied");
-    await assertAncestorInside2(given, roots);
-    throw new SessionFileError("not-found");
-  }
-  if (!insideAny(roots, real, "real")) throw new SessionFileError("outside");
-  if (typeOf(real) !== ft) throw new SessionFileError("type");
-  assertNotPrivate(real, ctx, "real");
-  let size;
-  try {
-    const st = await fs22.stat(real);
-    if (!st.isFile()) throw new SessionFileError("not-found");
-    size = st.size;
-  } catch (e) {
-    if (e instanceof SessionFileError) throw e;
-    throw new SessionFileError(errCode2(e) === "EACCES" ? "denied" : "not-found");
-  }
-  if (size > ft.max) throw new SessionFileError("too-large");
-  return { real, ft, size };
-}
-async function readCapped(file, max) {
-  const fh = await fs22.open(file, "r");
-  try {
-    const buf = Buffer.alloc(max);
-    let n = 0;
-    while (n < max) {
-      const { bytesRead } = await fh.read(buf, n, max - n, n);
-      if (bytesRead === 0) break;
-      n += bytesRead;
-    }
-    return buf.subarray(0, n);
-  } finally {
-    await fh.close();
-  }
-}
-async function readSessionFile(p, r) {
-  const { real, ft, size } = await resolve(p, r, await context(r));
-  let data;
-  try {
-    data = await readCapped(real, Math.min(ft.max, size));
-  } catch (e) {
-    if (e instanceof SessionFileError) throw e;
-    throw new SessionFileError(errCode2(e) === "EACCES" ? "denied" : "not-found");
-  }
-  if (ft.image && sniffImage(data) !== ft.image) throw new SessionFileError("type");
-  if (ft === PDF && !isPdf(data)) throw new SessionFileError("type");
-  if (ft === TEXT && data.subarray(0, BINARY_SNIFF).includes(0)) throw new SessionFileError("type");
-  return { data, type: ft.type, kind: ft.kind };
-}
-async function existingSessionFiles(ps, r) {
-  if (!Array.isArray(ps)) return [];
-  const ctx = await context(r);
-  const asked = [...new Set(ps.slice(0, MAX_EXISTS).filter((p) => typeof p === "string"))];
-  const out = [];
-  for (const p of asked) {
-    try {
-      await resolve(p, r, ctx);
-      out.push(p);
-    } catch {
-    }
-  }
-  return out;
-}
-
-// src/hub/sessionScreen.ts
-var import_headless = __toESM(require_xterm_headless(), 1);
-import { spawn as nodeSpawn3 } from "node:child_process";
-import os7 from "node:os";
-var MAX_SCREEN_CHARS = 2e5;
-var MAX_BYTES = 512 * 1024;
-var TIMEOUT_MS = 1e4;
-function cleanScreen(raw, secrets) {
-  let s = stripTerminalCodes(raw);
-  for (const secret of secrets) if (secret && secret.length >= 8) s = s.split(secret).join("[redacted]");
-  s = redactSecretPieces(s.split("\n").map((l) => l.trimEnd()).join("\n"), secrets);
-  s = redactAppSecrets(s, secrets).split("\n").map((l) => l.trimEnd()).join("\n").replace(/\n+$/, "");
-  return s.length > MAX_SCREEN_CHARS ? s.slice(s.length - MAX_SCREEN_CHARS) : s;
-}
-var MAX_RENDER_BYTES = 512 * 1024;
-var RENDER_TIMEOUT_MS = 5e3;
-var MIN_COLS = 200;
-var MIN_ROWS = 50;
-var MAX_COLS = 400;
-var MAX_ROWS = 200;
-var MIN_SECRET_PIECE = 6;
-var CUP = /\x1b\[(\d*)(?:;(\d*))?[Hf]/g;
-var VPA = /\x1b\[(\d+)d/g;
-var CHA = /\x1b\[(\d+)[G`]/g;
-function screenSize(raw) {
-  let rows = MIN_ROWS;
-  let cols = MIN_COLS;
-  for (const m of raw.matchAll(CUP)) {
-    rows = Math.max(rows, Number(m[1] || 1));
-    cols = Math.max(cols, Number(m[2] || 1));
-  }
-  for (const m of raw.matchAll(VPA)) rows = Math.max(rows, Number(m[1]));
-  for (const m of raw.matchAll(CHA)) cols = Math.max(cols, Number(m[1]));
-  return { cols: Math.min(cols, MAX_COLS), rows: Math.min(rows, MAX_ROWS) };
-}
-async function renderScreen(raw, size = screenSize(raw)) {
-  const data = raw.length > MAX_RENDER_BYTES ? raw.slice(raw.length - MAX_RENDER_BYTES) : raw;
-  const term = new import_headless.default.Terminal({ cols: size.cols, rows: size.rows, scrollback: 0, convertEol: true, logLevel: "off", allowProposedApi: true });
-  try {
-    await new Promise((resolve2, reject) => {
-      const timer = setTimeout(() => reject(new Error("the screen took too long to draw")), RENDER_TIMEOUT_MS);
-      term.write(data, () => {
-        clearTimeout(timer);
-        resolve2();
-      });
-    });
-    const buf = term.buffer.active;
-    const lines2 = [];
-    for (let y = buf.baseY; y < buf.baseY + term.rows; y++) {
-      const line = buf.getLine(y);
-      if (!line) continue;
-      const text = line.translateToString(true);
-      if (line.isWrapped && lines2.length > 0) lines2[lines2.length - 1] += text;
-      else lines2.push(text);
-    }
-    const out = lines2.map((l) => l.trimEnd());
-    while (out.length > 0 && out[out.length - 1] === "") out.pop();
-    while (out.length > 0 && out[0] === "") out.shift();
-    return out.join("\n");
-  } finally {
-    term.dispose();
-  }
-}
-async function screenText(raw, secrets, size) {
-  let screen;
-  try {
-    screen = await renderScreen(raw, size);
+    entry = JSON.parse(line);
   } catch {
-    screen = raw;
+    return [];
   }
-  return cleanScreen(screen, secrets);
+  if (!isRecord2(entry) || entry.isSidechain === true || entry.isMeta === true) return [];
+  const ts = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
+  if (!Number.isFinite(ts)) return [];
+  if (entry.type === "attachment") {
+    const a = entry.attachment;
+    if (isRecord2(a) && a.type === "queued_command" && a.commandMode === "task-notification" && typeof a.prompt === "string" && a.prompt.includes(APP_MARK)) {
+      return unwrapMessages(a.prompt, keys).map((m) => typed(m.text)).filter((t3) => t3 !== null).map((text) => ({ text, ts, queued: true }));
+    }
+    if (!isRecord2(a) || a.type !== "queued_command" || a.commandMode !== "prompt" || a.humanTurn !== true || a.isMeta === true) return [];
+    const raw2 = promptText(a.prompt);
+    const t2 = raw2 === null ? null : typed(raw2);
+    return t2 ? [{ text: t2, ts, queued: true }] : [];
+  }
+  if (entry.type !== "user" || entry.isCompactSummary === true) return [];
+  if (isRecord2(entry.origin) && entry.origin.kind === "peer") return [];
+  const message = isRecord2(entry.message) ? entry.message : void 0;
+  const raw = message ? promptText(message.content) : null;
+  if (raw === null) return [];
+  if (raw.includes(APP_MARK)) {
+    return unwrapMessages(raw, keys).map((m) => typed(m.text)).filter((t2) => t2 !== null).map((text) => ({ text, ts }));
+  }
+  const t = typed(raw);
+  return t ? [{ text: t, ts }] : [];
 }
-function redactSecretPieces(s, secrets) {
-  const long = secrets.filter((x) => x && x.length > MIN_SECRET_PIECE);
-  if (long.length === 0) return s;
-  return s.split("\n").map((line) => {
-    for (const secret of long) {
-      for (let k = secret.length - 1; k >= MIN_SECRET_PIECE; k--) {
-        if (line.endsWith(secret.slice(0, k))) {
-          line = line.slice(0, line.length - k) + "[redacted]";
-          break;
-        }
+function candidate(text) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (!flat || flat.length > SUGGEST_MAX_LENGTH || flat.startsWith("/") || flat.startsWith("!")) return null;
+  if (text.includes("[Attachment:")) return null;
+  return normalizeReply(flat) ? flat : null;
+}
+async function safePath(src) {
+  try {
+    const real = await fsp.realpath(src.path);
+    const root = await fsp.realpath(src.projects);
+    if (path20.extname(real).toLowerCase() !== ".jsonl" || !isInside(root, real) || real === root) return null;
+    return real;
+  } catch {
+    return null;
+  }
+}
+async function scanFile(file, size, keys, since, maxBytes, tally) {
+  const start = Math.max(0, size - maxBytes);
+  const stream = fs23.createReadStream(file, { start, end: Math.max(start, size - 1), encoding: "utf8" });
+  const lines2 = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  let first = start > 0;
+  const queued = [];
+  try {
+    for await (const line of lines2) {
+      if (first) {
+        first = false;
+        continue;
       }
-      const indent = line.length - line.trimStart().length;
-      for (let k = secret.length - 1; k >= MIN_SECRET_PIECE; k--) {
-        if (line.startsWith(secret.slice(secret.length - k), indent)) {
-          line = line.slice(0, indent) + "[redacted]" + line.slice(indent + k);
-          break;
+      if (line.length > MAX_LINE || !line.includes('"user"') && !line.includes("queued_command")) continue;
+      for (const u of userTexts(line, keys)) {
+        if (u.ts < since) continue;
+        const text = candidate(u.text);
+        if (!text) continue;
+        const norm = normalizeReply(text);
+        if (u.queued) queued.push({ norm, at: u.ts });
+        else {
+          const i = queued.findIndex((q) => q.norm === norm && u.ts - q.at >= 0 && u.ts - q.at <= QUEUED_DEDUP_MS2);
+          if (i >= 0) {
+            queued.splice(i, 1);
+            continue;
+          }
+        }
+        const t = tally.get(norm);
+        if (!t) tally.set(norm, { count: 1, text, last: u.ts });
+        else {
+          t.count++;
+          if (u.ts >= t.last) {
+            t.last = u.ts;
+            t.text = text;
+          }
         }
       }
     }
-    return line;
-  }).join("\n");
+  } finally {
+    lines2.close();
+    stream.destroy();
+  }
 }
-function readScreen(bgId, deps = {}) {
-  if (!isBgId(bgId)) return Promise.reject(new Error("invalid background session id"));
-  const platform = deps.platform ?? process.platform;
-  if (platform === "win32") return Promise.reject(new Error("the session screen is not available on Windows yet"));
-  const spawn = deps.spawn ?? nodeSpawn3;
-  const max = deps.maxBytes ?? MAX_BYTES;
-  return new Promise((resolve2, reject) => {
-    let chunks = [];
-    let size = 0;
-    let done = false;
-    let child;
-    const finish = (err, out) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      if (err) reject(err);
-      else resolve2(out ?? "");
-    };
+async function suggestReplies(sources, opts = {}) {
+  const now = (opts.now ?? Date.now)();
+  const since = now - SUGGEST_WINDOW_MS;
+  const maxBytes = opts.maxBytes ?? SUGGEST_MAX_BYTES;
+  const files = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const src of sources) {
+    const file = await safePath(src);
+    if (!file || seen.has(file)) continue;
+    seen.add(file);
     try {
-      child = spawn("claude", ["logs", bgId], {
-        cwd: os7.homedir(),
-        env: { ...cleanEnv(deps.env ?? process.env, configDirFor(deps.configDir, void 0, platform)), COLUMNS: "200" },
-        shell: false,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"]
-      });
+      const st = await fsp.stat(file);
+      if (!st.isFile() || st.mtimeMs < since) continue;
+      files.push({ file, size: st.size, mtime: st.mtimeMs, keys: src.keys });
     } catch {
-      return reject(new Error("could not run claude logs"));
     }
-    const timer = setTimeout(() => {
-      child.kill();
-      finish(new Error("claude logs did not answer"));
-    }, deps.timeoutMs ?? TIMEOUT_MS);
-    child.stdout?.on("data", (d) => {
-      const b = Buffer.isBuffer(d) ? d : Buffer.from(d);
-      chunks.push(b);
-      size += b.length;
-      if (size > 2 * max) {
-        const all = Buffer.concat(chunks);
-        chunks = [all.subarray(all.length - max)];
-        size = max;
+  }
+  files.sort((a, b) => b.mtime - a.mtime);
+  const tally = /* @__PURE__ */ new Map();
+  for (const f of files.slice(0, opts.maxFiles ?? SUGGEST_MAX_FILES)) {
+    if (f.size === 0) continue;
+    try {
+      await scanFile(f.file, f.size, f.keys, since, maxBytes, tally);
+    } catch {
+    }
+  }
+  return [...tally.values()].filter((t) => t.count >= SUGGEST_MIN_COUNT).sort((a, b) => b.count - a.count || b.last - a.last).slice(0, opts.limit ?? SUGGEST_LIMIT).map((t) => ({ text: t.text, count: t.count }));
+}
+function createSuggestionCache(scan, opts = {}) {
+  const ttl = opts.ttlMs ?? SUGGEST_TTL_MS;
+  const now = opts.now ?? Date.now;
+  let kept;
+  let running;
+  return {
+    get() {
+      if (kept && now() - kept.at < ttl) return Promise.resolve(kept.value);
+      if (!running) {
+        running = scan().then((value) => {
+          kept = { at: now(), value };
+          return value;
+        }).finally(() => {
+          running = void 0;
+        });
       }
-    });
-    child.stderr?.resume();
-    child.on("error", () => finish(new Error("could not run claude logs")));
-    child.on("close", (code2) => {
-      if (code2 !== 0) return finish(new Error("claude logs failed"));
-      const all = Buffer.concat(chunks);
-      finish(null, all.subarray(Math.max(0, all.length - max)).toString("utf8"));
-    });
-  });
+      return running;
+    }
+  };
+}
+
+// src/hub/routes/folders.ts
+function createFolderRoutes(ctx) {
+  const { opts, provider, folders } = ctx;
+  const suggestions = createSuggestionCache(
+    async () => suggestReplies(
+      (await listRegistrations()).filter((r) => !isRemoved(r)).map((r) => ({ path: r.transcriptPath, keys: trustedKeys(r), projects: path21.join(r.configDir ? path21.resolve(r.configDir) : claudeConfigDir(), "projects") }))
+    )
+  );
+  return async (req, res, url) => {
+    const p = url.pathname;
+    const method = req.method ?? "GET";
+    if (p === "/api/folders" && method === "GET") return sendJson(res, 200, { folders: await folders() });
+    if (p === "/api/folders/browse" && method === "GET") {
+      const at = url.searchParams.get("path");
+      try {
+        return sendJson(res, 200, await browseFolder(at === null || at === "" ? void 0 : at, { home: opts.bg?.home, hidden: url.searchParams.get("hidden") === "1" }));
+      } catch (e) {
+        if (e instanceof FolderError) throw folderHttpError(e);
+        throw e;
+      }
+    }
+    if (p === "/api/search" && method === "GET") {
+      const q = (url.searchParams.get("q") ?? "").trim();
+      if (q.length < MIN_QUERY || q.length > MAX_QUERY) throw new HttpError(400, "invalid query");
+      return sendJson(res, 200, { hits: await searchAll(provider, q) });
+    }
+    if (p === "/api/quick-replies/suggestions" && method === "GET") return sendJson(res, 200, { suggestions: await suggestions.get() });
+    return false;
+  };
+}
+
+// src/hub/routes/config.ts
+import fs24 from "node:fs/promises";
+
+// src/shared/windowSize.ts
+var MIN_WINDOW_SIZE = { width: 480, height: 480 };
+var MAX_WINDOW_SIZE = { width: 8192, height: 8192 };
+var clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, Math.round(n)));
+var finite = (n) => typeof n === "number" && Number.isFinite(n);
+function normalizeWindowSize(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const { width, height } = v;
+  if (!finite(width) || !finite(height)) return null;
+  return {
+    width: clamp(width, MIN_WINDOW_SIZE.width, MAX_WINDOW_SIZE.width),
+    height: clamp(height, MIN_WINDOW_SIZE.height, MAX_WINDOW_SIZE.height)
+  };
+}
+
+// src/core/config.ts
+var LANGS = ["en", "pt-BR"];
+async function loadConfig() {
+  const c = await readJson(paths().config);
+  const language = LANGS.includes(c?.language) ? c.language : "en";
+  const windowSize = normalizeWindowSize(c?.windowSize);
+  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode === true, ...windowSize ? { windowSize } : {} };
+}
+async function saveConfig(patch) {
+  const next = { ...await loadConfig(), ...patch };
+  await writeJsonAtomic(paths().config, next);
+  return next;
+}
+
+// src/shared/changelog.ts
+function parseChangelog(text) {
+  const out = [];
+  let cur = null;
+  const flush = () => {
+    if (cur) out.push({ version: cur.version, body: cur.lines.join("\n").trim() });
+  };
+  for (const line of text.split(/\r?\n/)) {
+    const h = /^##\s+(.+?)\s*$/.exec(line);
+    if (h) {
+      flush();
+      cur = { version: h[1], lines: [] };
+    } else if (cur) cur.lines.push(line);
+  }
+  flush();
+  return out;
+}
+
+// src/hub/routes/config.ts
+var LANGS2 = ["en", "pt-BR"];
+function createConfigRoutes(ctx) {
+  const { opts, log, bgPlatform } = ctx;
+  return async (req, res, url) => {
+    const p = url.pathname;
+    const method = req.method ?? "GET";
+    if (p === "/api/changelog" && method === "GET") {
+      if (!opts.changelogFile) return sendJson(res, 200, []);
+      let text;
+      try {
+        text = await fs24.readFile(opts.changelogFile, "utf8");
+      } catch (e) {
+        if (e.code === "ENOENT") return sendJson(res, 200, []);
+        log(`reading the changelog failed: ${e.code ?? "error"}`);
+        throw new HttpError(500, "could not read the changelog", "changelog-unreadable");
+      }
+      return sendJson(res, 200, parseChangelog(text));
+    }
+    if (p === "/api/config" && method === "GET") {
+      const c = await loadConfig();
+      return sendJson(res, 200, { ...c, terminal: c.terminalMode && bgPlatform !== "win32", platform: bgPlatform });
+    }
+    if (p === "/api/config" && method === "PUT") {
+      const body2 = await readJsonBody(req);
+      if (!body2 || typeof body2 !== "object" || !LANGS2.includes(body2.language)) throw new HttpError(400, "invalid language");
+      await saveConfig({ language: body2.language });
+      return sendJson(res, 200, { language: body2.language });
+    }
+    if (p === "/api/window-size" && method === "PUT") {
+      const windowSize = normalizeWindowSize(await readJsonBody(req));
+      if (!windowSize) throw new HttpError(400, "invalid window size");
+      await saveConfig({ windowSize });
+      return sendJson(res, 200, { windowSize });
+    }
+    return false;
+  };
 }
 
 // src/hub/terminal.ts
-import { spawn as nodeSpawn4, execFile as execFile2 } from "node:child_process";
+import { spawn as nodeSpawn2, execFile as execFile2 } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import fs23 from "node:fs";
-import { promises as fsp } from "node:fs";
-import os8 from "node:os";
-import path21 from "node:path";
+import fs25 from "node:fs";
+import { promises as fsp2 } from "node:fs";
+import os6 from "node:os";
+import path22 from "node:path";
 
 // src/hub/terminalScreen.ts
-var import_headless2 = __toESM(require_xterm_headless(), 1);
+var import_headless = __toESM(require_xterm_headless(), 1);
 var import_addon_unicode11 = __toESM(require_addon_unicode11(), 1);
 var AGENT_VIEW_RE = /enter to return.{0,12}space to reply/i;
 var FOOTER_ROWS = 4;
@@ -11512,7 +11905,7 @@ function sgrOf(c) {
 var TerminalMirror = class {
   constructor(cols, rows, secrets) {
     this.secrets = secrets;
-    this.term = new import_headless2.default.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true, logLevel: "off" });
+    this.term = new import_headless.default.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true, logLevel: "off" });
     this.term.loadAddon(new import_addon_unicode11.default.Unicode11Addon());
     this.term.unicode.activeVersion = "11";
     for (const final of ["h", "l"]) {
@@ -11655,6 +12048,13 @@ var TerminalMirror = class {
     this.sentCursor = cursor;
     return out + cursor;
   }
+  /**
+   * The first frame after a reopen, for views that drew the older attach: every tracked mode off (this new mirror
+   * never saw the old attach turn mouse or focus on, so frame() would not turn them off), then a full repaint.
+   */
+  resetFrame() {
+    return TRACKED.map((n) => `\x1B[?${n}l`).join("") + (this.frame(true) ?? "");
+  }
   dispose() {
     this.term.dispose();
   }
@@ -11669,19 +12069,22 @@ var TooManyTerminalsError = class extends Error {
     this.name = "TooManyTerminalsError";
   }
 };
-var MIN_COLS2 = 20;
-var MAX_COLS2 = 400;
-var MIN_ROWS2 = 5;
-var MAX_ROWS2 = 200;
+var MIN_COLS = 20;
+var MAX_COLS = 400;
+var MIN_ROWS = 5;
+var MAX_ROWS = 200;
 var RESIZE_DEBOUNCE_MS = 100;
+var MAX_PENDING_INPUT = 256 * 1024;
 var ATTACH_PID_TRIES = 20;
 var ATTACH_PID_EVERY_MS = 100;
+var MAX_REOPENS = 3;
+var REOPEN_WINDOW_MS = 6e4;
 var GUARD_MS = 200;
 var clamp2 = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(v)));
 var TerminalManager = class {
   constructor(deps) {
     this.deps = deps;
-    this.spawnFn = deps.spawn ?? nodeSpawn4;
+    this.spawnFn = deps.spawn ?? nodeSpawn2;
     this.platform = deps.platform ?? process.platform;
     this.log = deps.log ?? (() => {
     });
@@ -11699,20 +12102,25 @@ var TerminalManager = class {
   get frameMs() {
     return this.deps.frameMs ?? 33;
   }
-  open(sid, bgId, cols, rows) {
+  open(sid, bgId, cols, rows, configDir) {
     if (!isBgId(bgId)) throw new Error("invalid background session id");
     const have = this.terms.get(sid);
-    if (have) return { ticket: have.ticket };
+    if (have) {
+      this.resize(sid, cols, rows);
+      return { ticket: have.ticket, lease: this.newLease(have) };
+    }
     if (this.terms.size >= (this.deps.maxOpen ?? 2)) throw new TooManyTerminalsError();
-    const c = clamp2(cols, MIN_COLS2, MAX_COLS2);
-    const r = clamp2(rows, MIN_ROWS2, MAX_ROWS2);
+    const c = clamp2(cols, MIN_COLS, MAX_COLS);
+    const r = clamp2(rows, MIN_ROWS, MAX_ROWS);
     const t = {
       sid,
       bgId,
+      configDir: configDirFor(configDir, this.deps.home, this.platform),
       ticket: randomBytes(32).toString("hex"),
       child: void 0,
       mirror: this.newMirror(c, r),
       subs: /* @__PURE__ */ new Set(),
+      leases: /* @__PURE__ */ new Map(),
       attachPid: null,
       cols: c,
       rows: r,
@@ -11722,6 +12130,8 @@ var TerminalManager = class {
       resizeTimer: null,
       guardTimer: null,
       reopening: false,
+      resetNext: false,
+      reopens: [],
       leaveAt: 0,
       closed: false
     };
@@ -11730,7 +12140,20 @@ var TerminalManager = class {
     t.guardTimer = setInterval(() => void this.guardProcess(t), this.deps.guardMs ?? GUARD_MS);
     this.startGrace(t);
     this.log(`terminal opened for ${sid}`);
-    return { ticket: t.ticket };
+    return { ticket: t.ticket, lease: this.newLease(t) };
+  }
+  newLease(t) {
+    const lease = randomBytes(16).toString("hex");
+    t.leases.set(lease, { at: Date.now(), subs: 0 });
+    return lease;
+  }
+  /** A view leaves: releases its lease, and closes the terminal when no other view holds it. */
+  leave(sid, lease) {
+    const t = this.terms.get(sid);
+    if (!t || typeof lease !== "string" || !t.leases.delete(lease)) return;
+    const now = Date.now();
+    for (const [k, l] of t.leases) if (l.subs === 0 && now - l.at >= this.graceMs) t.leases.delete(k);
+    if (t.leases.size === 0) this.close(sid, "detached");
   }
   /** The sessions with an open terminal. */
   openSessions() {
@@ -11747,13 +12170,16 @@ var TerminalManager = class {
     const b = Buffer.from(t.ticket);
     return a.length === b.length && timingSafeEqual(a, b);
   }
-  subscribe(sid, s) {
+  /** `lease`: the open this stream belongs to (it holds the terminal while the stream is up). */
+  subscribe(sid, s, lease) {
     const t = this.terms.get(sid);
     if (!t) {
       s.closed("detached");
       return () => {
       };
     }
+    const held = lease === void 0 ? void 0 : t.leases.get(lease);
+    if (held) held.subs++;
     this.flush(t);
     t.subs.add(s);
     if (t.graceTimer) clearTimeout(t.graceTimer);
@@ -11761,26 +12187,42 @@ var TerminalManager = class {
     const full = t.mirror.frame(true);
     if (full) s.frame(full);
     return () => {
+      if (held && held.subs > 0) {
+        held.subs--;
+        held.at = Date.now();
+      }
       t.subs.delete(s);
       if (t.subs.size === 0 && !t.closed) this.startGrace(t);
     };
   }
+  /**
+   * Sends keys to the attach. False when its stdin is backed up (MAX_PENDING_INPUT): nothing was written, the
+   * caller should send them again later. Keys dropped on purpose (no terminal, reopening, agents view) count as taken.
+   */
   input(sid, data) {
     const t = this.terms.get(sid);
-    if (!t || t.reopening || t.closed) return;
-    if (t.mirror.isAgentView()) return this.reopen(t);
+    if (!t || t.reopening || t.closed) return true;
+    if (t.mirror.isAgentView()) {
+      this.reopen(t);
+      return true;
+    }
+    const stdin = t.child.stdin;
+    if (!stdin) return true;
+    const pending = stdin.writableLength;
+    if (pending > 0 && pending + Buffer.byteLength(data) > MAX_PENDING_INPUT) return false;
     const enter = data.indexOf("\r");
     if (enter >= 0) {
       const typed2 = data.slice(0, enter);
       if (/^[\x20-\x7e]*$/.test(typed2) && LEAVE_RE.test(t.mirror.promptLine() + typed2)) t.leaveAt = Date.now();
     }
-    t.child.stdin?.write(data);
+    stdin.write(data);
+    return true;
   }
   resize(sid, cols, rows) {
     const t = this.terms.get(sid);
     if (!t) return;
-    t.cols = clamp2(cols, MIN_COLS2, MAX_COLS2);
-    t.rows = clamp2(rows, MIN_ROWS2, MAX_ROWS2);
+    t.cols = clamp2(cols, MIN_COLS, MAX_COLS);
+    t.rows = clamp2(rows, MIN_ROWS, MAX_ROWS);
     if (t.resizeTimer) clearTimeout(t.resizeTimer);
     t.resizeTimer = setTimeout(() => {
       t.resizeTimer = null;
@@ -11814,8 +12256,8 @@ var TerminalManager = class {
     return this.deps.mirror ? this.deps.mirror(cols, rows) : new TerminalMirror(cols, rows, this.deps.secrets);
   }
   start(t) {
-    const env = { ...cleanEnv(this.deps.env ?? process.env), TERM: "xterm-256color", COLORTERM: "truecolor", COLUMNS: String(t.cols), LINES: String(t.rows) };
-    const child = this.spawnFn("script", scriptArgs(t.bgId, this.platform), { cwd: os8.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
+    const env = { ...cleanEnv(this.deps.env ?? process.env, t.configDir), TERM: "xterm-256color", COLORTERM: "truecolor", COLUMNS: String(t.cols), LINES: String(t.rows) };
+    const child = this.spawnFn("script", scriptArgs(t.bgId, this.platform), { cwd: os6.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
     t.child = child;
     t.attachPid = null;
     child.stdout?.on("data", (d) => {
@@ -11824,6 +12266,8 @@ var TerminalManager = class {
       void t.mirror.write(typeof d === "string" ? d : new Uint8Array(d)).then(() => this.schedule(t));
     });
     child.stderr?.resume();
+    child.stdin?.on("error", () => {
+    });
     child.on("error", () => {
       if (t.child === child) this.close(t.sid, "error");
     });
@@ -11881,7 +12325,8 @@ var TerminalManager = class {
   flush(t) {
     if (t.closed || t.reopening) return;
     if (t.mirror.isAgentView()) return this.reopen(t);
-    const f = t.mirror.frame(false);
+    const f = t.resetNext ? t.mirror.resetFrame() : t.mirror.frame(false);
+    t.resetNext = false;
     if (!f) return;
     t.lastFrame = Date.now();
     for (const s of t.subs) s.frame(f);
@@ -11898,9 +12343,17 @@ var TerminalManager = class {
       this.log(`terminal for ${t.sid}: left with /exit`);
       return this.close(t.sid, "left");
     }
+    const now = Date.now();
+    t.reopens = t.reopens.filter((at) => now - at < REOPEN_WINDOW_MS);
+    if (t.reopens.length >= MAX_REOPENS) {
+      this.log(`terminal for ${t.sid}: agents view keeps coming back, closing`);
+      return this.close(t.sid, "reopen-limit");
+    }
+    t.reopens.push(now);
     for (const s of t.subs) s.notice("agent-view");
     this.log(`terminal for ${t.sid}: agents view blocked, reopening`);
     t.reopening = true;
+    t.resetNext = true;
     if (t.frameTimer) clearTimeout(t.frameTimer);
     t.frameTimer = null;
     this.stopChild(t);
@@ -11916,8 +12369,8 @@ var TerminalManager = class {
     }
     const file = this.deps.pidFile ?? paths().terminalsFile;
     try {
-      fs23.mkdirSync(path21.dirname(file), { recursive: true, mode: 448 });
-      fs23.writeFileSync(file, JSON.stringify({ pids }), { mode: 384 });
+      fs25.mkdirSync(path22.dirname(file), { recursive: true, mode: 448 });
+      fs25.writeFileSync(file, JSON.stringify({ pids }), { mode: 384 });
     } catch (e) {
       this.log(`terminals file write failed: ${e.message}`);
     }
@@ -11926,7 +12379,7 @@ var TerminalManager = class {
 async function reapOrphans(file = paths().terminalsFile, kill = (pid, sig) => process.kill(pid, sig), cmdline = (pid) => readCmdline(pid, process.platform)) {
   let pids;
   try {
-    pids = JSON.parse(await fsp.readFile(file, "utf8")).pids;
+    pids = JSON.parse(await fsp2.readFile(file, "utf8")).pids;
   } catch {
     pids = void 0;
   }
@@ -11941,13 +12394,13 @@ async function reapOrphans(file = paths().terminalsFile, kill = (pid, sig) => pr
       }
     }
   }
-  await fsp.rm(file, { force: true }).catch(() => {
+  await fsp2.rm(file, { force: true }).catch(() => {
   });
 }
 var run = (cmd, args) => new Promise((resolve2, reject) => execFile2(cmd, args, { timeout: 3e3 }, (e, out) => e ? reject(e) : resolve2(String(out))));
 async function readCmdline(pid, platform) {
   try {
-    if (platform === "linux") return (await fsp.readFile(`/proc/${pid}/cmdline`, "utf8")).split("\0").join(" ").trim() || null;
+    if (platform === "linux") return (await fsp2.readFile(`/proc/${pid}/cmdline`, "utf8")).split("\0").join(" ").trim() || null;
     return (await run("ps", ["-o", "command=", "-p", String(pid)])).trim() || null;
   } catch {
     return null;
@@ -11955,7 +12408,7 @@ async function readCmdline(pid, platform) {
 }
 async function childPids(pid, platform) {
   try {
-    const out = platform === "linux" ? await fsp.readFile(`/proc/${pid}/task/${pid}/children`, "utf8") : await run("pgrep", ["-P", String(pid)]);
+    const out = platform === "linux" ? await fsp2.readFile(`/proc/${pid}/task/${pid}/children`, "utf8") : await run("pgrep", ["-P", String(pid)]);
     return out.split(/\s+/).filter(Boolean).map(Number).filter(Number.isInteger);
   } catch {
     return [];
@@ -11972,10 +12425,10 @@ async function findAttachPid(scriptPid, platform) {
   return null;
 }
 async function resizeAttachPty(pid, cols, rows, platform) {
-  const c = String(clamp2(cols, MIN_COLS2, MAX_COLS2));
-  const r = String(clamp2(rows, MIN_ROWS2, MAX_ROWS2));
+  const c = String(clamp2(cols, MIN_COLS, MAX_COLS));
+  const r = String(clamp2(rows, MIN_ROWS, MAX_ROWS));
   if (platform === "linux") {
-    const tty = await fsp.readlink(`/proc/${pid}/fd/0`);
+    const tty = await fsp2.readlink(`/proc/${pid}/fd/0`);
     if (!/^\/dev\/pts\/\d+$/.test(tty)) throw new Error("the attach has no pty");
     await run("stty", ["-F", tty, "cols", c, "rows", r]);
   } else {
@@ -11986,326 +12439,13 @@ async function resizeAttachPty(pid, cols, rows, platform) {
   process.kill(pid, "SIGWINCH");
 }
 
-// src/hub/suggestions.ts
-import fs24 from "node:fs";
-import fsp2 from "node:fs/promises";
-import path22 from "node:path";
-import readline from "node:readline";
-
-// src/shared/quickReplies.ts
-function normalizeReply(s) {
-  return fold(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-}
-
-// src/hub/suggestions.ts
-var SUGGEST_MIN_COUNT = 3;
-var SUGGEST_WINDOW_MS = 30 * 864e5;
-var SUGGEST_MAX_LENGTH = 80;
-var SUGGEST_LIMIT = 10;
-var SUGGEST_TTL_MS = 10 * 6e4;
-var SUGGEST_MAX_BYTES = 8 * 1024 * 1024;
-var SUGGEST_MAX_FILES = 200;
-var MAX_LINE = 64 * 1024;
-var QUEUED_DEDUP_MS2 = 30 * 6e4;
-var APP_MARK = "[AI Chat Center message";
-var APP_CLOSE = "[/AI Chat Center message]";
-var AGENT_MESSAGE_PREFIX2 = "Another Claude session sent a message:";
-var INTERRUPTED2 = "[Request interrupted by user";
-var SYSTEM_TEXT = /<\/?(?:command-|local-command-|system-reminder|task-notification|bash-|pasted_content|teammate-message|agent-message)/;
-var isRecord2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-function promptText(content) {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content) || content.length === 0) return null;
-  const texts = [];
-  for (const b of content) {
-    if (!isRecord2(b) || b.type !== "text" || typeof b.text !== "string") return null;
-    texts.push(b.text);
-  }
-  return texts.join("\n");
-}
-function typed(text) {
-  const t = text.trim();
-  if (!t || t.startsWith(INTERRUPTED2) || t.startsWith(AGENT_MESSAGE_PREFIX2)) return null;
-  if (SYSTEM_TEXT.test(t) || t.includes(APP_MARK) || t.includes(APP_CLOSE)) return null;
-  return t;
-}
-function userTexts(line, keys) {
-  let entry;
-  try {
-    entry = JSON.parse(line);
-  } catch {
-    return [];
-  }
-  if (!isRecord2(entry) || entry.isSidechain === true || entry.isMeta === true) return [];
-  const ts = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
-  if (!Number.isFinite(ts)) return [];
-  if (entry.type === "attachment") {
-    const a = entry.attachment;
-    if (isRecord2(a) && a.type === "queued_command" && a.commandMode === "task-notification" && typeof a.prompt === "string" && a.prompt.includes(APP_MARK)) {
-      return unwrapMessages(a.prompt, keys).map((m) => typed(m.text)).filter((t3) => t3 !== null).map((text) => ({ text, ts, queued: true }));
-    }
-    if (!isRecord2(a) || a.type !== "queued_command" || a.commandMode !== "prompt" || a.humanTurn !== true || a.isMeta === true) return [];
-    const raw2 = promptText(a.prompt);
-    const t2 = raw2 === null ? null : typed(raw2);
-    return t2 ? [{ text: t2, ts, queued: true }] : [];
-  }
-  if (entry.type !== "user" || entry.isCompactSummary === true) return [];
-  if (isRecord2(entry.origin) && entry.origin.kind === "peer") return [];
-  const message = isRecord2(entry.message) ? entry.message : void 0;
-  const raw = message ? promptText(message.content) : null;
-  if (raw === null) return [];
-  if (raw.includes(APP_MARK)) {
-    return unwrapMessages(raw, keys).map((m) => typed(m.text)).filter((t2) => t2 !== null).map((text) => ({ text, ts }));
-  }
-  const t = typed(raw);
-  return t ? [{ text: t, ts }] : [];
-}
-function candidate(text) {
-  const flat = text.replace(/\s+/g, " ").trim();
-  if (!flat || flat.length > SUGGEST_MAX_LENGTH || flat.startsWith("/") || flat.startsWith("!")) return null;
-  if (text.includes("[Attachment:")) return null;
-  return normalizeReply(flat) ? flat : null;
-}
-async function safePath(src) {
-  try {
-    const real = await fsp2.realpath(src.path);
-    const root = await fsp2.realpath(src.projects);
-    if (path22.extname(real).toLowerCase() !== ".jsonl" || !isInside(root, real) || real === root) return null;
-    return real;
-  } catch {
-    return null;
-  }
-}
-async function scanFile(file, size, keys, since, maxBytes, tally) {
-  const start = Math.max(0, size - maxBytes);
-  const stream = fs24.createReadStream(file, { start, end: Math.max(start, size - 1), encoding: "utf8" });
-  const lines2 = readline.createInterface({ input: stream, crlfDelay: Infinity });
-  let first = start > 0;
-  const queued = [];
-  try {
-    for await (const line of lines2) {
-      if (first) {
-        first = false;
-        continue;
-      }
-      if (line.length > MAX_LINE || !line.includes('"user"') && !line.includes("queued_command")) continue;
-      for (const u of userTexts(line, keys)) {
-        if (u.ts < since) continue;
-        const text = candidate(u.text);
-        if (!text) continue;
-        const norm = normalizeReply(text);
-        if (u.queued) queued.push({ norm, at: u.ts });
-        else {
-          const i = queued.findIndex((q) => q.norm === norm && u.ts - q.at >= 0 && u.ts - q.at <= QUEUED_DEDUP_MS2);
-          if (i >= 0) {
-            queued.splice(i, 1);
-            continue;
-          }
-        }
-        const t = tally.get(norm);
-        if (!t) tally.set(norm, { count: 1, text, last: u.ts });
-        else {
-          t.count++;
-          if (u.ts >= t.last) {
-            t.last = u.ts;
-            t.text = text;
-          }
-        }
-      }
-    }
-  } finally {
-    lines2.close();
-    stream.destroy();
-  }
-}
-async function suggestReplies(sources, opts = {}) {
-  const now = (opts.now ?? Date.now)();
-  const since = now - SUGGEST_WINDOW_MS;
-  const maxBytes = opts.maxBytes ?? SUGGEST_MAX_BYTES;
-  const files = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const src of sources) {
-    const file = await safePath(src);
-    if (!file || seen.has(file)) continue;
-    seen.add(file);
-    try {
-      const st = await fsp2.stat(file);
-      if (!st.isFile() || st.mtimeMs < since) continue;
-      files.push({ file, size: st.size, mtime: st.mtimeMs, keys: src.keys });
-    } catch {
-    }
-  }
-  files.sort((a, b) => b.mtime - a.mtime);
-  const tally = /* @__PURE__ */ new Map();
-  for (const f of files.slice(0, opts.maxFiles ?? SUGGEST_MAX_FILES)) {
-    if (f.size === 0) continue;
-    try {
-      await scanFile(f.file, f.size, f.keys, since, maxBytes, tally);
-    } catch {
-    }
-  }
-  return [...tally.values()].filter((t) => t.count >= SUGGEST_MIN_COUNT).sort((a, b) => b.count - a.count || b.last - a.last).slice(0, opts.limit ?? SUGGEST_LIMIT).map((t) => ({ text: t.text, count: t.count }));
-}
-function createSuggestionCache(scan, opts = {}) {
-  const ttl = opts.ttlMs ?? SUGGEST_TTL_MS;
-  const now = opts.now ?? Date.now;
-  let kept;
-  let running;
-  return {
-    get() {
-      if (kept && now() - kept.at < ttl) return Promise.resolve(kept.value);
-      if (!running) {
-        running = scan().then((value) => {
-          kept = { at: now(), value };
-          return value;
-        }).finally(() => {
-          running = void 0;
-        });
-      }
-      return running;
-    }
-  };
-}
-
-// src/shared/limits.ts
-var MAX_MESSAGE_TEXT = 32e3;
-var MAX_MESSAGE_BODY = MAX_MESSAGE_TEXT * 6 + 1024;
-
-// src/hub/server.ts
+// src/hub/routes/terminal.ts
 var TERMINAL_WATCH_MS = 2e3;
-var MAX_BODY = 64 * 1024;
-var HEARTBEAT_MS = 15e3;
 var MAX_TERMINAL_INPUT = 64 * 1024;
 var MAX_TERMINAL_INPUTS_PER_S = 100;
 var TERMINAL_RE = /^\/api\/sessions\/([^/]+)\/terminal(?:\/(stream|input|resize))?$/;
-var WINDOW_FRESH_MS = 15e4;
-var MAX_WINDOWS = 20;
-var WINDOW_ID_RE = /^[0-9a-f]{32}$/;
-var LANGS2 = ["en", "pt-BR"];
-var CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
-var MIME2 = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".webp": "image/webp",
-  ".ico": "image/x-icon",
-  ".webmanifest": "application/manifest+json",
-  ".woff": "font/woff",
-  ".woff2": "font/woff2",
-  ".txt": "text/plain; charset=utf-8",
-  ".map": "application/json; charset=utf-8"
-};
-var FALLBACK_PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>AI Chat Center</title></head><body><h1>UI not built</h1><p>Run the build to generate the web UI.</p></body></html>';
-var HttpError = class extends Error {
-  constructor(status, message, code2) {
-    super(message);
-    this.status = status;
-    this.code = code2;
-  }
-  status;
-  code;
-};
-var FOLDER_STATUS = { invalid: 400, outside: 403, "not-found": 404, denied: 403 };
-var folderHttpError = (e, status = FOLDER_STATUS[e.code]) => new HttpError(status, e.message, `folder-${e.code}`);
-var FILE_STATUS = { invalid: 400, type: 415, outside: 403, "not-found": 404, "too-large": 413, denied: 403, private: 403 };
-var fileHttpError = (e) => new HttpError(FILE_STATUS[e.code], e.message, `file-${e.code}`);
-var isUntrustedError = (error) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
-function tokenOk(given, expected) {
-  if (!given) return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
-  return crypto10.timingSafeEqual(a, b);
-}
-function readRawBody(req, max) {
-  return new Promise((resolve2, reject) => {
-    const declared = Number(req.headers["content-length"]);
-    if (Number.isFinite(declared) && declared > max) {
-      req.resume();
-      return reject(new HttpError(413, "body too large"));
-    }
-    const chunks = [];
-    let size = 0;
-    let tooBig = false;
-    req.on("data", (c) => {
-      if (tooBig) return;
-      size += c.length;
-      if (size > max) {
-        tooBig = true;
-        chunks.length = 0;
-        return;
-      }
-      chunks.push(c);
-    });
-    req.on("end", () => tooBig ? reject(new HttpError(413, "body too large")) : resolve2(Buffer.concat(chunks)));
-    req.on("error", reject);
-  });
-}
-async function readBody(req, max) {
-  return (await readRawBody(req, max)).toString("utf8");
-}
-async function readJsonBody(req, max = MAX_BODY) {
-  const ct = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
-  if (ct !== "application/json") {
-    req.resume();
-    throw new HttpError(415, "content-type must be application/json");
-  }
-  const raw = await readBody(req, max);
-  try {
-    return JSON.parse(raw);
-  } catch {
-    throw new HttpError(400, "invalid JSON");
-  }
-}
-var CONNECT_COOLDOWN_MS = 15e3;
-async function createHub(opts) {
-  const { provider, token, staticDir } = opts;
-  const pollMs = opts.pollMs ?? 500;
-  const log = opts.log ?? (() => {
-  });
-  let port = opts.port;
-  const pairing = createPairing();
-  const suggestions = createSuggestionCache(
-    async () => suggestReplies(
-      (await listRegistrations()).filter((r) => !isRemoved(r)).map((r) => ({ path: r.transcriptPath, keys: trustedKeys(r), projects: path23.join(r.configDir ? path23.resolve(r.configDir) : claudeConfigDir(), "projects") }))
-    )
-  );
-  const listLive = opts.bg?.listLive ?? (() => queryLiveSessions());
-  const liveFailed = () => listLive.claudeMissing?.() ? new HttpError(503, "claude not found on the PATH", "claude-missing") : new HttpError(503, "could not list running sessions");
-  const resume = opts.bg?.resume ?? ((reg) => resumeInBackground(reg));
-  const type = opts.bg?.type ?? ((id, text) => typeCommand(id, text));
-  const start = opts.bg?.start ?? ((s) => startInBackground(s));
-  const openTerm = opts.bg?.openTerminal ?? ((t) => openTerminal(t));
-  const listStopped = opts.bg?.listStopped ?? (() => queryStoppedBackground());
-  const manage = opts.bg?.manage ?? ((a, id, configDir) => manageBackground(a, id, configDir));
-  const managing = /* @__PURE__ */ new Set();
-  const runManage = async (action, bgId, configDir) => {
-    const key = `bg:${bgId}`;
-    if (managing.has(key)) throw new HttpError(409, "another action is under way", "busy");
-    managing.add(key);
-    let r;
-    try {
-      r = await manage(action, bgId, configDir);
-    } catch (e) {
-      r = { ok: false, error: e.message };
-    } finally {
-      managing.delete(key);
-    }
-    if (!r.ok) {
-      log(`claude ${action} ${bgId} failed: ${redactAppSecrets(r.error)}`);
-      throw new HttpError(502, `claude ${action} failed`, "claude-failed");
-    }
-  };
-  const folders = async () => knownFolders(await listRegistrations(), await listLive(), opts.bg?.folderExists);
-  const bgPlatform = opts.bg?.platform ?? process.platform;
-  const screenOf = opts.bg?.screen ?? ((bgId, configDir) => readScreen(bgId, { configDir, platform: bgPlatform }));
+function createTerminalRoutes(ctx) {
+  const { opts, token, log, now, bgPlatform, listLive, liveFailed, typing } = ctx;
   let terminalSecrets = [token];
   const refreshTerminalSecrets = async () => {
     const secret = await loadSecret({ tries: 1 });
@@ -12344,253 +12484,320 @@ async function createHub(opts) {
     terminalWatch.unref?.();
   };
   const terminalInputs = /* @__PURE__ */ new Map();
-  const typing = /* @__PURE__ */ new Set();
-  const now = opts.now ?? Date.now;
-  const connectTries = /* @__PURE__ */ new Map();
-  const windows = /* @__PURE__ */ new Map();
-  let focus = null;
-  const liveWindows = () => {
-    const t = now();
-    for (const [id, at] of windows) if (t - at >= WINDOW_FRESH_MS) windows.delete(id);
-    return windows.size;
-  };
-  const clients = /* @__PURE__ */ new Set();
-  let pollTimer = null;
-  let heartbeat = null;
-  let closed = false;
-  const publishPresence = () => {
-    writePresence(clients.size).catch((e) => log(`presence write failed: ${e.message}`));
-  };
-  const fanOut = (c) => {
-    const frame = `event: ${c.type}
-data: ${JSON.stringify(c)}
-
-`;
-    for (const r of clients) r.write(frame);
-  };
-  let pollGen = 0;
-  let inFlight = null;
-  const pollTimeoutMs = opts.pollTimeoutMs ?? 1e4;
-  const pollLog = repeatFilter(log);
-  const schedulePoll = (gen) => {
-    pollTimer = setTimeout(async () => {
-      if (gen !== pollGen) return;
-      while (inFlight) {
-        await inFlight;
-        if (gen !== pollGen) return;
-      }
-      let changes = [];
-      let timer;
-      let settled = false;
-      let timedOut = false;
-      try {
-        const real = Promise.resolve().then(() => provider.poll());
-        const tracked = real.then(
-          (late) => {
-            settled = true;
-            if (!timedOut || closed || gen !== pollGen) return;
-            pollLog(`late poll ended with ${late.length} change(s)`);
-            for (const c of late) fanOut(c);
-          },
-          (e) => {
-            settled = true;
-            if (timedOut) pollLog(`late poll failed: ${e.message}`);
-          }
-        ).finally(() => {
-          if (inFlight === tracked) inFlight = null;
-        });
-        inFlight = tracked;
-        const timeout = new Promise((resolve2) => {
-          timer = setTimeout(() => {
-            if (settled) return;
-            timedOut = true;
-            resolve2(null);
-          }, pollTimeoutMs);
-        });
-        const r = await Promise.race([real, timeout]);
-        if (timedOut) pollLog("poll timed out");
-        else if (r) changes = r;
-      } catch (e) {
-        pollLog(`poll failed: ${e.message}`);
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-      if (gen !== pollGen) return;
-      for (const c of changes) fanOut(c);
-      if (clients.size > 0 && !closed) schedulePoll(gen);
-      else pollTimer = null;
-    }, pollMs);
-  };
-  const startTimers = () => {
-    if (pollTimer || heartbeat) return;
-    schedulePoll(++pollGen);
-    heartbeat = setInterval(() => {
-      for (const r of clients) r.write(": heartbeat\n\n");
-      publishPresence();
-    }, HEARTBEAT_MS);
-  };
-  const stopTimers = () => {
-    pollGen++;
-    if (pollTimer) clearTimeout(pollTimer);
-    if (heartbeat) clearInterval(heartbeat);
-    pollTimer = heartbeat = null;
-  };
-  const sendJson = (res, status, body2) => {
-    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify(body2));
-  };
-  const serveStatic = async (req, res, pathname) => {
-    if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 404, { error: "not found" });
-    let rel;
+  const handleTerminal = async (req, res, url, rawSid, sub, method) => {
+    let sid;
     try {
-      rel = decodeURIComponent(pathname);
+      sid = decodeURIComponent(rawSid);
+      assertSessionId(sid);
     } catch {
-      return sendJson(res, 404, { error: "not found" });
+      req.resume();
+      throw new HttpError(404, "not found");
     }
-    if (rel.includes("\0")) return sendJson(res, 404, { error: "not found" });
-    const root = path23.resolve(staticDir);
-    const target = path23.resolve(root, "." + path23.sep + rel);
-    if (target !== root && !target.startsWith(root + path23.sep)) return sendJson(res, 404, { error: "not found" });
-    const send = async (file) => {
-      try {
-        const st = await fs25.stat(file);
-        if (!st.isFile()) return false;
-        const data = await fs25.readFile(file);
-        const ext = path23.extname(file).toLowerCase();
-        const type2 = MIME2[ext] ?? "application/octet-stream";
-        const headers = { "Content-Type": type2, "Content-Length": data.length };
-        if (ext === ".html") headers["Content-Security-Policy"] = CSP;
-        res.writeHead(200, headers);
-        res.end(req.method === "HEAD" ? void 0 : data);
-        return true;
-      } catch {
-        return false;
-      }
+    const noContent = () => {
+      res.writeHead(204);
+      res.end();
     };
-    let rootExists = true;
-    try {
-      rootExists = (await fs25.stat(root)).isDirectory();
-    } catch {
-      rootExists = false;
-    }
-    const accepts = String(req.headers.accept ?? "").includes("text/html");
-    const spaEligible = req.method === "GET" && accepts && path23.extname(pathname) === "";
-    const isRoot = pathname === "/";
-    if (!rootExists) {
-      if (isRoot || spaEligible) {
-        res.writeHead(200, { "Content-Type": MIME2[".html"], "Content-Security-Policy": CSP });
-        return void res.end(FALLBACK_PAGE);
-      }
-      return sendJson(res, 404, { error: "not found" });
-    }
-    if (target !== root && await send(target)) return;
-    if (isRoot || spaEligible) {
-      if (await send(path23.join(root, "index.html"))) return;
-    }
-    sendJson(res, 404, { error: "not found" });
-  };
-  const handleApi = async (req, res, url) => {
-    const p = url.pathname;
-    const method = req.method ?? "GET";
-    if (p === "/api/health" && method === "GET") {
-      const challenge = url.searchParams.get("challenge");
-      if (challenge === null) return sendJson(res, 200, { ok: true, version: VERSION });
-      if (!CHALLENGE_RE.test(challenge)) throw new HttpError(400, "invalid challenge");
-      const proof = healthProof(token, challenge, port, process.pid, VERSION);
-      return sendJson(res, 200, { ok: true, version: VERSION, pid: process.pid, proof });
-    }
-    if (p === "/api/pair" && method === "POST") {
+    if (sub === void 0 && method === "POST") {
       const body2 = await readJsonBody(req);
-      const code2 = body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.code : void 0;
-      if (typeof code2 !== "string" || !pairing.redeem(code2)) throw new HttpError(400, "invalid code");
-      return sendJson(res, 200, { token });
-    }
-    const bearer = /^Bearer (.+)$/.exec(String(req.headers.authorization ?? ""))?.[1];
-    const streamPath = p === "/api/stream" || /^\/api\/sessions\/[^/]+\/terminal\/stream$/.test(p);
-    const given = streamPath ? bearer ?? url.searchParams.get("token") : bearer;
-    if (!tokenOk(given, token)) return sendJson(res, 401, { error: "unauthorized" });
-    if (p === "/api/stream" && method === "GET") {
-      res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive" });
-      res.write("retry: 3000\n\n");
-      clients.add(res);
-      startTimers();
-      publishPresence();
-      res.on("close", () => {
-        clients.delete(res);
-        if (!closed) publishPresence();
-        if (clients.size === 0) stopTimers();
-      });
-      return;
-    }
-    if (p === "/api/pair-code" && method === "POST") {
-      const json = String(req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json");
-      const body2 = json ? await readJsonBody(req) : (req.resume(), null);
-      const sid = body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.sessionId : void 0;
-      if (liveWindows() > 0) {
-        if (typeof sid === "string") {
-          try {
-            assertSessionId(sid);
-            focus = { seq: (focus?.seq ?? 0) + 1, sessionId: sid };
-            for (const r of clients) r.write("event: focus\ndata: {}\n\n");
-          } catch {
-          }
-        }
-        return sendJson(res, 200, { live: true });
-      }
-      return sendJson(res, 200, { code: pairing.issue() });
-    }
-    if (p === "/api/window" && method === "POST") {
-      const body2 = await readJsonBody(req);
-      const id = body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.id : void 0;
-      if (typeof id !== "string" || !WINDOW_ID_RE.test(id)) throw new HttpError(400, "invalid window id");
-      windows.delete(id);
-      if (body2.closing !== true) {
-        liveWindows();
-        while (windows.size >= MAX_WINDOWS) windows.delete(windows.keys().next().value);
-        windows.set(id, now());
-      }
-      return sendJson(res, 200, { focus });
-    }
-    if (p === "/api/sessions" && method === "GET") return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
-    if (p === "/api/folders" && method === "GET") return sendJson(res, 200, { folders: await folders() });
-    if (p === "/api/changelog" && method === "GET") {
-      if (!opts.changelogFile) return sendJson(res, 200, []);
-      let text;
+      const cols = body2 && typeof body2 === "object" ? body2.cols : void 0;
+      const rows = body2 && typeof body2 === "object" ? body2.rows : void 0;
+      if (!Number.isInteger(cols) || !Number.isInteger(rows)) throw new HttpError(400, "invalid size");
+      if (!(await loadConfig()).terminalMode) throw new HttpError(403, "terminal mode is off", "terminal-off");
+      if (bgPlatform === "win32") throw new HttpError(501, "not available on Windows yet");
+      const reg = await getRegistration(sid);
+      if (!reg || isRemoved(reg)) throw new HttpError(404, "no such session");
+      if (!isActive(reg)) throw new HttpError(409, "session is disconnected", "session-disconnected");
+      const live = await listLive();
+      if (live === null) throw liveFailed();
+      const l = live.find((x) => x.sessionId === sid);
+      if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(409, "not a background session", "not-background");
+      await refreshTerminalSecrets();
+      if (typing.has(sid) || typing.has(`bg:${l.bgId}`)) throw new HttpError(409, "a command is being typed", "command-typing");
       try {
-        text = await fs25.readFile(opts.changelogFile, "utf8");
+        const opened = terminals.open(sid, l.bgId, cols, rows, reg.configDir);
+        startTerminalWatch();
+        return sendJson(res, 200, opened);
       } catch (e) {
-        if (e.code === "ENOENT") return sendJson(res, 200, []);
-        log(`reading the changelog failed: ${e.code ?? "error"}`);
-        throw new HttpError(500, "could not read the changelog", "changelog-unreadable");
-      }
-      return sendJson(res, 200, parseChangelog(text));
-    }
-    if (p === "/api/folders/browse" && method === "GET") {
-      const at = url.searchParams.get("path");
-      try {
-        return sendJson(res, 200, await browseFolder(at === null || at === "" ? void 0 : at, { home: opts.bg?.home, hidden: url.searchParams.get("hidden") === "1" }));
-      } catch (e) {
-        if (e instanceof FolderError) throw folderHttpError(e);
+        if (e instanceof TooManyTerminalsError) throw new HttpError(429, "too many open terminals", "too-many-terminals");
         throw e;
       }
     }
-    if (p === "/api/search" && method === "GET") {
-      const q = (url.searchParams.get("q") ?? "").trim();
-      if (q.length < MIN_QUERY || q.length > MAX_QUERY) throw new HttpError(400, "invalid query");
-      return sendJson(res, 200, { hits: await searchAll(provider, q) });
+    const ticket = sub === "stream" ? url.searchParams.get("ticket") : req.headers["x-terminal-ticket"];
+    if (typeof ticket !== "string" || !terminals.ticketOk(sid, ticket)) {
+      req.resume();
+      throw new HttpError(403, "invalid terminal ticket");
     }
-    if (p === "/api/quick-replies/suggestions" && method === "GET") return sendJson(res, 200, { suggestions: await suggestions.get() });
+    if (sub === "stream" && method === "GET") {
+      res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive" });
+      res.write("retry: 3000\n\n");
+      const send = (event, data) => {
+        if (!res.writableEnded) res.write(`event: ${event}
+data: ${JSON.stringify(data)}
+
+`);
+      };
+      const lease = url.searchParams.get("lease") ?? void 0;
+      const off = terminals.subscribe(sid, {
+        frame: (d) => send("frame", d),
+        notice: (code2) => send("notice", { code: code2 }),
+        closed: (reason) => {
+          send("closed", { reason });
+          res.end();
+        }
+      }, lease);
+      res.on("close", off);
+      return;
+    }
+    if (sub === "input" && method === "POST") {
+      const t = now();
+      const rate = terminalInputs.get(sid);
+      if (rate && t - rate.at < 1e3) {
+        if (++rate.n > MAX_TERMINAL_INPUTS_PER_S) {
+          req.resume();
+          throw new HttpError(429, "too many inputs");
+        }
+      } else terminalInputs.set(sid, { at: t, n: 1 });
+      const data = (await readRawBody(req, MAX_TERMINAL_INPUT)).toString("utf8");
+      if (!terminals.input(sid, data)) throw new HttpError(429, "the terminal is not keeping up", "terminal-busy");
+      return noContent();
+    }
+    if (sub === "resize" && method === "POST") {
+      const body2 = await readJsonBody(req);
+      const cols = body2 && typeof body2 === "object" ? body2.cols : void 0;
+      const rows = body2 && typeof body2 === "object" ? body2.rows : void 0;
+      if (!Number.isInteger(cols) || !Number.isInteger(rows)) throw new HttpError(400, "invalid size");
+      terminals.resize(sid, Math.min(MAX_COLS, Math.max(MIN_COLS, cols)), Math.min(MAX_ROWS, Math.max(MIN_ROWS, rows)));
+      return noContent();
+    }
+    if (sub === void 0 && method === "DELETE") {
+      req.resume();
+      const lease = req.headers["x-terminal-lease"];
+      if (typeof lease !== "string" || !/^[0-9a-f]{32}$/.test(lease)) throw new HttpError(400, "invalid lease");
+      terminals.leave(sid, lease);
+      return noContent();
+    }
+    req.resume();
+    throw new HttpError(404, "not found");
+  };
+  const route = async (req, res, url) => {
+    const p = url.pathname;
+    const method = req.method ?? "GET";
+    const term = TERMINAL_RE.exec(p);
+    if (term) return handleTerminal(req, res, url, term[1], term[2], method);
+    return false;
+  };
+  return { route, terminals, stopWatch: stopTerminalWatch };
+}
+
+// src/hub/openTerminal.ts
+import { spawn as nodeSpawn3 } from "node:child_process";
+import fs27 from "node:fs";
+import os7 from "node:os";
+import path24 from "node:path";
+
+// src/hooks/openWindow.ts
+import fs26 from "node:fs";
+function isExecutableFile(p, platform = process.platform, checks = {}) {
+  const stat2 = checks.stat ?? fs26.statSync;
+  const access = checks.access ?? fs26.accessSync;
+  try {
+    if (!stat2(p).isFile()) return false;
+    if (platform !== "win32") access(p, fs26.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// src/hooks/launcherMac.ts
+import path23 from "node:path";
+
+// src/hooks/launcherFiles.ts
+var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+// src/hooks/launcherMac.ts
+var EXECUTABLE = "ai-chat-center";
+var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
+var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path23.join("Contents", "MacOS"), path23.join("Contents", "Resources")]);
+var OUR_EXEC = path23.join("Contents", "MacOS", EXECUTABLE);
+var OUR_ICON = path23.join("Contents", "Resources", "icon.icns");
+
+// src/hub/openTerminal.ts
+var LINUX_TERMINALS = [
+  ["gnome-terminal", (cwd, run2) => [`--working-directory=${cwd}`, "--", ...run2]],
+  // Ptyxis (Ubuntu's default terminal since 25.10): `-d` applies to --new-window/-x; the arguments after
+  // `--` are the command's argv. Its `-x` takes ONE string it parses itself, so it is not used.
+  ["ptyxis", (cwd, run2) => ["--new-window", "--working-directory", cwd, "--", ...run2]],
+  // GNOME Console (kgx): the arguments after `--` are the command's argv.
+  ["kgx", (cwd, run2) => ["--working-directory", cwd, "--", ...run2]],
+  ["konsole", (cwd, run2) => ["--workdir", cwd, "-e", ...run2]],
+  ["xfce4-terminal", (cwd, run2) => [`--working-directory=${cwd}`, "-x", ...run2]],
+  ["kitty", (cwd, run2) => ["--directory", cwd, ...run2]],
+  ["alacritty", (cwd, run2) => ["--working-directory", cwd, "-e", ...run2]],
+  ["xterm", (_cwd, run2) => ["-e", ...run2]]
+];
+var X_TERMINAL_EMULATOR = "x-terminal-emulator";
+function findInPath(name, dirs, exists2) {
+  for (const d of dirs) {
+    const p = path24.posix.join(d, name);
+    try {
+      if (exists2(p)) return p;
+    } catch {
+    }
+  }
+  return null;
+}
+function linuxTerminal(id, cwd, env, exists2, realpath = fs27.realpathSync) {
+  const run2 = ["claude", "attach", id];
+  const dirs = (env.PATH ?? "").split(path24.posix.delimiter).filter((d) => path24.posix.isAbsolute(d));
+  for (const [name, argsFor] of LINUX_TERMINALS) {
+    const p = findInPath(name, dirs, exists2);
+    if (p) return { cmd: p, args: argsFor(cwd, run2) };
+  }
+  const x = findInPath(X_TERMINAL_EMULATOR, dirs, exists2);
+  if (!x) return null;
+  let target = null;
+  try {
+    target = realpath(x);
+  } catch {
+    target = null;
+  }
+  if (target && path24.posix.isAbsolute(target)) {
+    const base = path24.posix.basename(target);
+    const known = LINUX_TERMINALS.find(([name]) => name === base);
+    if (known) return { cmd: target, args: known[1](cwd, run2) };
+  }
+  return { cmd: x, args: ["-e", run2.join(" ")] };
+}
+function macCommandScript(id, cwd, file, configDir) {
+  if (!isBgId(id)) throw new Error("invalid background session id");
+  return [
+    "#!/bin/sh",
+    `rm -f ${shQuote(file)}`,
+    `rmdir ${shQuote(path24.posix.dirname(file))} 2>/dev/null`,
+    ...configDir ? [`export CLAUDE_CONFIG_DIR=${shQuote(configDir)}`] : [],
+    `cd ${shQuote(cwd)} || exit 1`,
+    `exec claude attach ${id}`,
+    ""
+  ].join("\n");
+}
+async function openTerminal(t, deps = {}) {
+  if (!isBgId(t.bgId)) throw new Error("invalid background session id");
+  const platform = deps.platform ?? process.platform;
+  const env = deps.env ?? process.env;
+  const spawn = deps.spawn ?? nodeSpawn3;
+  const configDir = configDirFor(t.configDir, deps.home, platform);
+  const isAbs = platform === "win32" ? path24.win32.isAbsolute : path24.posix.isAbsolute;
+  if (!isAbs(t.cwd)) return { ok: false, code: "spawn-failed", error: "the session folder is not an absolute path" };
+  let isDir3 = false;
+  try {
+    isDir3 = (deps.isDir ?? ((p) => fs27.statSync(p).isDirectory()))(t.cwd);
+  } catch {
+    isDir3 = false;
+  }
+  if (!isDir3) return { ok: false, code: "folder-missing", error: "the session folder does not exist" };
+  let cmd;
+  let args;
+  let procEnv = cleanEnv(env, configDir);
+  if (platform === "darwin") {
+    let dir;
+    try {
+      dir = (deps.mkdtemp ?? (() => fs27.mkdtempSync(path24.join(os7.tmpdir(), "ai-chat-center-term-"))))();
+      const file = path24.posix.join(dir, `attach-${t.bgId}.command`);
+      (deps.writeFile ?? ((p, d, mode) => fs27.writeFileSync(p, d, { mode, flag: "wx" })))(file, macCommandScript(t.bgId, t.cwd, file, configDir), 448);
+      cmd = "/usr/bin/open";
+      args = ["-a", "Terminal", file];
+    } catch (e) {
+      return { ok: false, code: "spawn-failed", error: `could not write the terminal script: ${e.message}` };
+    }
+  } else if (platform === "win32") {
+    const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
+    if (!root || !path24.win32.isAbsolute(root)) return { ok: false, code: "no-terminal", error: "SystemRoot is not set" };
+    const cmdExe = path24.win32.join(root, "System32", "cmd.exe");
+    const run2 = [cmdExe, "/k", "claude", "attach", t.bgId];
+    procEnv = { ...procEnv, NoDefaultCurrentDirectoryInExePath: "1" };
+    const local = env.LOCALAPPDATA;
+    const wt = local && path24.win32.isAbsolute(local) ? path24.win32.join(local, "Microsoft", "WindowsApps", "wt.exe") : null;
+    const has = deps.exists ?? ((p) => fs27.existsSync(p));
+    if (wt && has(wt)) {
+      cmd = wt;
+      args = ["-d", ".", ...run2];
+    } else {
+      cmd = cmdExe;
+      args = ["/d", "/c", "start", "", ...run2];
+    }
+  } else {
+    const term = linuxTerminal(t.bgId, t.cwd, env, deps.exists ?? ((p) => isExecutableFile(p, platform)), deps.realpath);
+    if (!term) return { ok: false, code: "no-terminal", error: "no terminal program found" };
+    cmd = term.cmd;
+    args = term.args;
+  }
+  return new Promise((resolve2) => {
+    let child;
+    try {
+      child = spawn(cmd, args, {
+        cwd: t.cwd,
+        env: procEnv,
+        detached: true,
+        stdio: "ignore",
+        shell: false
+        // The terminal window must show: no windowsHide.
+      });
+    } catch (e) {
+      return resolve2({ ok: false, code: "spawn-failed", error: `could not start ${cmd}: ${e.message}` });
+    }
+    child.once("error", (e) => resolve2({ ok: false, code: "spawn-failed", error: `could not start ${cmd}: ${e.message}` }));
+    child.once("spawn", () => {
+      child.unref();
+      resolve2({ ok: true });
+    });
+  });
+}
+
+// src/hub/routes/background.ts
+var isUntrustedError = (error) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
+var CONNECT_COOLDOWN_MS = 15e3;
+function createBackgroundRoutes(ctx, terminals) {
+  const { opts, provider, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing } = ctx;
+  const type = opts.bg?.type ?? ((id, text) => typeCommand(id, text));
+  const start = opts.bg?.start ?? ((s) => startInBackground(s));
+  const openTerm = opts.bg?.openTerminal ?? ((t) => openTerminal(t));
+  const listStopped = opts.bg?.listStopped ?? (() => queryStoppedBackground());
+  const manage = opts.bg?.manage ?? ((a, id, configDir) => manageBackground(a, id, configDir));
+  const managing = /* @__PURE__ */ new Set();
+  const runManage = async (action, bgId, configDir) => {
+    const key = `bg:${bgId}`;
+    if (managing.has(key)) throw new HttpError(409, "another action is under way", "busy");
+    managing.add(key);
+    let r;
+    try {
+      r = await manage(action, bgId, configDir);
+    } catch (e) {
+      r = { ok: false, error: e.message };
+    } finally {
+      managing.delete(key);
+    }
+    if (!r.ok) {
+      log(`claude ${action} ${bgId} failed: ${redactAppSecrets(r.error)}`);
+      throw new HttpError(502, `claude ${action} failed`, "claude-failed");
+    }
+  };
+  const connectTries = /* @__PURE__ */ new Map();
+  const route = async (req, res, url) => {
+    const p = url.pathname;
+    const method = req.method ?? "GET";
     if (p === "/api/sessions" && method === "POST") {
       const body2 = await readJsonBody(req);
       if (!body2 || typeof body2 !== "object" || Array.isArray(body2)) throw new HttpError(400, "invalid body");
-      const { cwd, name, model, effort } = body2;
+      const { cwd, name, model, effort, worktree } = body2;
       const opt = (v) => v === void 0 || v === null || v === "";
       if (typeof cwd !== "string") throw new HttpError(400, "invalid folder");
       if (!opt(name) && !isSessionName(name)) throw new HttpError(400, "invalid name");
       if (!opt(model) && !isModel(model)) throw new HttpError(400, "invalid model");
       if (!opt(effort) && !isEffort(effort)) throw new HttpError(400, "invalid effort");
+      if (!opt(worktree) && !isWorktreeName(worktree)) throw new HttpError(400, "invalid worktree name");
       let dir = cwd;
-      if (!(await folders()).some((f) => f.cwd === cwd)) {
+      if (!(await folders()).some((f) => sameFolder(f.cwd, cwd, bgPlatform))) {
         try {
           dir = await resolveHomeFolder(cwd, opts.bg?.home);
         } catch (e) {
@@ -12598,14 +12805,16 @@ data: ${JSON.stringify(c)}
           throw e;
         }
       }
+      if (!opt(worktree) && !await isGit(dir).catch(() => false)) throw new HttpError(400, "not a git folder", "not-git");
       const r = await start({
         cwd: dir,
         name: opt(name) ? void 0 : name,
+        ...opt(worktree) ? {} : { worktree },
         model: opt(model) ? void 0 : model,
         effort: opt(effort) ? void 0 : effort,
         // A folder with no earlier session gets undefined: the default config dir, never passed explicitly
         // (see configDirFor, fix 291854c).
-        configDir: configDirOf(await listRegistrations(), dir)
+        configDir: configDirOf(await listRegistrations(), dir, bgPlatform)
       });
       if (!r.ok) {
         log(`new session in ${dir} failed: ${r.error}`);
@@ -12613,22 +12822,6 @@ data: ${JSON.stringify(c)}
       }
       fanOut({ type: "sessions" });
       return sendJson(res, 201, { ok: true, bgId: r.bgId });
-    }
-    if (p === "/api/config" && method === "GET") {
-      const c = await loadConfig();
-      return sendJson(res, 200, { ...c, terminal: c.terminalMode && bgPlatform !== "win32" });
-    }
-    if (p === "/api/config" && method === "PUT") {
-      const body2 = await readJsonBody(req);
-      if (!body2 || typeof body2 !== "object" || !LANGS2.includes(body2.language)) throw new HttpError(400, "invalid language");
-      await saveConfig({ language: body2.language });
-      return sendJson(res, 200, { language: body2.language });
-    }
-    if (p === "/api/window-size" && method === "PUT") {
-      const windowSize = normalizeWindowSize(await readJsonBody(req));
-      if (!windowSize) throw new HttpError(400, "invalid window size");
-      await saveConfig({ windowSize });
-      return sendJson(res, 200, { windowSize });
     }
     if (p === "/api/background/stopped" && method === "GET") {
       const list = await listStopped();
@@ -12708,9 +12901,585 @@ data: ${JSON.stringify(c)}
       fanOut({ type: "sessions" });
       return sendJson(res, 200, { ok: true });
     }
-    const term = TERMINAL_RE.exec(p);
-    if (term) return handleTerminal(req, res, url, term[1], term[2], method);
-    const sp = /^\/api\/sessions\/([^/]+)\/(file|files\/exists|subagents|subagents\/([^/]+)\/events|screen)$/.exec(p);
+    return false;
+  };
+  const session = async ({ req, res, method, sid, m }) => {
+    if (m[2] === "command" && method === "POST") {
+      const body2 = await readJsonBody(req);
+      const text = body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.text : void 0;
+      if (!isValidCommand(text)) throw new HttpError(400, "invalid command");
+      const cc = isCcCommand(text);
+      if (cc !== null && cc !== "on") throw new HttpError(403, "/cc settings change only in the terminal");
+      const reg = await getRegistration(sid);
+      if (!reg || !isActive(reg)) throw new HttpError(404, "no such session");
+      if (bgPlatform === "win32") throw new HttpError(501, "not available on Windows yet");
+      const live = await listLive();
+      if (live === null) throw liveFailed();
+      const l = live.find((x) => x.sessionId === sid);
+      if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(404, "not a background session");
+      if (terminals.isOpen(l.bgId)) throw new HttpError(409, "a terminal is open", "terminal-open");
+      const turnOn = l.status === "busy" ? await isBusy(sid) : l.status !== "idle";
+      if (turnOn || typing.has(sid)) throw new HttpError(409, "session is busy");
+      typing.add(sid);
+      try {
+        await type(l.bgId, text);
+      } catch (e) {
+        if (e instanceof CommandUnsupportedError) throw new HttpError(501, "not available on Windows yet");
+        log(`command for ${sid} failed: ${e.message}`);
+        throw new HttpError(502, "could not type the command");
+      } finally {
+        typing.delete(sid);
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+    if ((m[2] === "stop" || m[2] === "respawn" || m[2] === "rm") && method === "POST") {
+      req.resume();
+      const action = m[2];
+      const reg = await getRegistration(sid);
+      if (!reg || isRemoved(reg)) throw new HttpError(404, "no such session");
+      let bgId;
+      if (isActive(reg)) {
+        const live = await listLive();
+        if (live === null) throw liveFailed();
+        const l = live.find((x) => x.sessionId === sid);
+        if (l && l.kind === "background" && l.bgId) bgId = l.bgId;
+        else if (action !== "rm" || l) throw new HttpError(409, "not a background session", "not-background");
+      } else if (action !== "rm") throw new HttpError(409, "session is disconnected", "session-disconnected");
+      if (!bgId) {
+        const stopped = await listStopped();
+        if (stopped === null) throw new HttpError(503, "could not list background sessions");
+        bgId = stopped.find((x) => x.sessionId === sid)?.bgId;
+        if (!bgId) throw new HttpError(409, "not a background session", "not-background");
+      }
+      await runManage(action, bgId, reg.configDir);
+      if (action === "stop") await markDisconnected(sid, "exited");
+      else if (action === "rm") await markRemoved(sid);
+      else provider.expectRestart?.(sid);
+      fanOut({ type: "sessions" });
+      return sendJson(res, 200, { ok: true });
+    }
+    if (m[2] === "open-terminal" && method === "POST") {
+      req.resume();
+      const reg = await getRegistration(sid);
+      if (!reg || isRemoved(reg)) throw new HttpError(404, "no such session");
+      if (!isActive(reg)) throw new HttpError(409, "session is disconnected", "session-disconnected");
+      const live = await listLive();
+      if (live === null) throw liveFailed();
+      const l = live.find((x) => x.sessionId === sid);
+      if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(409, "not a background session", "not-background");
+      let r;
+      try {
+        r = await openTerm({ bgId: l.bgId, cwd: reg.cwd, configDir: reg.configDir });
+      } catch (e) {
+        r = { ok: false, code: "spawn-failed", error: e.message };
+      }
+      if (!r.ok) {
+        log(`open terminal for ${sid} failed: ${r.error}`);
+        if (r.code === "folder-missing") throw new HttpError(409, "the session folder no longer exists", "folder-missing");
+        throw new HttpError(502, r.code === "no-terminal" ? "no terminal program found" : "could not open a terminal", r.code);
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+    return false;
+  };
+  return { route, session };
+}
+
+// src/hub/routes/sidePanel.ts
+import os9 from "node:os";
+
+// src/hub/sessionFiles.ts
+import fs28 from "node:fs/promises";
+import path25 from "node:path";
+
+// src/shared/fileTypes.ts
+var MARKDOWN_EXTENSIONS = ["md", "markdown"];
+var IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp"];
+var TEXT_EXTENSIONS = [
+  "ts",
+  "tsx",
+  "mts",
+  "cts",
+  "js",
+  "jsx",
+  "mjs",
+  "cjs",
+  "json",
+  "jsonc",
+  "css",
+  "scss",
+  "sass",
+  "less",
+  "html",
+  "htm",
+  "vue",
+  "svelte",
+  "astro",
+  "py",
+  "rb",
+  "php",
+  "go",
+  "rs",
+  "java",
+  "kt",
+  "kts",
+  "scala",
+  "swift",
+  "dart",
+  "lua",
+  "c",
+  "h",
+  "cc",
+  "cpp",
+  "cxx",
+  "hpp",
+  "cs",
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "ps1",
+  "sql",
+  "graphql",
+  "gql",
+  "proto",
+  "yaml",
+  "yml",
+  "toml",
+  "xml",
+  "txt",
+  "log",
+  "csv",
+  "tsv"
+];
+var PDF_EXTENSIONS = ["pdf"];
+var KIND = new Map([
+  ...MARKDOWN_EXTENSIONS.map((e) => [e, "markdown"]),
+  ...IMAGE_EXTENSIONS.map((e) => [e, "image"]),
+  ...TEXT_EXTENSIONS.map((e) => [e, "text"]),
+  ...PDF_EXTENSIONS.map((e) => [e, "pdf"])
+]);
+var PANEL_EXTENSIONS = [...KIND.keys()].sort((a, b) => b.length - a.length);
+function panelFileKind(name) {
+  const m = /\.([A-Za-z0-9]+)$/.exec(name);
+  return m && KIND.get(m[1].toLowerCase()) || null;
+}
+
+// src/hub/sessionFiles.ts
+var MAX_MARKDOWN_BYTES = 2 * 1024 * 1024;
+var MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+var MAX_TEXT_BYTES = 1024 * 1024;
+var MAX_PDF_BYTES = 20 * 1024 * 1024;
+var BINARY_SNIFF = 8e3;
+var MAX_PATH2 = 4096;
+var MAX_EXISTS = 200;
+var MARKDOWN = { kind: "markdown", type: "text/markdown; charset=utf-8", max: MAX_MARKDOWN_BYTES };
+var TEXT = { kind: "text", type: "text/plain; charset=utf-8", max: MAX_TEXT_BYTES };
+var PDF = { kind: "pdf", type: "application/pdf", max: MAX_PDF_BYTES };
+var IMAGES = {
+  ".png": { kind: "image", type: "image/png", max: MAX_IMAGE_BYTES, image: "png" },
+  ".jpg": { kind: "image", type: "image/jpeg", max: MAX_IMAGE_BYTES, image: "jpg" },
+  ".jpeg": { kind: "image", type: "image/jpeg", max: MAX_IMAGE_BYTES, image: "jpg" },
+  ".gif": { kind: "image", type: "image/gif", max: MAX_IMAGE_BYTES, image: "gif" },
+  ".webp": { kind: "image", type: "image/webp", max: MAX_IMAGE_BYTES, image: "webp" }
+};
+var MESSAGES2 = {
+  invalid: "invalid file path",
+  type: "file type not supported",
+  outside: "file outside the session folder",
+  "not-found": "no such file",
+  "too-large": "file too large",
+  denied: "permission denied",
+  private: "private file"
+};
+var SessionFileError = class extends Error {
+  constructor(code2) {
+    super(MESSAGES2[code2]);
+    this.code = code2;
+    this.name = "SessionFileError";
+  }
+  code;
+};
+var errCode2 = (e) => e?.code;
+function typeOf(p) {
+  const ext = path25.extname(p).toLowerCase();
+  switch (ext && panelFileKind(ext)) {
+    case "markdown":
+      return MARKDOWN;
+    case "text":
+      return TEXT;
+    case "pdf":
+      return PDF;
+    case "image":
+      return IMAGES[ext];
+    default:
+      return void 0;
+  }
+}
+var isPdf = (b) => b.subarray(0, 5).toString("latin1") === "%PDF-";
+async function realRoots(folders) {
+  const out = [];
+  for (const g of folders) {
+    try {
+      out.push({ given: path25.resolve(g), real: await fs28.realpath(g) });
+    } catch {
+    }
+  }
+  return out;
+}
+var SECRET_NAME = /^\.env(?:\.|$)|\.(?:pem|key)(?:\.|$)|^id_(?:rsa|dsa|ecdsa|ed25519)|credentials|^\.(?:netrc|npmrc|pypirc)(?:\.|$)/i;
+function isPrivate(p, homes) {
+  if (SECRET_NAME.test(path25.basename(p))) return true;
+  for (const h of homes) {
+    if (!isInside(h, p)) continue;
+    const first = path25.relative(h, p).split(path25.sep)[0];
+    if (first.startsWith(".") && first !== "." && first !== "..") return true;
+  }
+  return false;
+}
+var SYSTEM_FOLDER = { win32: "appdata", darwin: "library" };
+function systemFolderOf(p, ctx) {
+  const name = SYSTEM_FOLDER[ctx.platform];
+  if (!name) return null;
+  for (const h of ctx.homes) {
+    if (!isInside(h, p)) continue;
+    const first = path25.relative(h, p).split(path25.sep)[0];
+    if (first.toLowerCase() === name) return path25.join(h, first);
+  }
+  return null;
+}
+async function context(r) {
+  const homes = [];
+  if (r.home) {
+    homes.push(path25.resolve(r.home));
+    try {
+      homes.push(await fs28.realpath(r.home));
+    } catch {
+    }
+  }
+  return { roots: await realRoots(r.roots), open: await realRoots(r.open ?? []), homes, platform: r.platform ?? process.platform };
+}
+function assertNotPrivate(p, ctx, which) {
+  if (insideAny(ctx.open, p, which)) return;
+  if (isPrivate(p, ctx.homes)) throw new SessionFileError("private");
+  const sys = systemFolderOf(p, ctx);
+  const own = (root) => isInside(sys, root) && isInside(root, p);
+  if (sys && !ctx.roots.some((r) => own(r.given) || own(r.real))) throw new SessionFileError("private");
+}
+var insideAny = (roots, p, which) => roots.some((r) => which !== "real" && isInside(r.given, p) || which !== "given" && isInside(r.real, p));
+async function assertAncestorInside2(given, roots) {
+  let dir = path25.dirname(given);
+  for (; ; ) {
+    try {
+      const real = await fs28.realpath(dir);
+      if (!insideAny(roots, real, "real")) throw new SessionFileError("outside");
+      return;
+    } catch (e) {
+      if (e instanceof SessionFileError) throw e;
+      const parent = path25.dirname(dir);
+      if (parent === dir) return;
+      dir = parent;
+    }
+  }
+}
+async function resolve(p, r, ctx) {
+  const roots = ctx.roots;
+  if (typeof p !== "string" || !p || p.length > MAX_PATH2 || p.includes("\0")) throw new SessionFileError("invalid");
+  const given = path25.resolve(r.base, p);
+  const ft = typeOf(given);
+  if (!ft) throw new SessionFileError("type");
+  if (!insideAny(roots, given, "both")) throw new SessionFileError("outside");
+  assertNotPrivate(given, ctx, "given");
+  let real;
+  try {
+    real = await fs28.realpath(given);
+  } catch (e) {
+    if (errCode2(e) === "EACCES" || errCode2(e) === "EPERM") throw new SessionFileError("denied");
+    await assertAncestorInside2(given, roots);
+    throw new SessionFileError("not-found");
+  }
+  if (!insideAny(roots, real, "real")) throw new SessionFileError("outside");
+  if (typeOf(real) !== ft) throw new SessionFileError("type");
+  assertNotPrivate(real, ctx, "real");
+  let size;
+  try {
+    const st = await fs28.stat(real);
+    if (!st.isFile()) throw new SessionFileError("not-found");
+    size = st.size;
+  } catch (e) {
+    if (e instanceof SessionFileError) throw e;
+    throw new SessionFileError(errCode2(e) === "EACCES" ? "denied" : "not-found");
+  }
+  if (size > ft.max) throw new SessionFileError("too-large");
+  return { real, ft, size };
+}
+async function readCapped(file, max) {
+  const fh = await fs28.open(file, "r");
+  try {
+    const buf = Buffer.alloc(max);
+    let n = 0;
+    while (n < max) {
+      const { bytesRead } = await fh.read(buf, n, max - n, n);
+      if (bytesRead === 0) break;
+      n += bytesRead;
+    }
+    return buf.subarray(0, n);
+  } finally {
+    await fh.close();
+  }
+}
+async function readSessionFile(p, r) {
+  const { real, ft, size } = await resolve(p, r, await context(r));
+  let data;
+  try {
+    data = await readCapped(real, Math.min(ft.max, size));
+  } catch (e) {
+    if (e instanceof SessionFileError) throw e;
+    throw new SessionFileError(errCode2(e) === "EACCES" ? "denied" : "not-found");
+  }
+  if (ft.image && sniffImage(data) !== ft.image) throw new SessionFileError("type");
+  if (ft === PDF && !isPdf(data)) throw new SessionFileError("type");
+  if (ft === TEXT && data.subarray(0, BINARY_SNIFF).includes(0)) throw new SessionFileError("type");
+  return { data, type: ft.type, kind: ft.kind };
+}
+async function existingSessionFiles(ps, r) {
+  if (!Array.isArray(ps)) return [];
+  const ctx = await context(r);
+  const asked = [...new Set(ps.slice(0, MAX_EXISTS).filter((p) => typeof p === "string"))];
+  const out = [];
+  for (const p of asked) {
+    try {
+      await resolve(p, r, ctx);
+      out.push(p);
+    } catch {
+    }
+  }
+  return out;
+}
+var MAX_LIST_ENTRIES = 500;
+var isUnlisted = (name) => name.startsWith(".") || name === "node_modules" || SECRET_NAME.test(name);
+function hasUnlistedSegment(root, p) {
+  if (!isInside(root, p)) return false;
+  const rel = path25.relative(root, p);
+  return rel !== "" && rel.split(path25.sep).some(isUnlisted);
+}
+var byDirThenName = (a, b) => {
+  if (a.dir !== b.dir) return a.dir ? -1 : 1;
+  const x = a.name.toLowerCase();
+  const y = b.name.toLowerCase();
+  return x < y ? -1 : x > y ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+};
+async function listSessionFolder(rel, r, limit = MAX_LIST_ENTRIES) {
+  if (typeof rel !== "string" || rel.length > MAX_PATH2 || rel.includes("\0")) throw new SessionFileError("invalid");
+  if (path25.isAbsolute(rel) || path25.win32.isAbsolute(rel)) throw new SessionFileError("outside");
+  const ctx = await context({ ...r, roots: [r.base], open: [] });
+  const root = ctx.roots[0];
+  if (!root) throw new SessionFileError("not-found");
+  const given = path25.resolve(r.base, rel);
+  if (!isInside(root.given, given) && !isInside(root.real, given)) throw new SessionFileError("outside");
+  if (hasUnlistedSegment(root.given, given) || hasUnlistedSegment(root.real, given) || isPrivate(given, ctx.homes)) {
+    throw new SessionFileError("private");
+  }
+  let dir;
+  try {
+    dir = await fs28.realpath(given);
+  } catch (e) {
+    if (errCode2(e) === "EACCES" || errCode2(e) === "EPERM") throw new SessionFileError("denied");
+    await assertAncestorInside2(given, ctx.roots);
+    throw new SessionFileError("not-found");
+  }
+  if (!isInside(root.real, dir)) throw new SessionFileError("outside");
+  if (hasUnlistedSegment(root.real, dir) || isPrivate(dir, ctx.homes)) throw new SessionFileError("private");
+  let dirents;
+  try {
+    if (!(await fs28.stat(dir)).isDirectory()) throw new SessionFileError("not-found");
+    dirents = await fs28.readdir(dir, { withFileTypes: true });
+  } catch (e) {
+    if (e instanceof SessionFileError) throw e;
+    throw new SessionFileError(errCode2(e) === "EACCES" || errCode2(e) === "EPERM" ? "denied" : "not-found");
+  }
+  const relDir = path25.relative(root.given, given).split(path25.sep).filter(Boolean).join("/");
+  const entries = [];
+  for (const d of dirents) {
+    if (isUnlisted(d.name)) continue;
+    const full = path25.join(dir, d.name);
+    if (isPrivate(full, ctx.homes)) continue;
+    let isDir3;
+    if (d.isDirectory()) isDir3 = true;
+    else if (d.isFile()) isDir3 = false;
+    else if (d.isSymbolicLink()) {
+      try {
+        const target = await fs28.realpath(full);
+        if (!isInside(root.real, target) || hasUnlistedSegment(root.real, target) || isPrivate(target, ctx.homes)) continue;
+        const st = await fs28.stat(target);
+        if (st.isDirectory()) isDir3 = true;
+        else if (st.isFile()) isDir3 = false;
+        else continue;
+      } catch {
+        continue;
+      }
+    } else continue;
+    entries.push({ name: d.name, path: relDir ? `${relDir}/${d.name}` : d.name, dir: isDir3 });
+  }
+  entries.sort(byDirThenName);
+  return { path: relDir, entries: entries.slice(0, limit), truncated: entries.length > limit };
+}
+
+// src/hub/sessionScreen.ts
+var import_headless2 = __toESM(require_xterm_headless(), 1);
+import { spawn as nodeSpawn4 } from "node:child_process";
+import os8 from "node:os";
+var MAX_SCREEN_CHARS = 2e5;
+var MAX_BYTES = 512 * 1024;
+var TIMEOUT_MS = 1e4;
+function cleanScreen(raw, secrets) {
+  let s = stripTerminalCodes(raw);
+  for (const secret of secrets) if (secret && secret.length >= 8) s = s.split(secret).join("[redacted]");
+  s = redactSecretPieces(s.split("\n").map((l) => l.trimEnd()).join("\n"), secrets);
+  s = redactAppSecrets(s, secrets).split("\n").map((l) => l.trimEnd()).join("\n").replace(/\n+$/, "");
+  return s.length > MAX_SCREEN_CHARS ? s.slice(s.length - MAX_SCREEN_CHARS) : s;
+}
+var MAX_RENDER_BYTES = 512 * 1024;
+var RENDER_TIMEOUT_MS = 5e3;
+var MIN_COLS2 = 200;
+var MIN_ROWS2 = 50;
+var MAX_COLS2 = 400;
+var MAX_ROWS2 = 200;
+var MIN_SECRET_PIECE = 6;
+var CUP = /\x1b\[(\d*)(?:;(\d*))?[Hf]/g;
+var VPA = /\x1b\[(\d+)d/g;
+var CHA = /\x1b\[(\d+)[G`]/g;
+function screenSize(raw) {
+  let rows = MIN_ROWS2;
+  let cols = MIN_COLS2;
+  for (const m of raw.matchAll(CUP)) {
+    rows = Math.max(rows, Number(m[1] || 1));
+    cols = Math.max(cols, Number(m[2] || 1));
+  }
+  for (const m of raw.matchAll(VPA)) rows = Math.max(rows, Number(m[1]));
+  for (const m of raw.matchAll(CHA)) cols = Math.max(cols, Number(m[1]));
+  return { cols: Math.min(cols, MAX_COLS2), rows: Math.min(rows, MAX_ROWS2) };
+}
+async function renderScreen(raw, size = screenSize(raw)) {
+  const data = raw.length > MAX_RENDER_BYTES ? raw.slice(raw.length - MAX_RENDER_BYTES) : raw;
+  const term = new import_headless2.default.Terminal({ cols: size.cols, rows: size.rows, scrollback: 0, convertEol: true, logLevel: "off", allowProposedApi: true });
+  try {
+    await new Promise((resolve2, reject) => {
+      const timer = setTimeout(() => reject(new Error("the screen took too long to draw")), RENDER_TIMEOUT_MS);
+      term.write(data, () => {
+        clearTimeout(timer);
+        resolve2();
+      });
+    });
+    const buf = term.buffer.active;
+    const lines2 = [];
+    for (let y = buf.baseY; y < buf.baseY + term.rows; y++) {
+      const line = buf.getLine(y);
+      if (!line) continue;
+      const text = line.translateToString(true);
+      if (line.isWrapped && lines2.length > 0) lines2[lines2.length - 1] += text;
+      else lines2.push(text);
+    }
+    const out = lines2.map((l) => l.trimEnd());
+    while (out.length > 0 && out[out.length - 1] === "") out.pop();
+    while (out.length > 0 && out[0] === "") out.shift();
+    return out.join("\n");
+  } finally {
+    term.dispose();
+  }
+}
+async function screenText(raw, secrets, size) {
+  let screen;
+  try {
+    screen = await renderScreen(raw, size);
+  } catch {
+    screen = raw;
+  }
+  return cleanScreen(screen, secrets);
+}
+function redactSecretPieces(s, secrets) {
+  const long = secrets.filter((x) => x && x.length > MIN_SECRET_PIECE);
+  if (long.length === 0) return s;
+  return s.split("\n").map((line) => {
+    for (const secret of long) {
+      for (let k = secret.length - 1; k >= MIN_SECRET_PIECE; k--) {
+        if (line.endsWith(secret.slice(0, k))) {
+          line = line.slice(0, line.length - k) + "[redacted]";
+          break;
+        }
+      }
+      const indent = line.length - line.trimStart().length;
+      for (let k = secret.length - 1; k >= MIN_SECRET_PIECE; k--) {
+        if (line.startsWith(secret.slice(secret.length - k), indent)) {
+          line = line.slice(0, indent) + "[redacted]" + line.slice(indent + k);
+          break;
+        }
+      }
+    }
+    return line;
+  }).join("\n");
+}
+function readScreen(bgId, deps = {}) {
+  if (!isBgId(bgId)) return Promise.reject(new Error("invalid background session id"));
+  const platform = deps.platform ?? process.platform;
+  if (platform === "win32") return Promise.reject(new Error("the session screen is not available on Windows yet"));
+  const spawn = deps.spawn ?? nodeSpawn4;
+  const max = deps.maxBytes ?? MAX_BYTES;
+  return new Promise((resolve2, reject) => {
+    let chunks = [];
+    let size = 0;
+    let done = false;
+    let child;
+    const finish = (err, out) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve2(out ?? "");
+    };
+    try {
+      child = spawn("claude", ["logs", bgId], {
+        cwd: os8.homedir(),
+        env: { ...cleanEnv(deps.env ?? process.env, configDirFor(deps.configDir, void 0, platform)), COLUMNS: "200" },
+        shell: false,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"]
+      });
+    } catch {
+      return reject(new Error("could not run claude logs"));
+    }
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(new Error("claude logs did not answer"));
+    }, deps.timeoutMs ?? TIMEOUT_MS);
+    child.stdout?.on("data", (d) => {
+      const b = Buffer.isBuffer(d) ? d : Buffer.from(d);
+      chunks.push(b);
+      size += b.length;
+      if (size > 2 * max) {
+        const all = Buffer.concat(chunks);
+        chunks = [all.subarray(all.length - max)];
+        size = max;
+      }
+    });
+    child.stderr?.resume();
+    child.on("error", () => finish(new Error("could not run claude logs")));
+    child.on("close", (code2) => {
+      if (code2 !== 0) return finish(new Error("claude logs failed"));
+      const all = Buffer.concat(chunks);
+      finish(null, all.subarray(Math.max(0, all.length - max)).toString("utf8"));
+    });
+  });
+}
+
+// src/hub/routes/sidePanel.ts
+function createSidePanelRoutes(ctx) {
+  const { opts, token, log, now, bgPlatform, listLive, liveFailed } = ctx;
+  const screenOf = opts.bg?.screen ?? ((bgId, configDir) => readScreen(bgId, { configDir, platform: bgPlatform }));
+  return async (req, res, url) => {
+    const p = url.pathname;
+    const method = req.method ?? "GET";
+    const sp = /^\/api\/sessions\/([^/]+)\/(file|files\/exists|files\/list|subagents|subagents\/([^/]+)\/events|screen)$/.exec(p);
     if (sp) {
       let sid;
       try {
@@ -12736,6 +13505,14 @@ data: ${JSON.stringify(c)}
             "Content-Security-Policy": "default-src 'none'; sandbox"
           });
           return void res.end(f.data);
+        } catch (e) {
+          if (e instanceof SessionFileError) throw fileHttpError(e);
+          throw e;
+        }
+      }
+      if (sp[2] === "files/list" && method === "GET") {
+        try {
+          return sendJson(res, 200, await listSessionFolder(url.searchParams.get("path") ?? "", roots));
         } catch (e) {
           if (e instanceof SessionFileError) throw fileHttpError(e);
           throw e;
@@ -12782,6 +13559,20 @@ data: ${JSON.stringify(c)}
       req.resume();
       throw new HttpError(404, "not found");
     }
+    return false;
+  };
+}
+
+// src/shared/limits.ts
+var MAX_MESSAGE_TEXT = 32e3;
+var MAX_MESSAGE_BODY = MAX_MESSAGE_TEXT * 6 + 1024;
+
+// src/hub/routes/messages.ts
+function createMessageRoutes(ctx) {
+  const { provider } = ctx;
+  const route = async (req, res, url) => {
+    const p = url.pathname;
+    const method = req.method ?? "GET";
     const qm = /^\/api\/sessions\/([^/]+)\/messages\/([^/]+?)(?:\/(edit|cancel|restore|now))?$/.exec(p);
     if (qm) {
       let sid;
@@ -12828,13 +13619,114 @@ data: ${JSON.stringify(c)}
         const body2 = await readJsonBody(req, MAX_MESSAGE_BODY);
         const text = body2 && typeof body2 === "object" ? body2.text : void 0;
         if (typeof text !== "string" || text.trim() === "" || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, "invalid text");
-        const now2 = Boolean(body2 && typeof body2 === "object" && body2.now === true);
-        gone(await (now2 ? provider.resendQueued(sid, id, text, { now: now2 }) : provider.resendQueued(sid, id, text)), "not-editing");
+        const now = Boolean(body2 && typeof body2 === "object" && body2.now === true);
+        gone(await (now ? provider.resendQueued(sid, id, text, { now }) : provider.resendQueued(sid, id, text)), "not-editing");
         return sendJson(res, 202, { id });
       }
       req.resume();
       throw new HttpError(404, "not found");
     }
+    return false;
+  };
+  const session = async ({ req, res, method, sid, m }) => {
+    if (m[3] !== void 0 && method === "POST") {
+      let toolUseId;
+      try {
+        toolUseId = decodeURIComponent(m[3]);
+        assertToolUseId(toolUseId);
+      } catch {
+        req.resume();
+        throw new HttpError(400, "invalid tool use id");
+      }
+      if (!(await loadConfig()).answersFromApp) {
+        req.resume();
+        throw new HttpError(403, "answers from the app are off");
+      }
+      const body2 = await readJsonBody(req);
+      if (!body2 || typeof body2 !== "object" || Array.isArray(body2)) throw new HttpError(400, "invalid body");
+      const hasRelease = Object.hasOwn(body2, "release");
+      const hasAnswers = Object.hasOwn(body2, "answers");
+      if (hasRelease === hasAnswers) throw new HttpError(400, "invalid body");
+      const reg = await getRegistration(sid);
+      if (!reg || !isActive(reg)) throw new HttpError(404, "no such pending question");
+      const pending = await getPending(sid);
+      let answer;
+      if (hasRelease) {
+        if (body2.release !== true) throw new HttpError(400, "invalid body");
+        if (!pending || pending.toolUseId !== toolUseId) throw new HttpError(404, "no such pending question");
+        answer = { release: true };
+      } else {
+        if (!pending || pending.toolUseId !== toolUseId) throw new HttpError(404, "no such pending question");
+        const answers = validAnswers(pending.questions, body2.answers);
+        if (!answers) throw new HttpError(400, "invalid answers");
+        answer = { answers };
+      }
+      const r = await writeAnswer(sid, toolUseId, answer);
+      if (r === "not-found") throw new HttpError(404, "no such pending question");
+      if (r === "conflict") throw new HttpError(409, "already answered");
+      return sendJson(res, 202, { ok: true });
+    }
+    if (m[2] === "attachments" && method === "POST") {
+      const reg = await getRegistration(sid);
+      if (!reg) {
+        req.resume();
+        throw new HttpError(404, "no such session");
+      }
+      if (!isActive(reg)) {
+        req.resume();
+        throw new SessionDisconnectedError(sid);
+      }
+      try {
+        assertSameProtocol(reg);
+      } catch (e) {
+        req.resume();
+        throw e;
+      }
+      const rawName = req.headers["x-file-name"];
+      let name;
+      try {
+        if (typeof rawName !== "string" || rawName === "") throw new Error("missing");
+        name = decodeURIComponent(rawName);
+      } catch {
+        req.resume();
+        throw new HttpError(400, "invalid file name");
+      }
+      const declared = Number(req.headers["content-length"]);
+      if (Number.isFinite(declared) && declared > MAX_ATTACHMENT_BYTES) {
+        req.resume();
+        throw new HttpError(413, "file too large");
+      }
+      try {
+        const stored = await storeAttachment(sid, name, req, MAX_ATTACHMENT_BYTES);
+        return sendJson(res, 200, { path: stored });
+      } catch (e) {
+        if (e instanceof AttachmentTooLargeError) throw new HttpError(413, "file too large");
+        throw e;
+      }
+    }
+    if (m[2] === "events" && method === "GET") return sendJson(res, 200, await provider.events(sid));
+    if (m[2] === "messages" && method === "POST") {
+      const body2 = await readJsonBody(req, MAX_MESSAGE_BODY);
+      const text = body2 && typeof body2 === "object" ? body2.text : void 0;
+      if (typeof text !== "string" || text.trim() === "" || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, "invalid text");
+      const now = Boolean(body2 && typeof body2 === "object" && body2.now === true);
+      const { id } = await (now ? provider.send(sid, text, { now }) : provider.send(sid, text));
+      return sendJson(res, 202, { id });
+    }
+    return false;
+  };
+  return { route, session };
+}
+
+// src/hub/routes/sessions.ts
+import path26 from "node:path";
+function createSessionRoutes(ctx, more) {
+  const { opts, provider, log, now, listLive, liveFailed, fanOut } = ctx;
+  const resume = opts.bg?.resume ?? ((reg) => resumeInBackground(reg));
+  return async (req, res, url) => {
+    const p = url.pathname;
+    const method = req.method ?? "GET";
+    if (p === "/api/sessions" && method === "GET") return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
     const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
     if (m) {
       let sid;
@@ -12848,43 +13740,7 @@ data: ${JSON.stringify(c)}
       } catch {
         throw new HttpError(404, "not found");
       }
-      if (m[3] !== void 0 && method === "POST") {
-        let toolUseId;
-        try {
-          toolUseId = decodeURIComponent(m[3]);
-          assertToolUseId(toolUseId);
-        } catch {
-          req.resume();
-          throw new HttpError(400, "invalid tool use id");
-        }
-        if (!(await loadConfig()).answersFromApp) {
-          req.resume();
-          throw new HttpError(403, "answers from the app are off");
-        }
-        const body2 = await readJsonBody(req);
-        if (!body2 || typeof body2 !== "object" || Array.isArray(body2)) throw new HttpError(400, "invalid body");
-        const hasRelease = Object.hasOwn(body2, "release");
-        const hasAnswers = Object.hasOwn(body2, "answers");
-        if (hasRelease === hasAnswers) throw new HttpError(400, "invalid body");
-        const reg = await getRegistration(sid);
-        if (!reg || !isActive(reg)) throw new HttpError(404, "no such pending question");
-        const pending = await getPending(sid);
-        let answer;
-        if (hasRelease) {
-          if (body2.release !== true) throw new HttpError(400, "invalid body");
-          if (!pending || pending.toolUseId !== toolUseId) throw new HttpError(404, "no such pending question");
-          answer = { release: true };
-        } else {
-          if (!pending || pending.toolUseId !== toolUseId) throw new HttpError(404, "no such pending question");
-          const answers = validAnswers(pending.questions, body2.answers);
-          if (!answers) throw new HttpError(400, "invalid answers");
-          answer = { answers };
-        }
-        const r = await writeAnswer(sid, toolUseId, answer);
-        if (r === "not-found") throw new HttpError(404, "no such pending question");
-        if (r === "conflict") throw new HttpError(409, "already answered");
-        return sendJson(res, 202, { ok: true });
-      }
+      for (const r of more) if (await r({ req, res, url, method, sid, m }) !== false) return;
       if (m[2] === "name" && method === "PUT") {
         const body2 = await readJsonBody(req);
         const name = body2 && typeof body2 === "object" && !Array.isArray(body2) ? validDisplayName(body2.name) : null;
@@ -12893,7 +13749,7 @@ data: ${JSON.stringify(c)}
         if (!reg) throw new HttpError(404, "no such session");
         await setDisplayName(sid, name);
         let shown = name;
-        if (!shown) shown = (await provider.listSessions()).connected.find((s) => s.sessionId === sid)?.name ?? path23.basename(reg.cwd);
+        if (!shown) shown = (await provider.listSessions()).connected.find((s) => s.sessionId === sid)?.name ?? path26.basename(reg.cwd);
         return sendJson(res, 200, { name: shown });
       }
       if (m[2] === "pin" && method === "PUT") {
@@ -12942,82 +13798,6 @@ data: ${JSON.stringify(c)}
         });
         return sendJson(res, 202, { ok: true });
       }
-      if (m[2] === "command" && method === "POST") {
-        const body2 = await readJsonBody(req);
-        const text = body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.text : void 0;
-        if (!isValidCommand(text)) throw new HttpError(400, "invalid command");
-        const cc = isCcCommand(text);
-        if (cc !== null && cc !== "on") throw new HttpError(403, "/cc settings change only in the terminal");
-        const reg = await getRegistration(sid);
-        if (!reg || !isActive(reg)) throw new HttpError(404, "no such session");
-        if (bgPlatform === "win32") throw new HttpError(501, "not available on Windows yet");
-        const live = await listLive();
-        if (live === null) throw liveFailed();
-        const l = live.find((x) => x.sessionId === sid);
-        if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(404, "not a background session");
-        if (terminals.isOpen(l.bgId)) throw new HttpError(409, "a terminal is open", "terminal-open");
-        const turnOn = l.status === "busy" ? await isBusy(sid) : l.status !== "idle";
-        if (turnOn || typing.has(sid)) throw new HttpError(409, "session is busy");
-        typing.add(sid);
-        try {
-          await type(l.bgId, text);
-        } catch (e) {
-          if (e instanceof CommandUnsupportedError) throw new HttpError(501, "not available on Windows yet");
-          log(`command for ${sid} failed: ${e.message}`);
-          throw new HttpError(502, "could not type the command");
-        } finally {
-          typing.delete(sid);
-        }
-        return sendJson(res, 200, { ok: true });
-      }
-      if ((m[2] === "stop" || m[2] === "respawn" || m[2] === "rm") && method === "POST") {
-        req.resume();
-        const action = m[2];
-        const reg = await getRegistration(sid);
-        if (!reg || isRemoved(reg)) throw new HttpError(404, "no such session");
-        let bgId;
-        if (isActive(reg)) {
-          const live = await listLive();
-          if (live === null) throw liveFailed();
-          const l = live.find((x) => x.sessionId === sid);
-          if (l && l.kind === "background" && l.bgId) bgId = l.bgId;
-          else if (action !== "rm" || l) throw new HttpError(409, "not a background session", "not-background");
-        } else if (action !== "rm") throw new HttpError(409, "session is disconnected", "session-disconnected");
-        if (!bgId) {
-          const stopped = await listStopped();
-          if (stopped === null) throw new HttpError(503, "could not list background sessions");
-          bgId = stopped.find((x) => x.sessionId === sid)?.bgId;
-          if (!bgId) throw new HttpError(409, "not a background session", "not-background");
-        }
-        await runManage(action, bgId, reg.configDir);
-        if (action === "stop") await markDisconnected(sid, "exited");
-        else if (action === "rm") await markRemoved(sid);
-        else provider.expectRestart?.(sid);
-        fanOut({ type: "sessions" });
-        return sendJson(res, 200, { ok: true });
-      }
-      if (m[2] === "open-terminal" && method === "POST") {
-        req.resume();
-        const reg = await getRegistration(sid);
-        if (!reg || isRemoved(reg)) throw new HttpError(404, "no such session");
-        if (!isActive(reg)) throw new HttpError(409, "session is disconnected", "session-disconnected");
-        const live = await listLive();
-        if (live === null) throw liveFailed();
-        const l = live.find((x) => x.sessionId === sid);
-        if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(409, "not a background session", "not-background");
-        let r;
-        try {
-          r = await openTerm({ bgId: l.bgId, cwd: reg.cwd, configDir: reg.configDir });
-        } catch (e) {
-          r = { ok: false, code: "spawn-failed", error: e.message };
-        }
-        if (!r.ok) {
-          log(`open terminal for ${sid} failed: ${r.error}`);
-          if (r.code === "folder-missing") throw new HttpError(409, "the session folder no longer exists", "folder-missing");
-          throw new HttpError(502, r.code === "no-terminal" ? "no terminal program found" : "could not open a terminal", r.code);
-        }
-        return sendJson(res, 200, { ok: true });
-      }
       if (m[2] === "background" && method === "PUT") {
         const v = validBackgroundPreset(await readJsonBody(req));
         if (!v.ok) throw new HttpError(400, "invalid background");
@@ -13043,146 +13823,46 @@ data: ${JSON.stringify(c)}
         res.writeHead(200, { "Content-Type": img.type, "Content-Length": img.data.length });
         return void res.end(img.data);
       }
-      if (m[2] === "attachments" && method === "POST") {
-        const reg = await getRegistration(sid);
-        if (!reg) {
-          req.resume();
-          throw new HttpError(404, "no such session");
-        }
-        if (!isActive(reg)) {
-          req.resume();
-          throw new SessionDisconnectedError(sid);
-        }
-        try {
-          assertSameProtocol(reg);
-        } catch (e) {
-          req.resume();
-          throw e;
-        }
-        const rawName = req.headers["x-file-name"];
-        let name;
-        try {
-          if (typeof rawName !== "string" || rawName === "") throw new Error("missing");
-          name = decodeURIComponent(rawName);
-        } catch {
-          req.resume();
-          throw new HttpError(400, "invalid file name");
-        }
-        const declared = Number(req.headers["content-length"]);
-        if (Number.isFinite(declared) && declared > MAX_ATTACHMENT_BYTES) {
-          req.resume();
-          throw new HttpError(413, "file too large");
-        }
-        try {
-          const stored = await storeAttachment(sid, name, req, MAX_ATTACHMENT_BYTES);
-          return sendJson(res, 200, { path: stored });
-        } catch (e) {
-          if (e instanceof AttachmentTooLargeError) throw new HttpError(413, "file too large");
-          throw e;
-        }
-      }
-      if (m[2] === "events" && method === "GET") return sendJson(res, 200, await provider.events(sid));
-      if (m[2] === "messages" && method === "POST") {
-        const body2 = await readJsonBody(req, MAX_MESSAGE_BODY);
-        const text = body2 && typeof body2 === "object" ? body2.text : void 0;
-        if (typeof text !== "string" || text.trim() === "" || text.length > MAX_MESSAGE_TEXT) throw new HttpError(400, "invalid text");
-        const now2 = Boolean(body2 && typeof body2 === "object" && body2.now === true);
-        const { id } = await (now2 ? provider.send(sid, text, { now: now2 }) : provider.send(sid, text));
-        return sendJson(res, 202, { id });
-      }
     }
-    sendJson(res, 404, { error: "not found" });
+    return false;
   };
-  const handleTerminal = async (req, res, url, rawSid, sub, method) => {
-    let sid;
-    try {
-      sid = decodeURIComponent(rawSid);
-      assertSessionId(sid);
-    } catch {
-      req.resume();
-      throw new HttpError(404, "not found");
-    }
-    const noContent = () => {
-      res.writeHead(204);
-      res.end();
-    };
-    if (sub === void 0 && method === "POST") {
-      const body2 = await readJsonBody(req);
-      const cols = body2 && typeof body2 === "object" ? body2.cols : void 0;
-      const rows = body2 && typeof body2 === "object" ? body2.rows : void 0;
-      if (!Number.isInteger(cols) || !Number.isInteger(rows)) throw new HttpError(400, "invalid size");
-      if (!(await loadConfig()).terminalMode) throw new HttpError(403, "terminal mode is off", "terminal-off");
-      if (bgPlatform === "win32") throw new HttpError(501, "not available on Windows yet");
-      const reg = await getRegistration(sid);
-      if (!reg || isRemoved(reg)) throw new HttpError(404, "no such session");
-      if (!isActive(reg)) throw new HttpError(409, "session is disconnected", "session-disconnected");
-      const live = await listLive();
-      if (live === null) throw liveFailed();
-      const l = live.find((x) => x.sessionId === sid);
-      if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(409, "not a background session", "not-background");
-      await refreshTerminalSecrets();
-      try {
-        const opened = terminals.open(sid, l.bgId, cols, rows);
-        startTerminalWatch();
-        return sendJson(res, 200, opened);
-      } catch (e) {
-        if (e instanceof TooManyTerminalsError) throw new HttpError(429, "too many open terminals", "too-many-terminals");
-        throw e;
-      }
-    }
-    const ticket = sub === "stream" ? url.searchParams.get("ticket") : req.headers["x-terminal-ticket"];
-    if (typeof ticket !== "string" || !terminals.ticketOk(sid, ticket)) {
-      req.resume();
-      throw new HttpError(403, "invalid terminal ticket");
-    }
-    if (sub === "stream" && method === "GET") {
-      res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive" });
-      res.write("retry: 3000\n\n");
-      const send = (event, data) => {
-        if (!res.writableEnded) res.write(`event: ${event}
-data: ${JSON.stringify(data)}
+}
 
-`);
-      };
-      const off = terminals.subscribe(sid, {
-        frame: (d) => send("frame", d),
-        notice: (code2) => send("notice", { code: code2 }),
-        closed: (reason) => {
-          send("closed", { reason });
-          res.end();
-        }
-      });
-      res.on("close", off);
-      return;
-    }
-    if (sub === "input" && method === "POST") {
-      const t = now();
-      const rate = terminalInputs.get(sid);
-      if (rate && t - rate.at < 1e3) {
-        if (++rate.n > MAX_TERMINAL_INPUTS_PER_S) {
-          req.resume();
-          throw new HttpError(429, "too many inputs");
-        }
-      } else terminalInputs.set(sid, { at: t, n: 1 });
-      const data = (await readRawBody(req, MAX_TERMINAL_INPUT)).toString("utf8");
-      terminals.input(sid, data);
-      return noContent();
-    }
-    if (sub === "resize" && method === "POST") {
-      const body2 = await readJsonBody(req);
-      const cols = body2 && typeof body2 === "object" ? body2.cols : void 0;
-      const rows = body2 && typeof body2 === "object" ? body2.rows : void 0;
-      if (!Number.isInteger(cols) || !Number.isInteger(rows)) throw new HttpError(400, "invalid size");
-      terminals.resize(sid, Math.min(MAX_COLS2, Math.max(MIN_COLS2, cols)), Math.min(MAX_ROWS2, Math.max(MIN_ROWS2, rows)));
-      return noContent();
-    }
-    if (sub === void 0 && method === "DELETE") {
-      req.resume();
-      terminals.close(sid, "detached");
-      return noContent();
-    }
-    req.resume();
-    throw new HttpError(404, "not found");
+// src/hub/server.ts
+async function createHub(opts) {
+  const { provider, token, staticDir } = opts;
+  const pollMs = opts.pollMs ?? 500;
+  const log = opts.log ?? (() => {
+  });
+  let port = opts.port;
+  const pairing = createPairing();
+  const stream = createEventStream({ provider, pollMs, pollTimeoutMs: opts.pollTimeoutMs ?? 1e4, log });
+  const ctx = createHubContext(opts, stream.fanOut);
+  const publicRoutes = createPublicRoutes(ctx, pairing, () => port);
+  const { route: windowRoutes, liveWindows } = createWindowRoutes(ctx, stream, pairing);
+  const { route: terminalRoutes, terminals, stopWatch: stopTerminalWatch } = createTerminalRoutes(ctx);
+  const backgroundRoutes = createBackgroundRoutes(ctx, terminals);
+  const messageRoutes = createMessageRoutes(ctx);
+  const routes = [
+    windowRoutes,
+    createFolderRoutes(ctx),
+    createConfigRoutes(ctx),
+    backgroundRoutes.route,
+    terminalRoutes,
+    createSidePanelRoutes(ctx),
+    messageRoutes.route,
+    createSessionRoutes(ctx, [messageRoutes.session, backgroundRoutes.session])
+  ];
+  const serveStatic = createStaticHandler(staticDir);
+  const handleApi = async (req, res, url) => {
+    const p = url.pathname;
+    if (await publicRoutes(req, res, url) !== false) return;
+    const bearer = /^Bearer (.+)$/.exec(String(req.headers.authorization ?? ""))?.[1];
+    const streamPath = p === "/api/stream" || /^\/api\/sessions\/[^/]+\/terminal\/stream$/.test(p);
+    const given = streamPath ? bearer ?? url.searchParams.get("token") : bearer;
+    if (!tokenOk(given, token)) return sendJson(res, 401, { error: "unauthorized" });
+    for (const route of routes) if (await route(req, res, url) !== false) return;
+    sendJson(res, 404, { error: "not found" });
   };
   const server = http.createServer(async (req, res) => {
     const allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`];
@@ -13240,16 +13920,14 @@ data: ${JSON.stringify(data)}
   server.on("error", (e) => log(`server error: ${e.code ?? ""} ${e.message}`));
   return {
     url: `http://127.0.0.1:${port}`,
-    clients: () => clients.size,
+    clients: () => stream.size(),
     windows: () => liveWindows(),
     server,
     close: () => new Promise((resolve2) => {
-      closed = true;
-      stopTimers();
+      stream.stop();
       stopTerminalWatch();
       void terminals.closeAll();
-      for (const r of clients) r.end('event: bye\ndata: {"reason":"stopped"}\n\n');
-      clients.clear();
+      stream.sayBye();
       writePresence(0).catch(() => {
       }).finally(() => {
         server.close(() => resolve2());
@@ -13268,25 +13946,25 @@ function closeAllConnections(server, sockets) {
 import os10 from "node:os";
 
 // src/core/claudePath.ts
-import fs26 from "node:fs";
-import path24 from "node:path";
+import fs29 from "node:fs";
+import path27 from "node:path";
 function claudeDirs(home, platform, execPath, env = process.env) {
   const dirs = [];
   if (platform === "win32") {
-    dirs.push(path24.win32.join(home, ".local", "bin"));
-    if (env.APPDATA) dirs.push(path24.win32.join(env.APPDATA, "npm"));
+    dirs.push(path27.win32.join(home, ".local", "bin"));
+    if (env.APPDATA) dirs.push(path27.win32.join(env.APPDATA, "npm"));
   } else {
-    dirs.push(path24.join(home, ".local", "bin"), path24.join(home, ".claude", "local"), path24.join(home, ".npm-global", "bin"));
-    dirs.push(path24.join(home, ".bun", "bin"), path24.join(home, ".volta", "bin"), path24.join(home, "bin"));
-    dirs.push(path24.dirname(execPath));
-    const nvm = path24.join(home, ".nvm", "versions", "node");
+    dirs.push(path27.join(home, ".local", "bin"), path27.join(home, ".claude", "local"), path27.join(home, ".npm-global", "bin"));
+    dirs.push(path27.join(home, ".bun", "bin"), path27.join(home, ".volta", "bin"), path27.join(home, "bin"));
+    dirs.push(path27.dirname(execPath));
+    const nvm = path27.join(home, ".nvm", "versions", "node");
     try {
-      const versions = fs26.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
+      const versions = fs29.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
         const pa = a.slice(1).split(".").map(Number);
         const pb = b.slice(1).split(".").map(Number);
         return pb[0] - pa[0] || pb[1] - pa[1] || pb[2] - pa[2];
       });
-      for (const v of versions) dirs.push(path24.join(nvm, v, "bin"));
+      for (const v of versions) dirs.push(path27.join(nvm, v, "bin"));
     } catch {
     }
     if (platform === "darwin") dirs.push("/opt/homebrew/bin");
@@ -13296,7 +13974,7 @@ function claudeDirs(home, platform, execPath, env = process.env) {
 }
 var isDir2 = (d) => {
   try {
-    return fs26.statSync(d).isDirectory();
+    return fs29.statSync(d).isDirectory();
   } catch {
     return false;
   }
@@ -13307,7 +13985,7 @@ function withClaudeDirs(PATH, dirs, platform) {
   const norm = (d) => platform === "win32" ? d.toLowerCase() : d;
   const seen = new Set(have.map(norm));
   for (const d of dirs) {
-    if (!path24.isAbsolute(d) || seen.has(norm(d)) || !isDir2(d)) continue;
+    if (!path27.isAbsolute(d) || seen.has(norm(d)) || !isDir2(d)) continue;
     have.push(d);
     seen.add(norm(d));
   }
@@ -13317,13 +13995,13 @@ function findClaude(PATH, platform) {
   const sep = platform === "win32" ? ";" : ":";
   const names = platform === "win32" ? ["claude.exe", "claude.cmd", "claude.bat"] : ["claude"];
   for (const dir of (PATH ?? "").split(sep)) {
-    if (!dir || !path24.isAbsolute(dir)) continue;
+    if (!dir || !path27.isAbsolute(dir)) continue;
     for (const n of names) {
-      const f = path24.join(dir, n);
+      const f = path27.join(dir, n);
       try {
-        const st = fs26.statSync(f);
+        const st = fs29.statSync(f);
         if (!st.isFile()) continue;
-        if (platform !== "win32") fs26.accessSync(f, fs26.constants.X_OK);
+        if (platform !== "win32") fs29.accessSync(f, fs29.constants.X_OK);
         return f;
       } catch {
       }
@@ -13344,7 +14022,7 @@ async function holdsHub(r, now = Date.now()) {
   if (r.pid !== null) return isAlive(r.pid);
   let last = Date.parse(r.connectedAt) || 0;
   try {
-    last = Math.max(last, (await fs27.stat(r.transcriptPath)).mtimeMs);
+    last = Math.max(last, (await fs30.stat(r.transcriptPath)).mtimeMs);
   } catch {
   }
   return now - last < UNKNOWN_PID_HOLD_MS;
@@ -13359,20 +14037,20 @@ async function prune(log) {
 }
 async function rotateToken() {
   const file = paths().token;
-  await ensureDir(path25.dirname(file));
+  await ensureDir(path28.dirname(file));
   const t = crypto11.randomBytes(32).toString("hex");
   await writeFileAtomic600(file, t);
-  await fs27.chmod(file, 384).catch(() => {
+  await fs30.chmod(file, 384).catch(() => {
   });
   return t;
 }
 async function writeFileAtomic600(file, data) {
   const tmp = `${file}.${process.pid}.${crypto11.randomUUID()}.tmp`;
   try {
-    await fs27.writeFile(tmp, data, { mode: 384 });
-    await withFsRetry(() => fs27.rename(tmp, file));
+    await fs30.writeFile(tmp, data, { mode: 384 });
+    await withFsRetry(() => fs30.rename(tmp, file));
   } catch (e) {
-    await fs27.rm(tmp, { force: true });
+    await fs30.rm(tmp, { force: true });
     throw e;
   }
 }
@@ -13382,7 +14060,7 @@ async function liveHubExists(self) {
   if (self && info2.port === self.port) return false;
   let token;
   try {
-    token = (await fs27.readFile(paths().token, "utf8")).trim();
+    token = (await fs30.readFile(paths().token, "utf8")).trim();
   } catch {
     return false;
   }
@@ -13415,7 +14093,7 @@ async function acquireHubLock(lock) {
 async function startHub(opts = {}) {
   const logDir = paths().logDir;
   await ensureDir(logDir);
-  const writeLog = createLogWriter(path25.join(logDir, "hub.log"));
+  const writeLog = createLogWriter(path28.join(logDir, "hub.log"));
   let secret = "";
   const log = (msg) => writeLog(secret ? msg.split(secret).join("[redacted]") : msg);
   const deferred = (when) => {
@@ -13423,7 +14101,7 @@ async function startHub(opts = {}) {
     return null;
   };
   if (await liveHubExists()) return deferred("before the lock");
-  const lock = path25.join(paths().home, "hub.lock");
+  const lock = path28.join(paths().home, "hub.lock");
   const locked2 = await acquireHubLock(lock);
   let hub;
   try {
@@ -13433,9 +14111,9 @@ async function startHub(opts = {}) {
     secret = token;
     const base = pickPort();
     const tries = base === 0 ? 1 : 11;
-    const here = path25.dirname(fileURLToPath(import.meta.url));
-    const staticDir = path25.join(here, "ui");
-    const changelogFile = path25.join(here, "CHANGELOG.md");
+    const here = path28.dirname(fileURLToPath(import.meta.url));
+    const staticDir = path28.join(here, "ui");
+    const changelogFile = path28.join(here, "CHANGELOG.md");
     if (!opts.listLive && findClaude(process.env.PATH, process.platform) === null) {
       log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ""})`);
     }
@@ -13463,7 +14141,7 @@ async function startHub(opts = {}) {
     } catch (e) {
       log(`the install secret could not be prepared: ${e.message}`);
     }
-    await writeJsonAtomic(paths().hubJson, { pid: process.pid, port });
+    await writeJsonAtomic(paths().hubJson, { pid: process.pid, port, version: VERSION });
     log(`hub listening on ${hub.url}`);
     await prune(log);
     const pruneTimer = setInterval(() => void prune(log), PRUNE_EVERY_MS);
@@ -13532,7 +14210,7 @@ async function startHub(opts = {}) {
         clearInterval(ownTimer);
         await started.close();
         const cur = await readJson(paths().hubJson);
-        if (cur?.pid === process.pid && cur?.port === port) await fs27.rm(paths().hubJson, { force: true });
+        if (cur?.pid === process.pid && cur?.port === port) await fs30.rm(paths().hubJson, { force: true });
         log("hub stopped");
       }
     };

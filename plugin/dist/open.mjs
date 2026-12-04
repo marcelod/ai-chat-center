@@ -77,7 +77,7 @@ function isAlive(pid) {
 }
 
 // src/core/version.ts
-var VERSION = "0.8.6";
+var VERSION = "0.9.0";
 
 // src/shared/version.ts
 function compareVersions(a, b) {
@@ -170,6 +170,10 @@ function readHub() {
 }
 var urlOf = (h) => `http://127.0.0.1:${h.port}/#token=${h.token}`;
 async function ensureHub(opts = {}) {
+  return await run(opts, false);
+}
+async function run(opts, replaceOnly) {
+  const VERSION2 = opts.version ?? VERSION;
   const health = opts.health ?? checkHealth;
   const identify = opts.identify ?? identifyHub;
   const tokenAccepted = opts.tokenAccepted ?? hubAcceptsToken;
@@ -204,6 +208,13 @@ async function ensureHub(opts = {}) {
     while (isAlive2(pid) && Date.now() < until) await sleep(50);
   };
   const hub = readHub();
+  if (!hub && replaceOnly) return null;
+  let replacing = false;
+  const replace = async (pid) => {
+    replacing = true;
+    await opts.beforeReplace?.({ port: hub.port, token: hub.token });
+    await stop(pid);
+  };
   if (hub) {
     let r = await check(hub);
     const until = Date.now() + stalledWaitMs;
@@ -215,20 +226,21 @@ async function ensureHub(opts = {}) {
       `AI Chat Center: an older AI Chat Center hub (version ${version.slice(0, 32)}) seems to still run on port ${hub.port}, but it could not be verified, so it was not stopped. Restart the computer (or stop that process) so that app messages are not sent through it: they would not be delivered.`
     );
     if (typeof r !== "string") {
-      if (!(compareVersions(r.version, VERSION) < 0)) return urlOf(hub);
-      if (hub.pid !== null && r.pid === hub.pid) await stop(hub.pid);
+      if (!(compareVersions(r.version, VERSION2) < 0)) return replaceOnly ? null : urlOf(hub);
+      if (hub.pid !== null && r.pid === hub.pid) await replace(hub.pid);
       else unverified(r.version);
     } else if ((r === "unproven" || r === "foreign") && hub.pid !== null && isAlive2(hub.pid)) {
       const challengedPid = r === "foreign" ? foreignPid : void 0;
       const id = await identify(hub.port);
-      if (id && compareVersions(id.version, VERSION) < 0) {
+      if (id && compareVersions(id.version, VERSION2) < 0) {
         const reported = id.pid ?? challengedPid;
         const ours = reported !== void 0 && reported === hub.pid && !await tokenAccepted(hub.port, crypto2.randomBytes(32).toString("hex")) && await tokenAccepted(hub.port, hub.token);
-        if (ours) await stop(hub.pid);
+        if (ours) await replace(hub.pid);
         else unverified(id.version);
       }
     }
   }
+  if (replaceOnly && !replacing) return null;
   (opts.spawnHub ?? defaultSpawnHub)();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -236,7 +248,7 @@ async function ensureHub(opts = {}) {
     const cur = readHub();
     if (!cur) continue;
     const h = await proven(cur);
-    if (h && compareVersions(h.version, VERSION) >= 0) return urlOf(cur);
+    if (h && compareVersions(h.version, VERSION2) >= 0) return urlOf(cur);
   }
   throw new Error("AI Chat Center hub did not start in time");
 }
@@ -362,6 +374,7 @@ async function launchAppWindow(hubUrl, deps = {}, sessionId) {
     throw new Error("app window: pair-code answer is not JSON");
   }
   if (answer?.live === true) return "reused";
+  if (deps.display === false) return "no-display";
   const code = answer?.code;
   if (typeof code !== "string" || !CODE_RE.test(code)) throw new Error("app window: pair-code answer has no valid code");
   const appUrl = `${u.origin}/#pair=${code}`;

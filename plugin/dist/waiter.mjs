@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.8.6";
+var VERSION = "0.9.0";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -353,19 +353,47 @@ function lockPid(content) {
   }
   return typeof pid === "number" && Number.isInteger(pid) && pid > 0 ? pid : null;
 }
+var NO_LINKS = ["ENOTSUP", "EOPNOTSUPP", "ENOSYS"];
+var exists = async (p) => {
+  try {
+    await fs5.lstat(p);
+    return true;
+  } catch {
+    return false;
+  }
+};
 async function publish(file) {
   const tmp = `${file}.${crypto3.randomUUID()}.tmp`;
   const content = JSON.stringify({ pid: process.pid, ts: (/* @__PURE__ */ new Date()).toISOString() });
+  let noLinks = false;
   try {
     await fs5.writeFile(tmp, content, { flag: "wx" });
     await fs5.link(tmp, file);
     return content;
   } catch (e) {
-    if (["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "")) return null;
-    throw e;
+    const c = code(e) ?? "";
+    if (NO_LINKS.includes(c) || c === "EPERM" && !await exists(file)) noLinks = true;
+    else if (["EEXIST", "EPERM", "EBUSY"].includes(c)) return null;
+    else throw e;
   } finally {
     await fs5.rm(tmp, { force: true });
   }
+  return noLinks ? publishExclusive(file, content) : null;
+}
+async function publishExclusive(file, content) {
+  let fh;
+  try {
+    fh = await fs5.open(file, "wx");
+  } catch (e) {
+    if (["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "")) return null;
+    throw e;
+  }
+  try {
+    await fh.writeFile(content);
+  } finally {
+    await fh.close();
+  }
+  return content;
 }
 async function staleContent(file) {
   let content;

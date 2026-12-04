@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.9.0
+
+- New themes in Settings: Dracula, Terminal (black, green, monospace), Solarized light and Nord
+- Browse the session's folder from the conversation menu (Files): folders open and close, and files open in the side panel, without hidden files, secret files, node_modules or .git
+- Background sessions have an "Open in a terminal" button next to the message box, which lights up when Claude asks you to do something in the terminal
+- New sessions can start isolated in their own git worktree, from the "+" dialog
+- After a plugin update, the app's server updates itself on your next message, and an open app window reopens on it; you no longer need to type /cc
+- /cc now says when Node.js is too old or missing, and how to fix it
+- The app starts faster with long connected conversations: only their latest part is read until you open them
+- When a conversation is saved in a format the app doesn't recognise (for example after a Claude Code update), the app says so instead of showing an empty chat
+- Terminal mode: switching quickly between chat and terminal, or leaving it in one tab, no longer closes it for the view still showing it
+- Terminal mode: a second tab uses its own size as soon as it opens
+- Terminal mode: if the agents view keeps coming back, the terminal closes with a message instead of reopening forever, and mouse and focus settings left by the old screen are cleared
+- Terminal mode: opening it while the app is typing a command into that session now says so instead of mixing keys into it
+- Terminal mode: very fast typing or pasting no longer piles up in the app's server; extra keys are sent again a moment later
+- Terminal mode works with sessions that use a different Claude configuration folder
+- On Windows, the status line you had before `usage on` runs in Git Bash (or PowerShell), as in Claude Code
+- On Windows, the app no longer shows the session screen, commands or Connect, which do not work there yet
+- On Windows, a folder written as `c:\x` and `C:\x` shows once in the new session list, and a session in a network folder is refused with a clear message
+- The side panel no longer opens files from `AppData` on Windows or `Library` on macOS
+- On macOS, sessions run from a `claude` in a folder with a space are detected
+- Browsers older than Safari 16.4 show which browser is needed instead of a blank page
+- `/cc` over SSH or without a display says the app window cannot open there
+- Works on drives without hard links (exFAT, network shares)
+
 ## 0.8.6
 
 - Terminal mode: typing /exit or /quit now takes you back to chat; the session keeps running in the background (before, the terminal just seemed to ignore it)

@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.8.6";
+var VERSION = "0.9.0";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -144,9 +144,9 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/hook.ts
-import fs15 from "node:fs";
-import { fileURLToPath as fileURLToPath4 } from "node:url";
-import path15 from "node:path";
+import fs16 from "node:fs";
+import { fileURLToPath as fileURLToPath5 } from "node:url";
+import path16 from "node:path";
 import crypto7 from "node:crypto";
 
 // src/core/logFile.ts
@@ -348,19 +348,47 @@ function lockPid(content) {
   }
   return typeof pid === "number" && Number.isInteger(pid) && pid > 0 ? pid : null;
 }
+var NO_LINKS = ["ENOTSUP", "EOPNOTSUPP", "ENOSYS"];
+var exists = async (p) => {
+  try {
+    await fs5.lstat(p);
+    return true;
+  } catch {
+    return false;
+  }
+};
 async function publish(file) {
   const tmp = `${file}.${crypto3.randomUUID()}.tmp`;
   const content = JSON.stringify({ pid: process.pid, ts: (/* @__PURE__ */ new Date()).toISOString() });
+  let noLinks = false;
   try {
     await fs5.writeFile(tmp, content, { flag: "wx" });
     await fs5.link(tmp, file);
     return content;
   } catch (e) {
-    if (["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "")) return null;
-    throw e;
+    const c = code(e) ?? "";
+    if (NO_LINKS.includes(c) || c === "EPERM" && !await exists(file)) noLinks = true;
+    else if (["EEXIST", "EPERM", "EBUSY"].includes(c)) return null;
+    else throw e;
   } finally {
     await fs5.rm(tmp, { force: true });
   }
+  return noLinks ? publishExclusive(file, content) : null;
+}
+async function publishExclusive(file, content) {
+  let fh;
+  try {
+    fh = await fs5.open(file, "wx");
+  } catch (e) {
+    if (["EEXIST", "EPERM", "EBUSY"].includes(code(e) ?? "")) return null;
+    throw e;
+  }
+  try {
+    await fh.writeFile(content);
+  } finally {
+    await fh.close();
+  }
+  return content;
 }
 async function staleContent(file) {
   let content;
@@ -811,6 +839,13 @@ function readHub() {
 }
 var urlOf = (h) => `http://127.0.0.1:${h.port}/#token=${h.token}`;
 async function ensureHub(opts = {}) {
+  return await run(opts, false);
+}
+async function replaceOlderHub(opts = {}) {
+  return run(opts, true);
+}
+async function run(opts, replaceOnly) {
+  const VERSION2 = opts.version ?? VERSION;
   const health = opts.health ?? checkHealth;
   const identify = opts.identify ?? identifyHub;
   const tokenAccepted = opts.tokenAccepted ?? hubAcceptsToken;
@@ -845,6 +880,13 @@ async function ensureHub(opts = {}) {
     while (isAlive2(pid) && Date.now() < until) await sleep2(50);
   };
   const hub = readHub();
+  if (!hub && replaceOnly) return null;
+  let replacing = false;
+  const replace = async (pid) => {
+    replacing = true;
+    await opts.beforeReplace?.({ port: hub.port, token: hub.token });
+    await stop(pid);
+  };
   if (hub) {
     let r = await check(hub);
     const until = Date.now() + stalledWaitMs;
@@ -856,20 +898,21 @@ async function ensureHub(opts = {}) {
       `AI Chat Center: an older AI Chat Center hub (version ${version.slice(0, 32)}) seems to still run on port ${hub.port}, but it could not be verified, so it was not stopped. Restart the computer (or stop that process) so that app messages are not sent through it: they would not be delivered.`
     );
     if (typeof r !== "string") {
-      if (!(compareVersions2(r.version, VERSION) < 0)) return urlOf(hub);
-      if (hub.pid !== null && r.pid === hub.pid) await stop(hub.pid);
+      if (!(compareVersions2(r.version, VERSION2) < 0)) return replaceOnly ? null : urlOf(hub);
+      if (hub.pid !== null && r.pid === hub.pid) await replace(hub.pid);
       else unverified(r.version);
     } else if ((r === "unproven" || r === "foreign") && hub.pid !== null && isAlive2(hub.pid)) {
       const challengedPid = r === "foreign" ? foreignPid : void 0;
       const id = await identify(hub.port);
-      if (id && compareVersions2(id.version, VERSION) < 0) {
+      if (id && compareVersions2(id.version, VERSION2) < 0) {
         const reported = id.pid ?? challengedPid;
         const ours = reported !== void 0 && reported === hub.pid && !await tokenAccepted(hub.port, crypto6.randomBytes(32).toString("hex")) && await tokenAccepted(hub.port, hub.token);
-        if (ours) await stop(hub.pid);
+        if (ours) await replace(hub.pid);
         else unverified(id.version);
       }
     }
   }
+  if (replaceOnly && !replacing) return null;
   (opts.spawnHub ?? defaultSpawnHub)();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -877,10 +920,16 @@ async function ensureHub(opts = {}) {
     const cur = readHub();
     if (!cur) continue;
     const h = await proven(cur);
-    if (h && compareVersions2(h.version, VERSION) >= 0) return urlOf(cur);
+    if (h && compareVersions2(h.version, VERSION2) >= 0) return urlOf(cur);
   }
   throw new Error("AI Chat Center hub did not start in time");
 }
+
+// src/hooks/hubUpgrade.ts
+import fs10 from "node:fs";
+import path11 from "node:path";
+import { spawn as spawn2 } from "node:child_process";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // src/shared/windowSize.ts
 var MIN_WINDOW_SIZE = { width: 480, height: 480 };
@@ -911,11 +960,250 @@ async function saveConfig(patch) {
   return next;
 }
 
+// src/hooks/openWindow.ts
+import fs9 from "node:fs";
+import path10 from "node:path";
+import { spawn as nodeSpawn } from "node:child_process";
+var LINUX_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable"];
+var MAC_APPS = [
+  "Google Chrome.app/Contents/MacOS/Google Chrome",
+  "Chromium.app/Contents/MacOS/Chromium",
+  "Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
+];
+var WIN_EXES = [
+  ["Google", "Chrome", "Application", "chrome.exe"],
+  ["Microsoft", "Edge", "Application", "msedge.exe"]
+];
+var WIN_BASES = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
+function isExecutableFile(p, platform = process.platform, checks = {}) {
+  const stat = checks.stat ?? fs9.statSync;
+  const access = checks.access ?? fs9.accessSync;
+  try {
+    if (!stat(p).isFile()) return false;
+    if (platform !== "win32") access(p, fs9.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function findBrowser(env = process.env, platform = process.platform, exists2 = (p) => isExecutableFile(p, platform)) {
+  const ok = (p) => {
+    try {
+      return exists2(p);
+    } catch {
+      return false;
+    }
+  };
+  let candidates;
+  if (platform === "darwin") {
+    const roots = ["/Applications", ...env.HOME && path10.posix.isAbsolute(env.HOME) ? [path10.posix.join(env.HOME, "Applications")] : []];
+    candidates = MAC_APPS.flatMap((app) => roots.map((r) => path10.posix.join(r, app)));
+  } else if (platform === "win32") {
+    const bases = WIN_BASES.map((k) => env[k]).filter((b) => !!b && path10.win32.isAbsolute(b));
+    candidates = WIN_EXES.flatMap((exe) => bases.map((b) => path10.win32.join(b, ...exe)));
+  } else {
+    const dirs = (env.PATH ?? "").split(path10.posix.delimiter).filter((d) => path10.posix.isAbsolute(d));
+    candidates = LINUX_NAMES.flatMap((n) => dirs.map((d) => path10.posix.join(d, n)));
+  }
+  return candidates.find(ok) ?? null;
+}
+function hasDisplay(platform = process.platform, env = process.env, procVersion = () => fs9.readFileSync("/proc/version", "utf8")) {
+  if (platform === "darwin" || platform === "win32") return true;
+  if (env.DISPLAY || env.WAYLAND_DISPLAY) return true;
+  return isWsl(env, procVersion);
+}
+function isWsl(env, procVersion) {
+  if (env.WSL_DISTRO_NAME || env.WSL_INTEROP) return true;
+  try {
+    return /microsoft/i.test(procVersion());
+  } catch {
+    return false;
+  }
+}
+function findDefaultOpener(env = process.env, platform = process.platform, exists2 = (p) => isExecutableFile(p, platform)) {
+  const ok = (p) => {
+    try {
+      return exists2(p);
+    } catch {
+      return false;
+    }
+  };
+  if (platform === "darwin") return ok("/usr/bin/open") ? { cmd: "/usr/bin/open", args: [] } : null;
+  if (platform === "win32") {
+    const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
+    if (!root || !path10.win32.isAbsolute(root)) return null;
+    const exe2 = path10.win32.join(root, "System32", "rundll32.exe");
+    return ok(exe2) ? { cmd: exe2, args: ["url.dll,FileProtocolHandler"] } : null;
+  }
+  const dirs = (env.PATH ?? "").split(path10.posix.delimiter).filter((d) => path10.posix.isAbsolute(d));
+  const exe = dirs.map((d) => path10.posix.join(d, "xdg-open")).find(ok);
+  return exe ? { cmd: exe, args: [] } : null;
+}
+function openAppWindow(browser, url, deps = {}) {
+  const spawn3 = deps.spawn ?? nodeSpawn;
+  try {
+    const child = spawn3(browser, [`--app=${url}`, "--new-window"], { detached: true, stdio: "ignore", shell: false });
+    child.on?.("error", (e) => {
+      try {
+        deps.onError?.(`app window: could not start ${browser}: ${String(e?.message ?? e).split(url).join("<url>")}`);
+      } catch {
+      }
+    });
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+function openDefaultBrowser(opener, url, deps = {}) {
+  const spawn3 = deps.spawn ?? nodeSpawn;
+  try {
+    const child = spawn3(opener.cmd, [...opener.args, url], { detached: true, stdio: "ignore", shell: false, windowsHide: true });
+    child.on?.("error", (e) => {
+      try {
+        deps.onError?.(`app tab: could not start ${opener.cmd}: ${String(e?.message ?? e).split(url).join("<url>")}`);
+      } catch {
+      }
+    });
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+var CODE_RE = /^[0-9a-f]{64}$/;
+async function launchAppWindow(hubUrl, deps = {}, sessionId) {
+  const browser = (deps.findBrowser ?? (() => findBrowser()))();
+  const opener = browser ? null : (deps.findDefaultOpener ?? (() => findDefaultOpener()))();
+  if (!browser && !opener) return false;
+  const u = new URL(hubUrl);
+  const token = new URLSearchParams(u.hash.slice(1)).get("token");
+  if (u.protocol !== "http:" || u.hostname !== "127.0.0.1" || !token) throw new Error("app window: unexpected hub url");
+  const doFetch = deps.fetch ?? fetch;
+  const res = await doFetch(`${u.origin}/api/pair-code`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(sessionId ? { sessionId } : {}),
+    signal: AbortSignal.timeout(deps.timeoutMs ?? 2e3)
+  });
+  if (!res.ok) throw new Error(`app window: pair-code answered ${res.status}`);
+  let answer;
+  try {
+    answer = await res.json();
+  } catch {
+    throw new Error("app window: pair-code answer is not JSON");
+  }
+  if (answer?.live === true) return "reused";
+  if (deps.display === false) return "no-display";
+  const code2 = answer?.code;
+  if (typeof code2 !== "string" || !CODE_RE.test(code2)) throw new Error("app window: pair-code answer has no valid code");
+  const appUrl = `${u.origin}/#pair=${code2}`;
+  if (browser) {
+    if (!openAppWindow(browser, appUrl, deps)) throw new Error(`app window: could not start ${browser}`);
+    return "opened";
+  }
+  if (!openDefaultBrowser(opener, appUrl, deps)) throw new Error(`app tab: could not start ${opener.cmd}`);
+  return "tab";
+}
+
+// src/hooks/hubUpgrade.ts
+var UPGRADE_RETRY_MS = 36e5;
+var VERSION_RE2 = /^\d+\.\d+\.\d+$/;
+var attemptFile = () => path11.join(paths().home, "hub-upgrade.json");
+var lockFile = () => path11.join(paths().home, "hub-upgrade.lock");
+function readJsonSync(file) {
+  try {
+    const j = JSON.parse(fs10.readFileSync(file, "utf8"));
+    return j && typeof j === "object" ? j : null;
+  } catch {
+    return null;
+  }
+}
+function hubUpgradeDue(opts = {}) {
+  const version = opts.version ?? VERSION;
+  const isAlive2 = opts.isAlive ?? isAlive;
+  const now = (opts.now ?? Date.now)();
+  const hub = readJsonSync(paths().hubJson);
+  if (!hub || typeof hub.port !== "number" || typeof hub.pid !== "number") return false;
+  if (typeof hub.version === "string" && VERSION_RE2.test(hub.version) && compareVersions2(hub.version, version) >= 0) return false;
+  if (!isAlive2(hub.pid)) return false;
+  const last = readJsonSync(attemptFile());
+  if (last && last.pid === hub.pid && last.version === version && typeof last.at === "number" && now - last.at < UPGRADE_RETRY_MS) return false;
+  try {
+    fs10.mkdirSync(paths().home, { recursive: true, mode: 448 });
+    const tmp = `${attemptFile()}.${process.pid}.tmp`;
+    fs10.writeFileSync(tmp, JSON.stringify({ pid: hub.pid, version, at: now }), { mode: 384 });
+    fs10.renameSync(tmp, attemptFile());
+  } catch {
+    return false;
+  }
+  return true;
+}
+function spawnUpgradeHelper(log = () => {
+}, spawnFn = spawn2) {
+  const hookPath = path11.join(path11.dirname(fileURLToPath3(import.meta.url)), "hook.mjs");
+  const child = spawnFn(process.execPath, [hookPath, "hub-upgrade"], hubSpawnOptions());
+  child.on("error", (e) => log(`hub swap: the helper could not start: ${e.message}`));
+  child.unref();
+}
+async function appWindowOpen(port, token) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/api/pair-code`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: "{}",
+      signal: AbortSignal.timeout(1e3)
+    });
+    if (!r.ok) return false;
+    return (await r.json())?.live === true;
+  } catch {
+    return false;
+  }
+}
+async function runHubUpgrade(opts) {
+  const version = opts.version ?? VERSION;
+  const lock = lockFile();
+  try {
+    if (!await acquireLock(lock)) return "busy";
+  } catch (e) {
+    opts.log(`hub swap: lock failed: ${e.message}`);
+    return "failed";
+  }
+  try {
+    let wasOpen = false;
+    let replaced = false;
+    const url = await (opts.replace ?? replaceOlderHub)({
+      version,
+      notice: opts.log,
+      beforeReplace: async (h) => {
+        replaced = true;
+        wasOpen = await (opts.windowOpen ?? appWindowOpen)(h.port, h.token).catch(() => false);
+      }
+    });
+    if (!url || !replaced) return "none";
+    opts.log(`hub swap: replaced an older hub with version ${version}`);
+    if (wasOpen && (await (opts.loadConfig ?? loadConfig)()).openWindow) {
+      try {
+        await (opts.openWindow ?? ((u) => launchAppWindow(u, { onError: opts.log })))(url);
+      } catch (e) {
+        opts.log(`hub swap: the app window could not be opened: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    return "upgraded";
+  } catch (e) {
+    opts.log(`hub swap failed: ${e instanceof Error ? e.message : String(e)}`);
+    return "failed";
+  } finally {
+    await releaseLock(lock);
+  }
+}
+
 // src/core/locales/en.json
 var en_default = {
   hook: {
     ready: "AI Chat Center is ready: {url}",
     hubFailed: "AI Chat Center: the hub failed to start. See {log}",
+    nodeTooOld: "AI Chat Center needs Node.js 18 or newer, and Claude Code runs Node.js {version}. Install a current version from nodejs.org (or with your version manager), check that `node --version` shows it in a new terminal, then close every terminal and editor window (all VS Code windows on Windows) and start Claude Code again, so it sees the new Node.js.",
     unknownArg: "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.",
     answersOn: "AI Chat Center: you can now answer multiple-choice questions from the app, including confirmations. To turn off: /ai-chat-center:cc answers off",
     answersOff: "AI Chat Center: multiple-choice questions are answered only in the terminal again.",
@@ -926,6 +1214,7 @@ var en_default = {
     windowNoBrowser: "No Chrome, Chromium or Edge found: the link is still shown.",
     windowDefaultBrowser: "No Chrome, Chromium or Edge found: the app will open in a tab of your default browser.",
     tabMacTip: "Opened in a browser tab. In Safari (macOS Sonoma or newer), File > Add to Dock gives the app its own window.",
+    noDisplay: "No graphical display here (DISPLAY and WAYLAND_DISPLAY are not set, as over SSH), so the app window was not opened. The link works only in a browser on this machine, or through an SSH tunnel to its port.",
     windowLauncher: "The \u201CAI Chat Center\u201D shortcut was added to your apps (the app menu on Linux, the Start menu on Windows, Applications in your home folder on macOS): it opens the app (and starts the hub if needed).",
     launcherComment: "Follow and answer your Claude Code sessions",
     usageOn: "AI Chat Center: the app now shows the 5-hour usage. Your status line stays the same (it runs through a small AI Chat Center wrapper). To undo: /ai-chat-center:cc usage off",
@@ -937,7 +1226,9 @@ var en_default = {
     statuslineNone: "(none)"
   },
   ui: {
-    terminal: { mode: "Conversation mode", modeChat: "Chat mode", modeTerminal: "Terminal mode", badge: "terminal open", hint: "Keys go straight to Claude Code. Esc interrupts \xB7 Tab takes the suggestion \xB7 the mouse wheel scrolls.", masked: "The /cc link and keys show masked (\u2022\u2022\u2022\u2022).", agentView: "The agents view is not available in the app. Back to this session.", tooFast: "Keys are going too fast: they are sent again in a moment.", tooBig: "The paste is over 64 KB, so it was not sent.", closed: { exited: "The session stopped or left the terminal (Ctrl+Z).", detached: "The terminal was closed.", error: "The connection to the terminal failed.", "hub-stopped": "The app's server stopped.", disabled: "Terminal mode was turned off (/cc terminal off)." }, reconnect: "Reconnect", backToChat: "Back to chat", opening: "Opening the terminal\u2026", tooMany: "Two terminals are already open: close one first.", needsBackground: "Terminal mode works with background sessions only.", queued: "Messages from the app in the queue: {n}. They are delivered at the end of the turn, in terminal mode too.", openAnyway: "Open terminal", stayChat: "Stay in chat", openFromBanner: "Open in terminal mode", inList: "in terminal mode" },
+    terminal: { mode: "Conversation mode", modeChat: "Chat mode", modeTerminal: "Terminal mode", badge: "terminal open", hint: "Keys go straight to Claude Code. Esc interrupts \xB7 Tab takes the suggestion \xB7 the mouse wheel scrolls.", masked: "The /cc link and keys show masked (\u2022\u2022\u2022\u2022).", agentView: "The agents view is not available in the app. Back to this session.", tooFast: "Keys are going too fast: they are sent again in a moment.", tooBig: "The paste is over 64 KB, so it was not sent.", closed: { exited: "The session stopped or left the terminal (Ctrl+Z).", detached: "The terminal was closed.", error: "The connection to the terminal failed.", "hub-stopped": "The app's server stopped.", disabled: "Terminal mode was turned off (/cc terminal off).", "reopen-limit": "The agents view kept coming back, so the terminal was closed. Reconnect to try again.", "command-typing": "A command from the app is being typed into this session. Reconnect in a moment." }, reconnect: "Reconnect", backToChat: "Back to chat", opening: "Opening the terminal\u2026", tooMany: "Two terminals are already open: close one first.", needsBackground: "Terminal mode works with background sessions only.", queued: "Messages from the app in the queue: {n}. They are delivered at the end of the turn, in terminal mode too.", openAnyway: "Open terminal", stayChat: "Stay in chat", openFromBanner: "Open in terminal mode", inList: "in terminal mode" },
+    files: { title: "Files", tree: "Files of the session folder", empty: "Empty folder", truncated: "Showing the first {count} items of this folder.", notAllowed: "This folder can't be shown here.", notFound: "Folder not found.", cannotOpen: "This file type can't be shown here." },
+    unsupportedBrowser: "AI Chat Center needs a newer browser: Safari 16.4 or later, or a current Chrome, Edge or Firefox.",
     panel: {
       label: "Side panel",
       close: "Close panel",
@@ -1020,7 +1311,7 @@ var en_default = {
     selectConversationHint: "Pick a session on the left to follow it here.",
     others: "Other open sessions ({n})",
     othersHint: "To chat with them here, type /cc in the session's terminal.",
-    overview: { open: "Overview", openWaiting: "Overview, {n} waiting for you", title: "Overview", close: "Close the overview", back: "Back to the list", summary: { waiting: "{n} waiting for you", working: "{n} working", stopped: "{n} stopped", stoppedOne: "{n} stopped", empty: "No sessions" }, filters: "Filter by state", filter: { all: "All", waiting: "Waiting for you", working: "Working", stopped: "Stopped" }, state: { waiting: "Waiting for you", working: "Working", workingFor: "Working {d}", agents: "Agents working", idle: "Stopped", ended: "Ended" }, group: "Group by folder", groupCount: "\xB7 {n}", groupStopped: "\xB7 {n} stopped", groupStoppedOne: "\xB7 {n} stopped", chip: { background: "background", terminal: "terminal", context: "{pct}%", agents: "agents {n}", notConnected: "not connected" }, stoppedHint: "Stopped in Claude Code waiting for your answer: no process runs, so the app cannot connect it. Open it on the claude agents screen and answer (that resumes it), then type /cc in it.", resumeHint: "Stopped in Claude Code waiting for your answer: no process runs. Resume restarts it on the same conversation; then connect it to answer here.", parkedSummary: "Stopped in Claude Code: resume it to answer here", resume: { aria: "Resume {name}", button: "Resume", sending: "Resuming\u2026", sent: "Resumed: Connect shows up here in a few seconds.", failed: "Could not resume the session. Open it on the claude agents screen and answer there." }, notConnectedSummary: "Not connected to the app", noMatch: "No sessions with this state.", reply: "Reply", replyAria: "Reply to {name}", ago: { now: "now", minutes: "{n} min", hours: "{n} h", days: "{n} d" }, duration: { seconds: "{n} s", minutes: "{n} min", hours: "{h} h {m}" }, connectHint: "To chat with it here, connect it: the app types /cc into the session (or run claude attach and type /cc yourself).", connect: { button: "Connect", sending: "Connecting\u2026", sent: "/cc typed: the session shows up as a conversation in a few seconds.", busy: "The session is busy or waiting on a dialog: try again when it is idle.", already: "The session is already connected.", terminalOpen: "This session is open in terminal mode in the app: type /cc there.", underWay: "A connect is already under way: wait a few seconds.", windows: "Not available on Windows yet.", noClaude: "Could not list the sessions (claude not found?).", failed: "Could not type /cc into the session.", notNow: "Connect works when the session is idle." } },
+    overview: { open: "Overview", openWaiting: "Overview, {n} waiting for you", title: "Overview", close: "Close the overview", back: "Back to the list", summary: { waiting: "{n} waiting for you", working: "{n} working", stopped: "{n} stopped", stoppedOne: "{n} stopped", empty: "No sessions" }, filters: "Filter by state", filter: { all: "All", waiting: "Waiting for you", working: "Working", stopped: "Stopped" }, state: { waiting: "Waiting for you", working: "Working", workingFor: "Working {d}", agents: "Agents working", idle: "Stopped", ended: "Ended" }, group: "Group by folder", groupCount: "\xB7 {n}", groupStopped: "\xB7 {n} stopped", groupStoppedOne: "\xB7 {n} stopped", chip: { background: "background", terminal: "terminal", context: "{pct}%", agents: "agents {n}", notConnected: "not connected" }, stoppedHint: "Stopped in Claude Code waiting for your answer: no process runs, so the app cannot connect it. Open it on the claude agents screen and answer (that resumes it), then type /cc in it.", resumeHint: "Stopped in Claude Code waiting for your answer: no process runs. Resume restarts it on the same conversation; then connect it to answer here.", parkedSummary: "Stopped in Claude Code: resume it to answer here", resume: { aria: "Resume {name}", button: "Resume", sending: "Resuming\u2026", sent: "Resumed: Connect shows up here in a few seconds.", failed: "Could not resume the session. Open it on the claude agents screen and answer there." }, notConnectedSummary: "Not connected to the app", noMatch: "No sessions with this state.", reply: "Reply", replyAria: "Reply to {name}", ago: { now: "now", minutes: "{n} min", hours: "{n} h", days: "{n} d" }, duration: { seconds: "{n} s", minutes: "{n} min", hours: "{h} h {m}" }, connectHint: "To chat with it here, connect it: the app types /cc into the session (or run claude attach and type /cc yourself).", connectHintManual: "To chat with it here, run claude attach and type /cc in it.", connect: { button: "Connect", sending: "Connecting\u2026", sent: "/cc typed: the session shows up as a conversation in a few seconds.", busy: "The session is busy or waiting on a dialog: try again when it is idle.", already: "The session is already connected.", terminalOpen: "This session is open in terminal mode in the app: type /cc there.", underWay: "A connect is already under way: wait a few seconds.", windows: "Not available on Windows yet.", noClaude: "Could not list the sessions (claude not found?).", failed: "Could not type /cc into the session.", notNow: "Connect works when the session is idle." } },
     waiting: "Waiting for you in the terminal",
     disconnected: "Disconnected \u2014 type /cc again",
     noMessages: "No messages yet",
@@ -1061,8 +1352,8 @@ var en_default = {
       }
     },
     stopped: { open: "Clean up stopped sessions", title: "Stopped background sessions", body: "Background sessions Claude Code still lists that no longer run. Removing one runs claude rm: its worktree is deleted when that is safe, and the conversation can still be opened with claude --resume.", loading: "Loading\u2026", empty: "No stopped background sessions.", loadFailed: "Couldn't list the background sessions.", selectAll: "Select all", remove: "Remove ({n})", confirm: "Remove {n} background sessions? This cannot be undone.", confirmOne: "Remove this background session? This cannot be undone.", confirmYes: "Remove", confirmBack: "Back", removing: "Removing\u2026", failed: "Couldn't remove {name}", close: "Close", unnamed: "Unnamed" },
-    newSession: { open: "New session", title: "New session", body: "Starts Claude Code in the background in a folder of your computer. It connects to the app at once, with no terminal.", folder: "Folder", noFolders: "No recent folder yet: browse to one below.", foldersFailed: "Couldn't list the folders.", name: "Name (optional)", namePlaceholder: "e.g. billing fixes", nameInvalid: "Letters, numbers, spaces and . _ - only.", model: "Model", effort: "Effort", chosenApply: "Model and effort chosen here apply from the first message.", default: "Default", start: "Start", starting: "Starting\u2026", cancel: "Cancel", failed: "Couldn't start the session.", failedWith: "Couldn't start the session: {error}", recent: "Recent folders", browse: "Browse folders\u2026", browseHide: "Hide the folder browser", browser: "Folder browser", current: "Current folder", up: "Up one folder", showHidden: "Show hidden folders", use: "Use this folder", pathField: "Or type or paste a full path", pathPlaceholder: "/home/you/project", go: "Go", empty: "No subfolders here.", truncated: "Only the first {count} folders are shown.", loading: "Loading\u2026", browseFailed: "Couldn't open this folder.", folderInvalid: "Type a full path (starting with / or a drive letter).", folderOutside: "Only folders inside your home folder can be used.", folderNotFound: "This folder doesn't exist.", folderDenied: "No permission to open this folder.", untrusted: `Claude Code doesn't trust this folder yet. Open a terminal in {folder}, run claude once and accept "Yes, I trust this folder", then try again.` },
-    theme: { label: "Theme", system: "System", light: "Light", dark: "Dark" },
+    newSession: { open: "New session", title: "New session", body: "Starts Claude Code in the background in a folder of your computer. It connects to the app at once, with no terminal.", folder: "Folder", noFolders: "No recent folder yet: browse to one below.", foldersFailed: "Couldn't list the folders.", name: "Name (optional)", namePlaceholder: "e.g. billing fixes", nameInvalid: "Letters, numbers, spaces and . _ - only.", model: "Model", effort: "Effort", chosenApply: "Model and effort chosen here apply from the first message.", default: "Default", start: "Start", starting: "Starting\u2026", cancel: "Cancel", failed: "Couldn't start the session.", failedWith: "Couldn't start the session: {error}", recent: "Recent folders", browse: "Browse folders\u2026", browseHide: "Hide the folder browser", browser: "Folder browser", current: "Current folder", up: "Up one folder", showHidden: "Show hidden folders", use: "Use this folder", pathField: "Or type or paste a full path", pathPlaceholder: "/home/you/project", go: "Go", empty: "No subfolders here.", truncated: "Only the first {count} folders are shown.", loading: "Loading\u2026", browseFailed: "Couldn't open this folder.", folderInvalid: "Type a full path (starting with / or a drive letter).", folderOutside: "Only folders inside your home folder can be used.", folderNotFound: "This folder doesn't exist.", folderDenied: "No permission to open this folder.", untrusted: `Claude Code doesn't trust this folder yet. Open a terminal in {folder}, run claude once and accept "Yes, I trust this folder", then try again.`, worktree: "Isolated session (worktree)", worktreeHint: "Claude works in its own copy of the repository, on a new branch, without touching your folder.", worktreeNotGit: "Only for folders in a git repository.", worktreeName: "Worktree name", worktreePlaceholder: "e.g. billing-fix", worktreeInvalid: "Letters, numbers and . _ - only (no spaces), starting with a letter or number.", notGit: "This folder is not in a git repository, so it cannot have a worktree." },
+    theme: { label: "Theme", system: "System", light: "Light", dark: "Dark", dracula: "Dracula", terminal: "Terminal", solarizedLight: "Solarized light", nord: "Nord" },
     language: "Language",
     showDiffs: "Show file changes",
     groupByProject: "Group by project",
@@ -1157,6 +1448,7 @@ var en_default = {
       searchPrevious: "Previous",
       searchNext: "Next",
       controlsTerminal: "Available in background sessions: resume the session from the app",
+      controlsWindows: "Changing the model or effort from the app is not available on Windows yet: change it in the terminal",
       pluginVersion: "Plugin version in this session",
       pluginVersionValue: "plugin {v}",
       versionOld: "old version: run /reload-plugins and /ai-chat-center:cc",
@@ -1187,6 +1479,10 @@ var en_default = {
         title: "This session does not save its history",
         body: "Claude Code is not writing this session's transcript, so the app cannot show your messages or the replies (messages sent from here still reach the terminal). This happens when claude is started in a terminal opened by another Claude Code session, which passes its CLAUDE_CODE_* variables on. Open a new terminal, start claude there and type /cc."
       },
+      transcriptUnrecognized: {
+        title: "This conversation can't be shown",
+        body: "Claude Code saved this conversation in a format this version of AI Chat Center doesn't recognise, probably after a Claude Code update. Messages sent from here still reach the session. Update the plugin to see the conversation; if the newest version still shows this, report it."
+      },
       undeliveredUnsigned: "A message from an older version of AI Chat Center was not delivered. Send it again from here.",
       messages: "Messages",
       image: "[image]",
@@ -1199,6 +1495,7 @@ var en_default = {
       attach: "Open in a terminal",
       attachCopy: "Copy {cmd}",
       attachCopied: "Copied",
+      terminalAsked: "Claude asked for something in the terminal",
       waitingBgHint: "This session runs in the background: answer in a terminal with {cmd}.",
       terminal: {
         opened: "Terminal opened. Closing it does not end the session.",
@@ -1320,6 +1617,7 @@ var pt_BR_default = {
   hook: {
     ready: "AI Chat Center pronto: {url}",
     hubFailed: "AI Chat Center: o hub n\xE3o iniciou. Veja {log}",
+    nodeTooOld: "O AI Chat Center precisa do Node.js 18 ou mais novo, e o Claude Code roda o Node.js {version}. Instale uma vers\xE3o atual em nodejs.org (ou pelo seu gerenciador de vers\xF5es), confira se `node --version` mostra essa vers\xE3o num terminal novo, depois feche todos os terminais e editores (no Windows, todas as janelas do VS Code) e abra o Claude Code de novo, para ele ver o Node.js novo.",
     unknownArg: "AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on ou /ai-chat-center:cc terminal off.",
     answersOn: "AI Chat Center: agora voc\xEA pode responder pelo app as perguntas de m\xFAltipla escolha, inclusive confirma\xE7\xF5es. Para desligar: /ai-chat-center:cc answers off",
     answersOff: "AI Chat Center: perguntas de m\xFAltipla escolha voltam a ser respondidas s\xF3 no terminal.",
@@ -1330,6 +1628,7 @@ var pt_BR_default = {
     windowNoBrowser: "Nenhum Chrome, Chromium ou Edge encontrado: o link continua sendo mostrado.",
     windowDefaultBrowser: "Nenhum Chrome, Chromium ou Edge encontrado: o app vai abrir numa aba do navegador padr\xE3o.",
     tabMacTip: "O app abriu numa aba do navegador. No Safari (macOS Sonoma ou mais novo), Arquivo > Adicionar ao Dock deixa o app em janela pr\xF3pria.",
+    noDisplay: "Sem tela gr\xE1fica aqui (DISPLAY e WAYLAND_DISPLAY n\xE3o est\xE3o definidos, como numa conex\xE3o SSH), ent\xE3o a janela do app n\xE3o foi aberta. O link s\xF3 funciona num navegador desta m\xE1quina, ou por um t\xFAnel SSH at\xE9 a porta dela.",
     windowLauncher: "O atalho \u201CAI Chat Center\u201D foi adicionado aos seus aplicativos (menu de aplicativos no Linux, menu Iniciar no Windows, Aplicativos da sua pasta pessoal no macOS): ele abre o app (e inicia o hub, se preciso).",
     launcherComment: "Acompanhe e responda suas sess\xF5es do Claude Code",
     usageOn: "AI Chat Center: o app agora mostra o uso do per\xEDodo de 5 horas. Sua status line continua igual (ela passa por um pequeno wrapper do AI Chat Center). Para desfazer: /ai-chat-center:cc usage off",
@@ -1341,7 +1640,9 @@ var pt_BR_default = {
     statuslineNone: "(nenhuma)"
   },
   ui: {
-    terminal: { mode: "Modo da conversa", modeChat: "Modo chat", modeTerminal: "Modo terminal", badge: "terminal aberto", hint: "As teclas v\xE3o direto para o Claude Code. Esc interrompe \xB7 Tab aceita a sugest\xE3o \xB7 a roda do mouse rola.", masked: "O link do /cc e as chaves aparecem mascarados (\u2022\u2022\u2022\u2022).", agentView: "A vis\xE3o de agentes n\xE3o est\xE1 dispon\xEDvel no app. Voltamos para esta sess\xE3o.", tooFast: "As teclas est\xE3o indo r\xE1pido demais: elas s\xE3o reenviadas em instantes.", tooBig: "O texto colado passa de 64 KB, ent\xE3o n\xE3o foi enviado.", closed: { exited: "A sess\xE3o parou ou saiu do terminal (Ctrl+Z).", detached: "O terminal foi fechado.", error: "A conex\xE3o com o terminal falhou.", "hub-stopped": "O servidor do app parou.", disabled: "O modo terminal foi desligado (/cc terminal off)." }, reconnect: "Reconectar", backToChat: "Voltar ao chat", opening: "Abrindo o terminal\u2026", tooMany: "J\xE1 h\xE1 dois terminais abertos: feche um antes.", needsBackground: "O modo terminal s\xF3 funciona com sess\xF5es em segundo plano.", queued: "Mensagens do app na fila: {n}. Elas s\xE3o entregues no fim do turno, mesmo no modo terminal.", openAnyway: "Abrir terminal", stayChat: "Ficar no chat", openFromBanner: "Abrir no modo terminal", inList: "no modo terminal" },
+    terminal: { mode: "Modo da conversa", modeChat: "Modo chat", modeTerminal: "Modo terminal", badge: "terminal aberto", hint: "As teclas v\xE3o direto para o Claude Code. Esc interrompe \xB7 Tab aceita a sugest\xE3o \xB7 a roda do mouse rola.", masked: "O link do /cc e as chaves aparecem mascarados (\u2022\u2022\u2022\u2022).", agentView: "A vis\xE3o de agentes n\xE3o est\xE1 dispon\xEDvel no app. Voltamos para esta sess\xE3o.", tooFast: "As teclas est\xE3o indo r\xE1pido demais: elas s\xE3o reenviadas em instantes.", tooBig: "O texto colado passa de 64 KB, ent\xE3o n\xE3o foi enviado.", closed: { exited: "A sess\xE3o parou ou saiu do terminal (Ctrl+Z).", detached: "O terminal foi fechado.", error: "A conex\xE3o com o terminal falhou.", "hub-stopped": "O servidor do app parou.", disabled: "O modo terminal foi desligado (/cc terminal off).", "reopen-limit": "A vis\xE3o de agentes voltou v\xE1rias vezes seguidas, ent\xE3o o terminal foi fechado. Use Reconectar para tentar de novo.", "command-typing": "Um comando do app est\xE1 sendo digitado nesta sess\xE3o. Reconecte em instantes." }, reconnect: "Reconectar", backToChat: "Voltar ao chat", opening: "Abrindo o terminal\u2026", tooMany: "J\xE1 h\xE1 dois terminais abertos: feche um antes.", needsBackground: "O modo terminal s\xF3 funciona com sess\xF5es em segundo plano.", queued: "Mensagens do app na fila: {n}. Elas s\xE3o entregues no fim do turno, mesmo no modo terminal.", openAnyway: "Abrir terminal", stayChat: "Ficar no chat", openFromBanner: "Abrir no modo terminal", inList: "no modo terminal" },
+    files: { title: "Arquivos", tree: "Arquivos da pasta da sess\xE3o", empty: "Pasta vazia", truncated: "Mostrando os primeiros {count} itens desta pasta.", notAllowed: "Esta pasta n\xE3o pode ser mostrada aqui.", notFound: "Pasta n\xE3o encontrada.", cannotOpen: "Este tipo de arquivo n\xE3o pode ser mostrado aqui." },
+    unsupportedBrowser: "O AI Chat Center precisa de um navegador mais novo: Safari 16.4 ou mais recente, ou um Chrome, Edge ou Firefox atual.",
     panel: {
       label: "Painel lateral",
       close: "Fechar painel",
@@ -1424,7 +1725,7 @@ var pt_BR_default = {
     selectConversationHint: "Escolha uma sess\xE3o \xE0 esquerda para acompanh\xE1-la aqui.",
     others: "Outras sess\xF5es abertas ({n})",
     othersHint: "Para conversar com elas aqui, digite /cc no terminal da sess\xE3o.",
-    overview: { open: "Painel geral", openWaiting: "Painel geral, {n} esperando voc\xEA", title: "Painel geral", close: "Fechar o painel geral", back: "Voltar para a lista", summary: { waiting: "{n} esperando voc\xEA", working: "{n} trabalhando", stopped: "{n} paradas", stoppedOne: "{n} parada", empty: "Nenhuma sess\xE3o" }, filters: "Filtrar por estado", filter: { all: "Todas", waiting: "Esperando voc\xEA", working: "Trabalhando", stopped: "Paradas" }, state: { waiting: "Esperando voc\xEA", working: "Trabalhando", workingFor: "Trabalhando {d}", agents: "Agentes trabalhando", idle: "Parada", ended: "Encerrada" }, group: "Agrupar por pasta", groupCount: "\xB7 {n}", groupStopped: "\xB7 {n} paradas", groupStoppedOne: "\xB7 {n} parada", chip: { background: "2\xBA plano", terminal: "terminal", context: "{pct}%", agents: "agentes {n}", notConnected: "n\xE3o conectada" }, stoppedHint: "Parada no Claude Code esperando sua resposta: nenhum processo roda, ent\xE3o o app n\xE3o consegue conect\xE1-la. Abra-a na tela claude agents e responda (isso a retoma); depois digite /cc nela.", resumeHint: "Parada no Claude Code esperando a sua resposta: nenhum processo roda. Retomar a reinicia na mesma conversa; depois conecte-a para responder por aqui.", parkedSummary: "Parada no Claude Code: retome-a para responder por aqui", resume: { aria: "Retomar {name}", button: "Retomar", sending: "Retomando\u2026", sent: "Retomada: o Conectar aparece aqui em alguns segundos.", failed: "N\xE3o foi poss\xEDvel retomar a sess\xE3o. Abra-a na tela do claude agents e responda l\xE1." }, notConnectedSummary: "N\xE3o conectada ao app", noMatch: "Nenhuma sess\xE3o neste estado.", reply: "Responder", replyAria: "Responder a {name}", ago: { now: "agora", minutes: "{n} min", hours: "{n} h", days: "{n} d" }, duration: { seconds: "{n} s", minutes: "{n} min", hours: "{h} h {m}" }, connectHint: "Para conversar com ela aqui, conecte: o app digita /cc na sess\xE3o (ou rode claude attach e digite /cc voc\xEA mesmo).", connect: { button: "Conectar", sending: "Conectando\u2026", sent: "/cc digitado: a sess\xE3o aparece como conversa em alguns segundos.", busy: "A sess\xE3o est\xE1 ocupada ou esperando numa janela de confirma\xE7\xE3o: tente de novo quando ela estiver parada.", already: "A sess\xE3o j\xE1 est\xE1 conectada.", terminalOpen: "Esta sess\xE3o est\xE1 aberta no modo terminal do app: digite /cc l\xE1.", underWay: "J\xE1 h\xE1 uma conex\xE3o em andamento: espere alguns segundos.", windows: "Ainda n\xE3o dispon\xEDvel no Windows.", noClaude: "N\xE3o foi poss\xEDvel listar as sess\xF5es (claude n\xE3o encontrado?).", failed: "N\xE3o foi poss\xEDvel digitar /cc na sess\xE3o.", notNow: "Conectar funciona quando a sess\xE3o est\xE1 parada." } },
+    overview: { open: "Painel geral", openWaiting: "Painel geral, {n} esperando voc\xEA", title: "Painel geral", close: "Fechar o painel geral", back: "Voltar para a lista", summary: { waiting: "{n} esperando voc\xEA", working: "{n} trabalhando", stopped: "{n} paradas", stoppedOne: "{n} parada", empty: "Nenhuma sess\xE3o" }, filters: "Filtrar por estado", filter: { all: "Todas", waiting: "Esperando voc\xEA", working: "Trabalhando", stopped: "Paradas" }, state: { waiting: "Esperando voc\xEA", working: "Trabalhando", workingFor: "Trabalhando {d}", agents: "Agentes trabalhando", idle: "Parada", ended: "Encerrada" }, group: "Agrupar por pasta", groupCount: "\xB7 {n}", groupStopped: "\xB7 {n} paradas", groupStoppedOne: "\xB7 {n} parada", chip: { background: "2\xBA plano", terminal: "terminal", context: "{pct}%", agents: "agentes {n}", notConnected: "n\xE3o conectada" }, stoppedHint: "Parada no Claude Code esperando sua resposta: nenhum processo roda, ent\xE3o o app n\xE3o consegue conect\xE1-la. Abra-a na tela claude agents e responda (isso a retoma); depois digite /cc nela.", resumeHint: "Parada no Claude Code esperando a sua resposta: nenhum processo roda. Retomar a reinicia na mesma conversa; depois conecte-a para responder por aqui.", parkedSummary: "Parada no Claude Code: retome-a para responder por aqui", resume: { aria: "Retomar {name}", button: "Retomar", sending: "Retomando\u2026", sent: "Retomada: o Conectar aparece aqui em alguns segundos.", failed: "N\xE3o foi poss\xEDvel retomar a sess\xE3o. Abra-a na tela do claude agents e responda l\xE1." }, notConnectedSummary: "N\xE3o conectada ao app", noMatch: "Nenhuma sess\xE3o neste estado.", reply: "Responder", replyAria: "Responder a {name}", ago: { now: "agora", minutes: "{n} min", hours: "{n} h", days: "{n} d" }, duration: { seconds: "{n} s", minutes: "{n} min", hours: "{h} h {m}" }, connectHint: "Para conversar com ela aqui, conecte: o app digita /cc na sess\xE3o (ou rode claude attach e digite /cc voc\xEA mesmo).", connectHintManual: "Para conversar com ela aqui, rode claude attach e digite /cc nela.", connect: { button: "Conectar", sending: "Conectando\u2026", sent: "/cc digitado: a sess\xE3o aparece como conversa em alguns segundos.", busy: "A sess\xE3o est\xE1 ocupada ou esperando numa janela de confirma\xE7\xE3o: tente de novo quando ela estiver parada.", already: "A sess\xE3o j\xE1 est\xE1 conectada.", terminalOpen: "Esta sess\xE3o est\xE1 aberta no modo terminal do app: digite /cc l\xE1.", underWay: "J\xE1 h\xE1 uma conex\xE3o em andamento: espere alguns segundos.", windows: "Ainda n\xE3o dispon\xEDvel no Windows.", noClaude: "N\xE3o foi poss\xEDvel listar as sess\xF5es (claude n\xE3o encontrado?).", failed: "N\xE3o foi poss\xEDvel digitar /cc na sess\xE3o.", notNow: "Conectar funciona quando a sess\xE3o est\xE1 parada." } },
     waiting: "Esperando por voc\xEA no terminal",
     disconnected: "Desconectada \u2014 digite /cc de novo",
     noMessages: "Nenhuma mensagem ainda",
@@ -1465,8 +1766,8 @@ var pt_BR_default = {
       }
     },
     stopped: { open: "Limpar sess\xF5es paradas", title: "Sess\xF5es em segundo plano paradas", body: "Sess\xF5es em segundo plano que o Claude Code ainda lista, mas que n\xE3o est\xE3o mais rodando. Remover uma roda claude rm: a worktree dela \xE9 apagada quando \xE9 seguro, e a conversa continua dispon\xEDvel com claude --resume.", loading: "Carregando\u2026", empty: "Nenhuma sess\xE3o em segundo plano parada.", loadFailed: "N\xE3o foi poss\xEDvel listar as sess\xF5es em segundo plano.", selectAll: "Selecionar todas", remove: "Remover ({n})", confirm: "Remover {n} sess\xF5es em segundo plano? N\xE3o d\xE1 para desfazer.", confirmOne: "Remover esta sess\xE3o em segundo plano? N\xE3o d\xE1 para desfazer.", confirmYes: "Remover", confirmBack: "Voltar", removing: "Removendo\u2026", failed: "N\xE3o foi poss\xEDvel remover {name}", close: "Fechar", unnamed: "Sem nome" },
-    newSession: { open: "Nova sess\xE3o", title: "Nova sess\xE3o", body: "Inicia o Claude Code em segundo plano numa pasta do seu computador. Ela j\xE1 entra conectada ao app, sem terminal.", folder: "Pasta", noFolders: "Nenhuma pasta recente ainda: navegue at\xE9 uma abaixo.", foldersFailed: "N\xE3o foi poss\xEDvel listar as pastas.", name: "Nome (opcional)", namePlaceholder: "ex.: corre\xE7\xF5es do faturamento", nameInvalid: "S\xF3 letras, n\xFAmeros, espa\xE7os e . _ -", model: "Modelo", effort: "Esfor\xE7o", chosenApply: "O modelo e o esfor\xE7o escolhidos aqui j\xE1 valem desde a primeira mensagem.", default: "Padr\xE3o", start: "Iniciar", starting: "Iniciando\u2026", cancel: "Cancelar", failed: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o.", failedWith: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o: {error}", recent: "Pastas recentes", browse: "Procurar pastas\u2026", browseHide: "Fechar o navegador de pastas", browser: "Navegador de pastas", current: "Pasta atual", up: "Subir uma pasta", showHidden: "Mostrar pastas ocultas", use: "Usar esta pasta", pathField: "Ou digite ou cole um caminho completo", pathPlaceholder: "/home/voce/projeto", go: "Ir", empty: "Nenhuma subpasta aqui.", truncated: "S\xF3 as primeiras {count} pastas aparecem.", loading: "Carregando\u2026", browseFailed: "N\xE3o foi poss\xEDvel abrir esta pasta.", folderInvalid: "Digite um caminho completo (come\xE7ando com / ou com a letra do disco).", folderOutside: "S\xF3 d\xE1 para usar pastas dentro da sua pasta pessoal.", folderNotFound: "Esta pasta n\xE3o existe.", folderDenied: "Sem permiss\xE3o para abrir esta pasta.", untrusted: 'O Claude Code ainda n\xE3o confia nesta pasta. Abra um terminal em {folder}, rode claude uma vez e aceite "Yes, I trust this folder"; depois tente de novo.' },
-    theme: { label: "Tema", system: "Sistema", light: "Claro", dark: "Escuro" },
+    newSession: { open: "Nova sess\xE3o", title: "Nova sess\xE3o", body: "Inicia o Claude Code em segundo plano numa pasta do seu computador. Ela j\xE1 entra conectada ao app, sem terminal.", folder: "Pasta", noFolders: "Nenhuma pasta recente ainda: navegue at\xE9 uma abaixo.", foldersFailed: "N\xE3o foi poss\xEDvel listar as pastas.", name: "Nome (opcional)", namePlaceholder: "ex.: corre\xE7\xF5es do faturamento", nameInvalid: "S\xF3 letras, n\xFAmeros, espa\xE7os e . _ -", model: "Modelo", effort: "Esfor\xE7o", chosenApply: "O modelo e o esfor\xE7o escolhidos aqui j\xE1 valem desde a primeira mensagem.", default: "Padr\xE3o", start: "Iniciar", starting: "Iniciando\u2026", cancel: "Cancelar", failed: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o.", failedWith: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o: {error}", recent: "Pastas recentes", browse: "Procurar pastas\u2026", browseHide: "Fechar o navegador de pastas", browser: "Navegador de pastas", current: "Pasta atual", up: "Subir uma pasta", showHidden: "Mostrar pastas ocultas", use: "Usar esta pasta", pathField: "Ou digite ou cole um caminho completo", pathPlaceholder: "/home/voce/projeto", go: "Ir", empty: "Nenhuma subpasta aqui.", truncated: "S\xF3 as primeiras {count} pastas aparecem.", loading: "Carregando\u2026", browseFailed: "N\xE3o foi poss\xEDvel abrir esta pasta.", folderInvalid: "Digite um caminho completo (come\xE7ando com / ou com a letra do disco).", folderOutside: "S\xF3 d\xE1 para usar pastas dentro da sua pasta pessoal.", folderNotFound: "Esta pasta n\xE3o existe.", folderDenied: "Sem permiss\xE3o para abrir esta pasta.", untrusted: 'O Claude Code ainda n\xE3o confia nesta pasta. Abra um terminal em {folder}, rode claude uma vez e aceite "Yes, I trust this folder"; depois tente de novo.', worktree: "Sess\xE3o isolada (worktree)", worktreeHint: "O Claude trabalha numa c\xF3pia pr\xF3pria do reposit\xF3rio, num branch novo, sem mexer na sua pasta.", worktreeNotGit: "S\xF3 para pastas num reposit\xF3rio git.", worktreeName: "Nome do worktree", worktreePlaceholder: "ex.: correcao-cobranca", worktreeInvalid: "S\xF3 letras, n\xFAmeros e . _ - (sem espa\xE7os), come\xE7ando com letra ou n\xFAmero.", notGit: "Esta pasta n\xE3o est\xE1 num reposit\xF3rio git, ent\xE3o n\xE3o pode ter um worktree." },
+    theme: { label: "Tema", system: "Sistema", light: "Claro", dark: "Escuro", dracula: "Dracula", terminal: "Terminal", solarizedLight: "Solarized claro", nord: "Nord" },
     language: "Idioma",
     showDiffs: "Mostrar altera\xE7\xF5es dos arquivos",
     groupByProject: "Agrupar por projeto",
@@ -1561,6 +1862,7 @@ var pt_BR_default = {
       searchPrevious: "Anterior",
       searchNext: "Pr\xF3xima",
       controlsTerminal: "Dispon\xEDvel em sess\xF5es em segundo plano: retome a sess\xE3o pelo app",
+      controlsWindows: "Trocar o modelo ou o esfor\xE7o pelo app ainda n\xE3o funciona no Windows: troque no terminal",
       pluginVersion: "Vers\xE3o do plugin nesta sess\xE3o",
       pluginVersionValue: "plugin {v}",
       versionOld: "vers\xE3o antiga: rode /reload-plugins e /ai-chat-center:cc",
@@ -1591,6 +1893,10 @@ var pt_BR_default = {
         title: "Esta sess\xE3o n\xE3o salva o hist\xF3rico",
         body: "O Claude Code n\xE3o est\xE1 gravando o transcript desta sess\xE3o, ent\xE3o o app n\xE3o consegue mostrar suas mensagens nem as respostas (as mensagens enviadas daqui ainda chegam ao terminal). Isso acontece quando o claude \xE9 iniciado num terminal aberto por outra sess\xE3o do Claude Code, que repassa as vari\xE1veis CLAUDE_CODE_*. Abra um terminal novo, inicie o claude nele e digite /cc."
       },
+      transcriptUnrecognized: {
+        title: "N\xE3o d\xE1 para mostrar esta conversa",
+        body: "O Claude Code gravou esta conversa num formato que esta vers\xE3o do AI Chat Center n\xE3o reconhece, provavelmente depois de uma atualiza\xE7\xE3o do Claude Code. As mensagens enviadas daqui ainda chegam \xE0 sess\xE3o. Atualize o plugin para ver a conversa; se a vers\xE3o mais nova ainda mostrar isto, avise."
+      },
       undeliveredUnsigned: "Uma mensagem de uma vers\xE3o anterior do AI Chat Center n\xE3o foi entregue. Envie-a de novo por aqui.",
       messages: "Mensagens",
       image: "[imagem]",
@@ -1603,6 +1909,7 @@ var pt_BR_default = {
       attach: "Abrir no terminal",
       attachCopy: "Copiar {cmd}",
       attachCopied: "Copiado",
+      terminalAsked: "O Claude pediu algo no terminal",
       waitingBgHint: "Esta sess\xE3o roda em segundo plano: responda no terminal com {cmd}.",
       terminal: {
         opened: "Terminal aberto. Fech\xE1-lo n\xE3o encerra a sess\xE3o.",
@@ -1801,7 +2108,7 @@ async function resolveClaudePid(sessionId, opts = {}) {
 }
 
 // src/hooks/parentClaude.ts
-import fs9 from "node:fs";
+import fs11 from "node:fs";
 import { execFileSync } from "node:child_process";
 function isClaudeArgv(argv) {
   const base = (s) => s.split(/[\\/]/).pop() ?? "";
@@ -1813,173 +2120,49 @@ function parentClaudePid(ppid = process.ppid, platform = process.platform, readA
   const argv = readArgv(ppid);
   return argv && isClaudeArgv(argv) ? ppid : null;
 }
+function macPsArgv(comm, args) {
+  const exe = comm.trim();
+  const line = args.trim();
+  const rest = exe && line.startsWith(exe) ? line.slice(exe.length).trim() : line.replace(/^\S+\s*/, "");
+  return rest ? [exe, rest] : [exe];
+}
 function readProcessArgv(pid, platform) {
   try {
     if (platform === "linux") {
-      return fs9.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      return fs11.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
     }
-    const out = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
-    return out.trim().split(/\s+/).filter(Boolean);
+    const ps = (field) => execFileSync("ps", ["-o", field, "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
+    const comm = ps("comm=");
+    if (!comm.trim()) return null;
+    return macPsArgv(comm, ps("args="));
   } catch {
     return null;
   }
 }
 
-// src/hooks/openWindow.ts
-import fs10 from "node:fs";
-import path10 from "node:path";
-import { spawn as nodeSpawn } from "node:child_process";
-var LINUX_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable"];
-var MAC_APPS = [
-  "Google Chrome.app/Contents/MacOS/Google Chrome",
-  "Chromium.app/Contents/MacOS/Chromium",
-  "Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
-];
-var WIN_EXES = [
-  ["Google", "Chrome", "Application", "chrome.exe"],
-  ["Microsoft", "Edge", "Application", "msedge.exe"]
-];
-var WIN_BASES = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
-function isExecutableFile(p, platform = process.platform, checks = {}) {
-  const stat = checks.stat ?? fs10.statSync;
-  const access = checks.access ?? fs10.accessSync;
-  try {
-    if (!stat(p).isFile()) return false;
-    if (platform !== "win32") access(p, fs10.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function findBrowser(env = process.env, platform = process.platform, exists = (p) => isExecutableFile(p, platform)) {
-  const ok = (p) => {
-    try {
-      return exists(p);
-    } catch {
-      return false;
-    }
-  };
-  let candidates;
-  if (platform === "darwin") {
-    const roots = ["/Applications", ...env.HOME && path10.posix.isAbsolute(env.HOME) ? [path10.posix.join(env.HOME, "Applications")] : []];
-    candidates = MAC_APPS.flatMap((app) => roots.map((r) => path10.posix.join(r, app)));
-  } else if (platform === "win32") {
-    const bases = WIN_BASES.map((k) => env[k]).filter((b) => !!b && path10.win32.isAbsolute(b));
-    candidates = WIN_EXES.flatMap((exe) => bases.map((b) => path10.win32.join(b, ...exe)));
-  } else {
-    const dirs = (env.PATH ?? "").split(path10.posix.delimiter).filter((d) => path10.posix.isAbsolute(d));
-    candidates = LINUX_NAMES.flatMap((n) => dirs.map((d) => path10.posix.join(d, n)));
-  }
-  return candidates.find(ok) ?? null;
-}
-function findDefaultOpener(env = process.env, platform = process.platform, exists = (p) => isExecutableFile(p, platform)) {
-  const ok = (p) => {
-    try {
-      return exists(p);
-    } catch {
-      return false;
-    }
-  };
-  if (platform === "darwin") return ok("/usr/bin/open") ? { cmd: "/usr/bin/open", args: [] } : null;
-  if (platform === "win32") {
-    const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
-    if (!root || !path10.win32.isAbsolute(root)) return null;
-    const exe2 = path10.win32.join(root, "System32", "rundll32.exe");
-    return ok(exe2) ? { cmd: exe2, args: ["url.dll,FileProtocolHandler"] } : null;
-  }
-  const dirs = (env.PATH ?? "").split(path10.posix.delimiter).filter((d) => path10.posix.isAbsolute(d));
-  const exe = dirs.map((d) => path10.posix.join(d, "xdg-open")).find(ok);
-  return exe ? { cmd: exe, args: [] } : null;
-}
-function openAppWindow(browser, url, deps = {}) {
-  const spawn2 = deps.spawn ?? nodeSpawn;
-  try {
-    const child = spawn2(browser, [`--app=${url}`, "--new-window"], { detached: true, stdio: "ignore", shell: false });
-    child.on?.("error", (e) => {
-      try {
-        deps.onError?.(`app window: could not start ${browser}: ${String(e?.message ?? e).split(url).join("<url>")}`);
-      } catch {
-      }
-    });
-    child.unref();
-    return true;
-  } catch {
-    return false;
-  }
-}
-function openDefaultBrowser(opener, url, deps = {}) {
-  const spawn2 = deps.spawn ?? nodeSpawn;
-  try {
-    const child = spawn2(opener.cmd, [...opener.args, url], { detached: true, stdio: "ignore", shell: false, windowsHide: true });
-    child.on?.("error", (e) => {
-      try {
-        deps.onError?.(`app tab: could not start ${opener.cmd}: ${String(e?.message ?? e).split(url).join("<url>")}`);
-      } catch {
-      }
-    });
-    child.unref();
-    return true;
-  } catch {
-    return false;
-  }
-}
-var CODE_RE = /^[0-9a-f]{64}$/;
-async function launchAppWindow(hubUrl, deps = {}, sessionId) {
-  const browser = (deps.findBrowser ?? (() => findBrowser()))();
-  const opener = browser ? null : (deps.findDefaultOpener ?? (() => findDefaultOpener()))();
-  if (!browser && !opener) return false;
-  const u = new URL(hubUrl);
-  const token = new URLSearchParams(u.hash.slice(1)).get("token");
-  if (u.protocol !== "http:" || u.hostname !== "127.0.0.1" || !token) throw new Error("app window: unexpected hub url");
-  const doFetch = deps.fetch ?? fetch;
-  const res = await doFetch(`${u.origin}/api/pair-code`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify(sessionId ? { sessionId } : {}),
-    signal: AbortSignal.timeout(deps.timeoutMs ?? 2e3)
-  });
-  if (!res.ok) throw new Error(`app window: pair-code answered ${res.status}`);
-  let answer;
-  try {
-    answer = await res.json();
-  } catch {
-    throw new Error("app window: pair-code answer is not JSON");
-  }
-  if (answer?.live === true) return "reused";
-  const code2 = answer?.code;
-  if (typeof code2 !== "string" || !CODE_RE.test(code2)) throw new Error("app window: pair-code answer has no valid code");
-  const appUrl = `${u.origin}/#pair=${code2}`;
-  if (browser) {
-    if (!openAppWindow(browser, appUrl, deps)) throw new Error(`app window: could not start ${browser}`);
-    return "opened";
-  }
-  if (!openDefaultBrowser(opener, appUrl, deps)) throw new Error(`app tab: could not start ${opener.cmd}`);
-  return "tab";
-}
-
 // src/hooks/launcher.ts
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 import os5 from "node:os";
-import path14 from "node:path";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import path15 from "node:path";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/hooks/launcherFiles.ts
-import fs11 from "node:fs";
-import path11 from "node:path";
+import fs12 from "node:fs";
+import path12 from "node:path";
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 function writeIfChanged(file, data, mode = 420) {
   try {
-    if (fs11.readFileSync(file).equals(data)) {
-      if (process.platform !== "win32" && (fs11.statSync(file).mode & 511) !== mode) fs11.chmodSync(file, mode);
+    if (fs12.readFileSync(file).equals(data)) {
+      if (process.platform !== "win32" && (fs12.statSync(file).mode & 511) !== mode) fs12.chmodSync(file, mode);
       return;
     }
   } catch {
   }
-  fs11.mkdirSync(path11.dirname(file), { recursive: true });
+  fs12.mkdirSync(path12.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs11.writeFileSync(tmp, data, { mode });
-  if (process.platform !== "win32") fs11.chmodSync(tmp, mode);
-  fs11.renameSync(tmp, file);
+  fs12.writeFileSync(tmp, data, { mode });
+  if (process.platform !== "win32") fs12.chmodSync(tmp, mode);
+  fs12.renameSync(tmp, file);
 }
 function pngSize(png) {
   if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE) || png.toString("latin1", 12, 16) !== "IHDR") {
@@ -2016,17 +2199,17 @@ function pngToIcns(png) {
 }
 
 // src/hooks/launcherMac.ts
-import fs12 from "node:fs";
-import path12 from "node:path";
+import fs13 from "node:fs";
+import path13 from "node:path";
 var BUNDLE_ID = "com.ai-chat-center.launcher";
 var EXECUTABLE = "ai-chat-center";
 function macLauncherPaths(home) {
-  const app = path12.join(home, "Applications", "AI Chat Center.app");
+  const app = path13.join(home, "Applications", "AI Chat Center.app");
   return {
     app,
-    plist: path12.join(app, "Contents", "Info.plist"),
-    exec: path12.join(app, "Contents", "MacOS", EXECUTABLE),
-    icon: path12.join(app, "Contents", "Resources", "icon.icns")
+    plist: path13.join(app, "Contents", "Info.plist"),
+    exec: path13.join(app, "Contents", "MacOS", EXECUTABLE),
+    icon: path13.join(app, "Contents", "Resources", "icon.icns")
   };
 }
 var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
@@ -2057,20 +2240,20 @@ function infoPlist() {
     ""
   ].join("\n");
 }
-var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path12.join("Contents", "MacOS"), path12.join("Contents", "Resources")]);
-var OUR_EXEC = path12.join("Contents", "MacOS", EXECUTABLE);
-var OUR_ICON = path12.join("Contents", "Resources", "icon.icns");
+var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path13.join("Contents", "MacOS"), path13.join("Contents", "Resources")]);
+var OUR_EXEC = path13.join("Contents", "MacOS", EXECUTABLE);
+var OUR_ICON = path13.join("Contents", "Resources", "icon.icns");
 function onlyOurFiles(app) {
   const walk = (rel) => {
-    for (const e of fs12.readdirSync(path12.join(app, rel), { withFileTypes: true })) {
-      const r = rel ? path12.join(rel, e.name) : e.name;
+    for (const e of fs13.readdirSync(path13.join(app, rel), { withFileTypes: true })) {
+      const r = rel ? path13.join(rel, e.name) : e.name;
       if (e.isDirectory()) {
         if (!OUR_DIRS.has(r) || !walk(r)) return false;
       } else if (!e.isFile()) {
         return false;
       } else if (r === OUR_EXEC) {
-        const st = fs12.statSync(path12.join(app, r));
-        if (st.size > 64 * 1024 || !fs12.readFileSync(path12.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
+        const st = fs13.statSync(path13.join(app, r));
+        if (st.size > 64 * 1024 || !fs13.readFileSync(path13.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
       } else if (r !== OUR_ICON) {
         return false;
       }
@@ -2078,16 +2261,16 @@ function onlyOurFiles(app) {
     return true;
   };
   try {
-    return fs12.lstatSync(app).isDirectory() && walk("");
+    return fs13.lstatSync(app).isDirectory() && walk("");
   } catch {
     return false;
   }
 }
 function ownership(p) {
-  if (!fs12.existsSync(p.app)) return "none";
+  if (!fs13.existsSync(p.app)) return "none";
   let plist;
   try {
-    plist = fs12.readFileSync(p.plist, "utf8");
+    plist = fs13.readFileSync(p.plist, "utf8");
   } catch (e) {
     const missing = e.code === "ENOENT" && !lexists(p.plist);
     return missing && onlyOurFiles(p.app) ? "partial" : "foreign";
@@ -2096,7 +2279,7 @@ function ownership(p) {
 }
 function lexists(f) {
   try {
-    fs12.lstatSync(f);
+    fs13.lstatSync(f);
     return true;
   } catch {
     return false;
@@ -2106,30 +2289,30 @@ function installMacLauncher(o) {
   const p = macLauncherPaths(o.home);
   if (ownership(p) === "foreign") throw new Error(`launcher: ${p.app} exists and is not ours; left alone`);
   writeIfChanged(p.plist, Buffer.from(infoPlist(), "utf8"));
-  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path12.join(o.distDir, "open.mjs")), "utf8"), 493);
-  writeIfChanged(p.icon, pngToIcns(fs12.readFileSync(path12.join(o.distDir, "ui", "icons", "icon-512.png"))));
+  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path13.join(o.distDir, "open.mjs")), "utf8"), 493);
+  writeIfChanged(p.icon, pngToIcns(fs13.readFileSync(path13.join(o.distDir, "ui", "icons", "icon-512.png"))));
   return true;
 }
 function removeMacLauncher(home) {
   const p = macLauncherPaths(home);
   const owner = ownership(p);
-  if (owner === "ours" || owner === "partial") fs12.rmSync(p.app, { recursive: true, force: true });
+  if (owner === "ours" || owner === "partial") fs13.rmSync(p.app, { recursive: true, force: true });
 }
 
 // src/hooks/launcherWin.ts
 import { spawnSync } from "node:child_process";
-import fs13 from "node:fs";
-import path13 from "node:path";
+import fs14 from "node:fs";
+import path14 from "node:path";
 function winLauncherPaths(env, home) {
-  const roaming = env.APPDATA && path13.isAbsolute(env.APPDATA) ? env.APPDATA : path13.join(home, "AppData", "Roaming");
-  const local = env.LOCALAPPDATA && path13.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path13.join(home, "AppData", "Local");
-  const dir = path13.join(local, "ai-chat-center");
+  const roaming = env.APPDATA && path14.isAbsolute(env.APPDATA) ? env.APPDATA : path14.join(home, "AppData", "Roaming");
+  const local = env.LOCALAPPDATA && path14.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path14.join(home, "AppData", "Local");
+  const dir = path14.join(local, "ai-chat-center");
   return {
-    shortcut: path13.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
+    shortcut: path14.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
     dir,
-    icon: path13.join(dir, "ai-chat-center.ico"),
-    stamp: path13.join(dir, "launcher.json"),
-    failStamp: path13.join(dir, "launcher-failed.json")
+    icon: path14.join(dir, "ai-chat-center.ico"),
+    stamp: path14.join(dir, "launcher.json"),
+    failStamp: path14.join(dir, "launcher-failed.json")
   };
 }
 var SHORTCUT_SCRIPT = [
@@ -2146,7 +2329,7 @@ var SHORTCUT_SCRIPT = [
 var RETRY_AFTER_FAILURE_MS = 24 * 36e5;
 function lastFailure(file, stamp) {
   try {
-    const f = JSON.parse(fs13.readFileSync(file, "utf8"));
+    const f = JSON.parse(fs14.readFileSync(file, "utf8"));
     return f.stamp === stamp && typeof f.at === "number" ? f.at : null;
   } catch {
     return null;
@@ -2155,16 +2338,16 @@ function lastFailure(file, stamp) {
 var defaultSpawn = (cmd, args, opts) => spawnSync(cmd, args, opts);
 function powershell(env) {
   const root = env.SystemRoot ?? env.SYSTEMROOT;
-  return root ? path13.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
+  return root ? path14.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
 }
 function installWinLauncher(o) {
   const p = winLauncherPaths(o.env, o.home);
-  writeIfChanged(p.icon, pngToIco(fs13.readFileSync(path13.join(o.distDir, "ui", "icons", "icon-256.png"))));
-  const openScript = path13.join(o.distDir, "open.mjs");
+  writeIfChanged(p.icon, pngToIco(fs14.readFileSync(path14.join(o.distDir, "ui", "icons", "icon-256.png"))));
+  const openScript = path14.join(o.distDir, "open.mjs");
   const stamp = JSON.stringify({ node: o.node, openScript, icon: p.icon, comment: o.comment });
   let same = false;
   try {
-    same = fs13.existsSync(p.shortcut) && fs13.readFileSync(p.stamp, "utf8") === stamp;
+    same = fs14.existsSync(p.shortcut) && fs14.readFileSync(p.stamp, "utf8") === stamp;
   } catch {
   }
   if (same) return true;
@@ -2173,7 +2356,7 @@ function installWinLauncher(o) {
   if (failedAt !== null && now - failedAt >= 0 && now - failedAt < RETRY_AFTER_FAILURE_MS) {
     throw new Error(`launcher: Start menu shortcut skipped: PowerShell failed at ${new Date(failedAt).toISOString()}; next try 24 h later or when the plugin or Node path changes`);
   }
-  fs13.mkdirSync(path13.dirname(p.shortcut), { recursive: true });
+  fs14.mkdirSync(path14.dirname(p.shortcut), { recursive: true });
   const r = (o.spawn ?? defaultSpawn)(
     powershell(o.env),
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_SCRIPT],
@@ -2198,14 +2381,14 @@ function installWinLauncher(o) {
     throw new Error(`launcher: PowerShell could not create the Start menu shortcut (${r.error?.message ?? `exit ${r.status}`})`);
   }
   writeIfChanged(p.stamp, Buffer.from(stamp, "utf8"));
-  fs13.rmSync(p.failStamp, { force: true });
+  fs14.rmSync(p.failStamp, { force: true });
   return true;
 }
 function removeWinLauncher(env, home) {
   const p = winLauncherPaths(env, home);
-  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs13.rmSync(f, { force: true });
+  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs14.rmSync(f, { force: true });
   try {
-    fs13.rmdirSync(p.dir);
+    fs14.rmdirSync(p.dir);
   } catch {
   }
 }
@@ -2214,10 +2397,10 @@ function removeWinLauncher(env, home) {
 var DESKTOP_ID = "ai-chat-center";
 var APP_WM_CLASS = "chrome-127.0.0.1__-Default";
 function launcherPaths(env = process.env, home = os5.homedir()) {
-  const data = env.XDG_DATA_HOME && path14.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path14.join(home, ".local", "share");
+  const data = env.XDG_DATA_HOME && path15.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path15.join(home, ".local", "share");
   return {
-    desktopFile: path14.join(data, "applications", `${DESKTOP_ID}.desktop`),
-    iconFile: path14.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
+    desktopFile: path15.join(data, "applications", `${DESKTOP_ID}.desktop`),
+    iconFile: path15.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
   };
 }
 function quoteExecArg(a) {
@@ -2240,7 +2423,7 @@ function desktopEntry(o) {
     ""
   ].join("\n");
 }
-var defaultDist = () => path14.dirname(fileURLToPath3(import.meta.url));
+var defaultDist = () => path15.dirname(fileURLToPath4(import.meta.url));
 var DEFAULT_COMMENT = "Follow and answer your Claude Code sessions";
 function installLauncher(o = {}) {
   const platform = o.platform ?? process.platform;
@@ -2253,8 +2436,8 @@ function installLauncher(o = {}) {
   if (platform === "darwin") return installMacLauncher({ home, node, distDir });
   if (platform !== "linux") return false;
   const p = launcherPaths(env, home);
-  writeIfChanged(p.iconFile, fs14.readFileSync(path14.join(distDir, "ui", "icons", "icon-512.png")));
-  const entry = desktopEntry({ node, openScript: path14.join(distDir, "open.mjs"), icon: p.iconFile, comment });
+  writeIfChanged(p.iconFile, fs15.readFileSync(path15.join(distDir, "ui", "icons", "icon-512.png")));
+  const entry = desktopEntry({ node, openScript: path15.join(distDir, "open.mjs"), icon: p.iconFile, comment });
   writeIfChanged(p.desktopFile, Buffer.from(entry, "utf8"));
   return true;
 }
@@ -2266,7 +2449,7 @@ function removeLauncher(o = {}) {
   if (platform === "darwin") return removeMacLauncher(home);
   if (platform !== "linux") return;
   const p = launcherPaths(env, home);
-  for (const f of [p.desktopFile, p.iconFile]) fs14.rmSync(f, { force: true });
+  for (const f of [p.desktopFile, p.iconFile]) fs15.rmSync(f, { force: true });
 }
 
 // src/hooks/hook.ts
@@ -2282,6 +2465,12 @@ var ANSWERS_OFF = "AI Chat Center: answering questions from the app is OFF";
 var TERMINAL_ON = "AI Chat Center: terminal mode in the app is ON";
 var TERMINAL_OFF = "AI Chat Center: terminal mode in the app is OFF";
 var CONNECTED = "AI Chat Center: connected";
+var NODE_TOO_OLD = "AI Chat Center: Node.js is too old";
+var MIN_NODE_MAJOR = 18;
+function nodeTooOld(version) {
+  const major = Number(/^v?(\d+)\./.exec(version)?.[1]);
+  return Number.isInteger(major) && major < MIN_NODE_MAJOR;
+}
 var PID_UNKNOWN = "AI Chat Center: could not identify the Claude process; closing the terminal will be detected by the hub.";
 var output = (context, systemMessage) => ({
   exitCode: 0,
@@ -2293,7 +2482,7 @@ var output = (context, systemMessage) => ({
 async function tightenHome() {
   try {
     await ensureDir(paths().home);
-    await fs15.promises.chmod(paths().home, DIR_MODE);
+    await fs16.promises.chmod(paths().home, DIR_MODE);
   } catch {
   }
 }
@@ -2320,7 +2509,7 @@ async function connect(input, resolve, ctx) {
   await setBusy(sid);
   await clearWaiting(sid);
   await clearTurnOrigin(sid);
-  await fs15.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
+  await fs16.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
   const { language, openWindow } = await loadConfig();
   const statuslineUnsigned = await refreshStatusline(ctx);
   let status;
@@ -2339,10 +2528,12 @@ async function connect(input, resolve, ctx) {
       const opened = await openWindowQuietly(url, ctx, sid);
       if (opened === "tab" && (ctx.platform ?? process.platform) === "darwin") shown += `
 ${t(language, "hook.tabMacTip")}`;
+      if (opened === "no-display") shown += `
+${t(language, "hook.noDisplay")}`;
     }
   } catch (e) {
     logError(e);
-    const log = path15.join(paths().logDir, "hook.log");
+    const log = path16.join(paths().logDir, "hook.log");
     status = `AI Chat Center: the hub failed to start. See ${log}`;
     shown = t(language, "hook.hubFailed", { log });
   }
@@ -2369,7 +2560,7 @@ async function usageCommand(on, ctx) {
     return output(USAGE_OFF, t(language, r === "changed-since" ? "hook.usageOffChanged" : "hook.usageOff"));
   } catch (e) {
     logError(e);
-    const log = path15.join(paths().logDir, "hook.log");
+    const log = path16.join(paths().logDir, "hook.log");
     return output(`${USAGE_FAILED}. See ${log}`, t(language, "hook.usageFailed", { log }));
   }
 }
@@ -2392,9 +2583,11 @@ function refreshLauncher(ctx, language) {
     return false;
   }
 }
+var windowCanShow = (ctx) => hasDisplay(ctx.platform ?? process.platform, ctx.env ?? process.env);
 async function openWindowQuietly(url, ctx, sid) {
   try {
     return await launchAppWindow(url, {
+      display: windowCanShow(ctx),
       findBrowser: ctx.findBrowser ?? (() => findBrowser()),
       findDefaultOpener: ctx.findDefaultOpener ?? (() => findDefaultOpener()),
       ...ctx.fetch ? { fetch: ctx.fetch } : {},
@@ -2417,6 +2610,11 @@ async function handleHook(event, input, ctx) {
   }
   if (event === "prompt-submit") {
     const cmd = isCcCommand(input.prompt);
+    const nodeVersion = ctx.nodeVersion ?? process.versions.node;
+    if (cmd !== null && cmd !== "off" && nodeTooOld(nodeVersion)) {
+      const version = nodeVersion.slice(0, 32);
+      return output(`${NODE_TOO_OLD} (${version})`, t((await loadConfig()).language, "hook.nodeTooOld", { version }));
+    }
     if (cmd === "unknown") return output(UNKNOWN_ARG, t((await loadConfig()).language, "hook.unknownArg"));
     let answersResult;
     if (cmd === "window-on" || cmd === "window-off") {
@@ -2428,6 +2626,8 @@ async function handleHook(event, input, ctx) {
       let note = "";
       if (on && browser === null) note = `
 ${t(language, opener ? "hook.windowDefaultBrowser" : "hook.windowNoBrowser")}`;
+      if (on && (browser !== null || opener !== null) && !windowCanShow(ctx)) note += `
+${t(language, "hook.noDisplay")}`;
       if (on && (browser !== null || opener !== null) && refreshLauncher(ctx, language)) note += `
 ${t(language, "hook.windowLauncher")}`;
       if (!on) {
@@ -2455,6 +2655,11 @@ ${t(language, "hook.windowLauncher")}`;
     if (!reg) return answersResult ?? nothing;
     if (cmd === "off") await markDisconnected(sid, "off");
     else if (isActive(reg)) {
+      try {
+        ctx.upgradeHub?.();
+      } catch (e) {
+        logError(e);
+      }
       if (!stampedByThisCode(reg)) await updateRegistration(sid, codeStamp(), { ifConnectedAt: reg.connectedAt });
       await clearWaiting(sid);
       await setBusy(sid);
@@ -2498,15 +2703,22 @@ async function readStdin() {
 function logError(e) {
   logLine("hook.log", errorText(e));
 }
-var wrapperSource = () => path15.join(path15.dirname(fileURLToPath4(import.meta.url)), "statusline.mjs");
+var wrapperSource = () => path16.join(path16.dirname(fileURLToPath5(import.meta.url)), "statusline.mjs");
 async function main() {
   let result = { exitCode: 0 };
   try {
     const event = process.argv[2];
+    if (event === "hub-upgrade") {
+      await runHubUpgrade({ log: logError });
+      return;
+    }
     if (event !== "prompt-submit" && event !== "notification") return;
     const input = JSON.parse(await readStdin());
     result = await handleHook(event, input, {
       ensureHub: (notice) => ensureHub({ notice }),
+      upgradeHub: () => {
+        if (hubUpgradeDue()) spawnUpgradeHelper(logError);
+      },
       launcher: { install: (comment) => installLauncher({ comment }), remove: () => removeLauncher() },
       statusline: {
         install: () => installStatusline({ source: wrapperSource() }),

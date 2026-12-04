@@ -243,6 +243,47 @@ async function getRegistration(sid) {
   return readJson(regFile(sid));
 }
 
+// src/core/statuslineShell.ts
+import fs3 from "node:fs";
+import path4 from "node:path";
+var isFile = (p) => {
+  try {
+    return fs3.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+var DEFAULT_BASH = ["C:\\Program Files\\Git\\bin\\bash.exe", "C:\\Program Files (x86)\\Git\\bin\\bash.exe"];
+function findGitBash(env = process.env, exists = isFile) {
+  const win = path4.win32;
+  const set = env.CLAUDE_CODE_GIT_BASH_PATH;
+  if (set && win.isAbsolute(set) && exists(set)) return set;
+  for (const p of DEFAULT_BASH) if (exists(p)) return p;
+  for (const dir of (env.PATH ?? env.Path ?? "").split(";")) {
+    if (!dir || !win.isAbsolute(dir) || !exists(win.join(dir, "git.exe"))) continue;
+    for (const up of [[".."], ["..", ".."]]) {
+      const bash = win.join(dir, ...up, "bin", "bash.exe");
+      if (exists(bash)) return bash;
+    }
+  }
+  return null;
+}
+function windowsPowerShell(env, exists) {
+  const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
+  if (!root || !path4.win32.isAbsolute(root)) return null;
+  const exe = path4.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return exists(exe) ? exe : null;
+}
+function originalStatuslineSpawn(command, platform = process.platform, env = process.env, exists = isFile, shell) {
+  if (platform === "win32") {
+    const bash = shell === "powershell" ? null : findGitBash(env, exists);
+    if (bash) return { file: bash, args: ["-c", command], shell: false };
+    const ps = windowsPowerShell(env, exists);
+    if (ps) return { file: ps, args: ["-NoProfile", "-Command", command], shell: false };
+  }
+  return { file: command, args: [], shell: true };
+}
+
 // src/bin/statusline.ts
 async function readStdin() {
   const chunks = [];
@@ -260,13 +301,18 @@ async function main() {
   } catch {
   }
   let command = null;
+  let shell;
   try {
     const state = await readStatuslineState();
-    if (state?.signed) command = state.original?.command;
+    if (state?.signed) {
+      command = state.original?.command;
+      shell = state.original?.shell;
+    }
   } catch {
   }
   if (typeof command !== "string" || !command.trim()) return;
-  const child = spawn(command, { shell: true, stdio: ["pipe", "inherit", "inherit"] });
+  const plan = originalStatuslineSpawn(command, process.platform, process.env, void 0, shell);
+  const child = spawn(plan.file, plan.args, { shell: plan.shell, windowsHide: true, stdio: ["pipe", "inherit", "inherit"] });
   child.on("error", () => process.exit(0));
   child.stdin.on("error", () => {
   });
