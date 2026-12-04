@@ -258,6 +258,11 @@ describe('App', () => {
       expect(within(controls).getByLabelText(/not available on Windows yet/)).toBeInTheDocument();
       await user.click(screen.getAllByRole('button', { name: 'Conversation actions' })[0]);
       expect(screen.queryByRole('menuitem', { name: /Session screen/ })).not.toBeInTheDocument();
+      await user.keyboard('{Escape}');
+      // Typing a command: no command list, and a note that commands do not work from the app on Windows.
+      await user.type(screen.getByRole('textbox', { name: /Message/i }), '/mod');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(screen.getByTestId('terminal-commands-hint')).toHaveTextContent('Commands from the app do not work on Windows yet.');
     });
 
     it('on Windows: the overview has no Connect button and says how to connect by hand', async () => {
