@@ -55,16 +55,6 @@ Resposta do autor (2026-12-03): não lembra o tipo de sessão; viu uma ou duas v
 
 Sugestão: nas sessões em segundo plano, deixar "Abrir no terminal" sempre à mão, perto do campo de mensagem (hoje só no ⋮ e na faixa). Opcionalmente, destacar o botão quando a última resposta do Claude pede algo "no terminal" (detecção simples pelo texto, nos dois idiomas). Nas sessões de terminal, continua valendo a dificuldade de trazer a janela para a frente.
 
-### Painel geral: ajustes pedidos em 2026-12-04
-
-Pedido do autor em 2026-12-04, com print do painel (0.8.3):
-- **"Esperando você" só quando dá para fazer algo pelo app.** Hoje uma sessão em segundo plano parada em "Needs input", sem processo e sem conexão com o app, aparece como "Esperando você": fundo laranja, contagem no resumo, no filtro e no botão do rodapé. O app não consegue fazer nada com ela; o texto manda abrir a tela do `claude agents` e responder lá. Nas palavras do autor: "muito ajuda quem não atrapalha"; o aviso de pendência que não se resolve pelo app gera ansiedade. Caso no print: `ai-chat-center-connect`, "not connected", sem "Responder". Proposta:
-  - tirar essas sessões da contagem de "Esperando você" (resumo, filtro e ponto laranja do botão);
-  - mostrá-las num estado neutro, por exemplo "Precisa do terminal", em cinza e sem fundo laranja, com o texto curto de como retomar;
-  - se der, um botão que resolva pelo app. Avaliar se `claude respawn` ou `claude attach` retomam a sessão parada e a deixam conectável. Se não der, fica só o aviso neutro.
-  - Ligado ao item "Botão 'Abrir no terminal'" acima.
-- **Espaço entre os grupos.** Com "Agrupar por pasta", os grupos ficam colados: depois das linhas de um grupo aberto, o cabeçalho do grupo seguinte vem logo embaixo, e fica difícil ver onde um termina e o outro começa. Proposta: um espaço (ou um separador mais forte) entre os grupos, e o cabeçalho do grupo com um fundo leve, nos dois temas. Base: `ui/src/components/OverviewPanel.tsx`.
-
 ### Explorador de arquivos no painel lateral
 
 Pedido do autor em 2026-12-03. No menu ⋮ da conversa, uma opção nova ("Arquivos" ou "Explorar pasta") abre no painel direito uma árvore da pasta da sessão: pastas que abrem e fecham e arquivos que, ao clicar, abrem no próprio painel, com o visualizador que já existe (Markdown, código com realce, imagem, PDF).
@@ -97,14 +87,11 @@ Pedido do autor em 2026-12-04, para rodar no notebook pessoal dele: um agendador
 - Usa a lista do item "Conferir o que depende do Claude Code a cada atualização" como base do que pode quebrar.
 
 ### Modo terminal: pontos menores da revisão de 0.8.0
-- Teclas vão em `fetch` separados e podem chegar fora de ordem; um 429 (mais de 100 envios por segundo) ou 413 (colar mais de 64 KB) some sem aviso. Manter um envio por vez e avisar.
 - Trocar rápido Terminal → Chat → Terminal (e o StrictMode no dev) pode fechar o terminal da tela nova; sair numa aba fecha o terminal das outras abas. Fechar só quando sair o último inscrito.
 - Uma segunda aba não manda o tamanho dela até redimensionar ou ganhar foco.
 - Sem limite de reaberturas se a visão de agentes voltar sempre; depois de reabrir, modos (mouse, foco) e linhas antigas podem ficar nas outras abas.
-- O 409 `terminal-open` (comando do app com o terminal aberto) não tem mensagem própria no app.
 - Abrir o terminal não confere se um comando `/` do app está sendo digitado naquele instante.
 - Uma enxurrada de teclas não respeita o limite de escrita do `claude attach` (memória do hub).
-- Falta teste de rota que garanta que `PUT /api/config` com `terminalMode` é ignorado.
 - `claude attach` não recebe o `CLAUDE_CONFIG_DIR` da sessão (mesma falha do `typeCommand`).
 - A primeira tela da visão de agentes pode piscar no app antes do rodapé aparecer (conferir no teste ao vivo).
 
@@ -159,7 +146,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
     - Grupo fechado mostra se alguma conversa dele está trabalhando, agentes trabalhando ou tem mensagem nova.
     - A busca ignora os grupos e mostra os resultados direto.
 
-23. **"O que há de novo" no app:** depois de uma troca de versão, mostrar as entradas novas do `CHANGELOG.md` (ideia do item do changelog, 2026-12-04).
+23. ✅ 0.8.4 **"O que há de novo" no app:** depois de uma troca de versão, mostrar as entradas novas do `CHANGELOG.md` (ideia do item do changelog, 2026-12-04).
 
 ### Permissões
 20. ✅ 0.8.0 (no modo terminal) **Responder permissões pelo app:** liberado só no modo terminal, que é o próprio teclado da sessão: desligado por padrão, ligado com `/ai-chat-center:cc terminal on`, só em 127.0.0.1. No modo chat continua proibido.
@@ -170,6 +157,10 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## A testar no uso
 
+- 0.8.4 ("O que há de novo"): a primeira versão com o recurso não mostra o cartão, porque ainda não há versão guardada. Para ver, no devtools do app grave `acc.lastSeenVersion` com uma versão antiga (ex.: `0.8.2`) e recarregue: o cartão "Atualizado para 0.8.4 · Ver novidades" aparece no rodapé da lista. "Ver novidades" abre as entradas desde a guardada (exclusive) no painel lateral, da mais nova para a mais antiga; abrir ou fechar no ✕ some com o cartão. Confira também: o link "Novidades" ao lado da versão no ⚙ (histórico completo); temas claro e escuro; lista recolhida (o cartão some); celular (o painel cobre a tela, Voltar e ✕ fecham); numa troca de versão do hub com o app aberto, o cartão aparece sem recarregar. Limites conhecidos: a versão vista é guardada por porta, então se o hub novo subir em outra porta que não a 7777 conta como instalação nova e não mostra o cartão; Esc não fecha esse painel; fechar o cartão numa aba não o esconde nas outras até recarregar.
+- 0.8.4 (modo terminal): digite rápido, segure uma tecla e role a roda do mouse depressa: as teclas chegam na ordem e o aviso "rápido demais" não aparece com uma aba só. Cole um texto com mais de 64 KB: aparece o aviso e nada é digitado; um pouco abaixo de 64 KB chega inteiro. Duas abas na mesma sessão digitando ao mesmo tempo: o aviso de 429 pode aparecer, e as teclas ainda chegam. Com o terminal aberto numa aba, mande `/compact`, troque o modelo e use "Conectar" no painel geral em outra aba: cada um mostra a mensagem nova do modo terminal. Veja os avisos no painel escuro do terminal nos dois temas.
+- 0.8.4 (painel geral, sessão parada em "Needs input"): numa sessão em segundo plano parada esperando resposta e sem processo (como a `ai-chat-center-connect`), abra o painel geral e clique em "Retomar" na linha (no celular: toque na linha e use o botão da nota). Em até uns 10 segundos a nota troca para "Conectar"; conecte e responda pelo app. Confira que a conversa é a mesma (nada reenviado) e que a linha continua em "Esperando você" até você responder. O `respawn` foi testado no terminal com uma sessão criada para isso; o caminho todo pelo app, até o "Conectar" entregar o `/cc`, ainda não. No Windows o "Retomar" deve funcionar, mas o "Conectar" ainda responde que não está disponível.
+- 0.8.4 (painel geral, grupos): com "Agrupar por pasta", cada pasta é um cartão separado, com o cabeçalho num fundo leve. Confira nos temas claro e escuro, com grupos abertos e fechados, e no celular.
 - 0.8.3 (lista do `/`): numa sessão em segundo plano, digite `/` no campo. ↓ até o último comando: a lista rola junto e o item escolhido fica sempre visível e destacado; ↑ de volta ao primeiro: a lista volta ao topo. Com o item escolhido lá embaixo, digite para filtrar (ex.: `/re`): o item destacado continua visível. Apague o `/` e digite de novo: a lista reabre no primeiro comando.
 - 0.8.0 (modo terminal; rode `/cc` depois do `/reload-plugins` e ligue com `/ai-chat-center:cc terminal on`): roteiro completo em `docs/testing/terminal-mode.md`. Principais: entrar e sair pelo ícone; aprovar uma permissão pelo app; Esc e Tab; comandos com `/` (e o que `/exit`, `/clear` e `/resume` fazem); rolar; temas claro e escuro e conversa com fundo; redimensionar com um terminal de verdade aberto na mesma sessão; visão de agentes bloqueada; o link do `/cc` mascarado; nada de `claude attach` sobrando.
 
@@ -372,6 +363,9 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 
 ## Feito
 
+- 0.8.4 ("O que há de novo", ideia 23): depois de uma troca de versão, um cartão discreto no rodapé da lista ("Atualizado para X.Y.Z · Ver novidades", com ✕) abre no painel lateral as entradas do `CHANGELOG.md` desde a última versão vista; o ⚙ ganhou o link "Novidades" com o histórico completo. A versão vista fica no `localStorage` (`acc.lastSeenVersion`); instalação nova só grava. O build copia o `CHANGELOG.md` para o `plugin/dist` e o hub o serve de lá (`GET /api/changelog`), nunca da raiz do repo: a entrada da versão precisa estar no CHANGELOG antes do `npm run build`.
+- 0.8.4 (modo terminal, 4 dos 10 pontos menores da revisão de 0.8.0): teclas vão uma requisição por vez, na ordem, com as seguintes juntadas e no máximo ~83 por segundo; o 429 mostra um aviso e reenvia as mesmas teclas depois de 1 s; colar mais de 64 KB avisa que não foi enviado; o 409 `terminal-open` tem mensagem própria no campo de mensagem, na troca de modelo e esforço e no "Conectar" do painel; teste de rota garante que `PUT /api/config` ignora `terminalMode` e `terminal` nos dois sentidos.
+- 0.8.4: no painel geral, a sessão em segundo plano parada em "Needs input" sem processo ganhou "Retomar" na própria linha (`claude respawn`, na mesma conversa; depois o "Conectar" que já existia, e o hub procura a sessão de volta a cada 5 s por 30 s). Ela continua em "Esperando você", porque agora o app resolve. Sem o id curto o app não consegue retomá-la: ela fica neutra, como "Parada", fora da contagem. A notificação do sistema e o ponto laranja da lista só olham as sessões conectadas, então nunca contaram esse caso. Com "Agrupar por pasta", cada grupo virou um cartão próprio, com espaço entre eles e cabeçalho com fundo leve (pedidos do autor em 2026-12-04).
 - Documentação, sem versão (2026-12-04): `CHANGELOG.md` em inglês, no estilo do Claude Code, da 0.8.3 até a 0.4.2, com a 0.4.0 e as anteriores resumidas numa seção; cada versão nova acrescenta a sua entrada no commit do `build:` (passo no CLAUDE.md e no `release-checklist.md`, com um teste que exige a entrada da versão atual). README mais curto e direto nos dois idiomas, com o logo no topo, o link para o changelog e a seção do modo terminal no pt-BR, que faltava.
 - 0.8.3: na lista do `/`, ↑/↓ e a filtragem rolam a lista até o item escolhido (antes a escolha passava do último item visível e a lista ficava parada), e a lista reabre sempre no primeiro comando (visto pelo autor em 2026-12-03 e 2026-12-04).
 - 0.8.2: no modo terminal, a mesma margem dos quatro lados (6 px mais metade da sobra da grade de caracteres, a tela fica centralizada), sem a faixa preta nem a barra de rolagem que o CSS do xterm punha por baixo.
