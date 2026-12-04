@@ -38,6 +38,8 @@ type Props = {
   onClose: () => void;
   /** Types /cc into a running background session not connected; rejects with ApiError. */
   onConnect?: (bgId: string) => Promise<void>;
+  /** Restarts a background session stopped at "Needs input" (`claude respawn`); rejects with ApiError. */
+  onResume?: (bgId: string) => Promise<void>;
   now?: () => number;
 };
 
@@ -115,15 +117,51 @@ function connectError(e: unknown): string {
 
 /**
  * The note under a session not connected: how to connect it, and "Connect" for a background one at a free prompt.
- * One stopped at "Needs input" has no process to type /cc into: how to resume it in Claude Code instead.
+ * One stopped at "Needs input" has no process to type /cc into: "Resume" restarts it (`claude respawn`, same
+ * conversation), and once Claude Code lists it running again the same note offers "Connect".
  */
-function OtherNote({ o, onConnect }: { o: OtherSession; onConnect?: (bgId: string) => Promise<void> }) {
+function OtherNote({ o, onConnect, onResume }: { o: OtherSession; onConnect?: (bgId: string) => Promise<void>; onResume?: (bgId: string) => Promise<void> }) {
   const t = useT();
   const [phase, setPhase] = useState<'idle' | 'sending' | 'sent' | { error: string }>('idle');
+  const [resume, setResume] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   if ('stopped' in o) {
+    const id = o.bgId;
+    const run = async () => {
+      if (!id || !onResume) return;
+      setResume('sending');
+      try {
+        await onResume(id);
+        setResume('sent');
+      } catch {
+        setResume('failed');
+      }
+    };
     return (
       <div data-testid="other-note" className="relative z-10 flex flex-col gap-2 px-4 pb-3 pl-[35px] text-[13px] text-muted">
-        <p>{t('ui.overview.stoppedHint')}</p>
+        {id && onResume ? (
+          <>
+            <p>{t('ui.overview.resumeHint')}</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                data-testid="resume"
+                disabled={resume === 'sending' || resume === 'sent'}
+                onClick={() => void run()}
+                className="min-h-9 rounded-lg bg-accent px-3 text-xs font-semibold text-accent-contrast disabled:opacity-60"
+              >
+                {resume === 'sending' ? t('ui.overview.resume.sending') : t('ui.overview.resume.button')}
+              </button>
+              {resume === 'sent' && <span role="status">{t('ui.overview.resume.sent')}</span>}
+              {resume === 'failed' && (
+                <span role="alert" className="text-danger">
+                  {t('ui.overview.resume.failed')}
+                </span>
+              )}
+            </div>
+          </>
+        ) : (
+          <p>{t('ui.overview.stoppedHint')}</p>
+        )}
       </div>
     );
   }
@@ -173,7 +211,7 @@ function OtherNote({ o, onConnect }: { o: OtherSession; onConnect?: (bgId: strin
   );
 }
 
-function Row({ r, unread, now, open, onToggle, onOpen, onReply, onConnect }: {
+function Row({ r, unread, now, open, onToggle, onOpen, onReply, onConnect, onResume }: {
   r: OverviewRow;
   unread: number;
   now: number;
@@ -182,6 +220,7 @@ function Row({ r, unread, now, open, onToggle, onOpen, onReply, onConnect }: {
   onOpen: (sid: string) => void;
   onReply: (sid: string) => void;
   onConnect?: (bgId: string) => Promise<void>;
+  onResume?: (bgId: string) => Promise<void>;
 }) {
   const t = useT();
   const name = r.type === 'session' ? r.s.name : r.o.name || shortPath(r.o.cwd);
@@ -252,7 +291,7 @@ function Row({ r, unread, now, open, onToggle, onOpen, onReply, onConnect }: {
           {r.ts && <time dateTime={r.ts} title={new Date(r.ts).toLocaleString()}>{ago}</time>}
         </span>
       </div>
-      {r.type === 'other' && open && <OtherNote o={r.o} onConnect={onConnect} />}
+      {r.type === 'other' && open && <OtherNote o={r.o} onConnect={onConnect} onResume={onResume} />}
     </li>
   );
 }
@@ -269,7 +308,7 @@ function GroupHeader({ g, open, onToggle }: { g: OverviewGroup; open: boolean; o
         aria-expanded={open}
         title={g.path}
         onClick={onToggle}
-        className="flex min-h-10 w-full items-center gap-2 px-4 pb-2 pt-3.5 text-left font-mono text-[12.5px] font-medium text-muted hover:bg-field"
+        className="flex min-h-10 w-full items-center gap-2 bg-field px-4 py-2.5 text-left font-mono text-[12.5px] font-medium text-muted hover:bg-line"
       >
         <ChevronIcon width={14} height={14} className={`shrink-0 ${open ? 'rotate-90' : ''}`} />
         <span className="min-w-0 truncate">{shortPath(g.path)}</span>
@@ -294,7 +333,7 @@ export function summaryText(c: ReturnType<typeof countRows>, t: T): string {
   return parts.length ? parts.join(' · ') : t('ui.overview.summary.empty');
 }
 
-export function OverviewPanel({ connected, others, unread, view, onView, onOpen, onReply, onClose, onConnect, now = Date.now }: Props) {
+export function OverviewPanel({ connected, others, unread, view, onView, onOpen, onReply, onClose, onConnect, onResume, now = Date.now }: Props) {
   const t = useT();
   const heading = useRef<HTMLHeadingElement>(null);
   const [, setTick] = useState(0);
@@ -342,6 +381,7 @@ export function OverviewPanel({ connected, others, unread, view, onView, onOpen,
       onOpen={onOpen}
       onReply={onReply}
       onConnect={onConnect}
+      onResume={onResume}
     />
   );
 
@@ -387,20 +427,30 @@ export function OverviewPanel({ connected, others, unread, view, onView, onOpen,
           })}
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-line bg-surface">
-          {shown.length === 0 ? (
-            <p className="px-4 py-6 text-sm text-muted">{rows.length === 0 ? t('ui.overview.summary.empty') : t('ui.overview.noMatch')}</p>
-          ) : groups ? (
-            <ul className="-mt-px">
-              {groups.map((g) => {
-                const open = view.groups[g.key] ?? !startsClosed(g);
-                return [<GroupHeader key={`g:${g.key}`} g={g} open={open} onToggle={() => toggleGroup(g, open)} />, ...(open ? g.rows.map(renderRow) : [])];
-              })}
-            </ul>
-          ) : (
-            <ul className="-mt-px">{sortRows(shown).map(renderRow)}</ul>
-          )}
-        </div>
+        {shown.length > 0 && groups ? (
+          // One card per folder, apart from the next, so where a group ends is plain (open or closed).
+          <div className="flex flex-col gap-3">
+            {groups.map((g) => {
+              const open = view.groups[g.key] ?? !startsClosed(g);
+              return (
+                <div key={g.key} data-group-block={g.key} className="overflow-hidden rounded-xl border border-line bg-surface">
+                  <ul>
+                    <GroupHeader g={g} open={open} onToggle={() => toggleGroup(g, open)} />
+                    {open && g.rows.map(renderRow)}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-line bg-surface">
+            {shown.length === 0 ? (
+              <p className="px-4 py-6 text-sm text-muted">{rows.length === 0 ? t('ui.overview.summary.empty') : t('ui.overview.noMatch')}</p>
+            ) : (
+              <ul className="-mt-px">{sortRows(shown).map(renderRow)}</ul>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );

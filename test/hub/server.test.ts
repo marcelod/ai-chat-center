@@ -1567,6 +1567,49 @@ describe('stopped background sessions (spec 2026-11-26-stop-respawn-rm)', () => 
   });
 });
 
+describe('resume a background session stopped at "Needs input" (overview, 2026-12-04)', () => {
+  const stopped = [
+    { bgId: 'abcdef01', sessionId: 's1', cwd: '/x', name: 'parked', state: 'blocked' },
+    { bgId: 'abcdef02', sessionId: 's2', cwd: '/y', name: 'finished', state: 'done' },
+    { bgId: 'abcdef03', sessionId: 's3', cwd: '/z', name: 'stopped', state: 'stopped' },
+  ];
+  const respawn = (u: URL, id: string, headers: Record<string, string> = auth) => req(u, `/api/background/${id}/respawn`, { method: 'POST', headers });
+
+  it('claude respawn brings back one stopped at "Needs input"', async () => {
+    const manage = vi.fn(async () => ({ ok: true as const }));
+    const u = await start(fakeProvider(), { bg: { listStopped: async () => stopped, manage } });
+    const r = await respawn(u, 'abcdef01');
+    expect(r.status).toBe(200);
+    expect(manage).toHaveBeenCalledWith('respawn', 'abcdef01', undefined);
+  });
+
+  it('only one stopped at "Needs input": 409 for a finished or stopped one, or one that runs; 400 bad id; 401', async () => {
+    const manage = vi.fn(async () => ({ ok: true as const }));
+    const u = await start(fakeProvider(), { bg: { listStopped: async () => stopped, manage } });
+    for (const id of ['abcdef02', 'abcdef03', '11111111']) {
+      const r = await respawn(u, id);
+      expect(r.status).toBe(409);
+      expect(JSON.parse(r.body).code).toBe('not-parked');
+    }
+    expect((await respawn(u, 'ABCDEF01')).status).toBe(400);
+    expect((await respawn(u, 'abcdef01', {})).status).toBe(401);
+    expect((await respawn(u, 'abcdef01', { ...auth, origin: 'http://evil.com' })).status).toBe(403);
+    expect((await req(u, '/api/background/abcdef01/respawn', { headers: auth })).status).toBe(404);
+    expect(manage).not.toHaveBeenCalled();
+  });
+
+  it('503 when the lookup fails; 502 with a fixed message when claude refuses', async () => {
+    let list: typeof stopped | null = null;
+    const manage = vi.fn(async () => ({ ok: false as const, error: 'nope /home/me' }));
+    const u = await start(fakeProvider(), { bg: { listStopped: async () => list, manage } });
+    expect((await respawn(u, 'abcdef01')).status).toBe(503);
+    list = stopped;
+    const r = await respawn(u, 'abcdef01');
+    expect(r.status).toBe(502);
+    expect(JSON.parse(r.body)).toEqual({ error: 'claude respawn failed', code: 'claude-failed' });
+  });
+});
+
 describe('new session endpoint (spec 2026-11-25-app-batch)', () => {
   const live = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/live/dir', kind: 'interactive', sessionId: 'l1', name: 'n', status: 'idle', ...over });
   const post = (u: URL, body: unknown) => req(u, '/api/sessions', { method: 'POST', headers: json, body: JSON.stringify(body) });
