@@ -11,7 +11,7 @@ A Claude Code plugin plus a local web app (WhatsApp-style) to follow and reply t
 ## Layout
 
 - `src/hooks/`: the hooks that Claude Code runs (`hook.ts`: `/cc` and the prompt hook; `waiter.ts`: delivers app messages, started by `asyncRewake` hooks; `ask.ts`: AskUserQuestion; window, launcher and status line helpers). Entry points are in `src/bin/`.
-- `src/hub/`: the local HTTP server on 127.0.0.1 (`server.ts` routes, `provider.ts` session state from registrations, transcripts and `claude agents`, `bgSessions.ts` background sessions, `search.ts`, `transcript/` parsing).
+- `src/hub/`: the local HTTP server on 127.0.0.1 (`server.ts` wires the route groups in `routes/` behind the Host/Origin and token checks, `provider.ts` session state from registrations, transcripts and `claude agents` with its helpers next to it, `bgSessions.ts` background sessions, `search.ts`, `transcript/` parsing).
 - `src/core/`: state under `~/.ai-chat-center` (registry, inbox, busy and waiting markers, config, signatures), paths, i18n, version.
 - `src/shared/`: types and helpers used by both the hub and the UI (imported in the UI as `@shared/…`).
 - `ui/`: the React + Vite + Tailwind 4 app (`ui/src/components/`, hooks such as `useLiveSessions.ts`). Its tests sit next to the code (`*.test.tsx`).

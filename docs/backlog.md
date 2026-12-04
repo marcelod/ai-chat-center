@@ -10,7 +10,7 @@ Item por item, numa sessão de perguntas. Os detalhes de cada um continuam no pr
 
 **Feito na 0.9.0:** hub trocar de versão sem `/cc`, amostras do Claude Code com testes e roteiro (`docs/testing/claude-code-update.md`), botão "Abrir no terminal" com destaque, explorador de arquivos, quatro temas, mensagem do Node no `/cc`, seis pontos do modo terminal, partida do hub lendo só o fim das conversas, teste de versão e aviso de formato novo da transcrição, todos os pontos de plataforma, sessão num worktree (ver "Feito").
 
-**Falta desta rodada:** dividir `server.ts` e `provider.ts` (próxima leva, sozinha, sobre a 0.9.0).
+Também na 0.9.0, numa segunda leva: `server.ts` dividido em grupos de rotas em `src/hub/routes/` (1373 → 163 linhas) e `provider.ts` em módulos de cache, estado e transcrição (818 → 439), sem mudar comportamento.
 
 **Fica para depois:** sugestão aparecer mais vezes, vigia do CHANGELOG, entrada por voz, tela da visão de agentes piscando (o autor quer entender melhor o caso), waiters, primeira busca, medir o primeiro `/cc`, pasta de configuração diferente da padrão, os dois pontos de segurança da revisão, e as ideias 18, 21 e 22.
 
@@ -28,7 +28,7 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 - Velocidade do hub, conversa longa, partida do hub e busca entre conversas: feitos na 0.6.19; o que sobrou está em "Rodada de desempenho" abaixo.
 - Pasta de configuração do Claude diferente da padrão: sessões nunca marcadas encerradas nem ocupadas; `usage on` guarda uma só linha de status original para todas; limpeza de paradas roda `claude rm` na pasta padrão.
 - Segurança: código de pareamento na linha de comando do navegador (só pesa em máquina com outros usuários); `claude`/`script` achados pelo PATH herdado com a pasta do projeto como cwd. (Corrigidos na 0.6.13: `/cc answers on` digitado pelo app, `statusline.json` sem assinatura, CSP sem `base-uri`/`form-action`.)
-- Arquitetura (teste de versão e aviso de formato novo feitos na 0.9.0): `server.ts` (973 linhas, função de 517) e `provider.ts` grandes; hub importa de hooks e vice-versa; formato do bloco do app e extração de texto repetidos em três lugares.
+- Arquitetura (teste de versão, aviso de formato novo e divisão de `server.ts` e `provider.ts` feitos na 0.9.0): hub importa de hooks e vice-versa; formato do bloco do app e extração de texto repetidos em três lugares.
 
 ### Sugestão aparecer mais vezes no app
 
@@ -122,6 +122,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 ## A testar no uso
 
 - 0.9.0 (rode `/reload-plugins` e mande uma mensagem numa sessão conectada; a partir desta versão o hub troca sozinho):
+  - **Hub dividido em módulos:** uso normal de tudo (conversas, comandos, terminal, painel); qualquer erro novo de rota é regressão da divisão. Os logs de falha de nova sessão, comando, abrir terminal, retomar e tela não passam pelo `redactAppSecrets` (como antes): conferir se vale padronizar.
   - **Troca do hub:** com o app aberto e `window on`, depois de juntar uma versão nova na `main`, um prompt numa sessão conectada troca o hub e a janela fecha e reabre. Com uma aba comum e `window off`, a aba mostra "atualizado". Duas cópias do plugin (antiga e nova) abertas: uma única troca. Uma mensagem mandada pelo app também conta como prompt e pode disparar a troca enquanto você usa. Log em `~/.ai-chat-center/logs/hook.log`.
   - **Temas:** Dracula, Terminal, Solarized claro e Nord; com o sistema no escuro e Solarized claro escolhido, a página fica clara; a lista do tema e as barras de rolagem em cada tema; o painel do modo terminal continua escuro.
   - **Botão "Abrir no terminal":** clique de verdade numa sessão em segundo plano; o destaque em respostas reais do Claude nos dois idiomas, e falsos acertos.
@@ -355,6 +356,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
   - Aviso no app quando a transcrição está num formato que o app não reconhece.
   - Amostras anonimizadas do Claude Code em `test/fixtures/claude-code/` com testes, e roteiro em `docs/testing/claude-code-update.md`.
   - Teste de versão compara o `plugin/dist` com o commit da versão mais nova do CHANGELOG (antes comparava com a tag v0.4.2 e não tinha efeito).
+  - `server.ts` e `provider.ts` divididos em módulos menores (rotas em `src/hub/routes/`), sem mudar comportamento.
   - Plataformas: Windows (`usage on` pelo Git Bash ou PowerShell, pasta de rede recusada, tela, comandos e "Conectar" escondidos, `c:\x`/`C:\x` uma vez, `AppData` privado), macOS (`claude` em caminho com espaço, aviso para Safari antigo, `Library` privado), Linux (`/cc` sem tela avisa, menos no WSL; lock sem hard link).
 - 0.8.6: `/exit` e `/quit` no modo terminal voltam para o chat. Visto pelo autor em 2026-12-04 (0.8.5): digitou `/exit` duas vezes e nada aconteceu. Causa, pelo log do hub (dois "agents view blocked, reopening" às 14:58 e 14:59): no `claude attach`, o `/exit` sai da sessão para a visão de agentes, que o hub bloqueia e reabre. Agora, no Enter, o hub lê a linha do cursor no espelho da tela (mais as teclas do mesmo lote); se for `/exit` ou `/quit` e a visão de agentes vier em até 5 s, fecha com o motivo `left` e o app volta ao chat. A mensagem de fechamento não cita mais o `/exit`.
 - 0.8.5: o uso de 5 horas avisa "Sem atualização" quando a `statusLine` do `settings.json` deixou de rodar o embrulho do plugin, em vez de mostrar "0% / Período reiniciado". Visto em 2026-12-04: às 09:10 a status line foi trocada por `~/.claude/statusline-combined.sh` (usuário@máquina na primeira linha), o `usage.json` parou e, depois do fim da janela às 11:30, o app supunha a janela reiniciada. O hub confere a `statusLine` a cada montagem da lista (pelo cache de arquivos) e marca `usage.detached`; sem `settings.json` ou com JSON inválido, não marca.
