@@ -414,6 +414,19 @@ describe('answers endpoint', () => {
     expect(r.status).toBe(200);
     expect((await loadConfig()).terminalMode).toBe(false);
   });
+  it('PUT /api/config ignores terminalMode and terminal in the body, either way (only /cc terminal on|off changes it)', async () => {
+    const u = await start(fakeProvider(), { bg: { platform: 'linux' } });
+    const put = (body: unknown) => req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify(body) });
+    const r = await put({ language: 'pt-BR', terminal: true });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ language: 'pt-BR' });
+    expect((await loadConfig()).terminalMode).toBe(false);
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ terminalMode: false, terminal: false });
+    await saveConfig({ terminalMode: true });
+    expect((await put({ language: 'en', terminalMode: false, terminal: false })).status).toBe(200);
+    expect((await loadConfig()).terminalMode).toBe(true);
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ language: 'en', terminalMode: true, terminal: true });
+  });
   it('PUT /api/config ignores answersFromApp in the body', async () => {
     const u = await start(fakeProvider());
     await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', answersFromApp: true }) });
