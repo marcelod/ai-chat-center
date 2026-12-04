@@ -71,11 +71,27 @@ export function findBrowser(
 
 /**
  * Whether a window can show: on Linux (and the BSDs) a browser needs an X11 or Wayland display, which an SSH
- * session or a headless machine does not have. macOS and Windows always have one.
+ * session or a headless machine does not have. macOS and Windows always have one. WSL counts as having one
+ * even without WSLg: xdg-open/wslview open the Windows browser there.
  */
-export function hasDisplay(platform: NodeJS.Platform = process.platform, env: Env = process.env): boolean {
+export function hasDisplay(
+  platform: NodeJS.Platform = process.platform,
+  env: Env = process.env,
+  procVersion: () => string = () => fs.readFileSync('/proc/version', 'utf8'),
+): boolean {
   if (platform === 'darwin' || platform === 'win32') return true;
-  return Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
+  if (env.DISPLAY || env.WAYLAND_DISPLAY) return true;
+  return isWsl(env, procVersion);
+}
+
+/** Running inside WSL: its environment variables, or a Microsoft kernel in /proc/version. */
+function isWsl(env: Env, procVersion: () => string): boolean {
+  if (env.WSL_DISTRO_NAME || env.WSL_INTEROP) return true;
+  try {
+    return /microsoft/i.test(procVersion());
+  } catch {
+    return false;
+  }
 }
 
 /** How to open a URL in the default browser: the command and the arguments before the URL. */

@@ -996,6 +996,10 @@ describe('answers command and turn origin', () => {
       expect(out(await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ env: {} }))).systemMessage).toMatch(/Sem tela gráfica/);
       await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ env: {}, platform: 'darwin' }));
       expect(spawned).toHaveLength(1);
+      // WSL without WSLg: no DISPLAY, but the Windows browser still opens, as before.
+      const wsl = await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ env: { WSL_DISTRO_NAME: 'Ubuntu' } }));
+      expect(spawned).toHaveLength(2);
+      expect(out(wsl).systemMessage).not.toMatch(/Sem tela gráfica|No graphical display/);
     });
 
     it('no Chrome on Linux: a tab, no Safari tip; an app tab already open: nothing opens and no tip', async () => {

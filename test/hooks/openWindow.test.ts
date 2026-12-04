@@ -242,6 +242,15 @@ describe('launchAppWindow', () => {
     expect(hasDisplay('win32', {})).toBe(true);
   });
 
+  it('hasDisplay: WSL without WSLg keeps opening (xdg-open/wslview reach the Windows browser)', () => {
+    const plain = () => 'Linux version 6.8.0-generic (gcc)';
+    expect(hasDisplay('linux', {}, plain)).toBe(false);
+    expect(hasDisplay('linux', { WSL_DISTRO_NAME: 'Ubuntu' }, plain)).toBe(true);
+    expect(hasDisplay('linux', { WSL_INTEROP: '/run/WSL/1_interop' }, plain)).toBe(true);
+    expect(hasDisplay('linux', {}, () => 'Linux version 5.15.153.1-microsoft-standard-WSL2')).toBe(true);
+    expect(hasDisplay('linux', {}, () => { throw new Error('no /proc'); })).toBe(false);
+  });
+
   it('no browser at all: does not call the hub nor spawn', async () => {
     const calls: Call[] = [];
     const seen: { url?: string }[] = [];
