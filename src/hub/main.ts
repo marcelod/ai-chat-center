@@ -174,7 +174,10 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
 
     const base = pickPort();
     const tries = base === 0 ? 1 : 11;
-    const staticDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ui');
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const staticDir = path.join(here, 'ui');
+    // The build copies CHANGELOG.md next to the bundle (plugin/dist): "What's new" reads it from there.
+    const changelogFile = path.join(here, 'CHANGELOG.md');
     // One lookup for the provider and the routes; failed lookups are logged at most once per 5 minutes.
     if (!opts.listLive && findClaude(process.env.PATH, process.platform) === null) {
       log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ''})`);
@@ -185,7 +188,7 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     let lastErr: unknown;
     for (let i = 0; i < tries && !hub; i++) {
       try {
-        hub = await bind({ provider, token, port: base + i, staticDir, log, bg: { listLive } });
+        hub = await bind({ provider, token, port: base + i, staticDir, changelogFile, log, bg: { listLive } });
       } catch (e) {
         lastErr = e;
         // EACCES: a port inside a range Windows reserves (Hyper-V/WSL); try the next one as for a busy port.

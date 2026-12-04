@@ -13,6 +13,7 @@ import { assertSessionId } from '../core/paths.js';
 import { isMessageId } from '../core/inbox.js';
 import { loadConfig, saveConfig, type Lang } from '../core/config.js';
 import { normalizeWindowSize } from '../shared/windowSize.js';
+import { parseChangelog } from '../shared/changelog.js';
 import { writePresence } from '../core/presence.js';
 import { assertToolUseId, getPending, validAnswers, writeAnswer, type AnswerFile } from '../core/questions.js';
 import { setDisplayName, validDisplayName } from '../core/names.js';
@@ -67,6 +68,11 @@ export interface HubOptions {
   token: string;
   port: number;
   staticDir: string;
+  /**
+   * The CHANGELOG.md shipped with the hub (plugin/dist/CHANGELOG.md, next to the bundle), served to the app's
+   * "What's new". Absent: no entries.
+   */
+  changelogFile?: string;
   pollMs?: number;
   /** For tests: how long a poll may take before the stream moves on (default 10 s). */
   pollTimeoutMs?: number;
@@ -562,6 +568,19 @@ export async function createHub(
     // Usually the list the last poll built: the app asks for it right after a poll said it changed.
     if (p === '/api/sessions' && method === 'GET') return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
     if (p === '/api/folders' && method === 'GET') return sendJson(res, 200, { folders: await folders() });
+    if (p === '/api/changelog' && method === 'GET') {
+      // "What's new": the hub's own CHANGELOG.md (never the repo's). Missing: no entries; unreadable: a fixed error.
+      if (!opts.changelogFile) return sendJson(res, 200, []);
+      let text: string;
+      try {
+        text = await fs.readFile(opts.changelogFile, 'utf8');
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return sendJson(res, 200, []);
+        log(`reading the changelog failed: ${(e as NodeJS.ErrnoException).code ?? 'error'}`);
+        throw new HttpError(500, 'could not read the changelog', 'changelog-unreadable');
+      }
+      return sendJson(res, 200, parseChangelog(text));
+    }
     if (p === '/api/folders/browse' && method === 'GET') {
       // The folder browser of the "+" dialog (spec 2026-11-25-any-folder): subfolders only, inside the home folder.
       const at = url.searchParams.get('path');
