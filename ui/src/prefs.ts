@@ -106,3 +106,55 @@ export function toggleClosedGroup(key: string): void {
 export function useClosedGroups(): string[] {
   return useSyncExternalStore(subscribeClosedGroups, readClosedGroups);
 }
+
+// Terminal mode (spec 2026-12-03-terminal-mode): the conversations shown as a terminal, per browser. A list of
+// session ids, newest last, at most MAX_TERMINAL_MODE kept.
+const TERMINAL_MODE_KEY = 'acc.terminalMode';
+const MAX_TERMINAL_MODE = 200;
+let terminalMemory: string | null = null;
+const terminalListeners = new Set<() => void>();
+function readTerminalRaw(): string {
+  if (terminalMemory !== null) return terminalMemory;
+  try {
+    return localStorage.getItem(TERMINAL_MODE_KEY) ?? '[]';
+  } catch {
+    return '[]';
+  }
+}
+function terminalIds(raw: string): string[] {
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+export function readTerminalMode(sid: string): boolean {
+  return terminalIds(readTerminalRaw()).includes(sid);
+}
+export function saveTerminalMode(sid: string, on: boolean): void {
+  const ids = terminalIds(readTerminalRaw()).filter((x) => x !== sid);
+  if (on) ids.push(sid);
+  const raw = JSON.stringify(ids.slice(-MAX_TERMINAL_MODE));
+  try {
+    localStorage.setItem(TERMINAL_MODE_KEY, raw);
+    terminalMemory = null;
+  } catch {
+    terminalMemory = raw;
+  }
+  terminalListeners.forEach((l) => l());
+}
+const subscribeTerminal = (l: () => void) => {
+  terminalListeners.add(l);
+  return () => void terminalListeners.delete(l);
+};
+/** Whether the conversation is in terminal mode, and the setter; re-renders when it changes. */
+export function useTerminalMode(sid: string): [boolean, (on: boolean) => void] {
+  const raw = useSyncExternalStore(subscribeTerminal, readTerminalRaw);
+  return [terminalIds(raw).includes(sid), (on: boolean) => saveTerminalMode(sid, on)];
+}
+/** Every conversation in terminal mode (for the session list). */
+export function useTerminalModeIds(): string[] {
+  const raw = useSyncExternalStore(subscribeTerminal, readTerminalRaw);
+  return terminalIds(raw);
+}

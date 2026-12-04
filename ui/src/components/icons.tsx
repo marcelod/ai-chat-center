@@ -132,3 +132,16 @@ export const GridIcon = (p: SVGProps<SVGSVGElement>) => (
     <rect x="14" y="14" width="7" height="7" rx="1.5" />
   </svg>
 );
+
+/** Terminal mode toggle (spec 2026-12-03-terminal-mode): a speech bubble for chat, a prompt for the terminal. */
+export const ChatModeIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
+  </svg>
+);
+export const TerminalModeIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="m4 17 6-5-6-5" />
+    <path d="M12 19h8" />
+  </svg>
+);

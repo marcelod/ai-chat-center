@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChatEvent, SessionView } from '@shared/types';
 import { formatTime, initials } from '../format';
 import { avatarStyle } from './backgrounds';
@@ -7,7 +7,11 @@ import type { PendingMessage } from '../useLiveSessions';
 import { ActionsGroup } from './ActionsGroup';
 import { QuestionCard } from './QuestionCard';
 import { Composer } from './Composer';
-import { BackIcon, ChevronIcon, SearchIcon, WarningIcon } from './icons';
+import { BackIcon, ChatModeIcon, ChevronIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
+import { useTerminalMode } from '../prefs';
+
+// Terminal mode (spec 2026-12-03-terminal-mode): xterm.js is fetched only when a conversation enters it.
+const TerminalView = lazy(() => import('./TerminalView'));
 import { eventHits, useDebounced, useFindInChat } from '../useFindInChat';
 import { MIN_QUERY } from '@shared/search';
 import { compareVersions } from '@shared/version';
@@ -66,6 +70,8 @@ type Props = {
   onCommand?: (text: string) => Promise<void>;
   /** Opens the system terminal on a background session (`claude attach`); rejects with ApiError. */
   onOpenTerminal?: () => Promise<void>;
+  /** Terminal mode is on in the hub (`/cc terminal on`) and the platform has it: the Chat/Terminal toggle shows. */
+  terminalAvailable?: boolean;
   /** `claude stop` on a running background session (⋮ menu, after a confirmation); rejects with ApiError. */
   onStop?: () => Promise<void>;
   /** `claude respawn` on a running background session (⋮ menu); rejects with ApiError. */
@@ -555,7 +561,7 @@ export const EventRow = memo(function EventRow({ event: e, pendingQuestion, answ
   }
 });
 
-export function ChatView({ hubVersion, initialSearch, session, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
@@ -715,6 +721,11 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
       : undefined;
   // Stop, restart and remove (spec 2026-11-26-stop-respawn-rm): only for a background session that still runs.
   const liveBg = Boolean(session.bgId) && state !== 'disconnected';
+  // Terminal mode: offered for a live session; only a background one can open it.
+  const [terminalChosen, setTerminalChosen] = useTerminalMode(session.sessionId);
+  const canTerminal = terminalAvailable && state !== 'disconnected';
+  const inTerminal = canTerminal && liveBg && terminalChosen;
+  const [confirmQueue, setConfirmQueue] = useState(false);
   const [respawned, setRespawned] = useState(false);
   useEffect(() => {
     if (!respawned) return;
@@ -732,6 +743,12 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
 
   const reconciled = new Set(events.flatMap((e) => (e.kind === 'user' && e.appMessageId ? [e.appMessageId] : [])));
   const queued = pending.filter((m) => !reconciled.has(m.id));
+  const enterTerminal = () => {
+    // App messages still in the queue are delivered at the end of the turn even in terminal mode: say so first.
+    if (queued.length > 0 && !confirmQueue) return setConfirmQueue(true);
+    setConfirmQueue(false);
+    setTerminalChosen(true);
+  };
   const queue = useQueueEdit(onQueue);
   const inEdit = new Set((session.editingAppMessages ?? []).map((m) => m.id));
   // Marked "send now" at the hub (spec 2026-12-02-send-now), maybe from another tab.
@@ -820,16 +837,52 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
             )}
           </div>
         </div>
+        {inTerminal && (
+          <span data-testid="terminal-badge" className="hidden shrink-0 items-center gap-1.5 rounded-full bg-field px-2 py-1 text-[11px] font-semibold text-ok sm:flex">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ok" />
+            {t('ui.terminal.badge')}
+          </span>
+        )}
+        {canTerminal && (
+          <div role="group" aria-label={t('ui.terminal.mode')} className="ml-auto flex shrink-0 rounded-xl border border-field-border bg-field p-[3px]">
+            <button
+              type="button"
+              aria-label={t('ui.terminal.modeChat')}
+              title={t('ui.terminal.modeChat')}
+              aria-pressed={!inTerminal}
+              onClick={() => {
+                setConfirmQueue(false);
+                setTerminalChosen(false);
+              }}
+              className="flex h-9 w-10 items-center justify-center rounded-[9px] text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm"
+            >
+              <ChatModeIcon width={16} height={16} />
+            </button>
+            <button
+              type="button"
+              aria-label={t('ui.terminal.modeTerminal')}
+              title={liveBg ? t('ui.terminal.modeTerminal') : t('ui.terminal.needsBackground')}
+              aria-pressed={inTerminal}
+              disabled={!liveBg}
+              onClick={enterTerminal}
+              className="flex h-9 w-10 items-center justify-center rounded-[9px] text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm disabled:opacity-40"
+            >
+              <TerminalModeIcon width={16} height={16} />
+            </button>
+          </div>
+        )}
+        {!inTerminal && (
         <button
           type="button"
           aria-label={t('ui.chat.search')}
           title={t('ui.chat.search')}
           aria-pressed={search !== null}
           onClick={() => setSearch((s) => (s === null ? '' : null))}
-          className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-field aria-pressed:bg-field"
+          className={`${canTerminal ? '' : 'ml-auto '}flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-field aria-pressed:bg-field`}
         >
           <SearchIcon width={18} height={18} />
         </button>
+        )}
         <StatusPill
           state={state}
           asking={session.waitingKind === 'question'}
@@ -837,6 +890,23 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
           onOpen={panel?.subagents ? () => setPanelStack([{ kind: 'subagents' }]) : undefined}
         />
       </header>
+      {confirmQueue && !inTerminal && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-banner-border bg-banner-bg px-3 py-2.5 text-sm text-waiting-text md:px-5">
+          <span className="min-w-0 flex-1">{t('ui.terminal.queued', { n: queued.length })}</span>
+          <button type="button" onClick={enterTerminal} className="h-10 rounded-[10px] bg-accent px-3.5 text-[13px] font-semibold text-accent-contrast">
+            {t('ui.terminal.openAnyway')}
+          </button>
+          <button type="button" onClick={() => setConfirmQueue(false)} className="h-10 rounded-[10px] border border-line bg-surface px-3 text-[13px]">
+            {t('ui.terminal.stayChat')}
+          </button>
+        </div>
+      )}
+      {inTerminal ? (
+        <Suspense fallback={<div className="flex-1 bg-[#14161c]" />}>
+          <TerminalView key={session.sessionId} sessionId={session.sessionId} onBackToChat={() => setTerminalChosen(false)} />
+        </Suspense>
+      ) : (
+      <>
       {search !== null && (
         <div className="flex items-center gap-2 border-b border-line bg-surface px-3 py-2 md:px-5">
           <input
@@ -1042,6 +1112,11 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
               )}
               {session.bgId && (terminalQuestion || session.waitingKind !== 'question') && (
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px]">
+                  {canTerminal && liveBg && (
+                    <button type="button" onClick={enterTerminal} className="h-9 rounded-[10px] bg-accent px-3 font-semibold text-accent-contrast">
+                      {t('ui.terminal.openFromBanner')}
+                    </button>
+                  )}
                   {openTerminal && <OpenTerminalButton onOpen={openTerminal} />}
                   {terminalQuestion && <AttachCommand id={session.bgId} bullet={false} />}
                 </div>
@@ -1074,6 +1149,8 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
         onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history}
         suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined} />
+      </>
+      )}
     </section>
   );
   if (!panel || !fileLinks) return view;
