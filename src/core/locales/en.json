@@ -12,7 +12,7 @@
     "windowNoBrowser": "No Chrome, Chromium or Edge found: the link is still shown.",
     "windowDefaultBrowser": "No Chrome, Chromium or Edge found: the app will open in a tab of your default browser.",
     "tabMacTip": "Opened in a browser tab. In Safari (macOS Sonoma or newer), File > Add to Dock gives the app its own window.",
-    "noDisplay": "No graphical display here (DISPLAY and WAYLAND_DISPLAY are not set, as over SSH), so the app window was not opened. Open the link in a browser on this computer.",
+    "noDisplay": "No graphical display here (DISPLAY and WAYLAND_DISPLAY are not set, as over SSH), so the app window was not opened. The link works only in a browser on this machine, or through an SSH tunnel to its port.",
     "windowLauncher": "The “AI Chat Center” shortcut was added to your apps (the app menu on Linux, the Start menu on Windows, Applications in your home folder on macOS): it opens the app (and starts the hub if needed).",
     "launcherComment": "Follow and answer your Claude Code sessions",
     "usageOn": "AI Chat Center: the app now shows the 5-hour usage. Your status line stays the same (it runs through a small AI Chat Center wrapper). To undo: /ai-chat-center:cc usage off",

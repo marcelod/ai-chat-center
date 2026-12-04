@@ -990,7 +990,7 @@ describe('answers command and turn origin', () => {
       await saveConfig({ openWindow: true, terminalMode: false });
       const r = await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ env: {} }));
       expect(spawned).toHaveLength(0);
-      expect(out(r).systemMessage).toBe(`AI Chat Center is ready: ${HUB}\nNo graphical display here (DISPLAY and WAYLAND_DISPLAY are not set, as over SSH), so the app window was not opened. Open the link in a browser on this computer.`);
+      expect(out(r).systemMessage).toBe(`AI Chat Center is ready: ${HUB}\nNo graphical display here (DISPLAY and WAYLAND_DISPLAY are not set, as over SSH), so the app window was not opened. The link works only in a browser on this machine, or through an SSH tunnel to its port.`);
       expect(out(r).hookSpecificOutput.additionalContext).toContain('AI Chat Center: connected');
       await saveConfig({ language: 'pt-BR' });
       expect(out(await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ env: {} }))).systemMessage).toMatch(/Sem tela gráfica/);
