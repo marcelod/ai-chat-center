@@ -11,7 +11,7 @@ export interface OpenDeps {
   log?: (msg: string) => void;
 }
 
-export async function openApp(deps: OpenDeps = {}): Promise<'opened' | 'tab' | 'reused' | 'no-browser' | 'failed'> {
+export async function openApp(deps: OpenDeps = {}): Promise<'opened' | 'tab' | 'reused' | 'no-display' | 'no-browser' | 'failed'> {
   const log = deps.log ?? launcherLog;
   try {
     const url = await (deps.ensureHub ?? ((notice) => ensureHub({ notice })))(log);

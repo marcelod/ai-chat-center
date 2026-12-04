@@ -25,6 +25,8 @@ const ctx = (parentPid = 42) => ({
   // The window is on by default: never look for or start a real browser in tests.
   findBrowser: () => null,
   findDefaultOpener: () => null,
+  // A graphical session, whatever the machine running the tests has (CI has no DISPLAY).
+  env: { DISPLAY: ':0' },
 });
 const inp = (o: Partial<HookInput> = {}): HookInput => ({
   session_id: 's1',
@@ -879,6 +881,12 @@ describe('answers command and turn origin', () => {
     expect(out(r).systemMessage).not.toMatch(/launcher/);
   });
 
+  it('/cc window on with no display says the window will not open from here', async () => {
+    const r = await handleHook('prompt-submit', inp({ prompt: '/cc window on' }), { ...ctx(), findBrowser: () => '/usr/bin/chromium', platform: 'linux' as NodeJS.Platform, env: {} });
+    expect(out(r).systemMessage).toMatch(/No graphical display here/);
+    expect(out(r).hookSpecificOutput.additionalContext).toContain(WINDOW_ON);
+  });
+
   it('/cc window on adds a localized note when no browser is found', async () => {
     const none = { ...ctx(), findBrowser: () => null };
     expect(out(await handleHook('prompt-submit', inp({ prompt: '/cc window on' }), none)).systemMessage).toMatch(/No Chrome, Chromium or Edge found/);
@@ -900,8 +908,9 @@ describe('answers command and turn origin', () => {
     const CODE = 'ab12'.repeat(16);
     const spawned: { cmd: string; args: string[] }[] = [];
     const fetched: string[] = [];
-    const winCtx = (o: { browser?: string | null; status?: number; live?: boolean; opener?: boolean; platform?: NodeJS.Platform } = {}) => ({
+    const winCtx = (o: { browser?: string | null; status?: number; live?: boolean; opener?: boolean; platform?: NodeJS.Platform; env?: Record<string, string> } = {}) => ({
       ensureHub: async () => HUB,
+      env: o.env ?? { DISPLAY: ':0' },
       findDefaultOpener: () => (o.opener ? { cmd: '/usr/bin/open', args: [] } : null),
       platform: o.platform ?? ('linux' as NodeJS.Platform),
       resolvePid: async (): Promise<number | null> => 42,
@@ -975,6 +984,18 @@ describe('answers command and turn origin', () => {
       expect(out(r).systemMessage).toBe(`AI Chat Center is ready: ${HUB}\nOpened in a browser tab. In Safari (macOS Sonoma or newer), File > Add to Dock gives the app its own window.`);
       expect(JSON.stringify(spawned)).not.toContain('tok-secret');
       expect(hookLog()).not.toContain(CODE);
+    });
+
+    it('Linux with no display (SSH): /cc starts no browser and says why; macOS needs no DISPLAY', async () => {
+      await saveConfig({ openWindow: true, terminalMode: false });
+      const r = await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ env: {} }));
+      expect(spawned).toHaveLength(0);
+      expect(out(r).systemMessage).toBe(`AI Chat Center is ready: ${HUB}\nNo graphical display here (DISPLAY and WAYLAND_DISPLAY are not set, as over SSH), so the app window was not opened. Open the link in a browser on this computer.`);
+      expect(out(r).hookSpecificOutput.additionalContext).toContain('AI Chat Center: connected');
+      await saveConfig({ language: 'pt-BR' });
+      expect(out(await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ env: {} }))).systemMessage).toMatch(/Sem tela gráfica/);
+      await handleHook('prompt-submit', inp({ prompt: '/cc' }), winCtx({ env: {}, platform: 'darwin' }));
+      expect(spawned).toHaveLength(1);
     });
 
     it('no Chrome on Linux: a tab, no Safari tip; an app tab already open: nothing opens and no tip', async () => {
