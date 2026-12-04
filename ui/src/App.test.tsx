@@ -292,6 +292,19 @@ describe("What's new (backlog idea 23)", () => {
     expect(await screen.findByTestId('whats-new-card')).toHaveTextContent('Updated to 0.8.10');
   });
 
+  it('opening the history from the settings menu also clears the card', async () => {
+    localStorage.setItem('acc.lastSeenVersion', '0.8.9');
+    vi.mocked(api.getSessions).mockResolvedValue({ ...sessions, hubVersion: '0.8.10' });
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByTestId('whats-new-card');
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: "What's new" }));
+    expect(await screen.findByTestId('side-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('whats-new-card')).toBeNull();
+    expect(localStorage.getItem('acc.lastSeenVersion')).toBe('0.8.10');
+  });
+
   it('closing the card stores the version', async () => {
     localStorage.setItem('acc.lastSeenVersion', '0.8.9');
     vi.mocked(api.getSessions).mockResolvedValue({ ...sessions, hubVersion: '0.8.10' });

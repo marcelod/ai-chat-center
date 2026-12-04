@@ -108,6 +108,8 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
     if (range) setChangelog({ kind: 'changelog', ...range });
   };
   const openHistory = () => {
+    // The whole history includes the new notes: the card has done its job.
+    whatsNew.dismiss();
     if (data.hubVersion) setChangelog({ kind: 'changelog', from: null, to: data.hubVersion });
   };
   const waiting = useMemo(() => waitingCount(data.connected, data.others), [data.connected, data.others]);
