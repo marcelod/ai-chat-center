@@ -1,0 +1,42 @@
+{
+  "state": "blocked",
+  "detail": "redacted",
+  "tempo": "blocked",
+  "inFlight": {
+    "tasks": 0,
+    "queued": 0,
+    "kinds": [],
+    "drainableMonitors": 0
+  },
+  "tokens": 4067,
+  "needs": "Answer which test runner to use",
+  "needsAsk": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "text": "Which test runner should I use?"
+  },
+  "output": {},
+  "children": {},
+  "linkScanOffset": 826141,
+  "linkScanPath": "/home/user/.claude/projects/-home-user-project/00000000-0000-4000-8000-000000000002.jsonl",
+  "template": "bg",
+  "respawnFlags": [
+    "--model",
+    "opus"
+  ],
+  "providerEnv": {
+    "CLAUDE_BG_SESSION_CREDENTIAL": "redacted"
+  },
+  "intent": "redacted",
+  "name": "example-session",
+  "nameSource": "auto",
+  "sessionId": "00000000-0000-4000-8000-000000000002",
+  "resumeSessionId": "00000000-0000-4000-8000-000000000002",
+  "daemonShort": "a1b2c3d4",
+  "cliVersion": "2.1.336",
+  "cwd": "/home/user/project",
+  "createdAt": "2026-01-15T10:00:00.000Z",
+  "updatedAt": "2026-01-15T10:02:00.000Z",
+  "firstTerminalAt": "2026-01-15T10:01:00.000Z",
+  "backend": "daemon",
+  "suggestedReply": "Use Vitest"
+}
