@@ -13,7 +13,7 @@ import { cleanEnv, isBgId, scriptArgs, type Spawn } from './bgSessions.js';
 import { TerminalMirror } from './terminalScreen.js';
 import { paths } from '../core/paths.js';
 
-export type CloseReason = 'detached' | 'exited' | 'error' | 'hub-stopped';
+export type CloseReason = 'detached' | 'exited' | 'error' | 'hub-stopped' | 'disabled';
 
 export interface TerminalSubscriber {
   frame(data: string): void;
@@ -58,6 +58,8 @@ export const MAX_ROWS = 200;
 const RESIZE_DEBOUNCE_MS = 100;
 const ATTACH_PID_TRIES = 20;
 const ATTACH_PID_EVERY_MS = 100;
+/** How often the attach's command line is checked (it becomes `claude agents` when the agents view opens). */
+const GUARD_MS = 200;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
 
@@ -129,10 +131,15 @@ export class TerminalManager {
     };
     this.terms.set(sid, t);
     this.start(t);
-    t.guardTimer = setInterval(() => void this.guardProcess(t), this.deps.guardMs ?? 1000);
+    t.guardTimer = setInterval(() => void this.guardProcess(t), this.deps.guardMs ?? GUARD_MS);
     this.startGrace(t);
     this.log(`terminal opened for ${sid}`);
     return { ticket: t.ticket };
+  }
+
+  /** The sessions with an open terminal. */
+  openSessions(): string[] {
+    return [...this.terms.values()].filter((t) => !t.closed).map((t) => t.sid);
   }
 
   isOpen(bgId: string): boolean {
@@ -170,6 +177,8 @@ export class TerminalManager {
   input(sid: string, data: string): void {
     const t = this.terms.get(sid);
     if (!t || t.reopening || t.closed) return;
+    // The agents view may be drawn already while its frame waits for the throttle: no key may act on it.
+    if (t.mirror.isAgentView()) return this.reopen(t);
     t.child.stdin?.write(data);
   }
 

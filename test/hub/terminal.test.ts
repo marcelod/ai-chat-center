@@ -214,6 +214,32 @@ describe('TerminalManager', () => {
     expect(resizePty).toHaveBeenLastCalledWith(children[1].pid + 5000, 90, 30);
   });
 
+  it('a key that arrives with the agents view already in the mirror, before its frame, is dropped', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    mirrors[0].agent = true; // drawn, but the throttle has not flushed it yet
+    t.input('sid-1', ' ');
+    await settle();
+    expect(children[0].written).toEqual([]);
+    expect(s.notices).toEqual(['agent-view']);
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
+
+  it('the command-line guard checks often by default (well under a second)', async () => {
+    const t = manager();
+    t.open('sid-1', '0123abcd', 120, 40);
+    const s = sub();
+    t.subscribe('sid-1', s);
+    await settle();
+    cmdline.mockResolvedValue('claude agents');
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    expect(s.notices).toEqual(['agent-view']);
+  });
+
   it('agent view by command line: the attach became claude agents', async () => {
     const t = manager({ guardMs: 1000 });
     t.open('sid-1', '0123abcd', 120, 40);
@@ -225,6 +251,15 @@ describe('TerminalManager', () => {
     await settle();
     expect(s.notices).toEqual(['agent-view']);
     expect(spawn).toHaveBeenCalledTimes(2);
+  });
+
+  it('openSessions lists the sessions with an open terminal', async () => {
+    const t = manager();
+    expect(t.openSessions()).toEqual([]);
+    t.open('sid-1', '0123abcd', 120, 40);
+    expect(t.openSessions()).toEqual(['sid-1']);
+    t.close('sid-1', 'disabled');
+    expect(t.openSessions()).toEqual([]);
   });
 
   it('child exit emits closed', async () => {

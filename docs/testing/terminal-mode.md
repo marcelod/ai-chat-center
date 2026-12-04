@@ -13,9 +13,9 @@ Já conferido pela sessão de dev (2026-12-04, Claude Code 2.1.336, Linux): prim
 5. **Comandos com `/`:** `/model`, `/effort`, `/context`, `/compact`, `/status` funcionam como no terminal. Conferir à parte: `/exit` (o app mostra "Reconectar"; a sessão para?), `/clear` e `/resume` de outra conversa (a lista acompanha a conversa nova?).
 6. **Rolar:** uma resposta longa rola com a roda do mouse e com PgUp/PgDn. Cores, emojis e acentos certos, nos temas claro e escuro, e numa conversa com fundo.
 7. **Tamanho:** redimensione a janela: a tela redesenha. Abra a mesma sessão num terminal de verdade (`claude attach <id>`): os dois espelham; ao voltar o foco para o app, ele retoma o tamanho dele.
-8. **Visão de agentes:** ← duas vezes no prompt vazio e Ctrl+C duas vezes: o app nunca mostra a lista de sessões; aparece o aviso e a sessão volta.
-9. **Segredos:** digite `/cc` de novo nessa sessão (mostra o link) e role até ele: nenhum endereço, token ou chave aparece (só ••••). Copie a tela e cole em outro lugar: mascarado.
+8. **Visão de agentes:** ← duas vezes no prompt vazio e Ctrl+C duas vezes: o app nunca mostra a lista de sessões; aparece o aviso e a sessão volta. Repita com a janela estreita (celular ou painel de ~30 colunas), e veja se algum pedaço da lista pisca antes do aviso.
+9. **Segredos:** digite `/cc` de novo nessa sessão (mostra o link) e role até ele: nenhum endereço, token ou chave aparece (só ••••), nem um pedaço deles numa tabela, entre aspas ou cortado com `…`. Com o terminal aberto, rode `/cc` em outra sessão: a chave nova também sai mascarada. Copie a tela e cole em outro lugar: mascarado.
 10. **Fila:** com uma mensagem do app na fila, clicar no terminal mostra o aviso antes; "Abrir terminal" segue.
 11. **Fechar:** troque de conversa e volte: o terminal fecha e reabre (`ps -eo args | grep "claude attach"` sem sobras). Pare o hub com um terminal aberto: nada sobra. Mate o attach: o app mostra "Reconectar" e a sessão continua.
-12. **Desligar:** `/ai-chat-center:cc terminal off` e recarregar o app: os ícones somem. O app não consegue ligar sozinho (um `PUT /api/config` com `terminalMode` é ignorado).
+12. **Desligar:** `/ai-chat-center:cc terminal off` com um terminal aberto: em até 2 s ele fecha com "O modo terminal foi desligado". Recarregar o app: os ícones somem. O app não consegue ligar sozinho (um `PUT /api/config` com `terminalMode` é ignorado).
 13. **Custo:** com um terminal aberto e uma resposta em andamento, `ps -o rss,pcpu` no hub e no `claude attach` (esperado: ~55 MB privados no attach, poucos % de um núcleo).

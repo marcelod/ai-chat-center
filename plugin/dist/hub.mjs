@@ -11410,11 +11410,22 @@ import path21 from "node:path";
 // src/hub/terminalScreen.ts
 var import_headless2 = __toESM(require_xterm_headless(), 1);
 var import_addon_unicode11 = __toESM(require_addon_unicode11(), 1);
-var AGENT_VIEW_RE = /enter to return.*space to reply/i;
+var AGENT_VIEW_RE = /enter to return.{0,12}space to reply/i;
+var FOOTER_ROWS = 4;
 var TRACKED = [1, 1e3, 1002, 1003, 1004, 1006, 2004];
 var MASK = "\u2022";
 var MIN_PIECE = 8;
 var RESET = "\x1B[0m";
+var piecesCache = /* @__PURE__ */ new WeakMap();
+function piecesOf(secrets) {
+  let set = piecesCache.get(secrets);
+  if (!set) {
+    set = /* @__PURE__ */ new Set();
+    for (const s of secrets) for (let i = 0; s && i + MIN_PIECE <= s.length; i++) set.add(s.slice(i, i + MIN_PIECE));
+    piecesCache.set(secrets, set);
+  }
+  return set;
+}
 function maskRow(row, next, prev, secrets) {
   void next;
   const m = new Array(row.length).fill(false);
@@ -11423,29 +11434,10 @@ function maskRow(row, next, prev, secrets) {
   };
   const t = row.trimEnd();
   const indent = row.length - row.trimStart().length;
-  const head = row.slice(indent, indent + MIN_PIECE);
-  const tail = t.slice(-MIN_PIECE);
-  const core = t.slice(indent);
-  for (const s of secrets) {
-    if (!s || s.length < MIN_PIECE) continue;
-    for (let i = row.indexOf(s); i >= 0; i = row.indexOf(s, i + 1)) mark(i, i + s.length);
-    if (tail.length === MIN_PIECE && s.includes(tail)) {
-      for (let k = Math.min(s.length - 1, t.length); k >= MIN_PIECE; k--) {
-        if (t.endsWith(s.slice(0, k))) {
-          mark(t.length - k, t.length);
-          break;
-        }
-      }
-    }
-    if (head.length === MIN_PIECE && s.includes(head)) {
-      for (let k = Math.min(s.length - 1, row.length - indent); k >= MIN_PIECE; k--) {
-        if (row.startsWith(s.slice(s.length - k), indent)) {
-          mark(indent, indent + k);
-          break;
-        }
-      }
-    }
-    if (core.length >= MIN_PIECE && s.includes(core)) mark(indent, t.length);
+  const pieces = piecesOf(secrets);
+  for (let i = 0; i + MIN_PIECE <= row.length; i++) {
+    const w = row.slice(i, i + MIN_PIECE);
+    if (pieces.has(w)) mark(i, i + MIN_PIECE);
   }
   for (const re of [APP_URL, LINK_PARTS]) {
     for (const x of row.matchAll(new RegExp(re.source, re.flags))) mark(x.index, x.index + x[0].length);
@@ -11535,7 +11527,12 @@ var TerminalMirror = class {
     return out;
   }
   isAgentView() {
-    return AGENT_VIEW_RE.test(this.text().join("\n"));
+    const rows = this.text();
+    let last = rows.length - 1;
+    while (last >= 0 && rows[last].trim() === "") last--;
+    if (last < 0) return false;
+    const bottom = rows.slice(Math.max(0, last - FOOTER_ROWS + 1), last + 1).join(" ").replace(/\s+/g, " ");
+    return AGENT_VIEW_RE.test(bottom);
   }
   /** The rows as cells, with the mask applied on the lines the terminal wrapped joined back. */
   rows() {
@@ -11638,6 +11635,7 @@ var MAX_ROWS2 = 200;
 var RESIZE_DEBOUNCE_MS = 100;
 var ATTACH_PID_TRIES = 20;
 var ATTACH_PID_EVERY_MS = 100;
+var GUARD_MS = 200;
 var clamp2 = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(v)));
 var TerminalManager = class {
   constructor(deps) {
@@ -11687,10 +11685,14 @@ var TerminalManager = class {
     };
     this.terms.set(sid, t);
     this.start(t);
-    t.guardTimer = setInterval(() => void this.guardProcess(t), this.deps.guardMs ?? 1e3);
+    t.guardTimer = setInterval(() => void this.guardProcess(t), this.deps.guardMs ?? GUARD_MS);
     this.startGrace(t);
     this.log(`terminal opened for ${sid}`);
     return { ticket: t.ticket };
+  }
+  /** The sessions with an open terminal. */
+  openSessions() {
+    return [...this.terms.values()].filter((t) => !t.closed).map((t) => t.sid);
   }
   isOpen(bgId) {
     for (const t of this.terms.values()) if (t.bgId === bgId) return true;
@@ -11724,6 +11726,7 @@ var TerminalManager = class {
   input(sid, data) {
     const t = this.terms.get(sid);
     if (!t || t.reopening || t.closed) return;
+    if (t.mirror.isAgentView()) return this.reopen(t);
     t.child.stdin?.write(data);
   }
   resize(sid, cols, rows) {
@@ -12118,6 +12121,7 @@ var MAX_MESSAGE_TEXT = 32e3;
 var MAX_MESSAGE_BODY = MAX_MESSAGE_TEXT * 6 + 1024;
 
 // src/hub/server.ts
+var TERMINAL_WATCH_MS = 2e3;
 var MAX_BODY = 64 * 1024;
 var HEARTBEAT_MS = 15e3;
 var MAX_TERMINAL_INPUT = 64 * 1024;
@@ -12255,9 +12259,39 @@ async function createHub(opts) {
   const refreshTerminalSecrets = async () => {
     const secret = await loadSecret({ tries: 1 });
     const keys = (await listRegistrations()).flatMap((r) => trustedKeys(r));
-    terminalSecrets = [token, ...keys, ...secret.ok ? [secret.secret] : []];
+    const next = [token, ...keys, ...secret.ok ? [secret.secret] : []];
+    if (next.join("\0") !== terminalSecrets.join("\0")) terminalSecrets = next;
   };
-  const terminals = opts.bg?.terminals ?? new TerminalManager({ platform: bgPlatform, secrets: () => terminalSecrets, log });
+  const terminalsOpt = opts.bg?.terminals;
+  const terminals = typeof terminalsOpt === "function" ? terminalsOpt(() => terminalSecrets) : terminalsOpt ?? new TerminalManager({ platform: bgPlatform, secrets: () => terminalSecrets, log });
+  let terminalWatch = null;
+  const stopTerminalWatch = () => {
+    if (terminalWatch) clearInterval(terminalWatch);
+    terminalWatch = null;
+  };
+  let watching = false;
+  const watchTerminals = async () => {
+    if (watching) return;
+    watching = true;
+    try {
+      const open3 = terminals.openSessions();
+      if (open3.length === 0) return stopTerminalWatch();
+      if (!(await loadConfig()).terminalMode) {
+        for (const sid of open3) terminals.close(sid, "disabled");
+        return stopTerminalWatch();
+      }
+      await refreshTerminalSecrets();
+    } catch (e) {
+      log(`terminal watch failed: ${e.message}`);
+    } finally {
+      watching = false;
+    }
+  };
+  const startTerminalWatch = () => {
+    if (terminalWatch) return;
+    terminalWatch = setInterval(() => void watchTerminals(), opts.bg?.terminalWatchMs ?? TERMINAL_WATCH_MS);
+    terminalWatch.unref?.();
+  };
   const terminalInputs = /* @__PURE__ */ new Map();
   const typing = /* @__PURE__ */ new Set();
   const now = opts.now ?? Date.now;
@@ -13010,7 +13044,9 @@ data: ${JSON.stringify(c)}
       if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(409, "not a background session", "not-background");
       await refreshTerminalSecrets();
       try {
-        return sendJson(res, 200, terminals.open(sid, l.bgId, cols, rows));
+        const opened = terminals.open(sid, l.bgId, cols, rows);
+        startTerminalWatch();
+        return sendJson(res, 200, opened);
       } catch (e) {
         if (e instanceof TooManyTerminalsError) throw new HttpError(429, "too many open terminals", "too-many-terminals");
         throw e;
@@ -13132,6 +13168,7 @@ data: ${JSON.stringify(data)}
     close: () => new Promise((resolve2) => {
       closed = true;
       stopTimers();
+      stopTerminalWatch();
       void terminals.closeAll();
       for (const r of clients) r.end('event: bye\ndata: {"reason":"stopped"}\n\n');
       clients.clear();

@@ -157,6 +157,13 @@ describe('TerminalView', () => {
     expect(onBackToChat).toHaveBeenCalled();
   });
 
+  it('closed because terminal mode was turned off: says so', async () => {
+    setup();
+    await flush();
+    act(() => api.handlers[0].closed('disabled'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Terminal mode was turned off (/cc terminal off).');
+  });
+
   it('two terminals already open: says so', async () => {
     const { ApiError } = await import('../api');
     api.openTerminalSession.mockRejectedValue(new (ApiError as unknown as new (s: number, c?: string) => Error)(429, 'too-many-terminals'));

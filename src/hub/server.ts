@@ -92,10 +92,18 @@ export interface HubOptions {
     home?: string;
     /** The raw screen of a background session, `claude logs <bgId>` (default: readScreen). */
     screen?: (bgId: string, configDir?: string) => Promise<string>;
-    /** Terminal mode (spec 2026-12-03-terminal-mode): the open `claude attach` terminals (default: a TerminalManager). */
-    terminals?: TerminalManager;
+    /**
+     * Terminal mode (spec 2026-12-03-terminal-mode): the open `claude attach` terminals, or a factory given the
+     * secrets to mask (default: a TerminalManager).
+     */
+    terminals?: TerminalManager | ((secrets: () => string[]) => TerminalManager);
+    /** How often an open terminal rechecks terminal mode and the secrets to mask (default: TERMINAL_WATCH_MS). */
+    terminalWatchMs?: number;
   };
 }
+
+/** Terminal mode: how often an open terminal rechecks `/cc terminal off` and the keys to mask. */
+const TERMINAL_WATCH_MS = 2000;
 
 /** Every JSON body but a message's (MAX_MESSAGE_BODY, sized for the longest text in its worst encoding). */
 const MAX_BODY = 64 * 1024;
@@ -273,14 +281,49 @@ export async function createHub(
   const folders = async () => knownFolders(await listRegistrations(), await listLive(), opts.bg?.folderExists);
   const bgPlatform = opts.bg?.platform ?? process.platform;
   const screenOf = opts.bg?.screen ?? ((bgId: string, configDir?: string) => readScreen(bgId, { configDir, platform: bgPlatform }));
-  // Terminal mode: the secrets masked on its screens, refreshed each time a terminal opens.
+  // Terminal mode: the secrets masked on its screens, refreshed when a terminal opens and while one is open (a
+  // key minted later, by any session, is masked as well).
   let terminalSecrets: string[] = [token];
   const refreshTerminalSecrets = async () => {
     const secret = await loadSecret({ tries: 1 });
     const keys = (await listRegistrations()).flatMap((r) => trustedKeys(r));
-    terminalSecrets = [token, ...keys, ...(secret.ok ? [secret.secret] : [])];
+    const next = [token, ...keys, ...(secret.ok ? [secret.secret] : [])];
+    if (next.join('\0') !== terminalSecrets.join('\0')) terminalSecrets = next;
   };
-  const terminals = opts.bg?.terminals ?? new TerminalManager({ platform: bgPlatform, secrets: () => terminalSecrets, log });
+  const terminalsOpt = opts.bg?.terminals;
+  const terminals =
+    typeof terminalsOpt === 'function'
+      ? terminalsOpt(() => terminalSecrets)
+      : (terminalsOpt ?? new TerminalManager({ platform: bgPlatform, secrets: () => terminalSecrets, log }));
+  /** While a terminal is open: `/cc terminal off` closes it, and new keys join the masked secrets. */
+  let terminalWatch: ReturnType<typeof setInterval> | null = null;
+  const stopTerminalWatch = () => {
+    if (terminalWatch) clearInterval(terminalWatch);
+    terminalWatch = null;
+  };
+  let watching = false;
+  const watchTerminals = async () => {
+    if (watching) return;
+    watching = true;
+    try {
+      const open = terminals.openSessions();
+      if (open.length === 0) return stopTerminalWatch();
+      if (!(await loadConfig()).terminalMode) {
+        for (const sid of open) terminals.close(sid, 'disabled');
+        return stopTerminalWatch();
+      }
+      await refreshTerminalSecrets();
+    } catch (e) {
+      log(`terminal watch failed: ${(e as Error).message}`);
+    } finally {
+      watching = false;
+    }
+  };
+  const startTerminalWatch = () => {
+    if (terminalWatch) return;
+    terminalWatch = setInterval(() => void watchTerminals(), opts.bg?.terminalWatchMs ?? TERMINAL_WATCH_MS);
+    terminalWatch.unref?.();
+  };
   /** Terminal inputs in the current second, per session (rate limit). */
   const terminalInputs = new Map<string, { at: number; n: number }>();
   /** Sessions with a command being typed: one at a time each. */
@@ -1111,7 +1154,9 @@ export async function createHub(
       if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(409, 'not a background session', 'not-background');
       await refreshTerminalSecrets();
       try {
-        return sendJson(res, 200, terminals.open(sid, l.bgId, cols as number, rows as number));
+        const opened = terminals.open(sid, l.bgId, cols as number, rows as number);
+        startTerminalWatch();
+        return sendJson(res, 200, opened);
       } catch (e) {
         if (e instanceof TooManyTerminalsError) throw new HttpError(429, 'too many open terminals', 'too-many-terminals');
         throw e;
@@ -1242,6 +1287,7 @@ export async function createHub(
       new Promise<void>((resolve) => {
         closed = true;
         stopTimers();
+        stopTerminalWatch();
         void terminals.closeAll();
         // The open pages learn that this hub is going away (stopped, or replaced by a newer version): the
         // window /cc opened closes itself, a tab says it can be closed (spec 2026-11-27-old-window-after-update).

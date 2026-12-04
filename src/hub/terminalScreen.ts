@@ -24,19 +24,32 @@ export type TerminalModes = {
  * Claude Code 2.1.336. It depends on the Claude Code version: recheck it on each update (backlog, "Conferir o
  * que depende do Claude Code").
  */
-export const AGENT_VIEW_RE = /enter to return.*space to reply/i;
+export const AGENT_VIEW_RE = /enter to return.{0,12}space to reply/i;
+/** How many rows, up to the last one with text, may hold that footer (it wraps at a narrow width). */
+const FOOTER_ROWS = 4;
 
 /** Private modes (`CSI ? n h|l`) passed on to the app. 25 (cursor) is sent with the cursor of every frame. */
 const TRACKED = [1, 1000, 1002, 1003, 1004, 1006, 2004] as const;
 const MASK = '•';
-/** A piece of a secret this long at the edge of a row is masked too (spec: 8+ characters). */
+/** A piece of a secret this long is masked wherever it shows (spec: 8+ characters). */
 const MIN_PIECE = 8;
 const RESET = '\x1b[0m';
 
+const piecesCache = new WeakMap<string[], Set<string>>();
+/** Every 8-character piece of the secrets, built once per list (a frame masks all its rows with the same list). */
+function piecesOf(secrets: string[]): Set<string> {
+  let set = piecesCache.get(secrets);
+  if (!set) {
+    set = new Set();
+    for (const s of secrets) for (let i = 0; s && i + MIN_PIECE <= s.length; i++) set.add(s.slice(i, i + MIN_PIECE));
+    piecesCache.set(secrets, set);
+  }
+  return set;
+}
+
 /**
- * Which characters (UTF-16 code units) of `row` to mask: every known secret, the start of a secret left at the
- * end of the row and its end at the start (after the indent), a row that is only a piece of a secret, every app
- * address and `#token=`/`#pair=` fragment, and the head of the row up to its first space when the previous row
+ * Which characters (UTF-16 code units) of `row` to mask: every run of 8+ characters that also occurs in a known
+ * secret (the whole secret or any piece of it, anywhere in the row), every app address and `#token=`/`#pair=` fragment, and the head of the row up to its first space when the previous row
  * ends inside an app address. Generic hex runs are kept (git hashes, ids).
  */
 export function maskRow(row: string, next: string | undefined, prev: string | undefined, secrets: string[]): boolean[] {
@@ -47,29 +60,12 @@ export function maskRow(row: string, next: string | undefined, prev: string | un
   };
   const t = row.trimEnd();
   const indent = row.length - row.trimStart().length;
-  const head = row.slice(indent, indent + MIN_PIECE);
-  const tail = t.slice(-MIN_PIECE);
-  const core = t.slice(indent);
-  for (const s of secrets) {
-    if (!s || s.length < MIN_PIECE) continue;
-    for (let i = row.indexOf(s); i >= 0; i = row.indexOf(s, i + 1)) mark(i, i + s.length);
-    if (tail.length === MIN_PIECE && s.includes(tail)) {
-      for (let k = Math.min(s.length - 1, t.length); k >= MIN_PIECE; k--) {
-        if (t.endsWith(s.slice(0, k))) {
-          mark(t.length - k, t.length);
-          break;
-        }
-      }
-    }
-    if (head.length === MIN_PIECE && s.includes(head)) {
-      for (let k = Math.min(s.length - 1, row.length - indent); k >= MIN_PIECE; k--) {
-        if (row.startsWith(s.slice(s.length - k), indent)) {
-          mark(indent, indent + k);
-          break;
-        }
-      }
-    }
-    if (core.length >= MIN_PIECE && s.includes(core)) mark(indent, t.length);
+  const pieces = piecesOf(secrets);
+  // Every 8-character window that also occurs in a secret, anywhere in the row: this covers a whole secret, a
+  // piece left at either edge of a wrapped row, and a piece inside a table border, before an ellipsis or a quote.
+  for (let i = 0; i + MIN_PIECE <= row.length; i++) {
+    const w = row.slice(i, i + MIN_PIECE);
+    if (pieces.has(w)) mark(i, i + MIN_PIECE);
   }
   for (const re of [APP_URL, LINK_PARTS]) {
     for (const x of row.matchAll(new RegExp(re.source, re.flags))) mark(x.index, x.index + x[0].length);
@@ -174,7 +170,14 @@ export class TerminalMirror {
   }
 
   isAgentView(): boolean {
-    return AGENT_VIEW_RE.test(this.text().join('\n'));
+    // The footer is the bottom of the drawing; at a narrow width it wraps over a few rows. Only those rows count,
+    // so the same words quoted in the conversation above never trigger it.
+    const rows = this.text();
+    let last = rows.length - 1;
+    while (last >= 0 && rows[last].trim() === '') last--;
+    if (last < 0) return false;
+    const bottom = rows.slice(Math.max(0, last - FOOTER_ROWS + 1), last + 1).join(' ').replace(/\s+/g, ' ');
+    return AGENT_VIEW_RE.test(bottom);
   }
 
   /** The rows as cells, with the mask applied on the lines the terminal wrapped joined back. */

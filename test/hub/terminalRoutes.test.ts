@@ -36,6 +36,7 @@ function stubTerminals(): Stub {
     closes: [] as unknown[][],
     openState: false,
     tooMany: false,
+    openSessions: () => (s.openState ? ['s1'] : []),
     open(sid: string, bgId: string, cols: number, rows: number) {
       if (s.tooMany) throw new TooManyTerminalsError();
       s.openCalls.push([sid, bgId, cols, rows]);
@@ -59,7 +60,9 @@ function stubTerminals(): Stub {
 
 const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'background', bgId: '5e1b5e9b', sessionId: 's1', name: 'n', status: 'idle', ...over });
 
+let secretsOf: (() => string[]) | null = null;
 async function start(terminals: Stub, over: { platform?: NodeJS.Platform; list?: LiveSession[]; type?: (id: string, t: string) => Promise<void> } = {}) {
+  secretsOf = null;
   hub = await createHub({
     provider: provider(),
     token: TOKEN,
@@ -67,7 +70,16 @@ async function start(terminals: Stub, over: { platform?: NodeJS.Platform; list?:
     staticDir: path.join(home, 'nope'),
     pollMs: 20,
     log: (m) => logs.push(m),
-    bg: { listLive: async () => over.list ?? [bgLive()], platform: over.platform ?? 'linux', terminals, type: over.type ?? vi.fn(async () => {}) },
+    bg: {
+      listLive: async () => over.list ?? [bgLive()],
+      platform: over.platform ?? 'linux',
+      terminals: (secrets) => {
+        secretsOf = secrets;
+        return terminals;
+      },
+      terminalWatchMs: 30,
+      type: over.type ?? vi.fn(async () => {}),
+    },
   });
   return new URL(hub.url);
 }
@@ -198,6 +210,26 @@ describe('terminal stream, input, resize, close', () => {
     expect((await req(u, '/api/sessions/s1/terminal', { method: 'DELETE', headers: auth })).status).toBe(403);
     expect((await req(u, '/api/sessions/s1/terminal', { method: 'DELETE', headers: ticketH })).status).toBe(204);
     expect(t.closes).toEqual([['s1', 'detached']]);
+  });
+  it('/cc terminal off closes an open terminal (reason disabled)', async () => {
+    const t = stubTerminals();
+    await saveConfig({ terminalMode: true });
+    const u = await start(t);
+    expect((await openT(u)).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(t.closes).toEqual([]);
+    await saveConfig({ terminalMode: false });
+    await vi.waitFor(() => expect(t.closes).toContainEqual(['s1', 'disabled']), { timeout: 1000 });
+  });
+  it('a key created while a terminal is open is masked too', async () => {
+    const t = stubTerminals();
+    await saveConfig({ terminalMode: true });
+    const u = await start(t);
+    expect((await openT(u)).status).toBe(200);
+    const key = 'c'.repeat(32);
+    expect(secretsOf!()).not.toContain(key);
+    await register({ sessionId: 's2', transcriptPath: '/t2.jsonl', cwd: '/y', pid: 43, key });
+    await vi.waitFor(() => expect(secretsOf!()).toContain(key), { timeout: 1000 });
   });
   it('closing the hub closes every terminal', async () => {
     const t = stubTerminals();

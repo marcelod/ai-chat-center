@@ -81,7 +81,7 @@ describe('TerminalMirror masking', () => {
 
   it('masks the app link and pair fragments but keeps a git hash', async () => {
     const m = mirror(100, 4, [S]);
-    const hash = 'b60599d1f2e3a4b5c6d7e8f90123456789abcdef';
+    const hash = 'b60599d1f2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7'; // shares no 8-char piece with S
     await m.write(`open http://127.0.0.1:47123/#token=xyz now\r\nsee #pair=abc\r\ncommit ${hash}`);
     const f = plain(m.frame(true)!);
     expect(f).not.toContain('127.0.0.1');
@@ -112,6 +112,14 @@ describe('maskRow', () => {
     const m2 = maskRow(row2, undefined, row1, [S]);
     expect(m2.slice(0, S.length - 12).every(Boolean)).toBe(true);
     expect(m2.slice(-4).some(Boolean)).toBe(false);
+  });
+  it('masks a piece of a secret in the middle of a row (table border, ellipsis, quote)', () => {
+    for (const row of [`│ Bearer ${S.slice(0, 40)} │`, `● Bash(curl -H "X: ${S.slice(0, 20)}…)`, `say "${S.slice(30, 50)}" now`]) {
+      const m = maskRow(row, undefined, undefined, [S]);
+      const shown = [...row].map((c, i) => (m[i] ? '•' : c)).join('');
+      for (const piece of slices(S)) expect(shown).not.toContain(piece);
+      expect(shown.slice(0, 2)).toBe(row.slice(0, 2));
+    }
   });
   it('a short secret is not masked by pieces', () => {
     expect(maskRow('abcdefg', undefined, undefined, ['abcdefgh']).some(Boolean)).toBe(false);
@@ -148,6 +156,18 @@ describe('TerminalMirror modes and agent view', () => {
     expect(m.isAgentView()).toBe(false);
     await m.write('enter to return · space to reply · ctrl+x to remove');
     expect(m.isAgentView()).toBe(true);
+  });
+
+  it('isAgentView at a narrow width, with the footer wrapped over rows', async () => {
+    const m = mirror(24, 8);
+    await m.write('session list\r\n\r\nenter to return · space to reply · ctrl+x to remove');
+    expect(m.isAgentView()).toBe(true);
+  });
+
+  it('isAgentView: the words in the conversation, above the prompt, do not count', async () => {
+    const m = mirror(80, 8);
+    await m.write('the footer says enter to return · space to reply\r\n\r\n\r\n\r\n\r\n> \r\n? for shortcuts');
+    expect(m.isAgentView()).toBe(false);
   });
 
   it('resize keeps the mirror usable and repaints at the new size', async () => {
