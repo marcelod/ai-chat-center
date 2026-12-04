@@ -203,6 +203,50 @@ describe('private files', () => {
   });
 });
 
+// Review 2026-11-27: Windows keeps tokens and browser profiles in ~/AppData, macOS in ~/Library; a session in
+// the home must not open them. A project that lives inside one (iCloud Drive, ~/Library/CloudStorage) still works.
+describe('system folders of the home (AppData, Library)', () => {
+  function sysTree(folder: string) {
+    const home = fs.realpathSync.native(tmpDir('acc-sys-'));
+    const put = (rel: string, body = 'x') => {
+      fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true });
+      fs.writeFileSync(path.join(home, rel), body);
+    };
+    put(path.join(folder, 'Roaming', 'Code', 'settings.json'), '{}');
+    put(path.join(folder, 'CloudStorage', 'proj', 'README.md'), '# cloud');
+    put('notes.md', '# notes');
+    return home;
+  }
+
+  it('refuses ~/AppData on Windows, in any case, and ~/Library on macOS', async () => {
+    for (const [folder, platform, asked] of [
+      ['AppData', 'win32', 'appdata'],
+      ['AppData', 'win32', 'AppData'],
+      ['Library', 'darwin', 'Library'],
+    ] as const) {
+      const home = sysTree(folder);
+      const roots: FileRoots = { base: home, roots: [home], home, platform };
+      // A case-sensitive test disk only has the real spelling; the check itself ignores case.
+      const p = path.join(fs.existsSync(path.join(home, asked)) ? asked : folder, 'Roaming', 'Code', 'settings.json');
+      expect(await code(readSessionFile(p, roots)), `${platform} ${asked}`).toBe('private');
+      expect(await existingSessionFiles([p, 'notes.md'], roots)).toEqual(['notes.md']);
+    }
+  });
+
+  it('leaves a folder with that name alone on other systems', async () => {
+    const home = sysTree('Library');
+    const roots: FileRoots = { base: home, roots: [home], home, platform: 'linux' };
+    expect((await readSessionFile(path.join('Library', 'Roaming', 'Code', 'settings.json'), roots)).kind).toBe('text');
+  });
+
+  it('a session whose folder is inside ~/Library still opens its own files', async () => {
+    const home = sysTree('Library');
+    const proj = path.join(home, 'Library', 'CloudStorage', 'proj');
+    const roots: FileRoots = { base: proj, roots: [proj], home, platform: 'darwin' };
+    expect((await readSessionFile('README.md', roots)).data.toString()).toBe('# cloud');
+  });
+});
+
 describe('readCapped', () => {
   it('a file that grew after the stat is read up to the size seen, not refused (a log being written)', async () => {
     const f = path.join(fs.realpathSync.native(tmpDir('acc-cap-')), 'live.log');
