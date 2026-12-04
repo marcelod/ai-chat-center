@@ -7,7 +7,7 @@ import { readUsage, statuslineDetached } from '../core/usage.js';
 import { getBackground } from '../core/background.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { ChatEvent, LiveSession, OtherSession, ParkedSession, ProviderChange, SessionsResponse, SessionView } from '../shared/types.js';
+import type { ChatEvent, LiveSession, OtherSession, ProviderChange, SessionsResponse, SessionView } from '../shared/types.js';
 import { claudeConfigDir, getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, sameConfigDir, trustedKeys, updateRegistration, type Registration } from '../core/registry.js';
 import { findMovedTranscript, transcriptCwd } from './relocateTranscript.js';
 import { busyAge, busySince, clearBusy } from '../core/busy.js';
@@ -20,6 +20,8 @@ import { TranscriptReader } from './transcript/reader.js';
 import { readTranscriptTail, TAIL_BYTES } from './transcript/tail.js';
 import { FileCache } from './fileCache.js';
 import { queryLiveSessions, type LiveList } from './status.js';
+import { LIVE_IDLE_TTL_MS, LIVE_TTL_MS, LiveCache } from './liveCache.js';
+import { ExitTracker } from './exitDetection.js';
 import { VERSION } from '../core/version.js';
 import { SessionDisconnectedError, assertSameProtocol, type Provider } from './providerApi.js';
 import { createClaudeProcessCheck } from '../hooks/parentClaude.js';
@@ -40,35 +42,20 @@ function lastUserTime(events: readonly ChatEvent[]): number | undefined {
 export type { LiveSession, SessionView, ProviderChange };
 
 export type { Provider } from './providerApi.js';
+export { LIVE_CHANGE_MS } from './liveCache.js';
+export { RESTART_GRACE_MS } from './exitDetection.js';
 export { SessionDisconnectedError, SessionProtocolError, assertSameProtocol } from './providerApi.js';
 
-/**
- * How old the `claude agents` answer may be. The lookup spawns a claude process (~0.2 s of CPU), so it
- * runs every 5 s only while something can change soon: a session is busy, waiting or has a busy marker
- * (a prompt was just sent), or a connected session is missing from the list (exit detection). With
- * every session idle and listed, every 30 s.
- */
-const LIVE_TTL_MS = 5000;
-const LIVE_IDLE_TTL_MS = 30_000;
 /** A busy marker this old while the session is idle was left by a turn that ended without Stop (interrupt). */
 const STALE_BUSY_MS = 10_000;
-const GRACE_MS = 15_000;
 /** A waiter refreshes its lock every 10 s: a lock older than this has no live waiter behind it. */
 const WAITER_HEARTBEAT_STALE_MS = 30_000;
 /** Queued this long for an idle session with no live waiter: delivery is stalled (see deliveryStalled). */
 const STALLED_AFTER_MS = 15_000;
 /** Claude Code creates the transcript with the /cc prompt: still missing this long after connecting, it is not written. */
 const TRANSCRIPT_MISSING_AFTER_MS = 15_000;
-const MISSES_TO_EXIT = 3;
-/**
- * After `claude respawn` from the app, how long the session may be missing from `claude agents` (its process
- * is being replaced) before the usual exit rule applies again (spec 2026-11-26-stop-respawn-rm).
- */
-export const RESTART_GRACE_MS = 90_000;
 /** How old the count of a session's working subagents may be (it stats their files: kept cheap). */
 export const AGENTS_TTL_MS = 5000;
-/** After expectLiveChange, how long `claude agents` is looked up every LIVE_TTL_MS whatever the sessions do. */
-export const LIVE_CHANGE_MS = 30_000;
 /** How long the HEAD file found for a folder is reused before the folder is searched again (its content is checked every time). */
 const GIT_HEAD_TTL_MS = 10_000;
 /** How often the hub searches again for a transcript that is gone (see relocated). */
@@ -92,8 +79,6 @@ export type ProviderOptions = {
 type Entry = { reader: TranscriptReader; read: boolean; /** Ids already sent by the reader this one replaced. */ seen?: Set<string> };
 /** A registration after the moved-transcript check; `exists`: the transcript is there (null: unknown, not ENOENT). */
 type Located = { reg: Registration; exists: boolean | null };
-/** `parked`: background sessions stopped at "Needs input" (no process), never part of `list`. */
-type Live = { list: LiveSession[]; parked: ParkedSession[]; ok: boolean; fresh: boolean };
 
 export class ClaudeCodeProvider implements Provider {
   private readers = new Map<string, Entry>(); // active sessions only
@@ -102,16 +87,14 @@ export class ClaudeCodeProvider implements Provider {
   private lastModels = new Map<string, string | undefined>(); // disconnected sessions
   /** Disconnected sessions whose transcript gave nothing and has lines the hub cannot read. */
   private unrecognizedEnded = new Map<string, boolean>();
-  private misses = new Map<string, { connectedAt: string; count: number }>();
-  /** Sessions being restarted (`claude respawn`): until when their absence is not an exit. */
-  private restarting = new Map<string, number>();
-  private liveCache: { at: number; value: LiveList } | null = null;
-  /** Until when the short lookup TTL holds (expectLiveChange). */
-  private liveChangeUntil = 0;
+  /** Sessions being restarted (`claude respawn`): until when their absence is not an exit (kept by `exits`). */
+  private readonly restarting = new Map<string, number>();
+  private readonly exits: ExitTracker;
+  /** The `claude agents` lookup. */
+  private readonly lives: LiveCache;
   private agentCounts = new Map<string, { at: number; n: number }>();
   /** Per session: when the last search for its moved transcript ran, and how long to wait before the next. */
   private relocateTries = new Map<string, { at: number; wait: number }>();
-  private lastGood: LiveList | null = null;
   private lastSignature: string | null = null;
   /** The small state files, read again only when they change. */
   private readonly files: FileCache;
@@ -124,26 +107,13 @@ export class ClaudeCodeProvider implements Provider {
   private readonly now: () => number;
   private readonly alive: (pid: number) => boolean;
 
-  constructor(
-    private readonly listLive: () => Promise<LiveList | null> = queryLiveSessions,
-    opts: ProviderOptions = {},
-  ) {
+  constructor(listLive: () => Promise<LiveList | null> = queryLiveSessions, opts: ProviderOptions = {}) {
     this.now = opts.now ?? Date.now;
     this.alive = opts.isAlive ?? createClaudeProcessCheck();
+    this.lives = new LiveCache(listLive, this.now);
+    this.exits = new ExitTracker(this.now, this.alive, this.restarting);
     const log = opts.log;
     this.files = new FileCache(Date.now, undefined, (file) => log?.(`state file changed without a new file time (${path.basename(file)}): file cache off`));
-  }
-
-  private async live(force = false, ttl = LIVE_TTL_MS): Promise<Live> {
-    const t = this.now();
-    if (!force && this.liveCache && t >= this.liveCache.at && t - this.liveCache.at < ttl) {
-      return { list: this.liveCache.value, parked: this.liveCache.value.parked ?? [], ok: true, fresh: false };
-    }
-    const value = await this.listLive();
-    if (value === null) return { list: this.lastGood ?? [], parked: this.lastGood?.parked ?? [], ok: false, fresh: false }; // never cache a failure
-    this.liveCache = { at: t, value };
-    this.lastGood = value;
-    return { list: value, parked: value.parked ?? [], ok: true, fresh: true };
   }
 
   /** Cached reader of an active session; replaced when its transcript (resume) or keys change. */
@@ -195,37 +165,6 @@ export class ClaudeCodeProvider implements Provider {
     this.lastModels.set(sid, model);
     this.unrecognizedEnded.set(sid, unrecognized === true);
     return last;
-  }
-
-  private shouldMarkExited(reg: Registration, live: Live): boolean {
-    const { sessionId: sid, connectedAt } = reg;
-    // `claude agents` only lists sessions of the hub's own Claude config dir (audit S4-U3).
-    if (!sameConfigDir(reg)) return false;
-    let m = this.misses.get(sid);
-    if (!m || m.connectedAt !== connectedAt) {
-      m = { connectedAt, count: 0 };
-      this.misses.set(sid, m);
-    }
-    if (!live.ok) return false;
-    const until = this.restarting.get(sid);
-    if (until !== undefined) {
-      if (this.now() < until && !live.list.some((l) => l.sessionId === sid)) {
-        m.count = 0;
-        return false;
-      }
-      this.restarting.delete(sid);
-    }
-    // Claude Code sometimes leaves a session out of `claude agents` for its whole life (its entry in
-    // ~/.claude/sessions was never written). Its claude process, known from the hook's parent, still
-    // runs and is listed under no other session: it is alive, not exited. Listed under another session
-    // id, it was replaced (/clear) and the usual rule applies.
-    if (reg.pid !== null && this.alive(reg.pid) && !live.list.some((l) => l.pid === reg.pid)) {
-      m.count = 0;
-      return false;
-    }
-    if (live.fresh) m.count++;
-    const age = this.now() - (Date.parse(connectedAt) || 0);
-    return m.count >= MISSES_TO_EXIT && age > GRACE_MS;
   }
 
   /**
@@ -349,7 +288,7 @@ export class ClaudeCodeProvider implements Provider {
    * Returns the sessions marked exited.
    */
   async detectExits(): Promise<string[]> {
-    const live = await this.live(true);
+    const live = await this.lives.live(true);
     if (!live.ok) return [];
     const listed = new Set(live.list.map((l) => l.sessionId));
     const gone: string[] = [];
@@ -357,10 +296,10 @@ export class ClaudeCodeProvider implements Provider {
       const sid = reg.sessionId;
       if (!isActive(reg)) continue;
       if (listed.has(sid)) {
-        this.misses.delete(sid);
-      } else if (this.shouldMarkExited(reg, live)) {
+        this.exits.forget(sid);
+      } else if (this.exits.shouldMarkExited(reg, live)) {
         await markDisconnected(sid, 'exited');
-        this.misses.delete(sid);
+        this.exits.forget(sid);
         gone.push(sid);
       }
     }
@@ -369,15 +308,16 @@ export class ClaudeCodeProvider implements Provider {
 
   /** The lookup age to accept now: short while anything may change soon, long when all is idle (see LIVE_IDLE_TTL_MS). */
   private async liveTtl(regs: Registration[]): Promise<number> {
-    const last = this.liveCache?.value;
-    if (!last || this.now() < this.liveChangeUntil) return LIVE_TTL_MS;
+    const cached = this.lives.cached();
+    const last = cached?.value;
+    if (!last || this.lives.changing()) return LIVE_TTL_MS;
     const byId = new Map(last.map((l) => [l.sessionId, l]));
     for (const reg of regs) {
       if (!isActive(reg)) continue;
       const sid = reg.sessionId;
       const l = byId.get(sid);
       // Connected after the last lookup: its first status should not wait for the long TTL.
-      if ((Date.parse(reg.connectedAt) || 0) > this.liveCache!.at) return LIVE_TTL_MS;
+      if ((Date.parse(reg.connectedAt) || 0) > cached!.at) return LIVE_TTL_MS;
       if (l) {
         // Waiting, or its claude just exited (Ctrl-D): exit detection needs fresh lookups. A raw `busy`
         // counts only with the hub's turn marker (checked below), as for the state shown: `claude agents`
@@ -392,14 +332,12 @@ export class ClaudeCodeProvider implements Provider {
   }
 
   expectLiveChange(): void {
-    this.liveCache = null;
-    this.liveChangeUntil = this.now() + LIVE_CHANGE_MS;
+    this.lives.expectChange();
     this.invalidateSessions();
   }
 
   expectRestart(sid: string): void {
-    this.restarting.set(sid, this.now() + RESTART_GRACE_MS);
-    this.misses.delete(sid);
+    this.exits.expectRestart(sid);
   }
 
   async listSessions(): Promise<SessionsResponse> {
@@ -432,7 +370,7 @@ export class ClaudeCodeProvider implements Provider {
   }
 
   private async build(regs: Registration[], located: Map<string, Located>, gen: number): Promise<SessionsResponse> {
-    const live = await this.live(false, await this.liveTtl(regs));
+    const live = await this.lives.live(false, await this.liveTtl(regs));
     // The lookup may have taken a while: markers and queues are looked at anew from here.
     this.files.forgetListings();
     const liveById = new Map(live.list.map((l) => [l.sessionId, l]));
@@ -449,10 +387,10 @@ export class ClaudeCodeProvider implements Provider {
       const l = liveById.get(sid);
       let disconnected = !isActive(reg);
       if (!disconnected) {
-        if (l) this.misses.delete(sid);
-        else if (this.shouldMarkExited(reg, live)) {
+        if (l) this.exits.forget(sid);
+        else if (this.exits.shouldMarkExited(reg, live)) {
           await markDisconnected(sid, 'exited');
-          this.misses.delete(sid);
+          this.exits.forget(sid);
           disconnected = true;
         }
       }
@@ -588,7 +526,7 @@ export class ClaudeCodeProvider implements Provider {
     const others: OtherSession[] = [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))];
     const recorded = await readUsage(this.files);
     const usage = recorded && (await statuslineDetached(path.join(claudeConfigDir(), 'settings.json'), this.files)) ? { ...recorded, detached: true } : recorded;
-    const missing = (this.listLive as Partial<{ claudeMissing(): boolean }>).claudeMissing?.() === true;
+    const missing = this.lives.claudeMissing();
     const value: SessionsResponse = { connected: connected.map(({ _sort, ...v }) => v), others, hubVersion: VERSION, ...(usage ? { usage } : {}), ...(missing ? { claudeMissing: true as const } : {}) };
     if (gen === this.snapshotGen) this.snapshot = { at: this.now(), value };
     return value;
@@ -652,11 +590,10 @@ export class ClaudeCodeProvider implements Provider {
       this.pending.delete(sid);
       if (events?.length) changes.push({ type: 'events', sessionId: sid, events });
     }
-    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.unrecognizedEnded, this.misses, this.agentCounts, this.relocateTries] as Map<string, unknown>[]) {
+    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.unrecognizedEnded, this.agentCounts, this.relocateTries] as Map<string, unknown>[]) {
       for (const sid of [...m.keys()]) if (!known.has(sid)) m.delete(sid);
     }
-    // A restart mark ends with its grace, whether or not the session ever left the list.
-    for (const [sid, until] of [...this.restarting]) if (!known.has(sid) || this.now() >= until) this.restarting.delete(sid);
+    this.exits.prune(known);
 
     const { connected, others, usage } = await this.buildList(regs, located);
     const signature = JSON.stringify({
