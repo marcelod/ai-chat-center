@@ -12,7 +12,7 @@ export class TranscriptReader {
   private partial: string[] = [];
   private decoder = new StringDecoder('utf8');
   private parser: TranscriptParser;
-  private events = new Map<string, ChatEvent>(); // insertion order = first appearance
+  private events = new Map<string, ChatEvent>(); // insertion order = first appearance (replaced by readAll)
   private chain: Promise<unknown> = Promise.resolve();
   /** Number of non-empty lines that were not valid JSON. */
   skipped = 0;
@@ -68,10 +68,20 @@ export class TranscriptReader {
 
   private async doReadAll(): Promise<void> {
     if (this.headEnd === 0) return;
-    const until = this.offset;
-    this.reset();
-    this.tailTried = true;
-    await this.doRead(until);
+    // Parsed on the side and swapped in one step: a list built meanwhile still sees the tail's state, never a
+    // half-read one.
+    const fresh = new TranscriptReader(this.path, this.keys, { diffs: this.opts.diffs, sidechain: this.opts.sidechain });
+    await fresh.doRead(this.offset);
+    if (fresh.offset !== this.offset) return; // the file shrank meanwhile: the next readNew starts over
+    this.partial = fresh.partial;
+    this.decoder = fresh.decoder;
+    this.parser = fresh.parser;
+    this.events = fresh.events;
+    this.skipped = fresh.skipped;
+    this.read += fresh.read;
+    this.headEnd = 0;
+    this.hidden = new Set();
+    this.tailFirstTs = NaN;
   }
 
   /** Events produced since the last call (updated events keep their id). */

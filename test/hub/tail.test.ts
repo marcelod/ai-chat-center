@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { TranscriptReader } from '../../src/hub/transcript/reader.js';
-import { readTranscriptTail } from '../../src/hub/transcript/tail.js';
+import { findTailStart, readTranscriptTail } from '../../src/hub/transcript/tail.js';
 import { tmpDir } from '../helpers/tmp.js';
 
 const T0 = Date.parse('2026-01-01T00:00:00Z');
@@ -104,13 +104,17 @@ describe('readTranscriptTail', () => {
     expect(await readTranscriptTail(path.join(tmpDir('acc-tail-'), 'none.jsonl'))).toEqual({ bytes: 0 });
   });
 
-  it('an app message whose first copy is before the tail is not shown again (the 30 min rule of queued prompts)', async () => {
+  it('a reader of the end: an app message whose first copy is before the tail is not shown again (30 min rule)', async () => {
     const block = (id: string, t: string) => `[AI Chat Center message id=${id}]\n${t}\n[/AI Chat Center message]`;
     const queuedApp = JSON.stringify({ type: 'attachment', uuid: `q${++n}`, timestamp: ts(0), attachment: { type: 'queued_command', commandMode: 'task-notification', prompt: block('m1', 'hello') } });
-    const f = write([queuedApp, assistant(1, [text(`a ${pad(4000)}`)]), prompt(2, block('m1', 'hello'))]);
+    const f = write([queuedApp, assistant(1, [text(`a ${pad(4000)}`)]), prompt(2, block('m1', 'hello')), assistant(3, [text('done')])]);
     const size = fs.statSync(f).size;
-    const t = await expectSame(f, size - queuedApp.length);
-    expect(t.bytes).toBe(size);
+    expect(await findTailStart(f, undefined, size - queuedApp.length)).toMatchObject({ start: 0 });
+    const r = new TranscriptReader(f, undefined, { tail: size - queuedApp.length });
+    await r.readNew();
+    const whole = new TranscriptReader(f);
+    await whole.readNew();
+    expect(r.all()).toEqual(whole.all());
   });
 
   it("a subagent's hand-back named from a call before the tail makes it read more", async () => {
@@ -204,7 +208,7 @@ describe('TranscriptReader with a tail start', () => {
       ...longChat(60).map((l) => l),
       result(5000, 'open1', 'late result'),
       prompt(5001, block('m1', 'hello')), // the second copy of the app message: a full read drops it
-      JSON.stringify({ type: 'user', uuid: `h${++n}`, timestamp: ts(5002), message: { role: 'user', content: 'Another Claude session sent a message:\n<agent-message from="abc123">\nThe report follows:\nall done\n</agent-message>' } }),
+      JSON.stringify({ type: 'user', uuid: `h${++n}`, timestamp: ts(5002), origin: { kind: 'peer', name: 'helper-by-origin' }, message: { role: 'user', content: 'Another Claude session sent a message:\n<agent-message from="abc123">\nThe report follows:\nall done\n</agent-message>' } }),
       assistant(5003, [text('thanks')]),
     ];
     const f = write(lines);
@@ -214,6 +218,18 @@ describe('TranscriptReader with a tail start', () => {
     await r.readNew();
     for (const ev of r.all()) expect(ev).toEqual(byId.get(ev.id));
     expect(r.all().at(-1)).toEqual(want.all().at(-1));
+  });
+
+  it('a tail that never settles is given up at the cap: the file is then parsed once, from its start', async () => {
+    // A prompt typed every 10 min: every window needs 30 min before its prompts, so none settles before the start.
+    const lines: string[] = [];
+    for (let i = 0; i < 400; i++) lines.push(prompt(i * 10, `q${i} ${pad(2000)}`), assistant(i * 10 + 1, [text(`a${i} ${pad(2000)}`)]));
+    const f = write(lines);
+    expect(await findTailStart(f, undefined, 4096, 64 * 1024)).toEqual({ start: 0, hidden: new Set(), firstTs: NaN });
+    const r = new TranscriptReader(f, undefined, { tail: 4096 });
+    await r.readNew();
+    expect(r.headUnread()).toBe(false);
+    expect(r.bytesRead()).toBe(fs.statSync(f).size);
   });
 
   it('a small transcript is read whole', async () => {

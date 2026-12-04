@@ -661,20 +661,16 @@ export class ClaudeCodeProvider implements Provider {
     const found = await getRegistration(sid);
     if (!found) return [];
     const reg = await this.relocated(found);
-    const whole = async () => {
+    if (!isActive(reg)) {
       const tmp = new TranscriptReader(reg.transcriptPath, trustedKeys(reg), opts); // not cached: bounded memory
       await tmp.readNew();
       return tmp.all();
-    };
-    if (!isActive(reg)) return whole();
+    }
     const e = this.entry(reg);
     await this.refresh(sid, e);
-    if (e.reader.headUnread()) {
-      // Search (no diffs) reads the whole file once and keeps nothing; opening the conversation reads the rest
-      // into the cached reader, which then keeps every event for the open chat.
-      if (opts.diffs === false) return whole();
-      await e.reader.readAll();
-    }
+    // Opened (or searched): the rest of a conversation read from its end. The cached reader then keeps every
+    // event, as before, and search reuses them on each query.
+    if (e.reader.headUnread()) await e.reader.readAll();
     return e.reader.all();
   }
 

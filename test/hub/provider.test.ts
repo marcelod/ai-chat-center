@@ -1414,16 +1414,24 @@ describe('provider: a connected conversation is read from its end until opened',
     expect((await p.listSessions()).connected[0].context?.lastCompactAt).toBe(at(0));
   });
 
-  it('search (no diffs) sees the beginning too, without reading the cached reader whole', async () => {
+  it('search (no diffs) sees the beginning too', async () => {
     fs.writeFileSync(transcript, longTranscript(1000));
     await reg();
-    const readers = watchReaders();
     const p = new ClaudeCodeProvider(async () => [live()]);
     await p.listSessions();
-    const cached = [...readers][0];
     const evs = await p.events('s1', { diffs: false });
     expect(evs.some((e) => e.kind === 'user' && e.text.includes('needle0 '))).toBe(true);
-    expect(cached.headUnread()).toBe(true);
+  });
+
+  it('a list built while the conversation opens never sees a half-read state', async () => {
+    fs.writeFileSync(transcript, longTranscript(3000));
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live()]);
+    const before = (await p.listSessions()).connected[0];
+    p.invalidateSessions();
+    const [, during] = await Promise.all([p.events('s1'), p.listSessions().then((r) => r.connected[0])]);
+    expect(during.lastEvent).toEqual(before.lastEvent);
+    expect(during.model).toBe(before.model);
   });
 });
 

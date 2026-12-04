@@ -40,8 +40,14 @@ type Parsed = {
   firstTs: number;
 };
 
-/** Reads windows of the end of `file`, four times larger each time, until one settles or the whole file is read. */
-async function scanTail(file: string, keys: string[] | undefined, first: number): Promise<{ r: Parsed; start: number; bytes: number } | null> {
+/** The largest end of a file a connected session's reader parses before reading the file from its start. */
+export const MAX_TAIL_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Reads windows of the end of `file`, four times larger each time, until one settles or the whole file is read.
+ * With `max`, a window larger than it is not parsed: `start` 0 and `r` unsettled (the caller reads the file).
+ */
+async function scanTail(file: string, keys: string[] | undefined, first: number, max = Infinity, everyEvent = false): Promise<{ r: Parsed; start: number; bytes: number } | null> {
   let fh;
   try {
     fh = await open(file, 'r');
@@ -53,6 +59,7 @@ async function scanTail(file: string, keys: string[] | undefined, first: number)
     const { size } = await fh.stat();
     for (let len = Math.min(first, size); ; len = Math.min(size, len * 4)) {
       const start = size - len;
+      if (len > max && start > 0) return { r: { settled: false, from: 0, hidden: new Set(), firstTs: NaN }, start: 0, bytes: 0 };
       const buf = Buffer.allocUnsafe(len);
       let got = 0;
       while (got < len) {
@@ -60,7 +67,7 @@ async function scanTail(file: string, keys: string[] | undefined, first: number)
         if (bytesRead === 0) break;
         got += bytesRead;
       }
-      const r = parseTail(buf.subarray(0, got), start === 0, keys);
+      const r = parseTail(buf.subarray(0, got), start === 0, keys, everyEvent);
       if (r.settled || start === 0) return { r, start: start + r.from, bytes: got };
     }
   } finally {
@@ -95,16 +102,18 @@ export type TailStart = {
 /**
  * The start of a tail of `file` that a TranscriptReader can parse instead of the whole file (hub start: a
  * connected conversation is read whole only when opened). The same rules as readTranscriptTail, and the events
- * created before the sync point are hidden, so every event shown is exactly the full read's. Null for a
+ * created before the sync point are hidden, so every event shown is exactly the full read's. A tail that does
+ * not settle within `max` bytes gives start 0: the reader then parses the file once, from its start. Null for a
  * missing file.
  */
-export async function findTailStart(file: string, keys?: string[], first = TAIL_BYTES): Promise<TailStart | null> {
-  const found = await scanTail(file, keys, first);
+export async function findTailStart(file: string, keys?: string[], first = TAIL_BYTES, max = MAX_TAIL_BYTES): Promise<TailStart | null> {
+  const found = await scanTail(file, keys, first, max, true);
   if (!found) return null;
   return found.start === 0 ? { start: 0, hidden: new Set(), firstTs: NaN } : { start: found.start, hidden: found.r.hidden, firstTs: found.r.firstTs };
 }
 
-function parseTail(buf: Buffer, whole: boolean, keys?: string[]): Parsed {
+/** @param everyEvent every event after the sync point must be the full read's (a reader keeps them all), not only the last. */
+function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = false): Parsed {
   // A cut first line is not an entry; a last line with no newline yet is left out, as TranscriptReader does.
   let from = 0;
   if (!whole) {
@@ -159,9 +168,12 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[]): Parsed {
   if (last.kind === 'agent' || parser.agentNameMisses > missesAtSync) return no;
   // A typed prompt is dropped when a copy was queued in the 30 min before it (see syncs), and a dropped one
   // leaves the open group open: for every prompt after the sync point, the tail must cover those 30 min. An app
-  // message recorded twice (queued, then as the turn it starts) is shown once: the same bound for its copies.
+  // message recorded twice (queued, then as the turn it starts) is shown once: for a reader, which shows every
+  // event, the same bound for its copies (a last event that is such a copy was never seen in real transcripts:
+  // ended conversations keep the cheaper rule).
   for (const ev of events.values()) {
     if (ev.kind !== 'user' || ev.shell || createdAt.get(ev.id)! < sync) continue;
+    if (ev.origin === 'app' && !everyEvent) continue;
     if (!(Date.parse(ev.ts) - QUEUED_DEDUP_MS >= firstTs)) return no;
   }
   return { ...base, last, model, settled: true };

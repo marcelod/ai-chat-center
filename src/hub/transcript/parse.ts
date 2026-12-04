@@ -546,7 +546,11 @@ export class TranscriptParser {
         if (name && !msgs[0].from) msgs[0].from = name;
       }
     }
-    if (msgs.some((m) => !m.from) && text.includes('<agent-message')) this.agentNameMisses++;
+    // A subagent named by an id this parser has not seen named (its Agent call came earlier than what was read).
+    for (const m of text.matchAll(AGENT_BLOCK)) {
+      const id = m[1] === 'agent-message' ? attr(m[2], 'from') : undefined;
+      if (id && !this.agentNames.has(id)) this.agentNameMisses++;
+    }
     this.open = null;
     return msgs.map((m, i, all) => ({ kind: 'agent' as const, id: all.length > 1 ? `${uuid}#${i}` : uuid, ts, ...m }));
   }
