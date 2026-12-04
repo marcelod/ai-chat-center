@@ -54,6 +54,7 @@ import { openTerminal, type OpenTerminalResult, type TerminalTarget } from './op
 import { existingSessionFiles, readSessionFile, SessionFileError, type FileRoots } from './sessionFiles.js';
 import { isAgentId, listSubagents, subagentEvents, subagentsDir } from './subagents.js';
 import { readScreen, screenText } from './sessionScreen.js';
+import { TerminalManager, TooManyTerminalsError, MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, type CloseReason } from './terminal.js';
 import { loadSecret } from '../core/secret.js';
 import { sessionAttachmentsDir } from '../core/attachments.js';
 import { claudeConfigDir } from '../core/registry.js';
@@ -91,12 +92,18 @@ export interface HubOptions {
     home?: string;
     /** The raw screen of a background session, `claude logs <bgId>` (default: readScreen). */
     screen?: (bgId: string, configDir?: string) => Promise<string>;
+    /** Terminal mode (spec 2026-12-03-terminal-mode): the open `claude attach` terminals (default: a TerminalManager). */
+    terminals?: TerminalManager;
   };
 }
 
 /** Every JSON body but a message's (MAX_MESSAGE_BODY, sized for the longest text in its worst encoding). */
 const MAX_BODY = 64 * 1024;
 const HEARTBEAT_MS = 15_000;
+/** Terminal mode: the largest key input (a paste) and how many inputs a terminal takes per second. */
+const MAX_TERMINAL_INPUT = 64 * 1024;
+const MAX_TERMINAL_INPUTS_PER_S = 100;
+const TERMINAL_RE = /^\/api\/sessions\/([^/]+)\/terminal(?:\/(stream|input|resize))?$/;
 /**
  * An app page pings `/api/window` every WINDOW_PING_MS, hidden or not (a hidden page closes its stream).
  * Chrome throttles the timers of a hidden page to about once a minute, so a page counts as open while
@@ -266,6 +273,16 @@ export async function createHub(
   const folders = async () => knownFolders(await listRegistrations(), await listLive(), opts.bg?.folderExists);
   const bgPlatform = opts.bg?.platform ?? process.platform;
   const screenOf = opts.bg?.screen ?? ((bgId: string, configDir?: string) => readScreen(bgId, { configDir, platform: bgPlatform }));
+  // Terminal mode: the secrets masked on its screens, refreshed each time a terminal opens.
+  let terminalSecrets: string[] = [token];
+  const refreshTerminalSecrets = async () => {
+    const secret = await loadSecret({ tries: 1 });
+    const keys = (await listRegistrations()).flatMap((r) => trustedKeys(r));
+    terminalSecrets = [token, ...keys, ...(secret.ok ? [secret.secret] : [])];
+  };
+  const terminals = opts.bg?.terminals ?? new TerminalManager({ platform: bgPlatform, secrets: () => terminalSecrets, log });
+  /** Terminal inputs in the current second, per session (rate limit). */
+  const terminalInputs = new Map<string, { at: number; n: number }>();
   /** Sessions with a command being typed: one at a time each. */
   const typing = new Set<string>();
   const now = opts.now ?? Date.now;
@@ -447,7 +464,9 @@ export async function createHub(
     }
 
     const bearer = /^Bearer (.+)$/.exec(String(req.headers.authorization ?? ''))?.[1];
-    const given = p === '/api/stream' ? (bearer ?? url.searchParams.get('token')) : bearer;
+    // EventSource cannot send headers: the two streams take the token from the query.
+    const streamPath = p === '/api/stream' || /^\/api\/sessions\/[^/]+\/terminal\/stream$/.test(p);
+    const given = streamPath ? (bearer ?? url.searchParams.get('token')) : bearer;
     if (!tokenOk(given, token)) return sendJson(res, 401, { error: 'unauthorized' });
 
     if (p === '/api/stream' && method === 'GET') {
@@ -595,6 +614,8 @@ export async function createHub(
       }
       const reg = await getRegistration(l.sessionId);
       if (reg && isActive(reg)) throw new HttpError(409, 'already connected', 'already-connected');
+      // Typed through a second attach, /cc would land in whatever is half-typed in the open terminal.
+      if (terminals.isOpen(id)) throw new HttpError(409, 'a terminal is open', 'terminal-open');
       // Only at a free prompt: not mid-turn and not on a permission or question dialog (typed text would answer
       // it). `blocked` with status idle is a turn that ended asking something: the prompt is free.
       if (l.status !== 'idle') throw new HttpError(409, 'session is busy', 'busy');
@@ -640,6 +661,8 @@ export async function createHub(
       fanOut({ type: 'sessions' });
       return sendJson(res, 200, { ok: true });
     }
+    const term = TERMINAL_RE.exec(p);
+    if (term) return handleTerminal(req, res, url, term[1], term[2], method);
     // The side panel (spec 2026-11-26-side-panel): read-only views of a session's files, subagents and screen.
     const sp = /^\/api\/sessions\/([^/]+)\/(file|files\/exists|subagents|subagents\/([^/]+)\/events|screen)$/.exec(p);
     if (sp) {
@@ -904,6 +927,7 @@ export async function createHub(
         if (live === null) throw liveFailed();
         const l = live.find((x) => x.sessionId === sid);
         if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(404, 'not a background session');
+        if (terminals.isOpen(l.bgId)) throw new HttpError(409, 'a terminal is open', 'terminal-open');
         // Same rule as the session list (provider): `claude agents` says busy while a background task runs
         // after the turn ended; only the hub's turn marker makes it a running turn. Waiting stays busy.
         const turnOn = l.status === 'busy' ? await isBusy(sid) : l.status !== 'idle';
@@ -1053,6 +1077,98 @@ export async function createHub(
     sendJson(res, 404, { error: 'not found' });
   };
 
+  /**
+   * Terminal mode (spec 2026-12-03-terminal-mode). Opening needs terminal mode on (set only by /cc terminal on),
+   * not Windows, a connected session that runs in the background. Everything after that needs the ticket the
+   * open returned, bound to the session and to this hub run, on top of the token.
+   */
+  const handleTerminal = async (req: http.IncomingMessage, res: http.ServerResponse, url: URL, rawSid: string, sub: string | undefined, method: string) => {
+    let sid: string;
+    try {
+      sid = decodeURIComponent(rawSid);
+      assertSessionId(sid);
+    } catch {
+      req.resume();
+      throw new HttpError(404, 'not found');
+    }
+    const noContent = () => {
+      res.writeHead(204);
+      res.end();
+    };
+    if (sub === undefined && method === 'POST') {
+      const body = (await readJsonBody(req)) as { cols?: unknown; rows?: unknown } | null;
+      const cols = body && typeof body === 'object' ? body.cols : undefined;
+      const rows = body && typeof body === 'object' ? body.rows : undefined;
+      if (!Number.isInteger(cols) || !Number.isInteger(rows)) throw new HttpError(400, 'invalid size');
+      if (!(await loadConfig()).terminalMode) throw new HttpError(403, 'terminal mode is off', 'terminal-off');
+      if (bgPlatform === 'win32') throw new HttpError(501, 'not available on Windows yet');
+      const reg = await getRegistration(sid);
+      if (!reg || isRemoved(reg)) throw new HttpError(404, 'no such session');
+      if (!isActive(reg)) throw new HttpError(409, 'session is disconnected', 'session-disconnected');
+      const live = await listLive();
+      if (live === null) throw liveFailed();
+      const l = live.find((x) => x.sessionId === sid);
+      if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(409, 'not a background session', 'not-background');
+      await refreshTerminalSecrets();
+      try {
+        return sendJson(res, 200, terminals.open(sid, l.bgId, cols as number, rows as number));
+      } catch (e) {
+        if (e instanceof TooManyTerminalsError) throw new HttpError(429, 'too many open terminals', 'too-many-terminals');
+        throw e;
+      }
+    }
+    const ticket = sub === 'stream' ? url.searchParams.get('ticket') : req.headers['x-terminal-ticket'];
+    if (typeof ticket !== 'string' || !terminals.ticketOk(sid, ticket)) {
+      req.resume();
+      throw new HttpError(403, 'invalid terminal ticket');
+    }
+    if (sub === 'stream' && method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
+      res.write('retry: 3000\n\n');
+      const send = (event: string, data: unknown) => {
+        if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+      const off = terminals.subscribe(sid, {
+        frame: (d) => send('frame', d),
+        notice: (code) => send('notice', { code }),
+        closed: (reason: CloseReason) => {
+          send('closed', { reason });
+          res.end();
+        },
+      });
+      res.on('close', off);
+      return;
+    }
+    if (sub === 'input' && method === 'POST') {
+      const t = now();
+      const rate = terminalInputs.get(sid);
+      if (rate && t - rate.at < 1000) {
+        if (++rate.n > MAX_TERMINAL_INPUTS_PER_S) {
+          req.resume();
+          throw new HttpError(429, 'too many inputs');
+        }
+      } else terminalInputs.set(sid, { at: t, n: 1 });
+      const data = (await readRawBody(req, MAX_TERMINAL_INPUT)).toString('utf8');
+      terminals.input(sid, data);
+      return noContent();
+    }
+    if (sub === 'resize' && method === 'POST') {
+      const body = (await readJsonBody(req)) as { cols?: unknown; rows?: unknown } | null;
+      const cols = body && typeof body === 'object' ? body.cols : undefined;
+      const rows = body && typeof body === 'object' ? body.rows : undefined;
+      if (!Number.isInteger(cols) || !Number.isInteger(rows)) throw new HttpError(400, 'invalid size');
+      terminals.resize(sid, Math.min(MAX_COLS, Math.max(MIN_COLS, cols as number)), Math.min(MAX_ROWS, Math.max(MIN_ROWS, rows as number)));
+      return noContent();
+    }
+    if (sub === undefined && method === 'DELETE') {
+      req.resume();
+      terminals.close(sid, 'detached');
+      return noContent();
+    }
+    req.resume();
+    throw new HttpError(404, 'not found');
+  };
+
   const server = http.createServer(async (req, res) => {
     const allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`];
     const allowedOrigins = allowedHosts.map((h) => `http://${h}`);
@@ -1126,6 +1242,7 @@ export async function createHub(
       new Promise<void>((resolve) => {
         closed = true;
         stopTimers();
+        void terminals.closeAll();
         // The open pages learn that this hub is going away (stopped, or replaced by a newer version): the
         // window /cc opened closes itself, a tab says it can be closed (spec 2026-11-27-old-window-after-update).
         for (const r of clients) r.end('event: bye\ndata: {"reason":"stopped"}\n\n');

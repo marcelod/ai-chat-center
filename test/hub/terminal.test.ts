@@ -244,6 +244,20 @@ describe('TerminalManager', () => {
     expect(t.isOpen('0123abcd')).toBe(false);
   });
 
+  it('logs open and close without screen content', async () => {
+    const logs: string[] = [];
+    const t = manager({ log: (m) => logs.push(m) });
+    t.open('sid-1', '0123abcd', 120, 40);
+    mirrors[0].frames.push('SCREEN-DATA');
+    t.subscribe('sid-1', sub());
+    children[0].stdout.write('SCREEN-BYTES');
+    await settle();
+    t.close('sid-1', 'detached');
+    expect(logs).toContain('terminal opened for sid-1');
+    expect(logs).toContain('terminal closed for sid-1: detached');
+    expect(logs.join('\n')).not.toMatch(/SCREEN/);
+  });
+
   it('at most two', () => {
     const t = manager();
     t.open('a', '0000000a', 80, 24);
