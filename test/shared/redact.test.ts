@@ -23,9 +23,18 @@ describe('redactAppSecrets', () => {
   it('masks the token and pairing code inside a link, and keeps the address', () => {
     expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`)).toBe('open http://127.0.0.1:7777/#token=•••• now');
     expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`, [TOKEN])).toBe('open http://127.0.0.1:7777/#token=•••• now');
-    expect(redactAppSecrets(`frag #pair=${'9'.repeat(64)}, old ?token=abc&x=1 "http://localhost:7777/#token=zz"`)).toBe(
+    expect(redactAppSecrets(`frag #pair=${'9'.repeat(64)}, old ?token=${TOKEN}&x=1 "http://localhost:7777/#token=${TOKEN}"`)).toBe(
       'frag #pair=••••, old ?token=••••&x=1 "http://localhost:7777/#token=••••"',
     );
+  });
+  it("shows another app's token or pair value whole: only the app's 64-hex value is masked", () => {
+    for (const text of [
+      "curl 'http://localhost:3000/api?token=abc123'",
+      'GET /cb?x=1&token=eyJhbGciOiJIUzI1NiJ9.e30.sig and #pair=zz',
+      `too long ?token=${TOKEN}0 and too short #token=${TOKEN.slice(1)}`,
+    ]) {
+      expect(redactAppSecrets(text, [KEY, SECRET]), text).toBe(text);
+    }
   });
   it('masks the token, the key and the secret by value', () => {
     expect(redactAppSecrets(`a ${TOKEN} b ${KEY} c ${SECRET} d`, [TOKEN, KEY, SECRET])).toBe('a [redacted] b [redacted] c [redacted] d');
@@ -39,8 +48,8 @@ describe('redactAppSecrets', () => {
       'link: http://127.0.0.1:7777/#token=••••\n  •••• rest',
     );
     expect(redactAppSecrets(`link: http://127.0.0.1:7777/#token=${TOKEN}\nabc rest`)).toBe('link: http://127.0.0.1:7777/#token=••••\nabc rest');
-    // Another app's shorter token: the next line is not its rest.
-    expect(redactAppSecrets(`GET http://localhost:4000/?token=${'ab12'.repeat(8)}\necho done`)).toBe('GET http://localhost:4000/?token=••••\necho done');
+    // Another app's shorter token: neither it nor the next line is masked.
+    expect(redactAppSecrets(`GET http://localhost:4000/?token=${'ab12'.repeat(8)}\necho done`)).toBe(`GET http://localhost:4000/?token=${'ab12'.repeat(8)}\necho done`);
   });
   it('shows every other address, command, hash and id as is', () => {
     const text = [

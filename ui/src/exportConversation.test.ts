@@ -107,6 +107,7 @@ describe('buildExport + exportMarkdown', () => {
       'commit b60599d1f2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7, id eded50bc-d802-4024-ac92-bb8fe087d400',
       `AI Chat Center key: ${KEY}`,
       `bare ${TOKEN} and pair #pair=${'9'.repeat(64)}`,
+      "other app: curl 'http://localhost:3000/api?token=abc123'",
     ].join('\n');
     const mask = (s: string) => s.split(TOKEN).join('[redacted]');
     const out = exportMarkdown(buildExport(session, [{ kind: 'assistant', id: 'a9', ts: at(26, 9, 3), text }], t, now, mask), t);
@@ -115,6 +116,7 @@ describe('buildExport + exportMarkdown', () => {
     expect(out).toContain('commit b60599d1f2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7, id eded50bc-d802-4024-ac92-bb8fe087d400');
     expect(out).toContain('AI Chat Center key: [redacted]');
     expect(out).toContain('bare [redacted] and pair #pair=••••');
+    expect(out).toContain("other app: curl 'http://localhost:3000/api?token=abc123'");
   });
 
   it('lists attachments by name and counts images', () => {

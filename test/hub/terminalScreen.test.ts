@@ -87,15 +87,35 @@ describe('TerminalMirror masking', () => {
   });
 
   it('masks only the token and pair values of a link, and keeps the address, a git hash and a uuid', async () => {
-    const m = mirror(100, 5, [S]);
+    const m = mirror(120, 5, [S]);
     const hash = 'b60599d1f2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7'; // shares no 8-char piece with S
     const uuid = 'eded50bc-d802-4024-ac92-bb8fe087d400';
-    await m.write(`open http://127.0.0.1:47123/#token=xyz now\r\nsee #pair=abc\r\ncommit ${hash}\r\nid ${uuid}`);
+    const old = '7'.repeat(64); // a token of an older hub run, not known any more
+    await m.write(`open http://127.0.0.1:47123/#token=${old} now\r\nsee #pair=${'9'.repeat(64)}\r\ncommit ${hash}\r\nid ${uuid}`);
     const f = plain(m.frame(true)!);
-    expect(f).toContain('open http://127.0.0.1:47123/#token=••• now');
-    expect(f).toContain('see #pair=•••');
+    expect(f).toContain(`open http://127.0.0.1:47123/#token=${'•'.repeat(64)} now`);
+    expect(f).toContain(`see #pair=${'•'.repeat(64)}`);
     expect(f).toContain(hash);
     expect(f).toContain(uuid);
+  });
+
+  it("shows another app's token in a link whole", async () => {
+    const m = mirror(120, 3, [S]);
+    const cmd = "curl 'http://localhost:3000/api?token=abc123' && open http://x.test/#pair=zz";
+    await m.write(`${cmd}\r\nnext`);
+    const f = plain(m.frame(true)!);
+    expect(f).toContain(cmd);
+    expect(f).not.toContain('•');
+  });
+
+  it('masks both pieces of an unknown app token the TUI cut over two rows', async () => {
+    const m = mirror(120, 4, [S]);
+    const old = '7'.repeat(64);
+    await m.write(`open http://127.0.0.1:7777/#token=${old.slice(0, 40)}\r\n${old.slice(40)} rest`);
+    const f = plain(m.frame(true)!);
+    expect(f).not.toContain('7777777');
+    expect(f).toContain(`open http://127.0.0.1:7777/#token=${'•'.repeat(40)}`);
+    expect(f).toContain(`${'•'.repeat(24)} rest`);
   });
 
   it('shows a command with a local address whole', async () => {

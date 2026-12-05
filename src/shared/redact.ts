@@ -19,11 +19,12 @@ const CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
 /**
  * The places where a secret shows in a known shape, for when its value is not known (decision of 2026-12-05:
  * only the secrets are hidden, never an address, a hash or a command). Group 1 is kept, group 2 is the secret:
- * the token or pairing code in a link (`#token=…`, `#pair=…`, `?token=…`), the "AI Chat Center key: …" line
- * the hook adds to Claude's context, and the `key=` of an app message tag.
+ * the app's token or pairing code in a link (`#token=…`, `#pair=…`, `?token=…`, only in the app's format, 64 hex
+ * characters: another app's token shows as is), the "AI Chat Center key: …" line the hook adds to Claude's
+ * context, and the `key=` of an app message tag.
  */
 export const SECRET_SHAPES: readonly RegExp[] = [
-  /([#?&](?:token|pair)=)([^\s"'`<>()[\]{},;&]+)/gi,
+  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
   /(AI Chat Center key: *)(\S+)/g,
   /(\[AI Chat Center message id=[^\]\s]+ key=)([^\]\s]+)/g,
 ];
@@ -43,6 +44,11 @@ export function cutLinkRest(prev: string, line: string, indent = 0): number {
   if (!cut) return 0;
   const head = HEX_HEAD.exec(line.slice(indent));
   return head && cut[1].length + head[0].length === LINK_VALUE_LEN ? head[0].length : 0;
+}
+
+/** How many characters at the end of `line` (spaces aside) start a link value that `next` finishes (see cutLinkRest). */
+export function cutLinkHead(line: string, next: string, nextIndent = 0): number {
+  return cutLinkRest(line, next, nextIndent) > 0 ? (CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0) : 0;
 }
 
 /** The secret parts of `text` found by their shape (SECRET_SHAPES), as [start, end) ranges. */
@@ -77,11 +83,18 @@ export const LINK_VALUE_MASK = '••••';
 export function redactSecretShapes(text: string): string {
   let s = text;
   if (/[#?&](?:token|pair)=/i.test(s)) {
+    // Both pieces of a value cut at the end of a line, found on the lines as they are, then masked.
     const lines = s.split('\n');
+    const cuts: { i: number; head: number; rest: number; indent: number }[] = [];
     for (let i = 1; i < lines.length; i++) {
       const indent = lines[i].length - lines[i].trimStart().length;
-      const n = cutLinkRest(lines[i - 1], lines[i], indent);
-      if (n > 0) lines[i] = lines[i].slice(0, indent) + LINK_VALUE_MASK + lines[i].slice(indent + n);
+      const rest = cutLinkRest(lines[i - 1], lines[i], indent);
+      if (rest > 0) cuts.push({ i, head: cutLinkHead(lines[i - 1], lines[i], indent), rest, indent });
+    }
+    for (const { i, head, rest, indent } of cuts) {
+      lines[i] = lines[i].slice(0, indent) + LINK_VALUE_MASK + lines[i].slice(indent + rest);
+      const prev = lines[i - 1].trimEnd();
+      lines[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
     }
     s = lines.join('\n');
   }

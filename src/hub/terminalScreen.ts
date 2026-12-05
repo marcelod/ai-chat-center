@@ -5,7 +5,7 @@
 // (mouse, focus, bracketed paste), then the cursor. OSC (window title) and anything else never pass.
 import xtermHeadless from '@xterm/headless';
 import unicode11 from '@xterm/addon-unicode11';
-import { cutLinkRest, secretShapeRanges } from '../shared/redact.js';
+import { cutLinkHead, cutLinkRest, secretShapeRanges } from '../shared/redact.js';
 
 type HeadlessTerminal = InstanceType<typeof xtermHeadless.Terminal>;
 type Cell = NonNullable<ReturnType<NonNullable<ReturnType<HeadlessTerminal['buffer']['active']['getLine']>>['getCell']>>;
@@ -50,12 +50,11 @@ function piecesOf(secrets: string[]): Set<string> {
 /**
  * Which characters (UTF-16 code units) of `row` to mask: only secrets (decision of 2026-12-05). Every run of 8+
  * characters that also occurs in a known secret (the whole secret or any piece of it, anywhere in the row); the
- * secrets in their known shapes (the value of `#token=`/`#pair=`, the "AI Chat Center key:" line, the `key=` of
- * an app message tag); and the head of the row that finishes a secret, or a link value, the previous row leaves
- * cut at its end. Addresses, commands, git hashes and ids are never masked.
+ * secrets in their known shapes (the app's 64-hex value of `#token=`/`#pair=`, the "AI Chat Center key:" line, the `key=` of
+ * an app message tag); and the pieces of a secret, or of such a link value, cut between this row and the next or
+ * previous one. Addresses, commands, git hashes and ids are never masked.
  */
 export function maskRow(row: string, next: string | undefined, prev: string | undefined, secrets: string[]): boolean[] {
-  void next;
   const m = new Array<boolean>(row.length).fill(false);
   const mark = (a: number, b: number) => {
     for (let i = Math.max(0, a); i < Math.min(b, row.length); i++) m[i] = true;
@@ -69,6 +68,12 @@ export function maskRow(row: string, next: string | undefined, prev: string | un
     if (pieces.has(w)) mark(i, i + MIN_PIECE);
   }
   for (const [a, b] of secretShapeRanges(row)) mark(a, b);
+  if (next !== undefined) {
+    // The start of an app link value whose rest begins the next row (a whole one is a shape above).
+    const head = cutLinkHead(row, next, next.length - next.trimStart().length);
+    const end = row.trimEnd().length;
+    if (head > 0) mark(end - head, end);
+  }
   if (prev !== undefined) {
     const pt = prev.trimEnd();
     // The previous row ends with the start of a secret (8+ characters) and this one starts with its rest, even a
