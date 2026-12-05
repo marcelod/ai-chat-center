@@ -68,7 +68,7 @@ Novas sessões podem começar em qualquer pasta dentro da sua pasta pessoal; uma
 Com `/ai-chat-center:cc terminal on`, a conversa de uma sessão em segundo plano ganha dois ícones no cabeçalho: chat e terminal. No modo terminal, o meio do app é a tela de verdade do Claude Code daquela sessão, e cada tecla vai direto para ela: aprovações, Esc, Tab e todos os comandos `/` funcionam como num terminal.
 
 - Só sessões em segundo plano, no Linux e no macOS. No máximo dois terminais ficam abertos; trocar de conversa fecha o anterior.
-- O link do `/cc`, o token e as chaves aparecem mascarados (••••), e a visão de agentes (que lista todas as sessões) nunca chega ao app.
+- Só o token e as chaves aparecem mascarados (••••); endereços e comandos aparecem como são. A visão de agentes (que lista todas as sessões) nunca chega ao app.
 
 ## Como funciona
 

@@ -68,7 +68,7 @@ New sessions can start in any folder under your home folder; a folder you never 
 With `/ai-chat-center:cc terminal on`, a background session's conversation gets two icons in its header: chat and terminal. In terminal mode the middle of the app is that session's real Claude Code screen, and every key goes straight to it: approvals, Esc, Tab and every slash command work as in a terminal.
 
 - Background sessions only, on Linux and macOS. At most two terminals stay open; switching conversation closes the previous one.
-- The `/cc` link, the token and the keys show masked (••••), and the agents view (which lists every session) never reaches the app.
+- Only the token and the keys show masked (••••); addresses and commands show as they are. The agents view (which lists every session) never reaches the app.
 
 ## How it works
 
