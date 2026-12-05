@@ -16,6 +16,16 @@ A tarefa agendada de análise escreve aqui o que achou em cada versão nova do C
 
 Última versão analisada: 2.1.337 (ponto de partida marcado em 2026-12-06: é a versão instalada e a das amostras de teste do app; o histórico anterior foi lido uma vez no inventário em "Ideias")
 
+### CI vermelho no Windows (visto em 2026-12-04 e 2026-12-05)
+
+A main está vermelha só nos jobs `test (windows-latest, …)`. Dois motivos diferentes:
+- **`test/hub/claudeCodeFixtures.test.ts` (Node 22 e 24, em toda execução, desde a 0.9.x):** o caminho da pasta das amostras sai `D:\D:\a\…\test\fixtures\claude-code\` (ENOENT). Provável causa: caminho montado com `new URL(...).pathname` em vez de `fileURLToPath`. Correção só no teste, sem troca de versão.
+- **`test/hub/fileCache.test.ts` "dir lists a folder…" (Node 22, às vezes):** no CI de 2026-12-04 (run 47397780312), mesmo esperando 5 s, o `stat` da pasta não mudou depois de criar um arquivo nela. Não é atraso: no Windows com Node 22 a data da pasta pode não mudar. Efeito real no Windows: uma mensagem nova da fila pode levar até ~10 s para aparecer no app; aí a conferência periódica (VERIFY_MS) percebe e desliga o cache daquele hub. A entrega ao Claude não é afetada (o waiter lê a pasta direto). Correção proposta: no Windows, o `FileCache` não confia no `stat` de pastas e relê a lista a cada montagem (no máximo a cada 200 ms); Linux e macOS iguais. O teste passa a cobrir os dois modos, sem esperar o `stat`. Muda o `plugin/dist`: precisa de versão nova.
+
+### "Retomar" falhou com "claude not found on the PATH" (visto em 2026-12-04)
+
+No `hub.log`, às 17:59 UTC de 2026-12-04, quatro tentativas de retomar a sessão `cf06539f` falharam com `claude not found on the PATH`, enquanto o modo terminal e o `claude agents` funcionavam no mesmo hub. Investigar como o caminho do Retomar procura o `claude` (a 0.6.13 já procura nas pastas comuns de instalação para o `claude agents`; talvez o Retomar não use a mesma busca).
+
 ### Rodada combinada com o autor em 2026-12-04
 
 Item por item, numa sessão de perguntas. Os detalhes de cada um continuam no próprio item, abaixo.
@@ -183,7 +193,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 - 0.8.3 (lista do `/`): numa sessão em segundo plano, digite `/` no campo. ↓ até o último comando: a lista rola junto e o item escolhido fica sempre visível e destacado; ↑ de volta ao primeiro: a lista volta ao topo. Com o item escolhido lá embaixo, digite para filtrar (ex.: `/re`): o item destacado continua visível. Apague o `/` e digite de novo: a lista reabre no primeiro comando.
 - 0.8.0 (modo terminal; rode `/cc` depois do `/reload-plugins` e ligue com `/ai-chat-center:cc terminal on`): roteiro completo em `docs/testing/terminal-mode.md`. Principais: entrar e sair pelo ícone; aprovar uma permissão pelo app; Esc e Tab; comandos com `/` (e o que `/exit`, `/clear` e `/resume` fazem); rolar; temas claro e escuro e conversa com fundo; redimensionar com um terminal de verdade aberto na mesma sessão; visão de agentes bloqueada; o link do `/cc` mascarado; nada de `claude attach` sobrando.
 
-- Windows (CI da 0.7.0): o teste do `FileCache` falhou uma vez porque a pasta da fila ainda não mostrava a mensagem nova no `stat` logo depois da escrita. O teste agora espera o `stat` mudar. No uso, conferir no Windows se uma mensagem nova da fila aparece no app em poucos segundos; se demorar até ~10 s, é essa folga do NTFS (a conferência periódica do cache cobre e então desliga o cache naquele hub).
+- Windows: conferir se uma mensagem nova da fila aparece no app em poucos segundos. Se demorar até ~10 s, é o `stat` da pasta que não muda no Windows (ver "CI vermelho no Windows" em "A fazer").
 
 - 0.7.0 (rode `/cc` depois do `/reload-plugins`):
   - Painel geral igual ao `claude agents`: sessões em segundo plano marcadas "Needs input" com o processo parado (ex.: Teste, meetaone-v4 prs 550 551, ai-chat-center-session) aparecem em "Esperando você"; uma sessão "busy" com pergunta na tela (ex.: gold excel 4) aparece em "Trabalhando". O número laranja é igual ao filtro e ao "awaiting input" do `claude agents` (menos as removidas do app).
