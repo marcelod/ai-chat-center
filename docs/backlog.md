@@ -18,6 +18,17 @@ Também na 0.9.0, numa segunda leva: `server.ts` dividido em grupos de rotas em 
 
 **Redefinida:** ideia 15, agendar (ver a ideia).
 
+### Modo terminal esconde comandos com endereço local (••••)
+
+Visto pelo autor em 2026-12-05, com print: numa outra conversa, o Claude passou um comando para rodar (`! curl -s … -H 'Content-Type: application/json' -d '{"query":"mutation …"}'`) e, no modo terminal do app, o endereço do `curl` chegou trocado por uma fileira de `••••`. O comando ficou inútil. O autor: "isso não pode acontecer".
+
+Causa (conferida em `src/hub/terminalScreen.ts`, `maskRow`, e `src/shared/redact.ts`): para esconder o link do `/cc`, a tela do modo terminal mascara **qualquer** endereço de loopback (`APP_URL`: `localhost`, `127.x.x.x`, `[::1]`, `0.0.0.0`, com qualquer porta e caminho), não só o do hub. Um `curl http://localhost:<porta>/graphql` de outro projeto vira `••••`. O mesmo `APP_URL` vale para a tela da sessão no painel e para a exportação da conversa (`redactAppSecrets`), onde o endereço vira "[app link removed]".
+
+Sugestão: mascarar só o que abre o app:
+- o endereço do próprio hub (a porta em que ele escuta, ou a faixa 7777–7787) e os fragmentos `#token=`/`#pair=`;
+- o token, a chave e o segredo pelo valor, como já é feito.
+Outros endereços locais passam inteiros. Testes: um `curl http://localhost:4000/graphql` aparece inteiro; o link do `/cc` (com a porta do hub) continua mascarado, também quebrado entre duas linhas. Vale nos três lugares: modo terminal, tela da sessão e exportação.
+
 ### Revisão geral de 2026-11-27 (0.6.11)
 
 Revisão do app inteiro (funcionalidade, velocidade, segurança, arquitetura, outros sistemas), feita por cinco agentes só de leitura. ✔ = conferido no código pelo coordenador.
