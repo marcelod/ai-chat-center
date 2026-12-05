@@ -39,7 +39,8 @@ describe('printConversation', () => {
     expect(seen).toContain('<strong>fix</strong>');
     expect(seen).toContain('<code>src/x.ts</code>');
     expect(seen).not.toContain(TOKEN);
-    expect(seen).toContain('http://127.0.0.1:1/#token=[redacted');
+    // The address stays and the link shows whole, with only the token's value masked.
+    expect(seen).toMatch(/<a href="[^"]*">http:\/\/127\.0\.0\.1:1\/#token=••••<\/a><\/p>/);
     expect(seen).not.toContain('<img');
     act(() => window.dispatchEvent(new Event('afterprint')));
     expect(document.querySelector('.print-export')).toBeNull();

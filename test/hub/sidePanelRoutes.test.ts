@@ -244,7 +244,7 @@ describe('GET /api/sessions/:sid/screen', () => {
     const r = await req(u, '/api/sessions/s1/screen', { headers: auth });
     expect(r.status).toBe(200);
     const { text } = parse(r.body);
-    expect(text).toContain('hello\nhttp://127.0.0.1:7777/#token=[redacted]\nAI Chat Center key: [redacted]');
+    expect(text).toContain('hello\nhttp://127.0.0.1:7777/#token=••••\nAI Chat Center key: [redacted]');
     expect(text).toContain('/status shown');
     for (const bad of [TOKEN, KEY, secret, '\x1b']) expect(text).not.toContain(bad);
     expect(calls).toEqual([['5e1b5e9b', '/home/u/.claude-work']]);

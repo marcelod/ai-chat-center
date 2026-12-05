@@ -29,19 +29,20 @@ export const SECRET_SHAPES: readonly RegExp[] = [
 ];
 /** The token and the pairing codes are 64 hex characters. */
 const LINK_VALUE_LEN = 64;
-/** A link value cut at the end of a line (shorter than a whole one): its rest starts the next line. */
+/** A link value cut at the end of a line (shorter than a whole one): its rest, to 64 in all, starts the next line. */
 const CUT_LINK_VALUE = /[#?&](?:token|pair)=([0-9a-fA-F]{1,63})$/i;
 const HEX_HEAD = /^[0-9a-fA-F]+/;
 
 /**
  * How many characters at the start of `line` (after `indent`) finish a link value that `prev` leaves cut at its
- * end: 0 when `prev` does not end inside one, or when the value there is already whole.
+ * end: 0 when `prev` does not end inside one, when the value there is already whole, or when the two pieces do
+ * not make exactly 64 hex characters (another app's shorter `?token=`, a next line that starts with "echo").
  */
 export function cutLinkRest(prev: string, line: string, indent = 0): number {
   const cut = CUT_LINK_VALUE.exec(prev.trimEnd());
   if (!cut) return 0;
   const head = HEX_HEAD.exec(line.slice(indent));
-  return head && cut[1].length + head[0].length <= LINK_VALUE_LEN ? head[0].length : 0;
+  return head && cut[1].length + head[0].length === LINK_VALUE_LEN ? head[0].length : 0;
 }
 
 /** The secret parts of `text` found by their shape (SECRET_SHAPES), as [start, end) ranges. */
@@ -64,22 +65,39 @@ export function stripTerminalCodes(raw: string): string {
 }
 
 /**
- * The given secrets (8 characters or more) replaced by value, and the secrets in their known shapes
- * (SECRET_SHAPES, and the rest of a link value cut at the end of a line). Everything else stays as is.
+ * What stands for a link value (token or pairing code): no brackets, so a Markdown view still shows the link
+ * whole (`#token=[redacted]` would be cut at the `[` by the autolink of the print view).
  */
-export function redactAppSecrets(text: string, secrets: string[] = []): string {
+export const LINK_VALUE_MASK = '••••';
+
+/**
+ * The secrets in their known shapes masked (SECRET_SHAPES, and the rest of a link value cut at the end of a
+ * line): a link value becomes LINK_VALUE_MASK, a key `[redacted]`. Everything else stays as is.
+ */
+export function redactSecretShapes(text: string): string {
   let s = text;
-  for (const secret of secrets) if (secret && secret.length >= 8) s = s.split(secret).join('[redacted]');
   if (/[#?&](?:token|pair)=/i.test(s)) {
     const lines = s.split('\n');
     for (let i = 1; i < lines.length; i++) {
       const indent = lines[i].length - lines[i].trimStart().length;
       const n = cutLinkRest(lines[i - 1], lines[i], indent);
-      if (n > 0) lines[i] = lines[i].slice(0, indent) + '[redacted]' + lines[i].slice(indent + n);
+      if (n > 0) lines[i] = lines[i].slice(0, indent) + LINK_VALUE_MASK + lines[i].slice(indent + n);
     }
     s = lines.join('\n');
   }
-  for (const re of SECRET_SHAPES) s = s.replace(re, '$1[redacted]');
+  const [link, ...keys] = SECRET_SHAPES;
+  s = s.replace(link, `$1${LINK_VALUE_MASK}`);
+  for (const re of keys) s = s.replace(re, '$1[redacted]');
+  return s;
+}
+
+/**
+ * The secrets in their known shapes masked (redactSecretShapes), then the given secrets (8 characters or more)
+ * replaced by value with `[redacted]`. Everything else stays as is.
+ */
+export function redactAppSecrets(text: string, secrets: string[] = []): string {
+  let s = redactSecretShapes(text);
+  for (const secret of secrets) if (secret && secret.length >= 8) s = s.split(secret).join('[redacted]');
   return s;
 }
 

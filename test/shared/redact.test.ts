@@ -21,10 +21,10 @@ describe('redactAppSecrets', () => {
   const SECRET = 'abcdefabcdef0123'.repeat(4);
 
   it('masks the token and pairing code inside a link, and keeps the address', () => {
-    expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`)).toBe('open http://127.0.0.1:7777/#token=[redacted] now');
-    expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`, [TOKEN])).toBe('open http://127.0.0.1:7777/#token=[redacted] now');
+    expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`)).toBe('open http://127.0.0.1:7777/#token=•••• now');
+    expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`, [TOKEN])).toBe('open http://127.0.0.1:7777/#token=•••• now');
     expect(redactAppSecrets(`frag #pair=${'9'.repeat(64)}, old ?token=abc&x=1 "http://localhost:7777/#token=zz"`)).toBe(
-      'frag #pair=[redacted], old ?token=[redacted]&x=1 "http://localhost:7777/#token=[redacted]"',
+      'frag #pair=••••, old ?token=••••&x=1 "http://localhost:7777/#token=••••"',
     );
   });
   it('masks the token, the key and the secret by value', () => {
@@ -36,9 +36,11 @@ describe('redactAppSecrets', () => {
   });
   it('masks the rest of a link value the terminal cut at the end of a line, only when it is cut', () => {
     expect(redactAppSecrets(`link: http://127.0.0.1:7777/#token=${TOKEN.slice(0, 30)}\n  ${TOKEN.slice(30)} rest`)).toBe(
-      'link: http://127.0.0.1:7777/#token=[redacted]\n  [redacted] rest',
+      'link: http://127.0.0.1:7777/#token=••••\n  •••• rest',
     );
-    expect(redactAppSecrets(`link: http://127.0.0.1:7777/#token=${TOKEN}\nabc rest`)).toBe('link: http://127.0.0.1:7777/#token=[redacted]\nabc rest');
+    expect(redactAppSecrets(`link: http://127.0.0.1:7777/#token=${TOKEN}\nabc rest`)).toBe('link: http://127.0.0.1:7777/#token=••••\nabc rest');
+    // Another app's shorter token: the next line is not its rest.
+    expect(redactAppSecrets(`GET http://localhost:4000/?token=${'ab12'.repeat(8)}\necho done`)).toBe('GET http://localhost:4000/?token=••••\necho done');
   });
   it('shows every other address, command, hash and id as is', () => {
     const text = [

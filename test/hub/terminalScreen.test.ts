@@ -165,6 +165,8 @@ describe('maskRow', () => {
     expect(whole.some(Boolean)).toBe(false);
     const address = maskRow('graphql rest', undefined, 'curl -s http://localhost:4000/', []);
     expect(address.some(Boolean)).toBe(false);
+    const shorter = maskRow('echo done', undefined, `GET http://localhost:4000/?token=${'ab12'.repeat(8)}`, []);
+    expect(shorter.some(Boolean)).toBe(false);
   });
   it('masks the key in its known shapes when its value is not known', () => {
     const key = 'fedcba9876543210'.repeat(2);

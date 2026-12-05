@@ -10,7 +10,7 @@ import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import os from 'node:os';
 import xtermHeadless from '@xterm/headless';
 import { cleanEnv, configDirFor, isBgId, type Spawn } from './bgSessions.js';
-import { redactAppSecrets, stripTerminalCodes } from '../shared/redact.js';
+import { redactAppSecrets, redactSecretShapes, stripTerminalCodes } from '../shared/redact.js';
 
 export const MAX_SCREEN_CHARS = 200_000;
 const MAX_BYTES = 512 * 1024;
@@ -18,7 +18,7 @@ const TIMEOUT_MS = 10_000;
 
 /** The screen text without terminal codes and without anything that could open the app. */
 export function cleanScreen(raw: string, secrets: string[]): string {
-  let s = stripTerminalCodes(raw);
+  let s = redactSecretShapes(stripTerminalCodes(raw));
   for (const secret of secrets) if (secret && secret.length >= 8) s = s.split(secret).join('[redacted]');
   s = redactSecretPieces(s.split('\n').map((l) => l.trimEnd()).join('\n'), secrets);
   s = redactAppSecrets(s, secrets)

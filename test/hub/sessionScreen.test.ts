@@ -38,8 +38,8 @@ describe('cleanScreen', () => {
     ].join('\n');
     const out = cleanScreen(raw, [TOKEN, KEY, SECRET]);
     for (const bad of [TOKEN, KEY, SECRET, '9'.repeat(20)]) expect(out).not.toContain(bad);
-    expect(out).toContain('Open the app: http://127.0.0.1:7777/#token=[redacted]');
-    expect(out).toContain('or http://localhost:7777/#pair=[redacted] now');
+    expect(out).toContain('Open the app: http://127.0.0.1:7777/#token=••••');
+    expect(out).toContain('or http://localhost:7777/#pair=•••• now');
     expect(out).toContain('see 127.0.0.1:7777/api/sessions');
     expect(out).toContain('AI Chat Center key: [redacted]');
     expect(out).toContain('https://example.com/docs');
@@ -52,7 +52,7 @@ describe('cleanScreen', () => {
     const code = '9'.repeat(64);
     const out = cleanScreen(`open http://127.0.0.1:7777/#pair=${code.slice(0, 50)}\n${code.slice(50)} rest`, [TOKEN]);
     expect(out).not.toContain('9'.repeat(10));
-    expect(out).toContain('http://127.0.0.1:7777/#pair=[redacted]\n[redacted] rest');
+    expect(out).toContain('http://127.0.0.1:7777/#pair=••••\n•••• rest');
   });
 
   it('a token cut by the terminal width, or by colour codes, is still removed', () => {
@@ -127,14 +127,14 @@ describe('screenText', () => {
     const raw = `${ESC}2J${ESC}1;1HOpen the app:${ESC}1Chttp://127.0.0.1:7777/#token=${TOKEN}\r\nAI${ESC}1CChat${ESC}1CCenter${ESC}1Ckey:${ESC}1C${KEY}\r\nsecret ${SECRET}\r\n${ESC}1;200Hz`;
     const out = await screenText(raw, [TOKEN, KEY, SECRET]);
     for (const bad of [TOKEN, KEY, SECRET, '\x1b']) expect(out).not.toContain(bad);
-    expect(out).toContain('Open the app: http://127.0.0.1:7777/#token=[redacted]');
+    expect(out).toContain('Open the app: http://127.0.0.1:7777/#token=••••');
     expect(out).toContain('AI Chat Center key: [redacted]');
   });
 
   it('a token wrapped by the terminal, or cut by the session at the end of a line, is still removed', async () => {
     const wrapped = await screenText(`link: http://127.0.0.1:7777/#token=${TOKEN}\r\nrest`, [TOKEN], { cols: 40, rows: 10 });
     for (const bad of [TOKEN.slice(-12), TOKEN.slice(0, 12)]) expect(wrapped).not.toContain(bad);
-    expect(wrapped).toContain('link: http://127.0.0.1:7777/#token=[redacted]');
+    expect(wrapped).toContain('link: http://127.0.0.1:7777/#token=••••');
     expect(wrapped).toContain('rest');
     const cut = await screenText(`key ${KEY.slice(0, 22)}\r\n  ${KEY.slice(22)} after\r\nthe ${TOKEN.slice(0, 9)}\r\n${TOKEN.slice(9)}`, [TOKEN, KEY]);
     for (const bad of [KEY.slice(22), KEY.slice(0, 22), TOKEN.slice(0, 9)]) expect(cut).not.toContain(bad);

@@ -72,8 +72,8 @@ export function maskRow(row: string, next: string | undefined, prev: string | un
   if (prev !== undefined) {
     const pt = prev.trimEnd();
     // The previous row ends with the start of a secret (8+ characters) and this one starts with its rest, even a
-    // rest shorter than a window.
-    for (const s of secrets) {
+    // rest shorter than a window. Only looked for when the last 8 characters of that row are a piece of a secret.
+    for (const s of pt.length >= MIN_PIECE && pieces.has(pt.slice(-MIN_PIECE)) ? secrets : []) {
       for (let k = (s?.length ?? 0) - 1; k >= MIN_PIECE; k--) {
         if (pt.endsWith(s.slice(0, k))) {
           if (row.startsWith(s.slice(k), indent)) mark(indent, indent + s.length - k);

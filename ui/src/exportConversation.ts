@@ -31,7 +31,7 @@ const noMask: Mask = (s) => s;
  * value (`mask`) and the token, pairing code and key masked in their shapes. Addresses and the rest stay.
  */
 export function cleanExportText(s: string, mask: Mask = noMask): string {
-  return redactAppSecrets(mask(stripTerminalCodes(stripAppBlocks(s))));
+  return mask(redactAppSecrets(stripTerminalCodes(stripAppBlocks(s))));
 }
 
 const oneLine = (s: string, mask: Mask = noMask) => {

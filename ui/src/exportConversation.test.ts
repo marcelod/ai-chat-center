@@ -97,7 +97,7 @@ describe('buildExport + exportMarkdown', () => {
 
   it('never carries the token: its value in the /cc link is masked, the address stays', () => {
     expect(md).not.toContain(TOKEN);
-    expect(md).toContain('open http://127.0.0.1:4823/#token=[redacted]');
+    expect(md).toContain('open http://127.0.0.1:4823/#token=••••');
   });
 
   it('masks the key and the token by value and in their shapes, and keeps addresses, commands, hashes and ids', () => {
@@ -114,7 +114,7 @@ describe('buildExport + exportMarkdown', () => {
     expect(out).toContain("Run `curl -s http://localhost:4000/graphql -H 'Content-Type: application/json'`");
     expect(out).toContain('commit b60599d1f2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7, id eded50bc-d802-4024-ac92-bb8fe087d400');
     expect(out).toContain('AI Chat Center key: [redacted]');
-    expect(out).toContain('bare [redacted] and pair #pair=[redacted]');
+    expect(out).toContain('bare [redacted] and pair #pair=••••');
   });
 
   it('lists attachments by name and counts images', () => {
