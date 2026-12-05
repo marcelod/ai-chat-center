@@ -7891,7 +7891,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.9.0";
+var VERSION = "0.9.1";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -8261,18 +8261,65 @@ var ANSI = [
   // other two-byte escapes
 ];
 var CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
-var APP_URL = /(?:(?<![a-z])[a-z][a-z0-9+.-]{0,31}:\/\/)?(?:127\.\d+\.\d+\.\d+|localhost|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:[/?#]\S*)?/gi;
-var LINK_PARTS = /[#?&](?:token|pair)=\S*/gi;
-var HEX_RUN = /[0-9a-fA-F]{16,}/g;
+var SECRET_SHAPES = [
+  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
+  /(AI Chat Center key: *)(\S+)/g,
+  /(\[AI Chat Center message id=[^\]\s]+ key=)([^\]\s]+)/g
+];
+var LINK_VALUE_LEN = 64;
+var CUT_LINK_VALUE = /[#?&](?:token|pair)=([0-9a-fA-F]{1,63})$/i;
+var HEX_HEAD = /^[0-9a-fA-F]+/;
+function cutLinkRest(prev, line, indent = 0) {
+  const cut2 = CUT_LINK_VALUE.exec(prev.trimEnd());
+  if (!cut2) return 0;
+  const head = HEX_HEAD.exec(line.slice(indent));
+  return head && cut2[1].length + head[0].length === LINK_VALUE_LEN ? head[0].length : 0;
+}
+function cutLinkHead(line, next, nextIndent = 0) {
+  return cutLinkRest(line, next, nextIndent) > 0 ? CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0 : 0;
+}
+function secretShapeRanges(text) {
+  const out = [];
+  for (const re of SECRET_SHAPES) {
+    for (const m of text.matchAll(new RegExp(re.source, re.flags))) {
+      const start = m.index + m[1].length;
+      out.push([start, start + m[2].length]);
+    }
+  }
+  return out;
+}
 function stripTerminalCodes(raw) {
   let s = raw;
   for (const re of ANSI) s = s.replace(re, "");
   return s.replace(/\r\n?/g, "\n").replace(CONTROL, "");
 }
-function redactAppSecrets(text, secrets = []) {
+var LINK_VALUE_MASK = "\u2022\u2022\u2022\u2022";
+function redactSecretShapes(text) {
   let s = text;
+  if (/[#?&](?:token|pair)=/i.test(s)) {
+    const lines2 = s.split("\n");
+    const cuts = [];
+    for (let i = 1; i < lines2.length; i++) {
+      const indent = lines2[i].length - lines2[i].trimStart().length;
+      const rest = cutLinkRest(lines2[i - 1], lines2[i], indent);
+      if (rest > 0) cuts.push({ i, head: cutLinkHead(lines2[i - 1], lines2[i], indent), rest, indent });
+    }
+    for (const { i, head, rest, indent } of cuts) {
+      lines2[i] = lines2[i].slice(0, indent) + LINK_VALUE_MASK + lines2[i].slice(indent + rest);
+      const prev = lines2[i - 1].trimEnd();
+      lines2[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
+    }
+    s = lines2.join("\n");
+  }
+  const [link, ...keys] = SECRET_SHAPES;
+  s = s.replace(link, `$1${LINK_VALUE_MASK}`);
+  for (const re of keys) s = s.replace(re, "$1[redacted]");
+  return s;
+}
+function redactAppSecrets(text, secrets = []) {
+  let s = redactSecretShapes(text);
   for (const secret of secrets) if (secret && secret.length >= 8) s = s.split(secret).join("[redacted]");
-  return s.replace(APP_URL, "[app link removed]").replace(LINK_PARTS, "[app link removed]").replace(HEX_RUN, "[redacted]");
+  return s;
 }
 var APP_BLOCK = /\[AI Chat Center message id=[^\]\s]+(?: key=[^\]\s]+)?\]\n([\s\S]*?)\n\[\/AI Chat Center message\]|\[AI Chat Center message(?: [^\]\n]*)?\]|\[\/AI Chat Center message\]/g;
 var unescapeBody2 = (t) => t.replace(/\[(\\*)\\\/AI Chat Center message\]/g, "[$1/AI Chat Center message]");
@@ -11854,29 +11901,34 @@ function piecesOf(secrets) {
   return set;
 }
 function maskRow(row, next, prev, secrets) {
-  void next;
   const m = new Array(row.length).fill(false);
   const mark = (a, b) => {
     for (let i = Math.max(0, a); i < Math.min(b, row.length); i++) m[i] = true;
   };
-  const t = row.trimEnd();
   const indent = row.length - row.trimStart().length;
   const pieces = piecesOf(secrets);
   for (let i = 0; i + MIN_PIECE <= row.length; i++) {
     const w = row.slice(i, i + MIN_PIECE);
     if (pieces.has(w)) mark(i, i + MIN_PIECE);
   }
-  for (const re of [APP_URL, LINK_PARTS]) {
-    for (const x of row.matchAll(new RegExp(re.source, re.flags))) mark(x.index, x.index + x[0].length);
+  for (const [a, b] of secretShapeRanges(row)) mark(a, b);
+  if (next !== void 0) {
+    const head = cutLinkHead(row, next, next.length - next.trimStart().length);
+    const end = row.trimEnd().length;
+    if (head > 0) mark(end - head, end);
   }
   if (prev !== void 0) {
     const pt = prev.trimEnd();
-    for (const x of pt.matchAll(new RegExp(APP_URL.source, APP_URL.flags))) {
-      if (x.index + x[0].length === pt.length && /[/?#]/.test(x[0])) {
-        const end = row.indexOf(" ", indent);
-        mark(indent, end < 0 ? t.length : end);
+    for (const s of pt.length >= MIN_PIECE && pieces.has(pt.slice(-MIN_PIECE)) ? secrets : []) {
+      for (let k = (s?.length ?? 0) - 1; k >= MIN_PIECE; k--) {
+        if (pt.endsWith(s.slice(0, k))) {
+          if (row.startsWith(s.slice(k), indent)) mark(indent, indent + s.length - k);
+          break;
+        }
       }
     }
+    const rest = cutLinkRest(pt, row, indent);
+    if (rest > 0) mark(indent, indent + rest);
   }
   return m;
 }
@@ -12758,7 +12810,7 @@ async function openTerminal(t, deps = {}) {
 var isUntrustedError = (error) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
 var CONNECT_COOLDOWN_MS = 15e3;
 function createBackgroundRoutes(ctx, terminals) {
-  const { opts, provider, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing } = ctx;
+  const { opts, provider, token, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing } = ctx;
   const type = opts.bg?.type ?? ((id, text) => typeCommand(id, text));
   const start = opts.bg?.start ?? ((s) => startInBackground(s));
   const openTerm = opts.bg?.openTerminal ?? ((t) => openTerminal(t));
@@ -12778,7 +12830,7 @@ function createBackgroundRoutes(ctx, terminals) {
       managing.delete(key);
     }
     if (!r.ok) {
-      log(`claude ${action} ${bgId} failed: ${redactAppSecrets(r.error)}`);
+      log(`claude ${action} ${bgId} failed: ${redactAppSecrets(r.error, [token])}`);
       throw new HttpError(502, `claude ${action} failed`, "claude-failed");
     }
   };
@@ -12858,7 +12910,7 @@ function createBackgroundRoutes(ctx, terminals) {
       } catch (e) {
         connectTries.delete(id);
         if (e instanceof CommandUnsupportedError) throw new HttpError(501, "not available on Windows yet");
-        log(`connect of ${id} failed: ${redactAppSecrets(e.message)}`);
+        log(`connect of ${id} failed: ${redactAppSecrets(e.message, [token])}`);
         throw new HttpError(502, "could not type the command", "type-failed");
       } finally {
         typing.delete(key);
@@ -13333,7 +13385,7 @@ var MAX_SCREEN_CHARS = 2e5;
 var MAX_BYTES = 512 * 1024;
 var TIMEOUT_MS = 1e4;
 function cleanScreen(raw, secrets) {
-  let s = stripTerminalCodes(raw);
+  let s = redactSecretShapes(stripTerminalCodes(raw));
   for (const secret of secrets) if (secret && secret.length >= 8) s = s.split(secret).join("[redacted]");
   s = redactSecretPieces(s.split("\n").map((l) => l.trimEnd()).join("\n"), secrets);
   s = redactAppSecrets(s, secrets).split("\n").map((l) => l.trimEnd()).join("\n").replace(/\n+$/, "");

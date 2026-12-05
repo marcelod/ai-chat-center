@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+
+- Terminal mode, the session screen and exported conversations no longer hide local addresses: commands such as `curl http://localhost:4000/...` show whole
+- Only the app's own token and keys are masked; the `/cc` link shows its address with the token as ••••, and tokens in other apps' links show as they are
+- Git hashes and other long ids are no longer hidden in the session screen or in exports
+
 ## 0.9.0
 
 - New themes in Settings: Dracula, Terminal (black, green, monospace), Solarized light and Nord
