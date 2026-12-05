@@ -114,7 +114,8 @@ describe('App', () => {
     await screen.findByText('billing-api');
     expect(screen.getByPlaceholderText('Search conversations and messages')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.selectOptions(screen.getByLabelText('Language'), 'pt-BR');
+    await user.click(screen.getByRole('button', { name: /^Language/ }));
+    await user.click(screen.getByRole('button', { name: 'Português (Brasil)' }));
     expect(api.setConfig).toHaveBeenCalledWith({ language: 'pt-BR' });
     expect(await screen.findByPlaceholderText('Buscar conversas e mensagens')).toBeInTheDocument();
     expect(screen.getByText('Esperando por você no terminal')).toBeInTheDocument();

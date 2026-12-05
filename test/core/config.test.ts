@@ -13,14 +13,14 @@ beforeEach(() => {
 
 describe('config', () => {
   it('loadConfig defaults to en, then persists pt-BR', async () => {
-    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: false });
+    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: true });
     await saveConfig({ language: 'pt-BR' });
     expect((await loadConfig()).language).toBe('pt-BR');
   });
   it('saveConfig merges the patch and returns the result', async () => {
     await saveConfig({ answersFromApp: true });
-    expect(await saveConfig({ language: 'pt-BR' })).toEqual({ language: 'pt-BR', answersFromApp: true, openWindow: true, terminalMode: false });
-    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: true, openWindow: true, terminalMode: false });
+    expect(await saveConfig({ language: 'pt-BR' })).toEqual({ language: 'pt-BR', answersFromApp: true, openWindow: true, terminalMode: true });
+    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: true, openWindow: true, terminalMode: true });
   });
   it('openWindow is on by default and only a saved false turns it off', async () => {
     expect((await loadConfig()).openWindow).toBe(true);
@@ -31,7 +31,7 @@ describe('config', () => {
   });
   it('an old file without answersFromApp loads as false', async () => {
     await writeJsonAtomic(path.join(tmp, 'config.json'), { language: 'en' });
-    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: false });
+    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: true });
   });
 });
 
@@ -65,9 +65,13 @@ describe('fsAtomic', () => {
 });
 
 describe('config terminalMode', () => {
-  it('is off by default and only a saved true turns it on', async () => {
+  it('is on by default and only a saved false turns it off', async () => {
+    expect((await loadConfig()).terminalMode).toBe(true);
+    await writeJsonAtomic(path.join(tmp, 'config.json'), { language: 'en', terminalMode: 'no' });
+    expect((await loadConfig()).terminalMode).toBe(true);
+    await saveConfig({ terminalMode: false });
     expect((await loadConfig()).terminalMode).toBe(false);
-    await writeJsonAtomic(path.join(tmp, 'config.json'), { language: 'en', terminalMode: 'yes' });
+    await saveConfig({ language: 'pt-BR' });
     expect((await loadConfig()).terminalMode).toBe(false);
     await saveConfig({ terminalMode: true });
     expect((await loadConfig()).terminalMode).toBe(true);

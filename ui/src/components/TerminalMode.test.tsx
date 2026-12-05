@@ -72,11 +72,34 @@ describe('Chat/Terminal toggle', () => {
     expect(group.textContent?.trim()).toBe('');
   });
 
-  it('an interactive session: the terminal button is disabled and says why', () => {
+  it('a session in a terminal window: the terminal button explains how to get there, and stays in chat', async () => {
     setup(session({ bgId: undefined }));
     const term = screen.getByRole('button', { name: 'Terminal mode' });
-    expect(term).toBeDisabled();
+    expect(term).toBeEnabled();
     expect(term).toHaveAttribute('title', 'Terminal mode works with background sessions only.');
+    await userEvent.click(term);
+    const notice = screen.getByTestId('terminal-window-notice');
+    expect(notice).toHaveTextContent('Close that window (or type /exit in it); then Resume here');
+    expect(screen.queryByTestId('terminal-view-stub')).toBeNull();
+    expect(screen.getByRole('log')).toBeInTheDocument();
+    // The choice is kept: once resumed in the background, the conversation opens in terminal mode.
+    expect(readTerminalMode('s1')).toBe(true);
+    await userEvent.click(within(notice).getByRole('button', { name: 'Stay in chat' }));
+    expect(screen.queryByTestId('terminal-window-notice')).toBeNull();
+    expect(readTerminalMode('s1')).toBe(false);
+  });
+
+  it('terminal mode chosen in the window opens once the session runs in the background', async () => {
+    saveTerminalMode('s1', true);
+    const { rerender } = setup(session({ bgId: undefined }));
+    expect(screen.getByTestId('terminal-window-notice')).toBeInTheDocument();
+    rerender(
+      <LangProvider lang="en">
+        <ChatView session={session()} events={[]} pending={[]} loading={false} onSend={async () => {}} onBack={() => {}} terminalAvailable />
+      </LangProvider>,
+    );
+    expect(await screen.findByTestId('terminal-view-stub')).toBeInTheDocument();
+    expect(screen.queryByTestId('terminal-window-notice')).toBeNull();
   });
 
   it('switching to terminal replaces the conversation, the composer, search and the command buttons', async () => {
@@ -105,6 +128,18 @@ describe('Chat/Terminal toggle', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'stub back' }));
     expect(screen.getByRole('log')).toBeInTheDocument();
     expect(readTerminalMode('s1')).toBe(false);
+  });
+
+  it('back to chat shows the newest messages, not the top of the conversation', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(5000);
+    try {
+      saveTerminalMode('s1', true);
+      setup();
+      await userEvent.click(await screen.findByRole('button', { name: 'stub back' }));
+      expect(screen.getByRole('log').scrollTop).toBe(5000);
+    } finally {
+      height.mockRestore();
+    }
   });
 
   it('with queued messages, switching asks first', async () => {

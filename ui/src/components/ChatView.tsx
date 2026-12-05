@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChatEvent, SessionView } from '@shared/types';
 import { formatTime, initials } from '../format';
 import { avatarStyle } from './backgrounds';
@@ -7,7 +7,7 @@ import type { PendingMessage } from '../useLiveSessions';
 import { ActionsGroup } from './ActionsGroup';
 import { QuestionCard } from './QuestionCard';
 import { Composer } from './Composer';
-import { BackIcon, ChatModeIcon, ChevronIcon, SearchIcon, TerminalModeIcon, TerminalWindowIcon, WarningIcon } from './icons';
+import { BackIcon, ChatModeIcon, ChevronIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
 import { lastReplyAsksForTerminal } from '../terminalAsk';
 import { useTerminalMode } from '../prefs';
 
@@ -299,38 +299,6 @@ function OpenTerminalButton({ onOpen }: { onOpen: () => void }) {
     >
       {t('ui.chatMenu.openTerminal')}
     </button>
-  );
-}
-
-/**
- * "Open in a terminal" by the message field of a background session, always at hand; filled with the accent when
- * Claude's last reply asks for something in the terminal (a permission, a command to run, an answer it needs there).
- */
-function ComposerTerminalButton({ onOpen, highlight }: { onOpen: () => void; highlight: boolean }) {
-  const t = useT();
-  const descId = useId();
-  return (
-    <>
-      <button
-        type="button"
-        onClick={onOpen}
-        data-testid="composer-open-terminal"
-        data-highlight={highlight ? 'true' : 'false'}
-        aria-label={t('ui.chatMenu.openTerminal')}
-        aria-describedby={highlight ? descId : undefined}
-        title={highlight ? `${t('ui.chat.terminalAsked')}: ${t('ui.chatMenu.openTerminal')}` : t('ui.chatMenu.openTerminal')}
-        className={`flex h-12 w-11 shrink-0 items-center justify-center rounded-xl ${
-          highlight ? 'bg-accent text-accent-contrast ring-4 ring-accent/25' : 'text-muted hover:bg-field'
-        }`}
-      >
-        <TerminalWindowIcon />
-      </button>
-      {highlight && (
-        <span id={descId} className="sr-only">
-          {t('ui.chat.terminalAsked')}
-        </span>
-      )}
-    </>
   );
 }
 
@@ -775,6 +743,9 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
   const [terminalChosen, setTerminalChosen] = useTerminalMode(session.sessionId);
   const canTerminal = terminalAvailable && state !== 'disconnected';
   const inTerminal = canTerminal && liveBg && terminalChosen;
+  // Terminal mode chosen for a session in a terminal window: it opens once the session runs in the background
+  // (the window closed, then Resume); until then a notice says how.
+  const windowPending = canTerminal && !session.bgId && terminalChosen;
   const [confirmQueue, setConfirmQueue] = useState(false);
   const [respawned, setRespawned] = useState(false);
   useEffect(() => {
@@ -805,14 +776,26 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
   const nowIds = new Set((session.pendingAppMessages ?? []).filter((m) => m.now).map((m) => m.id));
   // What ↑ recalls in the message field (`queued` follows from events and pending).
   const history = useMemo(() => sentHistory(events, queued), [events, pending]);
-  // Claude asked for something in the terminal: the "Open in a terminal" button by the message field stands out.
+  // Claude's last reply asks for something in the terminal (a command to run there, an answer it needs there): the
+  // same banner as an approval offers the terminal, for a background session the app can open one for.
   const terminalAsked = useMemo(() => lastReplyAsksForTerminal(events), [events]);
+  const askedBanner = Boolean(openTerminal) && terminalAsked && state !== 'waiting';
 
   useLayoutEffect(() => {
     const el = scroller.current;
     // An old part shown (by the search) is not the bottom of the conversation: new events do not move it.
     if (el && stick.current && following) el.scrollTop = el.scrollHeight;
   }, [events, queued.length, state, loading, progress.run, terminal, respawned, following]);
+  // Back from terminal mode the message list is mounted again, scrolled to the top: show the newest messages.
+  const wasTerminal = useRef(inTerminal);
+  useLayoutEffect(() => {
+    const left = wasTerminal.current && !inTerminal;
+    wasTerminal.current = inTerminal;
+    const el = scroller.current;
+    if (!left || !el) return;
+    stick.current = true;
+    el.scrollTop = el.scrollHeight;
+  }, [inTerminal]);
 
   const onScroll = () => {
     const el = scroller.current;
@@ -916,9 +899,8 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
               aria-label={t('ui.terminal.modeTerminal')}
               title={liveBg ? t('ui.terminal.modeTerminal') : t('ui.terminal.needsBackground')}
               aria-pressed={inTerminal}
-              disabled={!liveBg}
-              onClick={enterTerminal}
-              className="flex h-9 w-10 items-center justify-center rounded-[9px] text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm disabled:opacity-40"
+              onClick={liveBg ? enterTerminal : () => setTerminalChosen(true)}
+              className={`flex h-9 w-10 items-center justify-center rounded-[9px] text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm ${liveBg ? '' : 'opacity-60'}`}
             >
               <TerminalModeIcon width={16} height={16} />
             </button>
@@ -950,6 +932,14 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
             {t('ui.terminal.openAnyway')}
           </button>
           <button type="button" onClick={() => setConfirmQueue(false)} className="h-10 rounded-[10px] border border-line bg-surface px-3 text-[13px]">
+            {t('ui.terminal.stayChat')}
+          </button>
+        </div>
+      )}
+      {windowPending && (
+        <div role="status" data-testid="terminal-window-notice" className="flex flex-wrap items-center gap-2 border-b border-banner-border bg-banner-bg px-3 py-2.5 text-sm text-waiting-text md:px-5">
+          <span className="min-w-0 flex-1">{t('ui.terminal.windowSession')}</span>
+          <button type="button" onClick={() => setTerminalChosen(false)} className="h-10 rounded-[10px] border border-line bg-surface px-3 text-[13px] text-ink">
             {t('ui.terminal.stayChat')}
           </button>
         </div>
@@ -1190,6 +1180,27 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
             </div>
           </div>
         )}
+        {askedBanner && session.bgId && (
+          <div
+            data-testid="terminal-asked-banner"
+            role="status"
+            className="flex items-start gap-3 self-stretch rounded-xl border border-banner-border bg-banner-bg p-3.5 text-waiting-text"
+          >
+            <WarningIcon className="mt-0.5 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">{t('ui.chat.terminalAsked')}</p>
+              <p className="mt-0.5 text-[13px]">{t('ui.chat.waitingBgHint', { cmd: `claude attach ${session.bgId}` })}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px]">
+                {canTerminal && liveBg && (
+                  <button type="button" onClick={enterTerminal} className="h-9 rounded-[10px] bg-accent px-3 font-semibold text-accent-contrast">
+                    {t('ui.terminal.openFromBanner')}
+                  </button>
+                )}
+                {openTerminal && <OpenTerminalButton onOpen={openTerminal} />}
+              </div>
+            </div>
+          </div>
+        )}
         {respawned && (
           <p data-testid="respawn-notice" role="status" className="self-center rounded-2xl bg-field px-3 py-1 text-center text-xs text-muted">
             {t('ui.chat.respawned')}
@@ -1212,7 +1223,6 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
         onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={state === 'disconnected' ? false : !session.bgId ? true : runCommand ? false : 'ui.composer.commandWindows'}
         controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />}
-        beforeSend={openTerminal && <ComposerTerminalButton onOpen={openTerminal} highlight={terminalAsked} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
         onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history}
         suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined} />

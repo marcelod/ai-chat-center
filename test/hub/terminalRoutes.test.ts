@@ -145,6 +145,7 @@ afterEach(async () => {
 
 describe('POST /api/sessions/:sid/terminal', () => {
   it('403 terminal-off while terminal mode is off', async () => {
+    await saveConfig({ terminalMode: false });
     const t = stubTerminals();
     const r = await openT(await start(t));
     expect(r.status).toBe(403);

@@ -13,7 +13,7 @@ Um plugin do Claude Code com um pequeno app web local, no estilo do WhatsApp. Fi
 - **Mensagens enquanto o Claude trabalha** esperam numa fila e são entregues no fim do turno, ou na hora com "Enviar agora".
 - **Estado de cada sessão** (trabalhando, parada, esperando você), um painel geral e notificações do navegador opcionais.
 - **Sessões em segundo plano:** inicie, retome, pare e remova, rode comandos `/`, troque modelo e esforço.
-- **Modo terminal:** a tela de verdade do Claude Code de uma sessão em segundo plano dentro do app (opcional, veja abaixo).
+- **Modo terminal:** a tela de verdade do Claude Code de uma sessão em segundo plano dentro do app (veja abaixo).
 - **Painel lateral:** os arquivos que o Claude cita, a pasta da sessão, os subagentes dela e a tela do terminal.
 - **Responda às perguntas de múltipla escolha** pelo app (opcional), anexe arquivos e imagens, use respostas rápidas.
 - **Busque, exporte** (Markdown ou PDF), renomeie, fixe, agrupe por projeto, escolha um tema e dê um fundo a cada conversa.
@@ -53,7 +53,7 @@ O `/cc` conecta a sessão e abre o app. O link do app aparece no terminal; o Cla
 | `/ai-chat-center:cc answers on` / `off` | Deixa o app responder às perguntas de múltipla escolha do Claude, inclusive confirmações. Desligado por padrão. |
 | `/ai-chat-center:cc window on` / `off` | Abre o app numa janela própria a cada `/cc`. Ligado por padrão. |
 | `/ai-chat-center:cc usage on` / `off` | Mostra o seu uso de 5 horas no app (envolve a sua status line). |
-| `/ai-chat-center:cc terminal on` / `off` | Libera o modo terminal. Desligado por padrão. |
+| `/ai-chat-center:cc terminal on` / `off` | Libera o modo terminal. Ligado por padrão. |
 
 Essas configurações valem para todas as sessões, e só um comando digitado no terminal as muda. Digite os comandos com argumentos com o nome completo, `/ai-chat-center:cc`: digitado à mão, `/cc off` pode responder "Unknown command".
 
@@ -65,9 +65,10 @@ Novas sessões podem começar em qualquer pasta dentro da sua pasta pessoal; uma
 
 ### Modo terminal
 
-Com `/ai-chat-center:cc terminal on`, a conversa de uma sessão em segundo plano ganha dois ícones no cabeçalho: chat e terminal. No modo terminal, o meio do app é a tela de verdade do Claude Code daquela sessão, e cada tecla vai direto para ela: aprovações, Esc, Tab e todos os comandos `/` funcionam como num terminal.
+A conversa de uma sessão em segundo plano tem dois ícones no cabeçalho: chat e terminal (`/ai-chat-center:cc terminal off` os tira). No modo terminal, o meio do app é a tela de verdade do Claude Code daquela sessão, e cada tecla vai direto para ela: aprovações, Esc, Tab e todos os comandos `/` funcionam como num terminal.
 
 - Só sessões em segundo plano, no Linux e no macOS. No máximo dois terminais ficam abertos; trocar de conversa fecha o anterior.
+- Numa sessão que você abriu numa janela de terminal, o ícone do terminal oferece reabri-la em segundo plano depois que você fechar essa janela.
 - Só o token e as chaves aparecem mascarados (••••); endereços e comandos aparecem como são. A visão de agentes (que lista todas as sessões) nunca chega ao app.
 
 ## Como funciona
@@ -83,7 +84,7 @@ Tudo fica no seu computador: o hub só escuta em 127.0.0.1, e o plugin não lê 
 - **Mensagens do app têm a mesma autoridade que digitar no terminal**, com as mesmas regras de permissão, exceto que nunca respondem a algo que o Claude perguntou no terminal (um pedido de permissão, "posso continuar?"). Isso depende do comportamento do modelo: se uma versão futura recusar mensagens do app, digite o pedido no terminal.
 - **O link do app leva um token.** Ele muda a cada início do hub e sai da barra de endereço quando o app carrega. O Claude Code o grava na transcrição da sessão, então uma transcrição exportada o leva até o hub reiniciar.
 - **As mensagens são assinadas** com um segredo criado uma vez por instalação, e o waiter só entrega as válidas. Uma chave por conexão permite ao Claude distinguir uma mensagem real do app de um texto que só se parece com uma.
-- **O modo terminal é o teclado:** nele, o app consegue aprovar permissões e rodar tudo o que a sessão roda. Só `/ai-chat-center:cc terminal on` digitado num terminal o liga.
+- **O modo terminal é o teclado:** nele, o app consegue aprovar permissões e rodar tudo o que a sessão roda. Ele vem ligado; só `/ai-chat-center:cc terminal off` ou `on`, digitado num terminal, muda isso, nunca o app.
 - **Recomendado:** acrescente `"Read(~/.ai-chat-center/**)"` e `"Edit(~/.ai-chat-center/**)"` em `permissions.deny` no `~/.claude/settings.json`.
 
 ## Limitações

@@ -11,7 +11,10 @@ export interface Config {
   openWindow: boolean;
   /** The last size of the app window, reported by the app (PUT /api/window-size). Absent until then. */
   windowSize?: WindowSize;
-  /** The app may open a background session as a real terminal (/cc terminal on|off). Never set by the app. */
+  /**
+   * The app may open a background session as a real terminal (/cc terminal on|off). On unless a saved false turns
+   * it off (on by default since 0.10.0; a config saved before keeps its false). Never set by the app.
+   */
   terminalMode: boolean;
 }
 
@@ -21,7 +24,7 @@ export async function loadConfig(): Promise<Config> {
   const c = await readJson<Partial<Config>>(paths().config);
   const language = LANGS.includes(c?.language as Lang) ? (c!.language as Lang) : 'en';
   const windowSize = normalizeWindowSize(c?.windowSize);
-  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode === true, ...(windowSize ? { windowSize } : {}) };
+  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, ...(windowSize ? { windowSize } : {}) };
 }
 
 export async function saveConfig(patch: Partial<Config>): Promise<Config> {

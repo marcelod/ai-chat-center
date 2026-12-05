@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LangProvider } from '../i18n';
 import { saveGroupByProject, saveShowDiffs, saveSystemNotifications } from '../prefs';
@@ -20,48 +20,87 @@ function setup(lang: 'en' | 'pt-BR' = 'en') {
 }
 
 describe('SettingsMenu theme', () => {
-  it('switches to dark and back to system, remembering the choice', async () => {
+  it('Theme shows the current value and opens a grid; picking one applies it and is remembered', async () => {
     const user = userEvent.setup();
     setup();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const select = screen.getByLabelText('Theme');
-    expect(select).toHaveValue('system');
-    await user.selectOptions(select, 'dark');
+    await user.click(screen.getByRole('button', { name: 'Theme, System' }));
+    const grid = screen.getByRole('group', { name: 'Theme' });
+    expect(within(grid).getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(within(grid).getByRole('button', { name: 'Dark' }));
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(localStorage.getItem('acc.theme')).toBe('dark');
-    await user.selectOptions(select, 'system');
+    expect(within(grid).getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(within(grid).getByRole('button', { name: 'System' }));
     expect(document.documentElement.dataset.theme).toBeUndefined();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: 'Theme, System' })).toBeInTheDocument();
   });
 
-  it('shows the stored choice and Portuguese labels', async () => {
-    localStorage.setItem('acc.theme', 'light');
-    const user = userEvent.setup();
-    setup('pt-BR');
-    await user.click(screen.getByRole('button', { name: /Configura/ }));
-    const select = screen.getByLabelText('Tema');
-    expect(select).toHaveValue('light');
-    expect(screen.getByRole('option', { name: 'Escuro' })).toBeInTheDocument();
-  });
-});
-
-describe('SettingsMenu colour themes', () => {
-  it('lists the extra themes and applies one', async () => {
+  it('lists every theme in the grid and applies one', async () => {
     const user = userEvent.setup();
     setup();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const select = screen.getByLabelText('Theme');
-    for (const name of ['Dracula', 'Terminal', 'Solarized light', 'Nord']) expect(screen.getByRole('option', { name })).toBeInTheDocument();
-    await user.selectOptions(select, 'nord');
+    await user.click(screen.getByRole('button', { name: /^Theme/ }));
+    const grid = screen.getByRole('group', { name: 'Theme' });
+    for (const name of ['System', 'Light', 'Dark', 'Dracula', 'Terminal', 'Solarized light', 'Nord']) {
+      expect(within(grid).getByRole('button', { name })).toBeInTheDocument();
+    }
+    await user.click(within(grid).getByRole('button', { name: 'Nord' }));
     expect(document.documentElement.dataset.theme).toBe('nord');
     expect(localStorage.getItem('acc.theme')).toBe('nord');
   });
 
-  it('has Portuguese names', async () => {
+  it('Esc goes back from the grid first, then closes the menu', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: /^Theme/ }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'Theme' })).toBeNull();
+    expect(screen.getByRole('switch', { name: 'Show file changes' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('settings-menu')).toBeNull();
+  });
+
+  it('shows the stored choice and Portuguese names', async () => {
+    localStorage.setItem('acc.theme', 'light');
     const user = userEvent.setup();
     setup('pt-BR');
     await user.click(screen.getByRole('button', { name: /Configura/ }));
-    expect(screen.getByRole('option', { name: 'Solarized claro' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Terminal' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Tema, Claro' }));
+    const grid = screen.getByRole('group', { name: 'Tema' });
+    expect(within(grid).getByRole('button', { name: 'Claro' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(grid).getByRole('button', { name: 'Escuro' })).toBeInTheDocument();
+    expect(within(grid).getByRole('button', { name: 'Solarized claro' })).toBeInTheDocument();
+  });
+});
+
+describe('SettingsMenu language', () => {
+  it('Language opens a list and picking one calls onLanguage', async () => {
+    const onLanguage = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <LangProvider lang="en">
+        <SettingsMenu onLanguage={onLanguage} />
+      </LangProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Language, English' }));
+    const list = screen.getByRole('group', { name: 'Language' });
+    expect(within(list).getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(within(list).getByRole('button', { name: 'Português (Brasil)' }));
+    expect(onLanguage).toHaveBeenCalledWith('pt-BR');
+  });
+});
+
+describe('SettingsMenu switches', () => {
+  it('the options are switches', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.getAllByRole('switch').map((s) => s.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false']);
   });
 });
 
@@ -70,7 +109,7 @@ describe('SettingsMenu file changes', () => {
     const user = userEvent.setup();
     setup();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const box = screen.getByRole('checkbox', { name: 'Show file changes' });
+    const box = screen.getByRole('switch', { name: 'Show file changes' });
     expect(box).not.toBeChecked();
     await user.click(box);
     expect(box).toBeChecked();
@@ -85,8 +124,8 @@ describe('SettingsMenu file changes', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('denied');
     });
-    await user.click(screen.getByRole('checkbox', { name: 'Mostrar alterações dos arquivos' }));
-    expect(screen.getByRole('checkbox', { name: 'Mostrar alterações dos arquivos' })).toBeChecked();
+    await user.click(screen.getByRole('switch', { name: 'Mostrar alterações dos arquivos' }));
+    expect(screen.getByRole('switch', { name: 'Mostrar alterações dos arquivos' })).toBeChecked();
     spy.mockRestore();
   });
 });
@@ -97,7 +136,7 @@ describe('SettingsMenu group by project', () => {
     const user = userEvent.setup();
     setup();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const box = screen.getByRole('checkbox', { name: 'Group by project' });
+    const box = screen.getByRole('switch', { name: 'Group by project' });
     expect(box).not.toBeChecked();
     await user.click(box);
     expect(box).toBeChecked();
@@ -110,7 +149,7 @@ describe('SettingsMenu group by project', () => {
     const user = userEvent.setup();
     setup('pt-BR');
     await user.click(screen.getByRole('button', { name: /Configura/ }));
-    expect(screen.getByRole('checkbox', { name: 'Agrupar por projeto' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Agrupar por projeto' })).toBeInTheDocument();
   });
 });
 
@@ -138,7 +177,7 @@ describe('SettingsMenu system notifications', () => {
     const user = userEvent.setup();
     setup();
     await open(user);
-    const box = screen.getByRole('checkbox', { name: 'System notifications' });
+    const box = screen.getByRole('switch', { name: 'System notifications' });
     expect(box).not.toBeChecked();
     expect(screen.getByText(/asks for permission/)).toBeInTheDocument();
     await user.click(box);
@@ -156,7 +195,7 @@ describe('SettingsMenu system notifications', () => {
     const user = userEvent.setup();
     setup('pt-BR');
     await open(user);
-    const box = screen.getByRole('checkbox', { name: 'Notificações do sistema' });
+    const box = screen.getByRole('switch', { name: 'Notificações do sistema' });
     await user.click(box);
     await waitFor(() => expect(screen.getByText(/^Bloqueadas pelo navegador/)).toBeInTheDocument());
     expect(box).not.toBeChecked();
@@ -167,7 +206,7 @@ describe('SettingsMenu system notifications', () => {
     const user = userEvent.setup();
     setup();
     await open(user);
-    expect(screen.getByRole('checkbox', { name: 'System notifications' })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'System notifications' })).toBeDisabled();
     expect(screen.getByText('Not available in this browser')).toBeInTheDocument();
   });
 });

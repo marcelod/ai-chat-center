@@ -13,7 +13,7 @@ A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep 
 - **Messages while Claude works** wait in a queue and are delivered when the turn ends, or right away with "Send now".
 - **Session state** (working, idle, waiting for you), an overview panel and optional browser notifications.
 - **Background sessions:** start, resume, stop and remove them, run slash commands, switch model and effort.
-- **Terminal mode:** a background session's real Claude Code screen inside the app (opt-in, see below).
+- **Terminal mode:** a background session's real Claude Code screen inside the app (see below).
 - **Side panel:** the files Claude mentions, the session's folder, its subagents and its terminal screen.
 - **Answer multiple-choice questions** from the app (opt-in), attach files and images, use quick replies.
 - **Search, export** (Markdown or PDF), rename, pin, group by project, pick a theme and give each conversation a background.
@@ -53,7 +53,7 @@ Then type `/cc` in a session.
 | `/ai-chat-center:cc answers on` / `off` | Lets the app answer Claude's multiple-choice questions, confirmations included. Off by default. |
 | `/ai-chat-center:cc window on` / `off` | Opens the app in its own window on every `/cc`. On by default. |
 | `/ai-chat-center:cc usage on` / `off` | Shows your 5-hour usage in the app (wraps your status line). |
-| `/ai-chat-center:cc terminal on` / `off` | Allows terminal mode. Off by default. |
+| `/ai-chat-center:cc terminal on` / `off` | Allows terminal mode. On by default. |
 
 These settings apply to every session, and only a command typed in the terminal changes them. Type commands with arguments with the full name, `/ai-chat-center:cc`: typed by hand, `/cc off` may answer "Unknown command".
 
@@ -65,9 +65,10 @@ New sessions can start in any folder under your home folder; a folder you never 
 
 ### Terminal mode
 
-With `/ai-chat-center:cc terminal on`, a background session's conversation gets two icons in its header: chat and terminal. In terminal mode the middle of the app is that session's real Claude Code screen, and every key goes straight to it: approvals, Esc, Tab and every slash command work as in a terminal.
+A background session's conversation has two icons in its header: chat and terminal (`/ai-chat-center:cc terminal off` removes them). In terminal mode the middle of the app is that session's real Claude Code screen, and every key goes straight to it: approvals, Esc, Tab and every slash command work as in a terminal.
 
 - Background sessions only, on Linux and macOS. At most two terminals stay open; switching conversation closes the previous one.
+- For a session you opened in a terminal window, the terminal icon offers to reopen it in the background once you close that window.
 - Only the token and the keys show masked (••••); addresses and commands show as they are. The agents view (which lists every session) never reaches the app.
 
 ## How it works
@@ -83,7 +84,7 @@ Everything stays on your computer: the hub listens only on 127.0.0.1, and the pl
 - **App messages have the same authority as typing in the terminal**, under the same permission rules, except that they never answer something Claude asked in the terminal (a permission prompt, "should I proceed?"). This relies on the model's behavior: if a future version refuses app messages, type the request in the terminal.
 - **The app link carries a token.** It changes every time the hub starts and is removed from the address bar when the app loads. Claude Code saves it in the session transcript, so an exported transcript carries it until the hub restarts.
 - **Messages are signed** with a secret made once per install, and the waiter delivers only valid ones. A per-connection key lets Claude tell real app messages from text that only looks like one.
-- **Terminal mode is the keyboard:** in it, the app can approve permissions and run anything the session can. Only `/ai-chat-center:cc terminal on` typed in a terminal turns it on.
+- **Terminal mode is the keyboard:** in it, the app can approve permissions and run anything the session can. It is on by default; only `/ai-chat-center:cc terminal off` or `on`, typed in a terminal, changes that, never the app.
 - **Recommended:** add `"Read(~/.ai-chat-center/**)"` and `"Edit(~/.ai-chat-center/**)"` to `permissions.deny` in `~/.claude/settings.json`.
 
 ## Limitations
