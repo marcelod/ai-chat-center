@@ -18,17 +18,6 @@ Também na 0.9.0, numa segunda leva: `server.ts` dividido em grupos de rotas em 
 
 **Redefinida:** ideia 15, agendar (ver a ideia).
 
-### Modo terminal esconde comandos com endereço local (••••)
-
-Visto pelo autor em 2026-12-05, com print: numa outra conversa, o Claude passou um comando para rodar (`! curl -s … -H 'Content-Type: application/json' -d '{"query":"mutation …"}'`) e, no modo terminal do app, o endereço do `curl` chegou trocado por uma fileira de `••••`. O comando ficou inútil. O autor: "isso não pode acontecer".
-
-Causa (conferida em `src/hub/terminalScreen.ts`, `maskRow`, e `src/shared/redact.ts`): para esconder o link do `/cc`, a tela do modo terminal mascara **qualquer** endereço de loopback (`APP_URL`: `localhost`, `127.x.x.x`, `[::1]`, `0.0.0.0`, com qualquer porta e caminho), não só o do hub. Um `curl http://localhost:<porta>/graphql` de outro projeto vira `••••`. O mesmo `APP_URL` vale para a tela da sessão no painel e para a exportação da conversa (`redactAppSecrets`), onde o endereço vira "[app link removed]".
-
-Sugestão: mascarar só o que abre o app:
-- o endereço do próprio hub (a porta em que ele escuta, ou a faixa 7777–7787) e os fragmentos `#token=`/`#pair=`;
-- o token, a chave e o segredo pelo valor, como já é feito.
-Outros endereços locais passam inteiros. Testes: um `curl http://localhost:4000/graphql` aparece inteiro; o link do `/cc` (com a porta do hub) continua mascarado, também quebrado entre duas linhas. Vale nos três lugares: modo terminal, tela da sessão e exportação.
-
 ### Revisão geral de 2026-11-27 (0.6.11)
 
 Revisão do app inteiro (funcionalidade, velocidade, segurança, arquitetura, outros sistemas), feita por cinco agentes só de leitura. ✔ = conferido no código pelo coordenador.
@@ -132,6 +121,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 
 ## A testar no uso
 
+- 0.9.1 (só o token do app escondido): no modo terminal, peça ao Claude um comando com `localhost:<porta>/caminho` e outro com `?token=abc123` de outro sistema: aparecem inteiros. Rode `/cc` nessa sessão: o link mostra o endereço e o token como `••••`, também com a janela estreita a ponto de quebrar o link. Com o terminal aberto, rode `/cc` em outra sessão: a linha da chave aparece mascarada. Na tela da sessão (painel) e na exportação (Markdown e PDF), o mesmo: link com `#token=••••`, `curl` inteiro, hashes do git visíveis.
 - 0.9.0 (rode `/reload-plugins` e mande uma mensagem numa sessão conectada; a partir desta versão o hub troca sozinho):
   - **Hub dividido em módulos:** uso normal de tudo (conversas, comandos, terminal, painel); qualquer erro novo de rota é regressão da divisão. Os logs de falha de nova sessão, comando, abrir terminal, retomar e tela não passam pelo `redactAppSecrets` (como antes): conferir se vale padronizar.
   - **Troca do hub:** com o app aberto e `window on`, depois de juntar uma versão nova na `main`, um prompt numa sessão conectada troca o hub e a janela fecha e reabre. Com uma aba comum e `window off`, a aba mostra "atualizado". Duas cópias do plugin (antiga e nova) abertas: uma única troca. Uma mensagem mandada pelo app também conta como prompt e pode disparar a troca enquanto você usa. Log em `~/.ai-chat-center/logs/hook.log`.
@@ -355,6 +345,7 @@ Decisão do autor (2026-12-02): 0.6.18, 0.6.19 e 0.6.20 ficam validadas pelo uso
 
 ## Feito
 
+- 0.9.1: o app esconde só o token do app (no formato dele, 64 hexadecimais), as chaves de conexão e o segredo da instalação. Endereços locais, inclusive o do hub, hashes, ids e comandos aparecem inteiros no modo terminal, na tela da sessão e na exportação (antes qualquer endereço de loopback virava `••••` ou "[app link removed]", e qualquer sequência hexadecimal longa sumia). Combinado com o autor em 2026-12-05: "o mascarar era só o token do app". Limite: a exportação não conhece a chave nem o segredo, então só os esconde nos formatos em que aparecem (linha da chave, marcador da mensagem do app).
 - 0.9.0 (rodada combinada com o autor em 2026-12-04, seis frentes em paralelo):
   - Quatro temas (Dracula, Terminal, Solarized claro, Nord), com contraste conferido por teste.
   - Botão "Abrir no terminal" ao lado do campo nas sessões em segundo plano, destacado quando a última resposta do Claude pede algo no terminal (detecção pelo texto, em português e inglês).
