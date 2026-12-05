@@ -25,7 +25,7 @@ describe('cleanScreen', () => {
     expect(cleanScreen(raw, [])).toBe('✓ done\nnext line\nlast');
   });
 
-  it('removes the /cc link with its token, any app address, and the literal token, key and secret', () => {
+  it('masks the token in the /cc link, the pairing code, and the literal token, key and secret; keeps every address', () => {
     const raw = [
       `Open the app: http://127.0.0.1:7777/#token=${TOKEN}`,
       `or http://localhost:7777/#pair=${'9'.repeat(64)} now`,
@@ -33,13 +33,26 @@ describe('cleanScreen', () => {
       `AI Chat Center key: ${KEY}`,
       `stray ${TOKEN} and ${SECRET}`,
       'keep https://example.com/docs and the uuid eded50bc-d802-4024-ac92-bb8fe087d400',
+      "! curl -s http://localhost:4000/graphql -H 'Content-Type: application/json'",
+      'commit b60599d1f2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7',
     ].join('\n');
     const out = cleanScreen(raw, [TOKEN, KEY, SECRET]);
-    for (const bad of [TOKEN, KEY, SECRET, '127.0.0.1', 'localhost', '#token', '#pair', '9'.repeat(20)]) expect(out).not.toContain(bad);
-    expect(out).toContain('Open the app: [app link removed]');
+    for (const bad of [TOKEN, KEY, SECRET, '9'.repeat(20)]) expect(out).not.toContain(bad);
+    expect(out).toContain('Open the app: http://127.0.0.1:7777/#token=[redacted]');
+    expect(out).toContain('or http://localhost:7777/#pair=[redacted] now');
+    expect(out).toContain('see 127.0.0.1:7777/api/sessions');
     expect(out).toContain('AI Chat Center key: [redacted]');
     expect(out).toContain('https://example.com/docs');
     expect(out).toContain('eded50bc-d802-4024-ac92-bb8fe087d400');
+    expect(out).toContain("! curl -s http://localhost:4000/graphql -H 'Content-Type: application/json'");
+    expect(out).toContain('commit b60599d1f2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7');
+  });
+
+  it('masks the rest of a pairing code cut at the end of a line, even when its value is not known', () => {
+    const code = '9'.repeat(64);
+    const out = cleanScreen(`open http://127.0.0.1:7777/#pair=${code.slice(0, 50)}\n${code.slice(50)} rest`, [TOKEN]);
+    expect(out).not.toContain('9'.repeat(10));
+    expect(out).toContain('http://127.0.0.1:7777/#pair=[redacted]\n[redacted] rest');
   });
 
   it('a token cut by the terminal width, or by colour codes, is still removed', () => {
@@ -113,14 +126,15 @@ describe('screenText', () => {
   it('plays the stream, then removes the app link, token, key and secret', async () => {
     const raw = `${ESC}2J${ESC}1;1HOpen the app:${ESC}1Chttp://127.0.0.1:7777/#token=${TOKEN}\r\nAI${ESC}1CChat${ESC}1CCenter${ESC}1Ckey:${ESC}1C${KEY}\r\nsecret ${SECRET}\r\n${ESC}1;200Hz`;
     const out = await screenText(raw, [TOKEN, KEY, SECRET]);
-    for (const bad of [TOKEN, KEY, SECRET, '127.0.0.1', '#token', '\x1b']) expect(out).not.toContain(bad);
-    expect(out).toContain('Open the app: [app link removed]');
+    for (const bad of [TOKEN, KEY, SECRET, '\x1b']) expect(out).not.toContain(bad);
+    expect(out).toContain('Open the app: http://127.0.0.1:7777/#token=[redacted]');
     expect(out).toContain('AI Chat Center key: [redacted]');
   });
 
   it('a token wrapped by the terminal, or cut by the session at the end of a line, is still removed', async () => {
     const wrapped = await screenText(`link: http://127.0.0.1:7777/#token=${TOKEN}\r\nrest`, [TOKEN], { cols: 40, rows: 10 });
-    for (const bad of [TOKEN.slice(-12), TOKEN.slice(0, 12), '127.0.0.1']) expect(wrapped).not.toContain(bad);
+    for (const bad of [TOKEN.slice(-12), TOKEN.slice(0, 12)]) expect(wrapped).not.toContain(bad);
+    expect(wrapped).toContain('link: http://127.0.0.1:7777/#token=[redacted]');
     expect(wrapped).toContain('rest');
     const cut = await screenText(`key ${KEY.slice(0, 22)}\r\n  ${KEY.slice(22)} after\r\nthe ${TOKEN.slice(0, 9)}\r\n${TOKEN.slice(9)}`, [TOKEN, KEY]);
     for (const bad of [KEY.slice(22), KEY.slice(0, 22), TOKEN.slice(0, 9)]) expect(cut).not.toContain(bad);

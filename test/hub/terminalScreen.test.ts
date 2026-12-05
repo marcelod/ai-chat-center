@@ -86,16 +86,36 @@ describe('TerminalMirror masking', () => {
     expect(f).toContain('ok');
   });
 
-  it('masks the app link and pair fragments but keeps a git hash', async () => {
-    const m = mirror(100, 4, [S]);
+  it('masks only the token and pair values of a link, and keeps the address, a git hash and a uuid', async () => {
+    const m = mirror(100, 5, [S]);
     const hash = 'b60599d1f2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7'; // shares no 8-char piece with S
-    await m.write(`open http://127.0.0.1:47123/#token=xyz now\r\nsee #pair=abc\r\ncommit ${hash}`);
+    const uuid = 'eded50bc-d802-4024-ac92-bb8fe087d400';
+    await m.write(`open http://127.0.0.1:47123/#token=xyz now\r\nsee #pair=abc\r\ncommit ${hash}\r\nid ${uuid}`);
     const f = plain(m.frame(true)!);
-    expect(f).not.toContain('127.0.0.1');
-    expect(f).not.toContain('token=xyz');
-    expect(f).not.toContain('pair=abc');
-    expect(f).toContain('now');
+    expect(f).toContain('open http://127.0.0.1:47123/#token=••• now');
+    expect(f).toContain('see #pair=•••');
     expect(f).toContain(hash);
+    expect(f).toContain(uuid);
+  });
+
+  it('shows a command with a local address whole', async () => {
+    const m = mirror(120, 3, [S]);
+    const cmd = "! curl -s http://localhost:4000/graphql -H 'Content-Type: application/json'";
+    await m.write(`${cmd}\r\nnext`);
+    const f = plain(m.frame(true)!);
+    expect(f).toContain(cmd);
+    expect(f).not.toContain('•');
+  });
+
+  it('masks the hub link token, keeping the address, also when the terminal wraps it', async () => {
+    for (const cols of [120, 40]) {
+      const m = mirror(cols, 6, [S]);
+      await m.write(`Open the app: http://127.0.0.1:7777/#token=${S} ok`);
+      const f = plain(m.frame(true)!);
+      for (const s of slices(S)) expect(f, `cols ${cols}`).not.toContain(s);
+      expect(f.replace(/\s+/g, ''), `cols ${cols}`).toContain(`Opentheapp:http://127.0.0.1:7777/#token=${'•'.repeat(S.length)}ok`);
+      m.dispose();
+    }
   });
 
   it('masks again after a redraw of the same row', async () => {
@@ -126,6 +146,33 @@ describe('maskRow', () => {
       const shown = [...row].map((c, i) => (m[i] ? '•' : c)).join('');
       for (const piece of slices(S)) expect(shown).not.toContain(piece);
       expect(shown.slice(0, 2)).toBe(row.slice(0, 2));
+    }
+  });
+  it('masks a tail shorter than 8 characters when the previous row ends with the rest of a secret', () => {
+    const row1 = `key ${S.slice(0, S.length - 5)}`;
+    const row2 = `  ${S.slice(-5)} after`;
+    const m2 = maskRow(row2, undefined, row1, [S]);
+    expect(m2.slice(0, 2).some(Boolean)).toBe(false);
+    expect(m2.slice(2, 7).every(Boolean)).toBe(true);
+    expect(m2.slice(7).some(Boolean)).toBe(false);
+  });
+  it('masks the rest of an unknown pair code cut at the end of the previous row, and nothing after a whole one', () => {
+    const code = '9'.repeat(64);
+    const cut = maskRow(`${code.slice(50)} rest`, undefined, `open http://127.0.0.1:7777/#pair=${code.slice(0, 50)}`, []);
+    expect(cut.slice(0, 14).every(Boolean)).toBe(true);
+    expect(cut.slice(14).some(Boolean)).toBe(false);
+    const whole = maskRow('deadbeef rest', undefined, `open http://127.0.0.1:7777/#pair=${code}`, []);
+    expect(whole.some(Boolean)).toBe(false);
+    const address = maskRow('graphql rest', undefined, 'curl -s http://localhost:4000/', []);
+    expect(address.some(Boolean)).toBe(false);
+  });
+  it('masks the key in its known shapes when its value is not known', () => {
+    const key = 'fedcba9876543210'.repeat(2);
+    for (const row of [`AI Chat Center key: ${key}`, `[AI Chat Center message id=m1 key=${key}]`]) {
+      const m = maskRow(row, undefined, undefined, []);
+      const shown = [...row].map((c, i) => (m[i] ? '•' : c)).join('');
+      expect(shown).not.toContain(key.slice(0, 8));
+      expect(shown).toContain('•'.repeat(key.length));
     }
   });
   it('a short secret is not masked by pieces', () => {

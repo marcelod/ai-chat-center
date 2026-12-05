@@ -16,33 +16,45 @@ describe('stripTerminalCodes', () => {
 });
 
 describe('redactAppSecrets', () => {
-  it('removes app links, link fragments, long hex runs and the given secrets', () => {
-    const s = redactAppSecrets(
-      'open http://127.0.0.1:4823/#token=abc and localhost:5173/x, frag #pair=zz, key 0123456789abcdef0123, word supersecretvalue',
-      ['supersecretvalue'],
+  const TOKEN = '0123456789abcdef'.repeat(4);
+  const KEY = 'fedcba9876543210'.repeat(2);
+  const SECRET = 'abcdefabcdef0123'.repeat(4);
+
+  it('masks the token and pairing code inside a link, and keeps the address', () => {
+    expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`)).toBe('open http://127.0.0.1:7777/#token=[redacted] now');
+    expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`, [TOKEN])).toBe('open http://127.0.0.1:7777/#token=[redacted] now');
+    expect(redactAppSecrets(`frag #pair=${'9'.repeat(64)}, old ?token=abc&x=1 "http://localhost:7777/#token=zz"`)).toBe(
+      'frag #pair=[redacted], old ?token=[redacted]&x=1 "http://localhost:7777/#token=[redacted]"',
     );
-    expect(s).not.toMatch(/127\.0\.0\.1|localhost|token=|pair=|0123456789abcdef|supersecretvalue/);
-    expect(s).toContain('[app link removed]');
-    expect(s).toContain('[redacted]');
   });
-  it('takes the scheme with the address, and stays fast on a long run of letters', () => {
-    expect(redactAppSecrets('go: http://localhost:1/x (or 1abc+x://127.0.0.1)')).toBe('go: [app link removed] (or 1[app link removed])');
-    const t = Date.now();
-    redactAppSecrets('x'.repeat(200_000));
-    expect(Date.now() - t).toBeLessThan(2000);
+  it('masks the token, the key and the secret by value', () => {
+    expect(redactAppSecrets(`a ${TOKEN} b ${KEY} c ${SECRET} d`, [TOKEN, KEY, SECRET])).toBe('a [redacted] b [redacted] c [redacted] d');
   });
-  it('stays linear on long runs where a scheme could start at every letter (hex, a1a1…, a-a-…, dotted names)', () => {
+  it('masks a key in its known shapes even when its value is not known', () => {
+    expect(redactAppSecrets(`AI Chat Center key: ${KEY}`)).toBe('AI Chat Center key: [redacted]');
+    expect(redactAppSecrets(`[AI Chat Center message id=m1 key=${KEY}]`)).toBe('[AI Chat Center message id=m1 key=[redacted]]');
+  });
+  it('masks the rest of a link value the terminal cut at the end of a line, only when it is cut', () => {
+    expect(redactAppSecrets(`link: http://127.0.0.1:7777/#token=${TOKEN.slice(0, 30)}\n  ${TOKEN.slice(30)} rest`)).toBe(
+      'link: http://127.0.0.1:7777/#token=[redacted]\n  [redacted] rest',
+    );
+    expect(redactAppSecrets(`link: http://127.0.0.1:7777/#token=${TOKEN}\nabc rest`)).toBe('link: http://127.0.0.1:7777/#token=[redacted]\nabc rest');
+  });
+  it('shows every other address, command, hash and id as is', () => {
+    const text = [
+      "curl -s http://localhost:4000/graphql -H 'Content-Type: application/json'",
+      'open http://127.0.0.1:7777/ and http://[::1]:5173/app, 0.0.0.0:8080, ws://127.1.2.3:9/a',
+      'commit b60599d1f2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7 and id eded50bc-d802-4024-ac92-bb8fe087d400',
+      'sha256 ' + 'c'.repeat(64),
+    ].join('\n');
+    expect(redactAppSecrets(text, [TOKEN, KEY, SECRET])).toBe(text);
+  });
+  it('stays fast on long runs', () => {
     const hex = Array.from({ length: 100_000 }, (_, i) => '0123456789abcdef'[(i * 7) % 16]).join('');
-    for (const s of [hex, 'a1'.repeat(50_000), 'a-'.repeat(50_000), 'a+'.repeat(50_000), 'pkg1.'.repeat(20_000)]) {
+    for (const s of [hex, 'a1'.repeat(50_000), '#token='.repeat(30_000), '\n#pair=1'.repeat(30_000), 'AI Chat Center key: '.repeat(10_000)]) {
       const t = performance.now();
-      redactAppSecrets(s);
+      redactAppSecrets(s, [TOKEN, KEY, SECRET]);
       expect(performance.now() - t).toBeLessThan(300);
-    }
-  });
-  it('removes the other loopback addresses too: [::1], 0.0.0.0 and any 127.x.y.z', () => {
-    for (const link of ['http://[::1]:4823/#token=x', '0.0.0.0:5173/app', 'ws://127.1.2.3:9/a', '[::1]']) {
-      const s = redactAppSecrets(`open ${link} now`);
-      expect(s, link).toBe('open [app link removed] now');
     }
   });
   it('ignores short secrets and keeps ordinary text', () => {

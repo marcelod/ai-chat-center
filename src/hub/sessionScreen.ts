@@ -1,8 +1,8 @@
 // The screen of a background session in the side panel (spec 2026-11-26-side-panel): `claude logs <bgId>`
 // prints the session's recent terminal output, read only. That screen holds the /cc link with the app token
-// and the "AI Chat Center key" line, so the text is cleaned before it leaves the hub: terminal codes out,
-// every app address out, the token, keys and secret out, and any long hex run (a token cut by the terminal
-// width) out.
+// and the "AI Chat Center key" line, so the text is cleaned before it leaves the hub: terminal codes out, and
+// the token, keys and secret masked by value (also when cut at the end of a line) and in their known shapes
+// (redact.ts). Addresses, hashes and ids stay.
 // The output is a terminal stream, not text (spec 2026-11-27-session-screen-terminal): cursor moves redraw
 // the same lines (every frame of "thinking…") and "cursor forward" stands for spaces. renderScreen plays it
 // in a headless terminal and keeps only the final screen; screenText then cleans that screen.

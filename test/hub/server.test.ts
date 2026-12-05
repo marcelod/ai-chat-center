@@ -54,8 +54,8 @@ function fakeProvider(over: Partial<Provider> = {}): Provider & { pollCalls: num
   return p;
 }
 
-async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string } = {}) {
-  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg, changelogFile: extra.changelogFile });
+async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string; log?: (m: string) => void } = {}) {
+  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg, changelogFile: extra.changelogFile, log: extra.log });
   return new URL(hub.url);
 }
 
@@ -1534,6 +1534,15 @@ describe('stop, respawn and rm endpoints (spec 2026-11-26-stop-respawn-rm)', () 
     const reg = (await getRegistration('s1'))!;
     expect(isActive(reg)).toBe(true);
     expect(isRemoved(reg)).toBe(false);
+  });
+
+  it("the hub log keeps claude's error with its addresses, but never the token", async () => {
+    const logs: string[] = [];
+    const error = `failed near ${TOKEN} after GET http://localhost:4000/graphql`;
+    const u = await start(fakeProvider(), { log: (m) => logs.push(m), bg: { listLive: async () => [bgLive()], manage: async () => ({ ok: false as const, error }) } });
+    expect((await post(u, 'rm')).status).toBe(502);
+    const line = logs.find((l) => l.startsWith('claude rm '));
+    expect(line).toBe('claude rm 5e1b5e9b failed: failed near [redacted] after GET http://localhost:4000/graphql');
   });
 
   it('one action at a time per session', async () => {

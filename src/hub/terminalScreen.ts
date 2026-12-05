@@ -5,7 +5,7 @@
 // (mouse, focus, bracketed paste), then the cursor. OSC (window title) and anything else never pass.
 import xtermHeadless from '@xterm/headless';
 import unicode11 from '@xterm/addon-unicode11';
-import { APP_URL, LINK_PARTS } from '../shared/redact.js';
+import { cutLinkRest, secretShapeRanges } from '../shared/redact.js';
 
 type HeadlessTerminal = InstanceType<typeof xtermHeadless.Terminal>;
 type Cell = NonNullable<ReturnType<NonNullable<ReturnType<HeadlessTerminal['buffer']['active']['getLine']>>['getCell']>>;
@@ -48,9 +48,11 @@ function piecesOf(secrets: string[]): Set<string> {
 }
 
 /**
- * Which characters (UTF-16 code units) of `row` to mask: every run of 8+ characters that also occurs in a known
- * secret (the whole secret or any piece of it, anywhere in the row), every app address and `#token=`/`#pair=` fragment, and the head of the row up to its first space when the previous row
- * ends inside an app address. Generic hex runs are kept (git hashes, ids).
+ * Which characters (UTF-16 code units) of `row` to mask: only secrets (decision of 2026-12-05). Every run of 8+
+ * characters that also occurs in a known secret (the whole secret or any piece of it, anywhere in the row); the
+ * secrets in their known shapes (the value of `#token=`/`#pair=`, the "AI Chat Center key:" line, the `key=` of
+ * an app message tag); and the head of the row that finishes a secret, or a link value, the previous row leaves
+ * cut at its end. Addresses, commands, git hashes and ids are never masked.
  */
 export function maskRow(row: string, next: string | undefined, prev: string | undefined, secrets: string[]): boolean[] {
   void next;
@@ -58,7 +60,6 @@ export function maskRow(row: string, next: string | undefined, prev: string | un
   const mark = (a: number, b: number) => {
     for (let i = Math.max(0, a); i < Math.min(b, row.length); i++) m[i] = true;
   };
-  const t = row.trimEnd();
   const indent = row.length - row.trimStart().length;
   const pieces = piecesOf(secrets);
   // Every 8-character window that also occurs in a secret, anywhere in the row: this covers a whole secret, a
@@ -67,17 +68,22 @@ export function maskRow(row: string, next: string | undefined, prev: string | un
     const w = row.slice(i, i + MIN_PIECE);
     if (pieces.has(w)) mark(i, i + MIN_PIECE);
   }
-  for (const re of [APP_URL, LINK_PARTS]) {
-    for (const x of row.matchAll(new RegExp(re.source, re.flags))) mark(x.index, x.index + x[0].length);
-  }
+  for (const [a, b] of secretShapeRanges(row)) mark(a, b);
   if (prev !== undefined) {
     const pt = prev.trimEnd();
-    for (const x of pt.matchAll(new RegExp(APP_URL.source, APP_URL.flags))) {
-      if (x.index + x[0].length === pt.length && /[/?#]/.test(x[0])) {
-        const end = row.indexOf(' ', indent);
-        mark(indent, end < 0 ? t.length : end);
+    // The previous row ends with the start of a secret (8+ characters) and this one starts with its rest, even a
+    // rest shorter than a window.
+    for (const s of secrets) {
+      for (let k = (s?.length ?? 0) - 1; k >= MIN_PIECE; k--) {
+        if (pt.endsWith(s.slice(0, k))) {
+          if (row.startsWith(s.slice(k), indent)) mark(indent, indent + s.length - k);
+          break;
+        }
       }
     }
+    // A link value (a token or pairing code the hub may not know) cut at the end of the previous row.
+    const rest = cutLinkRest(pt, row, indent);
+    if (rest > 0) mark(indent, indent + rest);
   }
   return m;
 }

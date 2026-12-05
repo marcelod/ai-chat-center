@@ -1,6 +1,8 @@
-// Text that leaves the app (the session screen, an exported conversation) must not carry anything that could
-// open the app: the /cc link, the token, the per-connection key, the install secret. These are the pure
-// filters shared by the hub (sessionScreen.ts) and the UI (conversation export).
+// Text that leaves the app (the session screen, terminal mode, an exported conversation) must not carry a
+// secret that opens the app or forges a message: the token (and a pairing code), the per-connection key, the
+// install secret. Only those are hidden; addresses, hashes, ids and commands show as they are (decision of
+// 2026-12-05). These are the pure filters shared by the hub (sessionScreen.ts, terminalScreen.ts) and the UI
+// (conversation export).
 
 /* eslint-disable no-control-regex */
 const ANSI = [
@@ -15,16 +17,44 @@ const ANSI = [
 const CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
 /* eslint-enable no-control-regex */
 /**
- * Any address of the hub: the /cc link and anything else on this machine's loopback. A scheme starts only
- * after a non-letter (the leftmost match is the same), so a long run of letters is not rescanned from every
- * position, and is at most 32 characters, so a run like `a1a1…` or a hex blob (a scheme could start at every
- * letter) costs a bounded scan per position, not one to its end.
+ * The places where a secret shows in a known shape, for when its value is not known (decision of 2026-12-05:
+ * only the secrets are hidden, never an address, a hash or a command). Group 1 is kept, group 2 is the secret:
+ * the token or pairing code in a link (`#token=…`, `#pair=…`, `?token=…`), the "AI Chat Center key: …" line
+ * the hook adds to Claude's context, and the `key=` of an app message tag.
  */
-export const APP_URL = /(?:(?<![a-z])[a-z][a-z0-9+.-]{0,31}:\/\/)?(?:127\.\d+\.\d+\.\d+|localhost|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:[/?#]\S*)?/gi;
-/** Fragments of the link even without its address (`#token=…`, `#pair=…`). */
-export const LINK_PARTS = /[#?&](?:token|pair)=\S*/gi;
-/** A long hex run: the token, the key, the secret, or a piece of one cut at the end of a line. */
-const HEX_RUN = /[0-9a-fA-F]{16,}/g;
+export const SECRET_SHAPES: readonly RegExp[] = [
+  /([#?&](?:token|pair)=)([^\s"'`<>()[\]{},;&]+)/gi,
+  /(AI Chat Center key: *)(\S+)/g,
+  /(\[AI Chat Center message id=[^\]\s]+ key=)([^\]\s]+)/g,
+];
+/** The token and the pairing codes are 64 hex characters. */
+const LINK_VALUE_LEN = 64;
+/** A link value cut at the end of a line (shorter than a whole one): its rest starts the next line. */
+const CUT_LINK_VALUE = /[#?&](?:token|pair)=([0-9a-fA-F]{1,63})$/i;
+const HEX_HEAD = /^[0-9a-fA-F]+/;
+
+/**
+ * How many characters at the start of `line` (after `indent`) finish a link value that `prev` leaves cut at its
+ * end: 0 when `prev` does not end inside one, or when the value there is already whole.
+ */
+export function cutLinkRest(prev: string, line: string, indent = 0): number {
+  const cut = CUT_LINK_VALUE.exec(prev.trimEnd());
+  if (!cut) return 0;
+  const head = HEX_HEAD.exec(line.slice(indent));
+  return head && cut[1].length + head[0].length <= LINK_VALUE_LEN ? head[0].length : 0;
+}
+
+/** The secret parts of `text` found by their shape (SECRET_SHAPES), as [start, end) ranges. */
+export function secretShapeRanges(text: string): [number, number][] {
+  const out: [number, number][] = [];
+  for (const re of SECRET_SHAPES) {
+    for (const m of text.matchAll(new RegExp(re.source, re.flags))) {
+      const start = m.index + m[1].length;
+      out.push([start, start + m[2].length]);
+    }
+  }
+  return out;
+}
 
 /** Terminal escape codes and control characters out; `\r\n` and lone `\r` become `\n`. Tabs stay. */
 export function stripTerminalCodes(raw: string): string {
@@ -33,11 +63,24 @@ export function stripTerminalCodes(raw: string): string {
   return s.replace(/\r\n?/g, '\n').replace(CONTROL, '');
 }
 
-/** The given secrets (8 characters or more), every app address, link fragment and long hex run, replaced. */
+/**
+ * The given secrets (8 characters or more) replaced by value, and the secrets in their known shapes
+ * (SECRET_SHAPES, and the rest of a link value cut at the end of a line). Everything else stays as is.
+ */
 export function redactAppSecrets(text: string, secrets: string[] = []): string {
   let s = text;
   for (const secret of secrets) if (secret && secret.length >= 8) s = s.split(secret).join('[redacted]');
-  return s.replace(APP_URL, '[app link removed]').replace(LINK_PARTS, '[app link removed]').replace(HEX_RUN, '[redacted]');
+  if (/[#?&](?:token|pair)=/i.test(s)) {
+    const lines = s.split('\n');
+    for (let i = 1; i < lines.length; i++) {
+      const indent = lines[i].length - lines[i].trimStart().length;
+      const n = cutLinkRest(lines[i - 1], lines[i], indent);
+      if (n > 0) lines[i] = lines[i].slice(0, indent) + '[redacted]' + lines[i].slice(indent + n);
+    }
+    s = lines.join('\n');
+  }
+  for (const re of SECRET_SHAPES) s = s.replace(re, '$1[redacted]');
+  return s;
 }
 
 /** A whole app message block (see core/protocol.ts), or a stray opening or closing tag. */
