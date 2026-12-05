@@ -4,6 +4,14 @@ Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.7.0. S�
 
 ## A fazer
 
+### Visual combinado no quadro de design (2026-12-05)
+
+Decididas pelo autor no canvas "AI Chat Center — telas do app" (https://claude.ai/artifact/F9AdqG2LbkBMnGVZC1HNcW), que desenha o app da 0.9.1. As telas 1, 2b e 3 mostram o resultado.
+
+1. **Faixa no lugar do ícone "Abrir no terminal".** Visto: o ícone ao lado do campo, entre o texto e a seta de enviar, não era o que o autor queria ao pedir um jeito mais fácil de abrir o terminal. Combinado com o autor (2026-12-05): no modo chat, sempre que o Claude precisar do terminal, mostrar a faixa da aprovação (aviso, explicação com `claude attach <id>`, botão branco "Abrir no terminal"), e o ícone ao lado do campo sai. Hoje a faixa só aparece numa aprovação pendente; o ícone (0.9.0) também se destacava quando a última resposta pedia algo no terminal. Esses casos passam a mostrar a faixa, com o título adaptado (por exemplo "O Claude precisa de você no terminal"). O "Abrir no terminal" do menu ⋮ continua.
+2. **Chave Chat/Terminal ligada por padrão.** Visto: neste notebook a chave do cabeçalho não aparece; no outro aparece. Causa: `terminalMode` é falso por padrão (`src/core/config.ts`) e só `/ai-chat-center:cc terminal on` liga; aqui nunca foi ligado. Combinado com o autor (2026-12-05): a chave fica ligada por padrão; `/ai-chat-center:cc terminal off` continua desligando. Atenção: o padrão desligado foi uma escolha de segurança, para que só um comando no terminal liberasse pelo app o teclado da sessão (e aprovar ações). Atualizar os READMEs e o `/cc` que descrevem o padrão, e decidir o que vale para quem já tem a configuração gravada.
+3. **Configurações com visual novo (proposta B do quadro).** Visto: as opções usam a caixinha padrão do navegador (`SettingsMenu.tsx`), que o autor acha antiga. Combinado com o autor (2026-12-05): proposta B, uma lista com ícone colorido por opção e interruptor à direita (Mostrar alterações, Agrupar por projeto, Notificações); Tema e Idioma em linhas com o valor atual e "›", que abrem uma segunda tela no mesmo painel. Ressalva: a tela de Tema é como a da proposta A, uma grade de miniaturas com a cor de cada tema e o escolhido marcado. Interruptores com `role="switch"`; conferir os temas claro e escuro e o uso pelo teclado.
+
 ### Rodada combinada com o autor em 2026-12-04
 
 Item por item, numa sessão de perguntas. Os detalhes de cada um continuam no próprio item, abaixo.
