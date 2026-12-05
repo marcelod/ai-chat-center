@@ -95,11 +95,26 @@ describe('buildExport + exportMarkdown', () => {
     expect(md).not.toContain('0123456789abcdef');
   });
 
-  it('never carries the app link or token', () => {
-    expect(md).not.toContain('127.0.0.1');
+  it('never carries the token: its value in the /cc link is masked, the address stays', () => {
     expect(md).not.toContain(TOKEN);
-    expect(md).not.toContain('token=');
-    expect(md).toContain('[app link removed]');
+    expect(md).toContain('open http://127.0.0.1:4823/#token=[redacted]');
+  });
+
+  it('masks the key and the token by value and in their shapes, and keeps addresses, commands, hashes and ids', () => {
+    const KEY = 'fedcba9876543210'.repeat(2);
+    const text = [
+      "Run `curl -s http://localhost:4000/graphql -H 'Content-Type: application/json'`",
+      'commit b60599d1f2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7, id eded50bc-d802-4024-ac92-bb8fe087d400',
+      `AI Chat Center key: ${KEY}`,
+      `bare ${TOKEN} and pair #pair=${'9'.repeat(64)}`,
+    ].join('\n');
+    const mask = (s: string) => s.split(TOKEN).join('[redacted]');
+    const out = exportMarkdown(buildExport(session, [{ kind: 'assistant', id: 'a9', ts: at(26, 9, 3), text }], t, now, mask), t);
+    for (const bad of [KEY, TOKEN, '9'.repeat(20)]) expect(out).not.toContain(bad);
+    expect(out).toContain("Run `curl -s http://localhost:4000/graphql -H 'Content-Type: application/json'`");
+    expect(out).toContain('commit b60599d1f2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7, id eded50bc-d802-4024-ac92-bb8fe087d400');
+    expect(out).toContain('AI Chat Center key: [redacted]');
+    expect(out).toContain('bare [redacted] and pair #pair=[redacted]');
   });
 
   it('lists attachments by name and counts images', () => {
@@ -132,8 +147,10 @@ describe('buildExport + exportMarkdown', () => {
   });
 
   it('redacts the session name and folder too', () => {
-    const d = buildExport({ ...session, name: `x ${TOKEN}`, cwd: '/tmp/localhost:1' } as SessionView, [], t, now);
+    const mask = (s: string) => s.split(TOKEN).join('[redacted]');
+    const d = buildExport({ ...session, name: `x ${TOKEN}`, cwd: `/tmp/localhost:1/${TOKEN}` } as SessionView, [], t, now, mask);
     expect(d.title).toBe('x [redacted]');
+    expect(d.folder).toBe('/tmp/localhost:1/[redacted]');
     expect(exportMarkdown(d, t)).not.toContain(TOKEN);
   });
 });

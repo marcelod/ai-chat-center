@@ -131,6 +131,11 @@ export function hasToken(): boolean {
   return Boolean(token);
 }
 
+/** `s` with this tab's token, wherever it shows, replaced by `[redacted]` (the conversation export). */
+export function redactToken(s: string): string {
+  return token && token.length >= 8 ? s.split(token).join('[redacted]') : s;
+}
+
 const authListeners = new Set<() => void>();
 
 /** Subscribes to token loss (a 401 from the hub). Returns an unsubscribe function. */

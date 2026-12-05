@@ -4,6 +4,7 @@ import type { ChatEvent, SessionView } from '@shared/types';
 import { exportConversation, printConversation } from './PrintConversation';
 import { buildExport } from '../exportConversation';
 import { translate } from '../i18n';
+import { hasToken } from '../api';
 
 const t = (k: string, v?: Record<string, string | number>) => translate('en', k, v);
 const now = new Date(2026, 10, 27, 14, 5);
@@ -38,7 +39,7 @@ describe('printConversation', () => {
     expect(seen).toContain('<strong>fix</strong>');
     expect(seen).toContain('<code>src/x.ts</code>');
     expect(seen).not.toContain(TOKEN);
-    expect(seen).not.toContain('127.0.0.1');
+    expect(seen).toContain('http://127.0.0.1:1/#token=[redacted');
     expect(seen).not.toContain('<img');
     act(() => window.dispatchEvent(new Event('afterprint')));
     expect(document.querySelector('.print-export')).toBeNull();
@@ -72,5 +73,26 @@ describe('exportConversation', () => {
     expect(text).toContain('# billing api');
     expect(text).toContain('**Você** · 09:00');
     expect(text).not.toContain(TOKEN);
+  });
+
+  it("masks this tab's token by value, even outside a link", async () => {
+    const tabToken = '0123456789abcdef'.repeat(4);
+    sessionStorage.setItem('acc.token', tabToken);
+    expect(hasToken()).toBe(true);
+    let blob: Blob | undefined;
+    Object.assign(URL, {
+      createObjectURL: vi.fn((b: Blob) => {
+        blob = b;
+        return 'blob:x';
+      }),
+      revokeObjectURL: vi.fn(),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const said: ChatEvent = { kind: 'assistant', id: 'a2', ts: new Date(2026, 10, 27, 9, 3).toISOString(), text: `the token is ${tabToken}, see http://localhost:4000/graphql` };
+    exportConversation('md', session, [said], 'en', now);
+    const text = await blob!.text();
+    expect(text).not.toContain(tabToken);
+    expect(text).toContain('the token is [redacted], see http://localhost:4000/graphql');
+    sessionStorage.removeItem('acc.token');
   });
 });

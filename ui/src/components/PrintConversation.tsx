@@ -6,7 +6,7 @@ import type { ChatEvent, SessionView } from '@shared/types';
 import { remarkOpenLists } from '../markdownLists';
 import { buildExport, exportFileName, exportMarkdown, stamp, type ExportDoc } from '../exportConversation';
 import { translate, type T } from '../i18n';
-import type { Language } from '../api';
+import { redactToken, type Language } from '../api';
 
 export type ExportFormat = 'md' | 'pdf';
 
@@ -136,7 +136,7 @@ export function exportConversation(
   now: Date = new Date(),
 ): void {
   const t: T = (key, vars) => translate(lang, key, vars);
-  const doc = buildExport(session, events, t, now);
+  const doc = buildExport(session, events, t, now, redactToken);
   const name = exportFileName(doc.title, now, format, t);
   if (format === 'md') downloadText(exportMarkdown(doc, t), name, 'text/markdown;charset=utf-8');
   else printConversation(doc, name.replace(/\.pdf$/, ''), t);

@@ -1,6 +1,7 @@
 // Export of a conversation (spec 2026-11-27-export-conversation): the whole list of events the app holds,
 // turned into a small document model, then into Markdown (download) or a print view (Save as PDF). Every
-// string goes through the same redaction as the session screen, so no app link, token or key leaves.
+// string goes through the same redaction as the session screen, so no token or key leaves (only those are
+// masked: addresses, commands and ids stay).
 import type { ChatEvent, SessionView } from '@shared/types';
 import { redactAppSecrets, stripAppBlocks, stripTerminalCodes } from '@shared/redact';
 import type { T } from './i18n';
@@ -21,13 +22,20 @@ export type ExportDoc = {
 
 const SUMMARY_MAX = 200;
 
-/** Text that may leave the app: app blocks reduced to their body, terminal codes, links and secrets out. */
-export function cleanExportText(s: string): string {
-  return redactAppSecrets(stripTerminalCodes(stripAppBlocks(s)));
+/** A function that masks the secrets the app knows by value (the token of this tab), see api.ts redactToken. */
+export type Mask = (s: string) => string;
+const noMask: Mask = (s) => s;
+
+/**
+ * Text that may leave the app: app blocks reduced to their body, terminal codes out, the known secrets masked by
+ * value (`mask`) and the token, pairing code and key masked in their shapes. Addresses and the rest stay.
+ */
+export function cleanExportText(s: string, mask: Mask = noMask): string {
+  return redactAppSecrets(mask(stripTerminalCodes(stripAppBlocks(s))));
 }
 
-const oneLine = (s: string) => {
-  const l = cleanExportText(s).replace(/\s+/g, ' ').trim();
+const oneLine = (s: string, mask: Mask = noMask) => {
+  const l = cleanExportText(s, mask).replace(/\s+/g, ' ').trim();
   return l.length > SUMMARY_MAX ? `${l.slice(0, SUMMARY_MAX - 1)}…` : l;
 };
 
@@ -47,17 +55,18 @@ export function inlineCode(s: string): string {
 }
 
 /** The document model of a conversation: what both the Markdown and the print view show. */
-export function buildExport(session: SessionView, events: ChatEvent[], t: T, now: Date): ExportDoc {
+export function buildExport(session: SessionView, events: ChatEvent[], t: T, now: Date, mask: Mask = noMask): ExportDoc {
   const items: ExportItem[] = [];
+  const one = (s: string) => oneLine(s, mask);
   const message = (role: ExportRole, author: string, ts: string, text: string, notes: string[] = []) =>
-    items.push({ kind: 'message', role, author: cleanExportText(author), ts, text: cleanExportText(text).trim(), notes });
+    items.push({ kind: 'message', role, author: cleanExportText(author, mask), ts, text: cleanExportText(text, mask).trim(), notes });
   for (const e of events) {
     switch (e.kind) {
       case 'user': {
         const notes: string[] = [];
-        if (e.attachments?.length) notes.push(t('ui.export.attachments') + ': ' + e.attachments.map(oneLine).join(', '));
+        if (e.attachments?.length) notes.push(t('ui.export.attachments') + ': ' + e.attachments.map((a) => one(a)).join(', '));
         if (e.images) notes.push(t('ui.export.images', { n: e.images }));
-        const text = e.shell ? inlineCode(`! ${oneLine(e.text)}`) : e.text;
+        const text = e.shell ? inlineCode(`! ${one(e.text)}`) : e.text;
         message('user', t('ui.you'), e.ts, text, notes);
         break;
       }
@@ -74,7 +83,7 @@ export function buildExport(session: SessionView, events: ChatEvent[], t: T, now
         message('recap', t('ui.chat.recap'), e.ts, e.text);
         break;
       case 'actions': {
-        const lines = e.items.map((i) => ({ name: oneLine(i.name), summary: oneLine(i.summary) }));
+        const lines = e.items.map((i) => ({ name: one(i.name), summary: one(i.summary) }));
         const last = items.at(-1);
         if (last?.kind === 'actions') last.lines.push(...lines);
         else items.push({ kind: 'actions', ts: e.ts, lines });
@@ -99,9 +108,9 @@ export function buildExport(session: SessionView, events: ChatEvent[], t: T, now
     }
   }
   return {
-    title: oneLine(session.name) || t('ui.export.untitled'),
-    folder: oneLine(session.cwd),
-    branch: session.branch ? oneLine(session.branch) : undefined,
+    title: one(session.name) || t('ui.export.untitled'),
+    folder: one(session.cwd),
+    branch: session.branch ? one(session.branch) : undefined,
     exportedAt: now,
     items,
   };
