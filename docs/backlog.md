@@ -14,7 +14,7 @@ O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimen
 
 A tarefa agendada de análise escreve aqui o que achou em cada versão nova do Claude Code. O autor decide o que passa para "A fazer" ou para "Liberado para o dev agendado" e apaga o resto.
 
-Última versão analisada: (nenhuma ainda)
+Última versão analisada: 2.1.337 (ponto de partida marcado em 2026-12-06: é a versão instalada e a das amostras de teste do app; o histórico anterior foi lido uma vez no inventário em "Ideias")
 
 ### Rodada combinada com o autor em 2026-12-04
 
