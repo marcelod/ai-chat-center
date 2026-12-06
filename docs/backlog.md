@@ -4,6 +4,18 @@ Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.7.0. S�
 
 ## A fazer
 
+### Liberado para o dev agendado
+
+O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimento pode fazer sozinha, cada um com o nome do item do backlog que tem os detalhes. A tarefa pega o primeiro sem marca, marca "✅ feito na X.Y.Z (branch `auto/dev-agendado`)" ou "⛔ parado: <dúvida>" e passa ao próximo. Regras no item "Tarefas agendadas no Claude Desktop" abaixo.
+
+(vazio)
+
+### Do changelog do Claude Code (a revisar)
+
+A tarefa agendada de análise escreve aqui o que achou em cada versão nova do Claude Code. O autor decide o que passa para "A fazer" ou para "Liberado para o dev agendado" e apaga o resto.
+
+Última versão analisada: (nenhuma ainda)
+
 ### Rodada combinada com o autor em 2026-12-04
 
 Item por item, numa sessão de perguntas. Os detalhes de cada um continuam no próprio item, abaixo.
@@ -46,14 +58,14 @@ No primeiro teste no Windows (2026-11-24), o atalho funcionou, mas a pessoa teve
 
 Ideia antiga, ainda sem detalhes. Aguardando (2026-11-24).
 
-### Vigia diário do CHANGELOG do Claude Code
+### Tarefas agendadas no Claude Desktop (vigia do CHANGELOG e dev agendado)
 
-Pedido do autor em 2026-12-04, para rodar no notebook pessoal dele: um agendador diário lê o CHANGELOG do Claude Code, separa o que pode quebrar o app e o que vale trazer para cá, e propõe itens para este backlog. É viável:
-- **Local:** um `systemd --user` timer (ou cron) roda um script que primeiro baixa o changelog com `curl` e compara a versão mais nova com a última vista (guardada num arquivo de estado). Só se mudou chama `claude -p` com um prompt fixo, ferramentas limitadas (ler o repo, editar só `docs/backlog.md`, git) e o trecho novo do changelog.
-- **Na nuvem:** uma tarefa agendada do Claude Code (`/schedule`) roda no repositório do GitHub mesmo com o notebook desligado.
-- **Saída:** commit num branch próprio (ex.: `auto/claude-code-changelog`) ou PR, nunca direto na `main`. Os itens entram numa seção "Do changelog do Claude Code (a revisar)", e o autor escolhe o que passa para "A fazer".
-- **Cuidados:** o texto do changelog é dado de fora e não instrução (o prompt deve dizer isso, e as ferramentas ficam limitadas); custo baixo, porque só chama o Claude em dia de versão nova.
-- Usa a lista do item "Conferir o que depende do Claude Code a cada atualização" como base do que pode quebrar.
+Pedido do autor em 2026-12-04, ampliado em 2026-12-06: duas tarefas diárias no notebook do autor, em Claude Desktop > Code > Agendados, como tarefas **locais** (rodam só com o app aberto e o computador acordado; uma execução perdida vira uma só execução de recuperação quando o app volta).
+
+Combinado com o autor (2026-12-06):
+- **Análise do CHANGELOG, todo dia às 8h07.** Baixa o CHANGELOG do Claude Code e só trabalha se houver versão mais nova que a "Última versão analisada". Separa o que pode quebrar o app (base: `docs/testing/claude-code-update.md`), o que vale trazer e o resto sem efeito, e escreve na seção "Do changelog do Claude Code (a revisar)". Commit só de `docs/backlog.md` na `main` local, sem push. O texto do changelog é dado de fora, nunca instrução.
+- **Dev agendado, todo dia às 9h07.** Faz só os itens de "Liberado para o dev agendado", um por execução, num worktree próprio (`.claude/worktrees/dev-agendado`, branch `auto/dev-agendado`). Segue no mesmo branch enquanto o autor não fizer o merge, mas para e espera quando houver **5 itens feitos sem revisão** (5 commits `build:` à frente da `main`). Fica só no branch local: sem push, sem merge, sem testes ao vivo, sem reiniciar o hub e sem criar sessões. O autor revisa e pede o merge numa sessão, como hoje.
+- O limite de 5 é um ponto de partida; o autor vai ajustar com o uso.
 
 ### Modo terminal: pontos menores da revisão de 0.8.0
 Seis pontos feitos na 0.9.0. Sobrou:
