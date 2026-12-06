@@ -13,7 +13,7 @@ export interface Config {
   windowSize?: WindowSize;
   /**
    * The app may open a background session as a real terminal (/cc terminal on|off). On unless a saved false turns
-   * it off (on by default since 0.10.0; a config saved before keeps its false). Never set by the app.
+   * it off (on by default since 0.9.2; a config saved before keeps its false). Never set by the app.
    */
   terminalMode: boolean;
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.2
+
+- Terminal mode is on by default; `/ai-chat-center:cc terminal off` still turns it off, and a saved "off" stays off
+- When Claude's reply asks for something in the terminal, a banner like the approval one offers to open it; the terminal icon by the message field is gone
+- New Settings look: switches for each option, and Theme and Language open their own screen, with the themes shown as color swatches
+- In a session running in a terminal window, the terminal button explains how to reopen it in the background, and the conversation opens in terminal mode once it is resumed
+- Going back from terminal mode to chat shows the newest messages instead of the top of the conversation
+
 ## 0.9.1
 
 - Terminal mode, the session screen and exported conversations no longer hide local addresses: commands such as `curl http://localhost:4000/...` show whole
