@@ -131,6 +131,26 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 21. ★ **Celular na rede de casa:** o hub escuta só no `127.0.0.1`. Pareamento por QR code e token; o `src/hub/pairing.ts` pode servir de base.
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
+### Do histórico do CHANGELOG do Claude Code (inventário de 2026-12-06, até a 2.1.337)
+
+Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude agents`, sessões em segundo plano, transcrição, plugins, uso e custo, Remote Control). Conferido no código o que o app já usa. Daqui em diante, a tarefa agendada de análise cuida só das versões novas.
+
+**Para usar no app:**
+24. ★ **Hooks que dizem o fim do turno:** `Interrupt` (2.1.335) avisa que o turno foi interrompido e por quem (a pessoa, outra sessão ou o sistema), e `StopFailure` (2.1.78) avisa que ele terminou por erro de API (limite de uso, login). Hoje o app deduz os dois pela transcrição (0.6.17). Com os hooks, o "trabalhando" some na hora e o app pode dizer "parou: limite de uso".
+25. ★ **O mod do plugin informar o estado e o uso:** o plugin já tem um mod (`suggestion.mjs`). Desde a 2.1.333 um mod recebe `session.state` (ocupada, esperando, parada) e lê `$.session.usage()` com o `promptCache` (cache quente ou frio, quando expira). Mandando isso ao hub, o app deixa de adivinhar o estado e ganha a base da ideia 18 (uso e custo por sessão). Avaliar também se `$.process.open` (2.1.336) permite um waiter mais leve que o hook com `asyncRewake` (item dos waiters).
+26. **Aviso de cache frio ao retomar:** o Claude Code avisa, desde a 2.1.304, quando retomar uma conversa parada gasta uma parte visível do limite de 5 horas, e o `SessionStart` de retomada recebe há quanto tempo a sessão está parada e o custo estimado de recarregar o cache (2.1.251). O app pode mostrar o mesmo aviso no "Responder" ou "Retomar" de uma sessão parada há mais de uma hora.
+27. **Modelo e esforço sem ler comandos:** hooks `PreModelSwitch`/`PostModelSwitch` (2.1.251), e o esforço gravado em cada resposta da transcrição (2.1.212). Hoje o chip lê o `/model` e o `/effort` da transcrição (0.6.15) e o esforço padrão das configurações.
+28. ★ **Versão mínima do Claude Code no plugin:** `engines["claude-code"]` no `plugin.json` (2.1.323). Fora da faixa, o plugin não instala, não atualiza e não carrega, em vez de quebrar sem aviso numa versão velha (o app depende de `asyncRewake`, `claude agents --json` (2.1.145), mods etc.). Escolher a versão mínima testada.
+29. **Atualização para quem instalou pelo GitHub:** a atualização automática de marketplace existe desde a 2.0.70 (por marketplace, em `/plugin`); desde a 2.1.337 um plugin atualizado em outro terminal carrega sem `/reload-plugins`. Pôr no README a dica de ligar a atualização automática; o aviso "versão nova disponível" no app fica como ideia, opcional e explicado na privacidade (conversa de 2026-12-03).
+30. **Resposta final no próprio Stop:** o hook `Stop` recebe `last_assistant_message` (2.1.47). A notificação de "terminou" poderia sair dali, sem esperar a leitura da transcrição.
+31. **Remote Control amadureceu** (para a ideia 22): respostas em tempo real no celular (2.1.326), permissões de agentes respondidas por ele (2.1.336), `CLAUDE_CLIENT_PRESENCE_FILE` para não mandar push quando a pessoa está no computador (2.1.181).
+
+**Conferir no uso (pode afetar o app):**
+- **Mensagem longa do app:** desde a 2.1.89, saída de hook com mais de 10 mil caracteres vira um arquivo e Claude recebe só 2 mil caracteres de prévia. Ver se isso vale para a entrega do waiter: um texto grande colado no app pode chegar cortado.
+- **Modo terminal:** desde a 2.1.337, um `←` com o prompt vazio já abre a visão de agentes no primeiro toque (antes eram dois). Uma seta para a esquerda digitada pelo app pode abrir a visão sem querer.
+- **`claude agents` sem o serviço em segundo plano** (Linux sem o serviço instalado, 2.1.295): as sessões em segundo plano param em cerca de um minuto se ele não rodar de novo. Ver se o `claude agents --json` do hub conta como "rodar de novo".
+- **Teste da 0.7.0 ("Retomar" reaproveita a sessão?):** desde a 2.1.257, `claude --resume <id> --bg` continua a mesma sessão quando nada a está rodando; uma cópia é anunciada.
+
 ## A testar no uso
 
 - 0.9.2 (visual do quadro de design; rode `/reload-plugins` e mande uma mensagem numa sessão conectada):
