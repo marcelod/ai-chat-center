@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.3";
+var VERSION = "0.9.4";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1299,8 +1299,8 @@ var en_default = {
       badType: "Use a PNG, JPEG, WebP or GIF image",
       color: { rose: "Rose", peach: "Peach", sand: "Sand", mint: "Mint", teal: "Teal", sky: "Sky", lavender: "Lavender", slate: "Slate" },
       gradient: { sunrise: "Sunrise", ocean: "Ocean", meadow: "Meadow", dusk: "Dusk", aurora: "Aurora", ember: "Ember" },
-      scene: { weather: "Weather" },
-      sceneHint: { weather: "The sky clouds over, rains and storms as the context fills up" }
+      scene: { weather: "Weather", city: "City" },
+      sceneHint: { weather: "The sky clouds over, rains and storms as the context fills up", city: "A village grows into a busy city, then an alien invasion, as the context fills up" }
     },
     title: "AI Chat Center",
     version: "AI Chat Center {v}",
@@ -1585,9 +1585,10 @@ var en_default = {
       danger: "almost full",
       tokens: "{used} / {size} tokens",
       model: "Model: {model}",
-      left: "{pct}% left until the limit ({tokens} tokens)",
+      left: "{pct}% left until it compacts ({tokens} tokens)",
       autoCompact: "Claude Code compacts automatically before the limit; the exact point is not reported.",
-      estimated: "Window size estimated from the model. With /ai-chat-center:cc usage on, Claude Code reports the exact size.",
+      compactAt: "Claude Code compacts near {tokens} tokens (its auto-compact window); the percentage counts up to there, as in its status line.",
+      estimated: "Window size and compaction point estimated from the model. With /ai-chat-center:cc usage on, Claude Code reports them.",
       lastCompact: "Last compaction: {time}",
       noCompact: "No compaction yet"
     },
@@ -1716,8 +1717,8 @@ var pt_BR_default = {
       badType: "Use uma imagem PNG, JPEG, WebP ou GIF",
       color: { rose: "Rosa", peach: "P\xEAssego", sand: "Areia", mint: "Menta", teal: "Verde-\xE1gua", sky: "C\xE9u", lavender: "Lavanda", slate: "Ard\xF3sia" },
       gradient: { sunrise: "Nascer do sol", ocean: "Oceano", meadow: "Campo", dusk: "Crep\xFAsculo", aurora: "Aurora", ember: "Brasa" },
-      scene: { weather: "Clima" },
-      sceneHint: { weather: "O c\xE9u fecha, chove e troveja conforme o contexto enche" }
+      scene: { weather: "Clima", city: "Cidade" },
+      sceneHint: { weather: "O c\xE9u fecha, chove e troveja conforme o contexto enche", city: "Um vilarejo vira metr\xF3pole e depois uma invas\xE3o alien\xEDgena conforme o contexto enche" }
     },
     title: "AI Chat Center",
     version: "AI Chat Center {v}",
@@ -2002,9 +2003,10 @@ var pt_BR_default = {
       danger: "quase cheio",
       tokens: "{used} / {size} tokens",
       model: "Modelo: {model}",
-      left: "faltam {pct}% at\xE9 o limite ({tokens} tokens)",
+      left: "faltam {pct}% at\xE9 compactar ({tokens} tokens)",
       autoCompact: "O Claude Code compacta sozinho antes do limite; o ponto exato n\xE3o \xE9 informado.",
-      estimated: "Tamanho da janela estimado pelo modelo. Com /ai-chat-center:cc usage on, o Claude Code informa o tamanho exato.",
+      compactAt: "O Claude Code compacta perto de {tokens} tokens (a janela de compacta\xE7\xE3o autom\xE1tica); o percentual conta at\xE9 ali, como na barra de status dele.",
+      estimated: "Tamanho da janela e ponto de compacta\xE7\xE3o estimados pelo modelo. Com /ai-chat-center:cc usage on, o Claude Code informa os dois.",
       lastCompact: "\xDAltima compacta\xE7\xE3o: {time}",
       noCompact: "Nenhuma compacta\xE7\xE3o ainda"
     },

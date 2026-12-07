@@ -206,23 +206,34 @@ async function readMeta(sid, read = plainReader) {
   const d = await read.json(paths().metaFile(sid));
   return d && typeof d === "object" && !Array.isArray(d) ? d : {};
 }
-async function writeField(sid, key, value) {
+async function setContextWindow(sid, size, compact) {
   const file = paths().metaFile(sid);
-  const meta = await readMeta(sid);
-  if (meta[key] === value) return;
-  await writeJsonAtomic(file, { ...meta, [key]: value });
-}
-async function setContextWindow(sid, size) {
-  paths().metaFile(sid);
   if (!isContextWindow(size)) return;
-  await writeField(sid, "contextWindow", size);
+  const meta = await readMeta(sid);
+  const next = { ...meta, contextWindow: size };
+  if (isContextWindow(compact) && compact <= size) next.compactWindow = compact;
+  if (meta.contextWindow === next.contextWindow && meta.compactWindow === next.compactWindow) return;
+  await writeJsonAtomic(file, next);
+}
+var num = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
+function compactWindowFrom(cw, size) {
+  const pct = num(cw.used_percentage);
+  const cur = cw.current_usage && typeof cw.current_usage === "object" ? cw.current_usage : null;
+  const fromCurrent = cur ? (num(cur.input_tokens) ?? 0) + (num(cur.cache_creation_input_tokens) ?? 0) + (num(cur.cache_read_input_tokens) ?? 0) : 0;
+  const used = fromCurrent > 0 ? fromCurrent : num(cw.total_input_tokens);
+  if (pct === void 0 || pct < 5 || pct > 100 || !used) return void 0;
+  const base = used * 100 / pct;
+  if (Math.abs(base - size) <= size * 0.03) return size;
+  const rounded = Math.round(base / 1e3) * 1e3;
+  return isContextWindow(rounded) && rounded <= size ? rounded : void 0;
 }
 function contextWindowFromStatusInput(input) {
   if (!input || typeof input !== "object") return null;
   const { session_id: sessionId, context_window: cw } = input;
   const size = cw && typeof cw === "object" ? cw.context_window_size : void 0;
   if (typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId) || !isContextWindow(size)) return null;
-  return { sessionId, size };
+  const compact = compactWindowFrom(cw, size);
+  return compact === void 0 ? { sessionId, size } : { sessionId, size, compact };
 }
 
 // src/core/registry.ts
@@ -297,7 +308,7 @@ async function main() {
     const usage = usageFromStatusInput(data);
     if (usage) await recordUsage(usage);
     const cw = contextWindowFromStatusInput(data);
-    if (cw && await getRegistration(cw.sessionId)) await setContextWindow(cw.sessionId, cw.size);
+    if (cw && await getRegistration(cw.sessionId)) await setContextWindow(cw.sessionId, cw.size, cw.compact);
   } catch {
   }
   let command = null;

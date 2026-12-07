@@ -7157,6 +7157,12 @@ function contextWindowSize(model, used, reported) {
   if (model && ONE_MILLION.test(model) || used > DEFAULT_CONTEXT_WINDOW) return { size: LARGE_CONTEXT_WINDOW, exact: false };
   return { size: DEFAULT_CONTEXT_WINDOW, exact: false };
 }
+var AUTO_COMPACT_1M = 4e5;
+function compactLimit(size, used, reported) {
+  if (isContextWindow(reported) && reported <= size && reported >= used) return { limit: reported, exact: true };
+  if (size >= LARGE_CONTEXT_WINDOW && used <= AUTO_COMPACT_1M) return { limit: AUTO_COMPACT_1M, exact: false };
+  return { limit: size, exact: false };
+}
 
 // src/core/meta.ts
 var EFFORT_RE = /^[a-z]{1,16}$/;
@@ -7166,11 +7172,12 @@ async function readMeta(sid, read = plainReader) {
   return d && typeof d === "object" && !Array.isArray(d) ? d : {};
 }
 async function getSessionMeta(sid, read) {
-  const { effort, mode, contextWindow } = await readMeta(sid, read);
+  const { effort, mode, contextWindow, compactWindow } = await readMeta(sid, read);
   return {
     effort: typeof effort === "string" && EFFORT_RE.test(effort) ? effort : null,
     mode: typeof mode === "string" && MODE_RE.test(mode) ? mode : null,
-    contextWindow: isContextWindow(contextWindow) ? contextWindow : null
+    contextWindow: isContextWindow(contextWindow) ? contextWindow : null,
+    compactWindow: isContextWindow(compactWindow) ? compactWindow : null
   };
 }
 var MODEL_RE = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/;
@@ -7212,7 +7219,7 @@ import crypto3 from "node:crypto";
 // src/shared/background.ts
 var BACKGROUND_COLORS = ["rose", "peach", "sand", "mint", "teal", "sky", "lavender", "slate"];
 var BACKGROUND_GRADIENTS = ["sunrise", "ocean", "meadow", "dusk", "aurora", "ember"];
-var BACKGROUND_SCENES = ["weather"];
+var BACKGROUND_SCENES = ["weather", "city"];
 var BACKGROUND_IMAGE_MAX = 5 * 1024 * 1024;
 
 // src/core/background.ts
@@ -7893,7 +7900,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.9.3";
+var VERSION = "0.9.4";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -10754,7 +10761,15 @@ var ClaudeCodeProvider = class {
       const ctx = disconnected ? void 0 : this.transcripts.reader(sid)?.context();
       if (ctx?.tokens !== void 0) {
         const { size, exact } = contextWindowSize(rawModel, ctx.tokens, meta.contextWindow);
-        view.context = { used: ctx.tokens, size, ...exact ? { exact: true } : {}, ...ctx.lastCompactAt ? { lastCompactAt: ctx.lastCompactAt } : {} };
+        const { limit, exact: limitExact } = compactLimit(size, ctx.tokens, meta.compactWindow);
+        view.context = {
+          used: ctx.tokens,
+          size,
+          ...exact ? { exact: true } : {},
+          ...ctx.lastCompactAt ? { lastCompactAt: ctx.lastCompactAt } : {},
+          ...limit < size ? { limit } : {},
+          ...limitExact ? { limitExact: true } : {}
+        };
       }
       if (!disconnected) {
         const n = await this.agents.count(reg);

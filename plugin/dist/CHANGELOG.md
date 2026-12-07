@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4
+
+- New "City" background (⋮ → Background → Scenes): a village that grows into a packed city as the context fills up, ending in an alien invasion, by day or night following the clock
+- The context percentage now counts up to where Claude Code compacts, as its own status line does (on a 1M model that is near 400k tokens), so it, its warning colors and the scenes reach the top before a compaction
+
 ## 0.9.3
 
 - New "Weather" background (⋮ → Background → Scenes): a clear sky that clouds over, rains and storms as the conversation's context fills up, by day or night following the clock
