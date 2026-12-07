@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { cityModel, travelWidth } from './city';
+import { cityModel, specialBlock, travelWidth } from './city';
 import { CityScene } from './CityScene';
 import { sceneStage } from './scene';
 
@@ -59,6 +59,17 @@ describe('city model', () => {
     expect(night.length).toBeGreaterThan(0);
     expect(night.some((w) => w.flick)).toBe(true);
     expect(cityModel(3, true, 2).buildings.every((b) => b.dark.length === 0)).toBe(true);
+  });
+});
+
+describe('the block of the one-off pieces', () => {
+  it('sits towards the right, in the last block wholly on screen, mirrored like its buildings', () => {
+    expect(specialBlock(1)).toEqual({ block: 0, mirror: false });
+    expect(specialBlock(2)).toEqual({ block: 0, mirror: false });
+    expect(specialBlock(3)).toEqual({ block: 1, mirror: true });
+    expect(specialBlock(7)).toEqual({ block: 5, mirror: true });
+    expect(specialBlock(8)).toEqual({ block: 6, mirror: false });
+    expect(cityModel(4, true, 7).special).toEqual({ block: 5, mirror: true });
   });
 });
 

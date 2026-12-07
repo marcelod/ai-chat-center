@@ -2,8 +2,8 @@
 // then an alien invasion, as the session's context fills up. Pure data here; CityScene.tsx draws it.
 //
 // The skyline is built from blocks 300 px wide laid side by side (odd blocks mirrored), so it fills any width;
-// the one-off pieces (crane, LED screen, UFO, monster) sit in the first block. Vehicles and people cross the
-// whole width.
+// the one-off pieces (crane, LED screen, UFO, monster) sit in one block towards the right, where only the user's
+// short messages are, not Claude's wide replies on the left. Vehicles and people cross the whole width.
 
 import { seeded, type SceneStage } from './scene';
 
@@ -79,6 +79,8 @@ export type CityModel = {
   time: Time;
   /** Blocks laid side by side. */
   blocks: number;
+  /** The block that holds the one-off pieces, and whether it is mirrored like its buildings. */
+  special: { block: number; mirror: boolean };
   sky: [string, string];
   stars: { left: number; top: number; size: number; opacity: number }[];
   sun: boolean;
@@ -97,6 +99,15 @@ export type CityModel = {
   road: string;
   sidewalk: string;
 };
+
+/**
+ * The block for the one-off pieces: the last one wholly on screen (the second from the end, as the last may be
+ * cut by the edge) from three blocks up; on a narrow screen the first.
+ */
+export function specialBlock(blocks: number): { block: number; mirror: boolean } {
+  const block = blocks >= 3 ? blocks - 2 : 0;
+  return { block, mirror: block % 2 === 1 };
+}
 
 /** Dark windows of a building at night: about half, and one in ten goes on and off over time. */
 function darkWindows(seed: number, width: number, height: number): DarkWindow[] {
@@ -198,6 +209,7 @@ export function cityModel(stage: SceneStage, day: boolean, blocks: number): City
     stage,
     time,
     blocks: n,
+    special: specialBlock(n),
     sky: SKY[time][stage],
     stars,
     sun: day && stage <= 2,

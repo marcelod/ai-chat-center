@@ -76,6 +76,16 @@ export function CityScene({ pct, now = defaultNow }: { pct?: number; now?: () =>
   const paused = usePageHidden();
   const [ref, blocks] = useBlocks();
   const m = useMemo(() => cityModel(stage, day, blocks), [stage, day, blocks]);
+  // The one-off pieces, in their block (mirrored with it) so they stand on the buildings drawn for them.
+  const spot: CSSProperties = {
+    position: 'absolute',
+    left: m.special.block * BLOCK,
+    bottom: 0,
+    width: BLOCK,
+    height: '100%',
+    pointerEvents: 'none',
+    ...(m.special.mirror ? { transform: 'scaleX(-1)' } : {}),
+  };
   const style = { '--city-w': `${travelWidth(m.blocks) - 80}px`, backgroundImage: `linear-gradient(180deg, ${m.sky[0]}, ${m.sky[1]})` } as CSSProperties;
 
   return (
@@ -113,9 +123,11 @@ export function CityScene({ pct, now = defaultNow }: { pct?: number; now?: () =>
         </div>
       )}
       {m.invasion && (
-        <div data-testid="city-monster" style={abs({ left: -14, bottom: GROUND + 20, width: 104, height: 200, borderRadius: '50% 50% 12% 12% / 34% 34% 8% 8%', background: day ? '#3d4f3a' : '#140b22', opacity: 0.9 })}>
-          <span className="cy-blink" style={abs({ left: 30, top: 34, width: 12, height: 7, borderRadius: '50%', background: '#ff4d4d', boxShadow: '0 0 10px #ff4d4d', animationDuration: '3s' })} />
-          <span className="cy-blink" style={abs({ left: 62, top: 34, width: 12, height: 7, borderRadius: '50%', background: '#ff4d4d', boxShadow: '0 0 10px #ff4d4d', animationDuration: '3s' })} />
+        <div style={spot}>
+          <div data-testid="city-monster" style={abs({ left: -14, bottom: GROUND + 20, width: 104, height: 200, borderRadius: '50% 50% 12% 12% / 34% 34% 8% 8%', background: day ? '#3d4f3a' : '#140b22', opacity: 0.9 })}>
+            <span className="cy-blink" style={abs({ left: 30, top: 34, width: 12, height: 7, borderRadius: '50%', background: '#ff4d4d', boxShadow: '0 0 10px #ff4d4d', animationDuration: '3s' })} />
+            <span className="cy-blink" style={abs({ left: 62, top: 34, width: 12, height: 7, borderRadius: '50%', background: '#ff4d4d', boxShadow: '0 0 10px #ff4d4d', animationDuration: '3s' })} />
+          </div>
         </div>
       )}
 
@@ -169,45 +181,46 @@ export function CityScene({ pct, now = defaultNow }: { pct?: number; now?: () =>
         </div>
       ))}
 
-      {m.crane && (
-        <>
-          <span style={abs({ left: 179, bottom: GROUND + 150, width: 3, height: 42, background: '#e0a400' })} />
-          <span style={abs({ left: 140, bottom: GROUND + 189, width: 80, height: 3, background: '#e0a400' })} />
-          <span style={abs({ left: 150, bottom: GROUND + 166, width: 1, height: 24, background: '#6b5a2a' })} />
-        </>
-      )}
-      {m.invasion && (
-        <>
-          <div data-testid="city-screen" style={abs({ left: 100, bottom: GROUND + 156, width: 40, height: 26, borderRadius: 3, background: 'linear-gradient(135deg, #1b1f3b, #3b1b4f)', border: '2px solid #2b2f38', boxShadow: '0 0 14px rgb(120 90 255 / 0.55)', overflow: 'hidden' })}>
-            {['#22d3ee', '#a78bfa', '#f472b6', '#facc15', '#34d399', '#60a5fa'].map((c, k) => (
-              <span key={c} className="cy-eq" style={abs({ left: 3 + k * 6, bottom: 3, width: 4, height: 18, borderRadius: 1, background: c, animationDelay: `-${(k * 0.17).toFixed(2)}s`, animationDuration: `${(0.6 + (k % 3) * 0.2).toFixed(1)}s` })} />
-            ))}
-          </div>
-          <span className="cy-blink" style={abs({ left: 236, bottom: GROUND + 70, width: 4, height: 44, borderRadius: 2, background: '#22d3ee', boxShadow: '0 0 10px #22d3ee', animationDuration: '2.2s' })} />
-          <span className="cy-blink" style={abs({ left: 46, bottom: GROUND + 80, width: 4, height: 36, borderRadius: 2, background: '#f472b6', boxShadow: '0 0 10px #f472b6', animationDuration: '1.7s', animationDelay: '-0.8s' })} />
-        </>
-      )}
       {m.smog && <div style={abs({ left: 0, right: 0, bottom: GROUND + 20, height: 150, background: `linear-gradient(180deg, rgb(150 130 100 / 0), rgb(150 130 100 / ${day ? 0.35 : 0.25}))` })} />}
-      {m.invasion && (
-        <>
-          <div style={abs({ left: 110, bottom: GROUND + 62, width: 60, height: 58, background: 'linear-gradient(180deg, rgb(160 255 140 / 0.6), rgb(160 255 140 / 0.08))', clipPath: 'polygon(38% 0, 62% 0, 100% 100%, 0 100%)' })} />
-          <div className="cy-bob" data-testid="city-ufo" style={abs({ left: 96, bottom: GROUND + 112, width: 88, height: 36 })}>
-            <span style={abs({ left: 26, top: 0, width: 36, height: 22, borderRadius: '50% 50% 0 0', background: 'rgb(190 240 255 / 0.85)' })} />
-            <span style={abs({ left: 0, top: 14, width: 88, height: 18, borderRadius: '50%', background: '#9aa3b5', boxShadow: 'inset 0 -5px 0 #6c7486' })} />
-            <span className="cy-blink" style={abs({ left: 14, top: 21, width: 6, height: 6, borderRadius: '50%', background: '#ffe066' })} />
-            <span className="cy-blink" style={abs({ left: 41, top: 24, width: 6, height: 6, borderRadius: '50%', background: '#7dff7a', animationDelay: '-0.5s' })} />
-            <span className="cy-blink" style={abs({ left: 68, top: 21, width: 6, height: 6, borderRadius: '50%', background: '#ff7ad1', animationDelay: '-1s' })} />
-          </div>
-          <div data-testid="city-alien" style={abs({ left: 132, bottom: GROUND + 62, width: 16, height: 30 })}>
-            <span style={abs({ left: 2, top: 0, width: 12, height: 12, borderRadius: '50% 50% 45% 45%', background: '#6ee36a' })} />
-            <span style={abs({ left: 4, top: 4, width: 3, height: 4, borderRadius: '50%', background: '#0b0b0b' })} />
-            <span style={abs({ left: 9, top: 4, width: 3, height: 4, borderRadius: '50%', background: '#0b0b0b' })} />
-            <span style={abs({ left: 4, top: 12, width: 8, height: 11, borderRadius: 3, background: '#6ee36a' })} />
-            <span className="cy-wave" style={abs({ left: 12, top: 6, width: 2, height: 8, background: '#6ee36a' })} />
-          </div>
-        </>
-      )}
-
+      <div style={spot}>
+        {m.crane && (
+          <>
+            <span style={abs({ left: 179, bottom: GROUND + 150, width: 3, height: 42, background: '#e0a400' })} />
+            <span style={abs({ left: 140, bottom: GROUND + 189, width: 80, height: 3, background: '#e0a400' })} />
+            <span style={abs({ left: 150, bottom: GROUND + 166, width: 1, height: 24, background: '#6b5a2a' })} />
+          </>
+        )}
+        {m.invasion && (
+          <>
+            <div data-testid="city-screen" style={abs({ left: 100, bottom: GROUND + 156, width: 40, height: 26, borderRadius: 3, background: 'linear-gradient(135deg, #1b1f3b, #3b1b4f)', border: '2px solid #2b2f38', boxShadow: '0 0 14px rgb(120 90 255 / 0.55)', overflow: 'hidden' })}>
+              {['#22d3ee', '#a78bfa', '#f472b6', '#facc15', '#34d399', '#60a5fa'].map((c, k) => (
+                <span key={c} className="cy-eq" style={abs({ left: 3 + k * 6, bottom: 3, width: 4, height: 18, borderRadius: 1, background: c, animationDelay: `-${(k * 0.17).toFixed(2)}s`, animationDuration: `${(0.6 + (k % 3) * 0.2).toFixed(1)}s` })} />
+              ))}
+            </div>
+            <span className="cy-blink" style={abs({ left: 236, bottom: GROUND + 70, width: 4, height: 44, borderRadius: 2, background: '#22d3ee', boxShadow: '0 0 10px #22d3ee', animationDuration: '2.2s' })} />
+            <span className="cy-blink" style={abs({ left: 46, bottom: GROUND + 80, width: 4, height: 36, borderRadius: 2, background: '#f472b6', boxShadow: '0 0 10px #f472b6', animationDuration: '1.7s', animationDelay: '-0.8s' })} />
+          </>
+        )}
+        {m.invasion && (
+          <>
+            <div style={abs({ left: 110, bottom: GROUND + 62, width: 60, height: 58, background: 'linear-gradient(180deg, rgb(160 255 140 / 0.6), rgb(160 255 140 / 0.08))', clipPath: 'polygon(38% 0, 62% 0, 100% 100%, 0 100%)' })} />
+            <div className="cy-bob" data-testid="city-ufo" style={abs({ left: 96, bottom: GROUND + 112, width: 88, height: 36 })}>
+              <span style={abs({ left: 26, top: 0, width: 36, height: 22, borderRadius: '50% 50% 0 0', background: 'rgb(190 240 255 / 0.85)' })} />
+              <span style={abs({ left: 0, top: 14, width: 88, height: 18, borderRadius: '50%', background: '#9aa3b5', boxShadow: 'inset 0 -5px 0 #6c7486' })} />
+              <span className="cy-blink" style={abs({ left: 14, top: 21, width: 6, height: 6, borderRadius: '50%', background: '#ffe066' })} />
+              <span className="cy-blink" style={abs({ left: 41, top: 24, width: 6, height: 6, borderRadius: '50%', background: '#7dff7a', animationDelay: '-0.5s' })} />
+              <span className="cy-blink" style={abs({ left: 68, top: 21, width: 6, height: 6, borderRadius: '50%', background: '#ff7ad1', animationDelay: '-1s' })} />
+            </div>
+            <div data-testid="city-alien" style={abs({ left: 132, bottom: GROUND + 62, width: 16, height: 30 })}>
+              <span style={abs({ left: 2, top: 0, width: 12, height: 12, borderRadius: '50% 50% 45% 45%', background: '#6ee36a' })} />
+              <span style={abs({ left: 4, top: 4, width: 3, height: 4, borderRadius: '50%', background: '#0b0b0b' })} />
+              <span style={abs({ left: 9, top: 4, width: 3, height: 4, borderRadius: '50%', background: '#0b0b0b' })} />
+              <span style={abs({ left: 4, top: 12, width: 8, height: 11, borderRadius: 3, background: '#6ee36a' })} />
+              <span className="cy-wave" style={abs({ left: 12, top: 6, width: 2, height: 8, background: '#6ee36a' })} />
+            </div>
+          </>
+        )}
+      </div>
       <div style={abs({ left: 0, right: 0, bottom: ROAD, height: GROUND - ROAD, background: m.sidewalk })} />
       <div style={abs({ left: 0, right: 0, bottom: 0, height: ROAD, background: m.road })} />
       <div style={abs({ left: 0, right: 0, bottom: 21, height: 2, opacity: 0.8, background: 'repeating-linear-gradient(90deg, #f2d15c 0 14px, transparent 14px 26px)' })} />

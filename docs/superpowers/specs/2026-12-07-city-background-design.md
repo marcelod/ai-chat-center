@@ -18,7 +18,8 @@ and ends in an alien invasion as the session's context fills up. Mockup approved
   | 90% and more | invasion | people running, more traffic, a plane and a helicopter, an LED screen and neon strips, a monster on the horizon and a UFO beaming up an alien |
 
 - The skyline is made of 300 px blocks side by side (odd ones mirrored), as many as the width needs (up to 8,
-  measured with a ResizeObserver); the one-off pieces sit in the first block. Vehicles, people and aircraft cross
+  measured with a ResizeObserver); the one-off pieces sit in the second block from the right
+  (0.9.5; the first on a narrow screen), clear of Claude's wide replies on the left. Vehicles, people and aircraft cross
   the whole width (`--city-w`) at the same speed whatever the width.
 - Vehicles of a lane share one speed and are evenly spaced, so none drives over another; the back lane drives
   right, the front lane left, headlights on the side they face. One bus per twelve vehicles of the back lane.
