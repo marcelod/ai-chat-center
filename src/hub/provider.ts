@@ -1,7 +1,7 @@
 import { isPinned } from '../core/pins.js';
 import { getDisplayName } from '../core/names.js';
 import { getSessionMeta, shortModel } from '../core/meta.js';
-import { contextWindowSize } from '../shared/context.js';
+import { compactLimit, contextWindowSize } from '../shared/context.js';
 import { readUsage, statuslineDetached } from '../core/usage.js';
 import { getBackground } from '../core/background.js';
 import fs from 'node:fs/promises';
@@ -284,7 +284,15 @@ export class ClaudeCodeProvider implements Provider {
       const ctx = disconnected ? undefined : this.transcripts.reader(sid)?.context();
       if (ctx?.tokens !== undefined) {
         const { size, exact } = contextWindowSize(rawModel, ctx.tokens, meta.contextWindow);
-        view.context = { used: ctx.tokens, size, ...(exact ? { exact: true as const } : {}), ...(ctx.lastCompactAt ? { lastCompactAt: ctx.lastCompactAt } : {}) };
+        const { limit, exact: limitExact } = compactLimit(size, ctx.tokens, meta.compactWindow);
+        view.context = {
+          used: ctx.tokens,
+          size,
+          ...(exact ? { exact: true as const } : {}),
+          ...(ctx.lastCompactAt ? { lastCompactAt: ctx.lastCompactAt } : {}),
+          ...(limit < size ? { limit } : {}),
+          ...(limitExact ? { limitExact: true as const } : {}),
+        };
       }
       if (!disconnected) {
         const n = await this.agents.count(reg);

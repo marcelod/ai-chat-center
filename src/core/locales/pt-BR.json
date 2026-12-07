@@ -98,8 +98,8 @@
       "badType": "Use uma imagem PNG, JPEG, WebP ou GIF",
       "color": {"rose": "Rosa", "peach": "Pêssego", "sand": "Areia", "mint": "Menta", "teal": "Verde-água", "sky": "Céu", "lavender": "Lavanda", "slate": "Ardósia"},
       "gradient": {"sunrise": "Nascer do sol", "ocean": "Oceano", "meadow": "Campo", "dusk": "Crepúsculo", "aurora": "Aurora", "ember": "Brasa"},
-      "scene": {"weather": "Clima"},
-      "sceneHint": {"weather": "O céu fecha, chove e troveja conforme o contexto enche"}
+      "scene": {"weather": "Clima", "city": "Cidade"},
+      "sceneHint": {"weather": "O céu fecha, chove e troveja conforme o contexto enche", "city": "Um vilarejo vira metrópole e depois uma invasão alienígena conforme o contexto enche"}
     },
     "title": "AI Chat Center",
     "version": "AI Chat Center {v}",
@@ -384,9 +384,10 @@
       "danger": "quase cheio",
       "tokens": "{used} / {size} tokens",
       "model": "Modelo: {model}",
-      "left": "faltam {pct}% até o limite ({tokens} tokens)",
+      "left": "faltam {pct}% até compactar ({tokens} tokens)",
       "autoCompact": "O Claude Code compacta sozinho antes do limite; o ponto exato não é informado.",
-      "estimated": "Tamanho da janela estimado pelo modelo. Com /ai-chat-center:cc usage on, o Claude Code informa o tamanho exato.",
+      "compactAt": "O Claude Code compacta perto de {tokens} tokens (a janela de compactação automática); o percentual conta até ali, como na barra de status dele.",
+      "estimated": "Tamanho da janela e ponto de compactação estimados pelo modelo. Com /ai-chat-center:cc usage on, o Claude Code informa os dois.",
       "lastCompact": "Última compactação: {time}",
       "noCompact": "Nenhuma compactação ainda"
     },

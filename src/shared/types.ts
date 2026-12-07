@@ -207,6 +207,13 @@ export type ContextUsage = {
   exact?: true;
   /** When the last compaction (`/compact` or automatic) ran. */
   lastCompactAt?: string;
+  /**
+   * The auto-compact window the percentage is measured against, as in Claude Code's status line (400k on a 1M
+   * model on `auto`); absent: `size`.
+   */
+  limit?: number;
+  /** The limit came from Claude Code's status line; otherwise estimated (see shared/context.ts). */
+  limitExact?: true;
 };
 
 export type QuestionOption ={ label: string; description?: string };

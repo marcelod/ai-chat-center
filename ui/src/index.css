@@ -331,6 +331,31 @@ body {
   .wx-fade, .wx-cloud { transition: none; }
 }
 
+/* The city scene background (CityScene.tsx): vehicles, people and aircraft cross the whole width (--city-w);
+   paused while the page is hidden, still with reduced motion. */
+.cy-sun { right: 10%; top: 40px; width: 52px; height: 52px; background: #ffd34d; box-shadow: 0 0 40px 10px rgb(255 211 77 / 0.45); }
+.cy-moon { right: 10%; top: 44px; width: 40px; height: 40px; background: #f2efdc; box-shadow: 0 0 28px 6px rgb(242 239 220 / 0.25); }
+.cy-move { position: absolute; left: 0; animation: cy-drive 8s linear infinite; }
+.cy-blink { animation: cy-blink 1.6s steps(2) infinite; }
+.cy-flick { animation: cy-flick 14s steps(1) infinite; }
+.cy-eq { transform-origin: bottom; animation: cy-eq 0.9s ease-in-out infinite alternate; }
+.cy-hop { animation: cy-hop 0.3s ease-in-out infinite alternate; }
+.cy-wave { transform-origin: bottom center; animation: cy-wave 0.8s ease-in-out infinite alternate; }
+.cy-bob { animation: cy-bob 3s ease-in-out infinite alternate; }
+@keyframes cy-drive { from { transform: translateX(-80px); } to { transform: translateX(var(--city-w, 100vw)); } }
+@keyframes cy-blink { 50% { opacity: 0.25; } }
+@keyframes cy-flick { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+@keyframes cy-eq { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+@keyframes cy-hop { to { transform: translateY(-2px); } }
+@keyframes cy-wave { from { transform: rotate(-30deg); } to { transform: rotate(30deg); } }
+@keyframes cy-bob { from { transform: translateY(0); } to { transform: translateY(8px); } }
+.city[data-paused] * { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  /* Paused, not removed: the negative delay is what spreads vehicles and people along the street. */
+  .cy-move { animation-play-state: paused; }
+  .cy-blink, .cy-flick, .cy-eq, .cy-hop, .cy-wave, .cy-bob { animation: none; }
+}
+
 @keyframes acc-dot { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
 .typing-dot { animation: acc-dot 1.2s infinite ease-in-out; }
 @media (prefers-reduced-motion: reduce) { .typing-dot { animation: none; } }

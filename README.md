@@ -16,7 +16,7 @@ A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep 
 - **Terminal mode:** a background session's real Claude Code screen inside the app (see below).
 - **Side panel:** the files Claude mentions, the session's folder, its subagents and its terminal screen.
 - **Answer multiple-choice questions** from the app (opt-in), attach files and images, use quick replies.
-- **Search, export** (Markdown or PDF), rename, pin, group by project, pick a theme and give each conversation a background (a color, a gradient, an image, or a weather scene that clouds over as the context fills up).
+- **Search, export** (Markdown or PDF), rename, pin, group by project, pick a theme and give each conversation a background (a color, a gradient, an image, or a scene that changes as the context fills up: weather that turns stormy, or a city that ends in an alien invasion).
 - In English and Brazilian Portuguese.
 
 ## Requirements
@@ -52,7 +52,7 @@ Then type `/cc` in a session.
 | `/ai-chat-center:cc off` | Disconnects the session. Messages not yet delivered are discarded. |
 | `/ai-chat-center:cc answers on` / `off` | Lets the app answer Claude's multiple-choice questions, confirmations included. Off by default. |
 | `/ai-chat-center:cc window on` / `off` | Opens the app in its own window on every `/cc`. On by default. |
-| `/ai-chat-center:cc usage on` / `off` | Shows your 5-hour usage in the app (wraps your status line). |
+| `/ai-chat-center:cc usage on` / `off` | Shows your 5-hour usage in the app (wraps your status line); the context percentage then uses the exact compaction point Claude Code reports. |
 | `/ai-chat-center:cc terminal on` / `off` | Allows terminal mode. On by default. |
 
 These settings apply to every session, and only a command typed in the terminal changes them. Type commands with arguments with the full name, `/ai-chat-center:cc`: typed by hand, `/cc off` may answer "Unknown command".

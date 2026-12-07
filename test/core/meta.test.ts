@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs';
-import { contextWindowFromStatusInput, getContextWindow, getEffort, getMode, setContextWindow, setEffort, setMode, shortModel } from '../../src/core/meta.js';
+import { compactWindowFrom, contextWindowFromStatusInput, getCompactWindow, getContextWindow, getEffort, getMode, setContextWindow, setEffort, setMode, shortModel } from '../../src/core/meta.js';
 import { paths } from '../../src/core/paths.js';
 import { tmpDir } from '../helpers/tmp.js';
 
@@ -78,6 +78,15 @@ describe('meta: context window size', () => {
     expect(await getContextWindow('s1')).toBeNull();
     expect(fs.existsSync(paths().metaFile('s1'))).toBe(false);
   });
+  it('records the auto-compact window with the size, only when it fits in the window', async () => {
+    await setContextWindow('s1', 1_000_000, 400_000);
+    expect(await getCompactWindow('s1')).toBe(400_000);
+    await setContextWindow('s1', 1_000_000);
+    expect(await getCompactWindow('s1')).toBe(400_000); // kept when this input did not carry one
+    await setContextWindow('s1', 200_000, 400_000);
+    expect(await getContextWindow('s1')).toBe(200_000);
+    expect(await getCompactWindow('s1')).toBe(400_000);
+  });
   it('does not trust a tampered file', async () => {
     fs.mkdirSync(paths().metaFile('s1').replace(/s1\.json$/, ''), { recursive: true });
     fs.writeFileSync(paths().metaFile('s1'), JSON.stringify({ contextWindow: '1000000' }));
@@ -89,6 +98,19 @@ describe('contextWindowFromStatusInput', () => {
   it('reads the session id and context_window.context_window_size', () => {
     expect(contextWindowFromStatusInput({ session_id: 'abc-1', context_window: { context_window_size: 1_000_000, used_percentage: 8 } }))
       .toEqual({ sessionId: 'abc-1', size: 1_000_000 });
+  });
+  it('derives the auto-compact window from used_percentage and the tokens in use', () => {
+    const cw = (used_percentage: number, tokens: number) => ({
+      context_window_size: 1_000_000,
+      used_percentage,
+      current_usage: { input_tokens: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: tokens - 2, output_tokens: 300 },
+    });
+    expect(contextWindowFromStatusInput({ session_id: 'abc', context_window: cw(63.5, 254_000) })).toEqual({ sessionId: 'abc', size: 1_000_000, compact: 400_000 });
+    expect(compactWindowFrom(cw(25.4, 254_000), 1_000_000)).toBe(1_000_000); // within 3% of the window: auto-compact off
+    expect(compactWindowFrom(cw(3, 30_000), 1_000_000)).toBeUndefined(); // too rough below 5%
+    expect(compactWindowFrom({ used_percentage: 50, total_input_tokens: 100_000 }, 1_000_000)).toBe(200_000);
+    expect(compactWindowFrom({ used_percentage: 'x', total_input_tokens: 100_000 }, 1_000_000)).toBeUndefined();
+    expect(compactWindowFrom({ used_percentage: 10, total_input_tokens: 500_000 }, 1_000_000)).toBeUndefined(); // over the window
   });
   it('is null without a valid session id or size', () => {
     for (const input of [null, 'x', {}, { session_id: 'abc' }, { session_id: '../x', context_window: { context_window_size: 200_000 } },

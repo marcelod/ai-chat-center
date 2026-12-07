@@ -17,7 +17,7 @@ import {
 } from '../overview';
 import { saveOverviewFlat, useOverviewFlat } from '../prefs';
 import { BackIcon, ChevronIcon, CloseIcon, PinIcon } from './icons';
-import { LEVEL_CLS, levelOf, Pie } from './ContextMeter';
+import { contextPct, LEVEL_CLS, levelOf, Pie } from './ContextMeter';
 import { AttachCommand } from './ChatView';
 
 // The overview panel (spec 2026-12-02-overview-panel): every session at a glance, like `claude agents`, in place of
@@ -81,7 +81,7 @@ function Chips({ r, t }: { r: OverviewRow; t: T }) {
     if (active && (s.agentsWorking ?? 0) > 0) chips.push({ key: 'agents', node: t('ui.overview.chip.agents', { n: s.agentsWorking! }) });
     if (active) chips.push({ key: 'kind', node: t(s.bgId ? 'ui.overview.chip.background' : 'ui.overview.chip.terminal') });
     if (active && s.context && s.context.size > 0) {
-      const pct = Math.min(100, Math.max(0, Math.round((s.context.used / s.context.size) * 100)));
+      const pct = contextPct(s.context) ?? 0;
       chips.push({
         key: 'ctx',
         node: (

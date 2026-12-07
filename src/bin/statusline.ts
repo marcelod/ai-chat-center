@@ -1,5 +1,5 @@
 // Claude Code's status line command while `/cc usage on` is set (see hooks/statusline.ts). It records the
-// account's rate-limit usage and the session's context window size for the app, then runs the status line the user had with the same input, so the
+// account's rate-limit usage and the session's context window size and auto-compact window for the app, then runs the status line the user had with the same input, so the
 // terminal shows exactly what it showed before. It never fails the status line: any error only skips the record.
 import { spawn } from 'node:child_process';
 import { recordUsage, usageFromStatusInput } from '../core/usage.js';
@@ -22,7 +22,7 @@ async function main(): Promise<void> {
     if (usage) await recordUsage(usage);
     // Only for sessions connected to the app at some point: no meta file for every other session.
     const cw = contextWindowFromStatusInput(data);
-    if (cw && (await getRegistration(cw.sessionId))) await setContextWindow(cw.sessionId, cw.size);
+    if (cw && (await getRegistration(cw.sessionId))) await setContextWindow(cw.sessionId, cw.size, cw.compact);
   } catch {
     /* display only */
   }

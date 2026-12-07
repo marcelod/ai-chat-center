@@ -28,6 +28,7 @@ export const GRADIENT_CSS: Record<BackgroundGradient, string> = {
 /** How each scene looks on its swatch in the picker and on the conversation's avatar (the clear sky). */
 export const SCENE_CSS: Record<BackgroundScene, string> = {
   weather: 'linear-gradient(180deg, #3f8fdd, #a9d6fb)',
+  city: 'linear-gradient(180deg, #8ec9f5 0%, #e3f3ff 62%, #c9d3dd 62%, #b7c2cd 100%)',
 };
 
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];

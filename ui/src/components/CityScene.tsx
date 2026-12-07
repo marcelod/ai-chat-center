@@ -1,0 +1,225 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { BLOCK, cityModel, GROUND, ROAD, travelWidth, type Person, type Vehicle } from './city';
+import { sceneStage } from './scene';
+import { defaultNow, useDaytime, usePageHidden } from './useScene';
+
+/** How many 300 px blocks cover the scene's width (4 until it is measured, at most 8). */
+function useBlocks(): [RefObject<HTMLDivElement | null>, number] {
+  const ref = useRef<HTMLDivElement>(null);
+  const [blocks, setBlocks] = useState(4);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setBlocks(Math.max(1, Math.min(8, Math.ceil(el.clientWidth / BLOCK)))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, blocks];
+}
+
+const abs = (s: CSSProperties): CSSProperties => ({ position: 'absolute', ...s });
+const move = (duration: number, delay: number, reverse: boolean): CSSProperties => ({
+  animationDuration: `${duration.toFixed(1)}s`,
+  animationDelay: `-${delay.toFixed(1)}s`,
+  animationDirection: reverse ? 'reverse' : 'normal',
+});
+
+function VehicleView({ v }: { v: Vehicle }) {
+  const bottom = v.forward ? 25 : 3;
+  if (v.kind === 'moto') {
+    return (
+      <div className="cy-move" data-testid="city-moto" style={{ bottom, width: 22, height: 18, ...move(v.duration, v.delay, !v.forward) }}>
+        <span style={abs({ left: 1, bottom: -2, width: 7, height: 7, borderRadius: '50%', border: '2px solid #16181d', boxSizing: 'border-box' })} />
+        <span style={abs({ right: 1, bottom: -2, width: 7, height: 7, borderRadius: '50%', border: '2px solid #16181d', boxSizing: 'border-box' })} />
+        <span style={abs({ left: 4, bottom: 3, width: 15, height: 4, borderRadius: 2, background: v.color })} />
+        <span style={abs({ left: v.forward ? 8 : 9, bottom: 6, width: 5, height: 7, borderRadius: 2, background: v.rider, transform: `rotate(${v.forward ? 15 : -15}deg)` })} />
+        <span style={abs({ left: v.forward ? 10 : 8, bottom: 12, width: 6, height: 6, borderRadius: '50%', background: '#2b2f38' })} />
+        {v.lights && <span style={abs({ [v.forward ? 'right' : 'left']: -8, bottom: 4, width: 10, height: 5, borderRadius: '50%', background: 'rgb(255 236 150 / 0.8)' })} />}
+      </div>
+    );
+  }
+  const bus = v.kind === 'bus';
+  const w = bus ? 54 : 30;
+  return (
+    <div className="cy-move" data-testid={bus ? 'city-bus' : 'city-car'} style={{ bottom, width: w, height: bus ? 24 : 18, ...move(v.duration, v.delay, !v.forward) }}>
+      <span style={abs({ left: bus ? 2 : v.forward ? 6 : 8, top: 0, width: bus ? w - 4 : 16, height: 7, borderRadius: '4px 4px 0 0', background: v.color })} />
+      <span style={abs({ left: 0, top: 6, width: w, height: bus ? 15 : 9, borderRadius: 3, background: v.color })} />
+      <span style={abs({ left: 4, bottom: -3, width: 7, height: 7, borderRadius: '50%', background: '#16181d' })} />
+      <span style={abs({ right: 4, bottom: -3, width: 7, height: 7, borderRadius: '50%', background: '#16181d' })} />
+      {v.lights && (
+        <span style={abs({ [v.forward ? 'right' : 'left']: -10, top: 8, width: 12, height: 6, borderRadius: '50%', background: 'rgb(255 236 150 / 0.8)', boxShadow: '0 0 8px rgb(255 236 150 / 0.8)' })} />
+      )}
+    </div>
+  );
+}
+
+function PersonView({ p }: { p: Person }) {
+  return (
+    <div className="cy-move" data-testid="city-person" style={{ bottom: p.bottom, width: 8, height: 14, ...move(p.duration, p.delay, p.reverse) }}>
+      <div className="cy-hop relative h-[14px] w-2">
+        <span style={abs({ left: 2, top: 0, width: 4, height: 4, borderRadius: '50%', background: p.skin })} />
+        <span style={abs({ left: 2, top: 4, width: 4, height: 6, borderRadius: 1, background: p.shirt })} />
+        <span style={abs({ left: 1, top: 10, width: 2, height: 4, background: '#2b2f38', transform: 'rotate(20deg)' })} />
+        <span style={abs({ left: 5, top: 10, width: 2, height: 4, background: '#2b2f38', transform: 'rotate(-20deg)' })} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The city scene: a village by day or night that grows into a packed metropolis and then an alien invasion as
+ * the context fills up. It stands at the bottom of the conversation; with reduced motion it stays still.
+ */
+export function CityScene({ pct, now = defaultNow }: { pct?: number; now?: () => Date }) {
+  const stage = sceneStage(pct);
+  const day = useDaytime(now);
+  const paused = usePageHidden();
+  const [ref, blocks] = useBlocks();
+  const m = useMemo(() => cityModel(stage, day, blocks), [stage, day, blocks]);
+  const style = { '--city-w': `${travelWidth(m.blocks) - 80}px`, backgroundImage: `linear-gradient(180deg, ${m.sky[0]}, ${m.sky[1]})` } as CSSProperties;
+
+  return (
+    <div ref={ref} className="city absolute inset-0 overflow-hidden" data-testid="city-scene" data-stage={stage} data-time={m.time} data-paused={paused || undefined} style={style}>
+      {m.stars.map((s, k) => (
+        <span key={k} className="absolute rounded-full bg-white" style={{ left: `${s.left}%`, top: `${s.top}%`, width: s.size, height: s.size, opacity: s.opacity }} />
+      ))}
+      {m.sun && <div className="cy-sun absolute rounded-full" />}
+      {m.moon && <div className="cy-moon absolute rounded-full" />}
+      {m.plane && (
+        <div className="cy-move" data-testid="city-plane" style={{ top: 70, ...move(11, 3, false) }}>
+          <span style={abs({ right: 54, top: 6, width: 70, height: 2, background: 'linear-gradient(90deg, rgb(255 255 255 / 0), rgb(255 255 255 / 0.8))' })} />
+          <svg width="56" height="18" viewBox="0 0 56 18">
+            <path d="M2 8 L44 8 Q54 9 54 11 Q54 13 44 13 L6 13 Z" fill="#eef1f5" stroke="#9aa3b5" strokeWidth="1" />
+            <path d="M24 11 L16 18 L22 18 L34 11 Z" fill="#c7ccd6" />
+            <path d="M24 9 L18 2 L23 2 L33 9 Z" fill="#c7ccd6" />
+            <path d="M3 8 L0 1 L5 1 L11 8 Z" fill="#e63946" />
+            <circle cx="46" cy="10" r="1.3" fill="#3a86ff" />
+            <circle cx="41" cy="10" r="1.3" fill="#3a86ff" />
+            <circle cx="36" cy="10" r="1.3" fill="#3a86ff" />
+          </svg>
+        </div>
+      )}
+      {m.heli && (
+        <div className="cy-move" data-testid="city-heli" style={{ top: 110, ...move(15, 6, false) }}>
+          <svg width="46" height="22" viewBox="0 0 46 22">
+            <rect x="12" y="1" width="34" height="2" fill="#2b2f38" />
+            <rect x="28" y="3" width="2" height="4" fill="#2b2f38" />
+            <rect x="2" y="10" width="18" height="3" fill="#c0392b" />
+            <rect x="0" y="6" width="3" height="8" fill="#c0392b" />
+            <ellipse cx="29" cy="12" rx="11" ry="6" fill="#c0392b" />
+            <path d="M33 8 Q40 9 39 12 L33 12 Z" fill="#bfe6ff" />
+            <rect x="20" y="19" width="16" height="2" fill="#2b2f38" />
+          </svg>
+        </div>
+      )}
+      {m.invasion && (
+        <div data-testid="city-monster" style={abs({ left: -14, bottom: GROUND + 20, width: 104, height: 200, borderRadius: '50% 50% 12% 12% / 34% 34% 8% 8%', background: day ? '#3d4f3a' : '#140b22', opacity: 0.9 })}>
+          <span className="cy-blink" style={abs({ left: 30, top: 34, width: 12, height: 7, borderRadius: '50%', background: '#ff4d4d', boxShadow: '0 0 10px #ff4d4d', animationDuration: '3s' })} />
+          <span className="cy-blink" style={abs({ left: 62, top: 34, width: 12, height: 7, borderRadius: '50%', background: '#ff4d4d', boxShadow: '0 0 10px #ff4d4d', animationDuration: '3s' })} />
+        </div>
+      )}
+
+      {m.buildings.map((b, k) => (
+        <div
+          key={k}
+          data-testid="city-building"
+          style={abs({
+            left: b.left,
+            bottom: GROUND,
+            width: b.width,
+            height: b.height,
+            borderRadius: '2px 2px 0 0',
+            backgroundColor: b.window,
+            backgroundImage: `linear-gradient(90deg, ${b.wall} 4px, transparent 4px), linear-gradient(${b.wall} 5px, transparent 5px)`,
+            backgroundSize: '10px 12px',
+            boxShadow: `inset 0 6px 0 ${b.wall}, inset 0 -4px 0 ${b.wall}, inset -4px 0 0 ${b.wall}`,
+          })}
+        >
+          {b.dark.map((w, j) => (
+            <span
+              key={j}
+              className={w.flick ? 'cy-flick' : undefined}
+              data-testid={w.flick ? 'city-flick' : undefined}
+              style={abs({
+                left: w.left,
+                top: w.top,
+                width: 6,
+                height: 7,
+                background: b.wall,
+                ...(w.flick ? { animationDuration: `${w.flick.duration.toFixed(1)}s`, animationDelay: `-${w.flick.delay.toFixed(1)}s` } : {}),
+              })}
+            />
+          ))}
+        </div>
+      ))}
+      {m.houses.map((h, k) => (
+        <div key={k} data-testid="city-house" style={abs({ left: h.left, bottom: GROUND, width: h.width, height: h.height + 16 })}>
+          <span style={abs({ left: -3, top: 0, width: h.width + 6, height: 16, background: h.roof, clipPath: 'polygon(50% 0, 100% 100%, 0 100%)' })} />
+          <span style={abs({ left: 0, top: 16, width: h.width, height: h.height, background: h.wall })} />
+          <span
+            className={h.flick ? 'cy-flick' : undefined}
+            style={abs({ left: Math.round(h.width / 2) - 5, top: 16 + Math.round(h.height / 2) - 6, width: 10, height: 10, background: h.window, ...(h.flick ? { animationDuration: '17s' } : {}) })}
+          />
+        </div>
+      ))}
+      {m.trees.map((t, k) => (
+        <div key={k} style={abs({ left: t.left, bottom: GROUND, width: 22 })}>
+          <div className="h-[22px] w-[22px] rounded-full" style={{ background: t.leaf }} />
+          <div className="mx-auto -mt-0.5 h-2.5 w-1" style={{ background: '#7a5233' }} />
+        </div>
+      ))}
+
+      {m.crane && (
+        <>
+          <span style={abs({ left: 179, bottom: GROUND + 150, width: 3, height: 42, background: '#e0a400' })} />
+          <span style={abs({ left: 140, bottom: GROUND + 189, width: 80, height: 3, background: '#e0a400' })} />
+          <span style={abs({ left: 150, bottom: GROUND + 166, width: 1, height: 24, background: '#6b5a2a' })} />
+        </>
+      )}
+      {m.invasion && (
+        <>
+          <div data-testid="city-screen" style={abs({ left: 100, bottom: GROUND + 156, width: 40, height: 26, borderRadius: 3, background: 'linear-gradient(135deg, #1b1f3b, #3b1b4f)', border: '2px solid #2b2f38', boxShadow: '0 0 14px rgb(120 90 255 / 0.55)', overflow: 'hidden' })}>
+            {['#22d3ee', '#a78bfa', '#f472b6', '#facc15', '#34d399', '#60a5fa'].map((c, k) => (
+              <span key={c} className="cy-eq" style={abs({ left: 3 + k * 6, bottom: 3, width: 4, height: 18, borderRadius: 1, background: c, animationDelay: `-${(k * 0.17).toFixed(2)}s`, animationDuration: `${(0.6 + (k % 3) * 0.2).toFixed(1)}s` })} />
+            ))}
+          </div>
+          <span className="cy-blink" style={abs({ left: 236, bottom: GROUND + 70, width: 4, height: 44, borderRadius: 2, background: '#22d3ee', boxShadow: '0 0 10px #22d3ee', animationDuration: '2.2s' })} />
+          <span className="cy-blink" style={abs({ left: 46, bottom: GROUND + 80, width: 4, height: 36, borderRadius: 2, background: '#f472b6', boxShadow: '0 0 10px #f472b6', animationDuration: '1.7s', animationDelay: '-0.8s' })} />
+        </>
+      )}
+      {m.smog && <div style={abs({ left: 0, right: 0, bottom: GROUND + 20, height: 150, background: `linear-gradient(180deg, rgb(150 130 100 / 0), rgb(150 130 100 / ${day ? 0.35 : 0.25}))` })} />}
+      {m.invasion && (
+        <>
+          <div style={abs({ left: 110, bottom: GROUND + 62, width: 60, height: 58, background: 'linear-gradient(180deg, rgb(160 255 140 / 0.6), rgb(160 255 140 / 0.08))', clipPath: 'polygon(38% 0, 62% 0, 100% 100%, 0 100%)' })} />
+          <div className="cy-bob" data-testid="city-ufo" style={abs({ left: 96, bottom: GROUND + 112, width: 88, height: 36 })}>
+            <span style={abs({ left: 26, top: 0, width: 36, height: 22, borderRadius: '50% 50% 0 0', background: 'rgb(190 240 255 / 0.85)' })} />
+            <span style={abs({ left: 0, top: 14, width: 88, height: 18, borderRadius: '50%', background: '#9aa3b5', boxShadow: 'inset 0 -5px 0 #6c7486' })} />
+            <span className="cy-blink" style={abs({ left: 14, top: 21, width: 6, height: 6, borderRadius: '50%', background: '#ffe066' })} />
+            <span className="cy-blink" style={abs({ left: 41, top: 24, width: 6, height: 6, borderRadius: '50%', background: '#7dff7a', animationDelay: '-0.5s' })} />
+            <span className="cy-blink" style={abs({ left: 68, top: 21, width: 6, height: 6, borderRadius: '50%', background: '#ff7ad1', animationDelay: '-1s' })} />
+          </div>
+          <div data-testid="city-alien" style={abs({ left: 132, bottom: GROUND + 62, width: 16, height: 30 })}>
+            <span style={abs({ left: 2, top: 0, width: 12, height: 12, borderRadius: '50% 50% 45% 45%', background: '#6ee36a' })} />
+            <span style={abs({ left: 4, top: 4, width: 3, height: 4, borderRadius: '50%', background: '#0b0b0b' })} />
+            <span style={abs({ left: 9, top: 4, width: 3, height: 4, borderRadius: '50%', background: '#0b0b0b' })} />
+            <span style={abs({ left: 4, top: 12, width: 8, height: 11, borderRadius: 3, background: '#6ee36a' })} />
+            <span className="cy-wave" style={abs({ left: 12, top: 6, width: 2, height: 8, background: '#6ee36a' })} />
+          </div>
+        </>
+      )}
+
+      <div style={abs({ left: 0, right: 0, bottom: ROAD, height: GROUND - ROAD, background: m.sidewalk })} />
+      <div style={abs({ left: 0, right: 0, bottom: 0, height: ROAD, background: m.road })} />
+      <div style={abs({ left: 0, right: 0, bottom: 21, height: 2, opacity: 0.8, background: 'repeating-linear-gradient(90deg, #f2d15c 0 14px, transparent 14px 26px)' })} />
+      {m.lamps.map((x, k) => (
+        <span key={k} style={abs({ left: x, bottom: GROUND, width: 3, height: 26, background: '#596173', boxShadow: '0 -2px 0 0 #ffe9a3, 0 -6px 14px 4px rgb(255 233 163 / 0.35)' })} />
+      ))}
+      {m.people.map((p, k) => (
+        <PersonView key={k} p={p} />
+      ))}
+      {m.vehicles.map((v, k) => (
+        <VehicleView key={k} v={v} />
+      ))}
+    </div>
+  );
+}

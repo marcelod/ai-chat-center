@@ -98,8 +98,8 @@
       "badType": "Use a PNG, JPEG, WebP or GIF image",
       "color": {"rose": "Rose", "peach": "Peach", "sand": "Sand", "mint": "Mint", "teal": "Teal", "sky": "Sky", "lavender": "Lavender", "slate": "Slate"},
       "gradient": {"sunrise": "Sunrise", "ocean": "Ocean", "meadow": "Meadow", "dusk": "Dusk", "aurora": "Aurora", "ember": "Ember"},
-      "scene": {"weather": "Weather"},
-      "sceneHint": {"weather": "The sky clouds over, rains and storms as the context fills up"}
+      "scene": {"weather": "Weather", "city": "City"},
+      "sceneHint": {"weather": "The sky clouds over, rains and storms as the context fills up", "city": "A village grows into a busy city, then an alien invasion, as the context fills up"}
     },
     "title": "AI Chat Center",
     "version": "AI Chat Center {v}",
@@ -384,9 +384,10 @@
       "danger": "almost full",
       "tokens": "{used} / {size} tokens",
       "model": "Model: {model}",
-      "left": "{pct}% left until the limit ({tokens} tokens)",
+      "left": "{pct}% left until it compacts ({tokens} tokens)",
       "autoCompact": "Claude Code compacts automatically before the limit; the exact point is not reported.",
-      "estimated": "Window size estimated from the model. With /ai-chat-center:cc usage on, Claude Code reports the exact size.",
+      "compactAt": "Claude Code compacts near {tokens} tokens (its auto-compact window); the percentage counts up to there, as in its status line.",
+      "estimated": "Window size and compaction point estimated from the model. With /ai-chat-center:cc usage on, Claude Code reports them.",
       "lastCompact": "Last compaction: {time}",
       "noCompact": "No compaction yet"
     },

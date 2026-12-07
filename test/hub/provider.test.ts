@@ -974,7 +974,23 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
         await setContextWindow('s1', 1_000_000);
         fs.appendFileSync(transcript, usageLine('a1', 124_000));
         const v = (await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0];
-        expect(v.context).toEqual({ used: 124_000, size: 1_000_000, exact: true });
+        expect(v.context).toEqual({ used: 124_000, size: 1_000_000, exact: true, limit: 400_000 });
+      });
+      it('the auto-compact window from the status line is the limit, marked exact', async () => {
+        const { setContextWindow } = await import('../../src/core/meta.js');
+        await reg();
+        await setContextWindow('s1', 1_000_000, 500_000);
+        fs.appendFileSync(transcript, usageLine('a1', 254_000));
+        const v = (await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0];
+        expect(v.context).toEqual({ used: 254_000, size: 1_000_000, exact: true, limit: 500_000, limitExact: true });
+      });
+      it('auto-compact on the full window (status line): no separate limit', async () => {
+        const { setContextWindow } = await import('../../src/core/meta.js');
+        await reg();
+        await setContextWindow('s1', 1_000_000, 1_000_000);
+        fs.appendFileSync(transcript, usageLine('a1', 254_000));
+        const v = (await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0];
+        expect(v.context).toEqual({ used: 254_000, size: 1_000_000, exact: true, limitExact: true });
       });
       it('drops after a compaction, with its time; poll reports the change', async () => {
         await reg();

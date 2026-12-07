@@ -64,13 +64,13 @@ describe('conversation background', () => {
     expect(screen.queryByRole('menuitem', { name: 'Background' })).not.toBeInTheDocument();
   });
 
-  it('opens a dialog with 8 colours, 6 gradients, the Weather scene, Image… and No background; focus goes in', async () => {
+  it('opens a dialog with 8 colours, 6 gradients, the Weather and City scenes, Image… and No background; focus goes in', async () => {
     setup();
     const dialog = await openPicker();
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(within(within(dialog).getByRole('group', { name: 'Colors' })).getAllByRole('button')).toHaveLength(8);
     expect(within(within(dialog).getByRole('group', { name: 'Gradients' })).getAllByRole('button')).toHaveLength(6);
-    expect(within(within(dialog).getByRole('group', { name: 'Scenes' })).getAllByRole('button')).toHaveLength(1);
+    expect(within(within(dialog).getByRole('group', { name: 'Scenes' })).getAllByRole('button')).toHaveLength(2);
     expect(within(dialog).getByRole('button', { name: 'Image…' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'No background' })).toBeInTheDocument();
     expect(dialog.contains(document.activeElement)).toBe(true);
@@ -118,6 +118,9 @@ describe('conversation background', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Weather' }));
     expect(onSetBackground).toHaveBeenLastCalledWith({ kind: 'scene', value: 'weather' });
     dialog = await openPicker();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'City' }));
+    expect(onSetBackground).toHaveBeenLastCalledWith({ kind: 'scene', value: 'city' });
+    dialog = await openPicker();
     await userEvent.click(within(dialog).getByRole('button', { name: 'No background' }));
     expect(onSetBackground).toHaveBeenLastCalledWith(null);
   });
@@ -142,6 +145,13 @@ describe('conversation background', () => {
     rerender({ session: session({ background: { kind: 'scene', value: 'weather' }, context: { used: 190_000, size: 200_000 } }) });
     expect(screen.getByTestId('weather-scene')).toHaveAttribute('data-stage', '4');
     expect(screen.getByTestId('weather-lightning')).toBeInTheDocument();
+  });
+
+  it('the city scene draws the city, not the weather', () => {
+    setup({ session: session({ background: { kind: 'scene', value: 'city' }, context: { used: 190_000, size: 200_000 } }) });
+    expect(screen.getByTestId('chat-background')).toHaveAttribute('data-background', 'scene:city');
+    expect(screen.getByTestId('city-scene')).toHaveAttribute('data-stage', '4');
+    expect(screen.queryByTestId('weather-scene')).not.toBeInTheDocument();
   });
 
   it('a refused change keeps the dialog open with an error', async () => {

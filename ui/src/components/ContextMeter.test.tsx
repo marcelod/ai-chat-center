@@ -52,7 +52,7 @@ describe('ContextMeter', () => {
     const tip = screen.getByRole('tooltip');
     expect(tip).toHaveTextContent('124k / 200k tokens');
     expect(tip).toHaveTextContent('Opus 5.5');
-    expect(tip).toHaveTextContent('38% left until the limit (76k tokens)');
+    expect(tip).toHaveTextContent('38% left until it compacts (76k tokens)');
     expect(tip).toHaveTextContent('Claude Code compacts automatically before the limit');
     expect(tip).toHaveTextContent(/Last compaction: .*14:05/);
     expect(tip).not.toHaveTextContent('estimated');
@@ -65,7 +65,7 @@ describe('ContextMeter', () => {
     show({ used: 10_000, size: 200_000 });
     await userEvent.hover(screen.getByRole('button'));
     const tip = screen.getByRole('tooltip');
-    expect(tip).toHaveTextContent('Window size estimated from the model');
+    expect(tip).toHaveTextContent('Window size and compaction point estimated from the model');
     expect(tip).toHaveTextContent('No compaction yet');
   });
 
@@ -80,6 +80,24 @@ describe('ContextMeter', () => {
     expect(screen.getByRole('tooltip')).toBeInTheDocument();
   });
 
+  it('counts up to the auto-compact window, like Claude Code\'s status line (400k of a 1M window)', async () => {
+    show({ used: 254_000, size: 1_000_000, exact: true, limit: 400_000, limitExact: true }, 'Opus 5.5');
+    const b = screen.getByRole('button');
+    expect(b).toHaveTextContent('64%');
+    await userEvent.hover(b);
+    const tip = screen.getByRole('tooltip');
+    expect(tip).toHaveTextContent('254k / 1M tokens');
+    expect(tip).toHaveTextContent('36% left until it compacts (146k tokens)');
+    expect(tip).toHaveTextContent('Claude Code compacts near 400k tokens');
+    expect(tip).not.toHaveTextContent('estimated');
+  });
+
+  it('an estimated compaction point says so', async () => {
+    show({ used: 254_000, size: 1_000_000, exact: true, limit: 400_000 });
+    await userEvent.hover(screen.getByRole('button'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('estimated');
+  });
+
   it('caps the pie at 100%', () => {
     show({ used: 210_000, size: 200_000 });
     expect(screen.getByRole('button')).toHaveTextContent('100%');
@@ -88,7 +106,7 @@ describe('ContextMeter', () => {
   it('in Portuguese', async () => {
     show({ used: 124_000, size: 200_000 }, undefined, 'pt-BR');
     await userEvent.hover(screen.getByRole('button'));
-    expect(screen.getByRole('tooltip')).toHaveTextContent('faltam 38% até o limite');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('faltam 38% até compactar');
   });
 });
 

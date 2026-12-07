@@ -3,8 +3,11 @@
 
 export const BACKGROUND_COLORS = ['rose', 'peach', 'sand', 'mint', 'teal', 'sky', 'lavender', 'slate'] as const;
 export const BACKGROUND_GRADIENTS = ['sunrise', 'ocean', 'meadow', 'dusk', 'aurora', 'ember'] as const;
-/** Animated scenes drawn by the app. `weather`: the sky clouds over as the session's context fills up. */
-export const BACKGROUND_SCENES = ['weather'] as const;
+/**
+ * Animated scenes drawn by the app, both following how full the session's context is. `weather`: the sky
+ * clouds over and storms; `city`: a village grows into a metropolis, then an alien invasion.
+ */
+export const BACKGROUND_SCENES = ['weather', 'city'] as const;
 
 export type BackgroundColor = (typeof BACKGROUND_COLORS)[number];
 export type BackgroundGradient = (typeof BACKGROUND_GRADIENTS)[number];

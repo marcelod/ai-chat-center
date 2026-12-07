@@ -13,10 +13,14 @@ export function formatTokens(n: number, lang = 'en'): string {
   return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(m)}M`;
 }
 
-/** How full the context is, 0–100 (undefined when unknown). */
+/**
+ * How full the context is, 0–100 (undefined when unknown), against the auto-compact window like Claude Code's
+ * status line: 100% is where it compacts.
+ */
 export function contextPct(context: ContextUsage | undefined): number | undefined {
-  if (!context || !(context.size > 0)) return undefined;
-  return Math.min(100, Math.max(0, Math.round((context.used / context.size) * 100)));
+  const base = context?.limit ?? context?.size;
+  if (!context || !base || !(base > 0)) return undefined;
+  return Math.min(100, Math.max(0, Math.round((context.used / base) * 100)));
 }
 
 export type Level = 'normal' | 'warn' | 'danger';
@@ -65,7 +69,8 @@ export function ContextMeter({ context, model }: { context: ContextUsage; model?
 
   const pct = contextPct(context) ?? 0;
   const level = levelOf(pct);
-  const leftTokens = Math.max(0, context.size - context.used);
+  const limit = context.limit ?? context.size;
+  const leftTokens = Math.max(0, limit - context.used);
   const summary = t('ui.context.summary', { pct }) + (level === 'warn' ? `, ${t('ui.context.warn')}` : level === 'danger' ? `, ${t('ui.context.danger')}` : '');
   const when = (iso: string) => {
     const d = new Date(iso);
@@ -115,9 +120,9 @@ export function ContextMeter({ context, model }: { context: ContextUsage; model?
           <span className="text-ink">{t('ui.context.tokens', { used: formatTokens(context.used, lang), size: formatTokens(context.size, lang) })}</span>
           {model && <span>{t('ui.context.model', { model })}</span>}
           <span>{t('ui.context.left', { pct: 100 - pct, tokens: formatTokens(leftTokens, lang) })}</span>
-          <span>{t('ui.context.autoCompact')}</span>
+          <span>{context.limit ? t('ui.context.compactAt', { tokens: formatTokens(context.limit, lang) }) : t('ui.context.autoCompact')}</span>
           <span>{context.lastCompactAt ? t('ui.context.lastCompact', { time: when(context.lastCompactAt) }) : t('ui.context.noCompact')}</span>
-          {!context.exact && <span className="italic">{t('ui.context.estimated')}</span>}
+          {(!context.exact || (context.limit !== undefined && !context.limitExact)) && <span className="italic">{t('ui.context.estimated')}</span>}
         </span>
       )}
     </span>

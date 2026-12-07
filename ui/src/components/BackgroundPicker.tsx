@@ -139,7 +139,7 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
         <p id={`${titleId}-s`} className="mb-1.5 text-xs font-semibold text-muted">
           {t('ui.background.scenes')}
         </p>
-        <div role="group" aria-labelledby={`${titleId}-s`} className="mb-4 grid grid-cols-1 gap-2">
+        <div role="group" aria-labelledby={`${titleId}-s`} className="mb-4 grid grid-cols-2 gap-2">
           {BACKGROUND_SCENES.map((id) => (
             <button
               key={id}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ChatBackground as Background } from '@shared/background';
 import { COLOR_CSS, GRADIENT_CSS } from './backgrounds';
+import { CityScene } from './CityScene';
 import { WeatherScene } from './WeatherScene';
 
 /**
@@ -54,7 +55,7 @@ export function ChatBackground({ background, loadImage, contextPct }: { backgrou
   } else if (background.kind === 'scene') {
     return (
       <div aria-hidden="true" data-testid="chat-background" data-background={`scene:${background.value}`} className="pointer-events-none absolute inset-0">
-        <WeatherScene pct={contextPct} />
+        {background.value === 'city' ? <CityScene pct={contextPct} /> : <WeatherScene pct={contextPct} />}
         <div data-testid="chat-background-veil" className="chat-bg-veil chat-bg-veil-scene absolute inset-0" />
       </div>
     );

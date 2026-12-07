@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contextWindowSize } from '../../src/shared/context.js';
+import { compactLimit, contextWindowSize } from '../../src/shared/context.js';
 
 describe('contextWindowSize', () => {
   it('uses the size Claude Code reported to the status line', () => {
@@ -20,5 +20,22 @@ describe('contextWindowSize', () => {
       expect(contextWindowSize('claude-opus-5-5', 1000, bad as number)).toEqual({ size: 200_000, exact: false });
     }
     expect(contextWindowSize('claude-opus-5-5', 300_000, 200_000)).toEqual({ size: 1_000_000, exact: false });
+  });
+});
+
+describe('compactLimit', () => {
+  it('uses the auto-compact window from the status line when it fits', () => {
+    expect(compactLimit(1_000_000, 254_000, 400_000)).toEqual({ limit: 400_000, exact: true });
+    expect(compactLimit(1_000_000, 254_000, 1_000_000)).toEqual({ limit: 1_000_000, exact: true });
+  });
+  it('without it: 400k on a 1M window still under it, else the window', () => {
+    expect(compactLimit(1_000_000, 254_000)).toEqual({ limit: 400_000, exact: false });
+    expect(compactLimit(1_000_000, 450_000)).toEqual({ limit: 1_000_000, exact: false });
+    expect(compactLimit(200_000, 120_000)).toEqual({ limit: 200_000, exact: false });
+  });
+  it('ignores a recorded window that is unusable, over the window or under what is in use', () => {
+    expect(compactLimit(1_000_000, 254_000, 2_000_000)).toEqual({ limit: 400_000, exact: false });
+    expect(compactLimit(1_000_000, 254_000, 200_000)).toEqual({ limit: 400_000, exact: false });
+    expect(compactLimit(200_000, 120_000, null)).toEqual({ limit: 200_000, exact: false });
   });
 });

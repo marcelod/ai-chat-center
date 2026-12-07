@@ -1,22 +1,15 @@
 // The weather scene background (spec 2026-12-07-weather-background): the sky clouds over as the session's
 // context fills up. Pure data here; WeatherScene.tsx draws it.
 
+import { sceneStage, type SceneStage } from './scene';
+
+export { isDaytime, seeded, STAGE_FROM } from './scene';
+
 /** 0 clear, 1 cloudy, 2 light rain, 3 heavy rain, 4 storm. */
-export type WeatherStage = 0 | 1 | 2 | 3 | 4;
+export type WeatherStage = SceneStage;
 
-/** The first context percentage of each stage after "clear"; 80 and 90 match the context pie's warn and danger. */
-export const STAGE_FROM = [45, 65, 80, 90] as const;
-
-/** The stage for a context percentage; no percentage (context unknown) is a clear sky. */
-export function weatherStage(pct: number | undefined): WeatherStage {
-  if (pct === undefined || !Number.isFinite(pct)) return 0;
-  let stage = 0;
-  for (const from of STAGE_FROM) if (pct >= from) stage++;
-  return stage as WeatherStage;
-}
-
-/** Day from 6:00 to 17:59 on the computer's clock, night otherwise. */
-export const isDaytime = (d: Date): boolean => d.getHours() >= 6 && d.getHours() < 18;
+/** The weather for a context percentage (the shared scene stages). */
+export const weatherStage = sceneStage;
 
 /** Top and bottom colours of the sky for each stage. */
 export const SKY: Record<'day' | 'night', [string, string][]> = {
@@ -47,12 +40,6 @@ export const CLOUDS = [0, 3, 5, 6, 8] as const;
 export const DROPS = [0, 0, 45, 150, 220] as const;
 export const SUN = [1, 0.75, 0, 0, 0] as const;
 export const STARS = [1, 0.4, 0, 0, 0] as const;
-
-/** A fixed pseudo-random number in [0, 1) for a seed, so the scene looks the same on every render. */
-export function seeded(seed: number): number {
-  const x = Math.sin(seed * 9301 + 49297) * 233280;
-  return x - Math.floor(x);
-}
 
 /** Cloud places: left in % of the width, top in px, scale. The first ones show first. */
 export const CLOUD_SPOTS: [number, number, number][] = [

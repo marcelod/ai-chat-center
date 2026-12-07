@@ -1,0 +1,85 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { cityModel, travelWidth } from './city';
+import { CityScene } from './CityScene';
+import { sceneStage } from './scene';
+
+const at = (h: number) => () => new Date(2026, 11, 7, h, 30);
+
+describe('city model', () => {
+  it('grows with the context: more buildings, vehicles and people at each stage', () => {
+    const models = ([0, 1, 2, 3, 4] as const).map((s) => cityModel(s, true, 3));
+    for (let s = 1; s < 5; s++) {
+      expect(models[s].buildings.length).toBeGreaterThan(models[s - 1].buildings.length);
+      expect(models[s].vehicles.length).toBeGreaterThan(models[s - 1].vehicles.length);
+    }
+    expect(models[0].vehicles).toHaveLength(3); // one car per block, one lane
+    expect(models[0].people).toHaveLength(0);
+    expect(models[2].people).toHaveLength(0);
+    expect(models[3].people.length).toBeGreaterThan(0);
+    expect(models[4].people.length).toBeGreaterThan(models[3].people.length);
+  });
+
+  it('keeps the one-off pieces to their stage: crane at 65%, smog at 80%, invasion and plane at 90%', () => {
+    const m = (pct: number) => cityModel(sceneStage(pct), true, 3);
+    expect(m(70).crane).toBe(true);
+    expect(m(85).crane).toBe(false);
+    expect(m(85).smog).toBe(true);
+    expect(m(85).heli).toBe(true);
+    expect(m(85).invasion).toBe(false);
+    expect(m(85).plane).toBe(false);
+    expect(m(95).invasion).toBe(true);
+    expect(m(95).plane).toBe(true);
+    expect(m(95).heli).toBe(true);
+  });
+
+  it('has one bus per twelve vehicles of the forward lane only, and motorcycles from 65%', () => {
+    for (const stage of [1, 2, 3, 4] as const) {
+      const v = cityModel(stage, true, 3).vehicles;
+      const buses = v.filter((x) => x.kind === 'bus');
+      expect(buses.every((b) => b.forward)).toBe(true);
+      expect(buses.length).toBeLessThanOrEqual(Math.ceil(v.filter((x) => x.forward).length / 12));
+    }
+    expect(cityModel(1, true, 3).vehicles.some((x) => x.kind === 'moto')).toBe(false);
+    expect(cityModel(2, true, 3).vehicles.some((x) => x.kind === 'moto')).toBe(true);
+  });
+
+  it('vehicles of a lane share one speed and are evenly spaced, so none drives over another', () => {
+    const m = cityModel(4, true, 4);
+    for (const forward of [true, false]) {
+      const lane = m.vehicles.filter((v) => v.forward === forward);
+      expect(new Set(lane.map((v) => v.duration)).size).toBe(1);
+      const gap = (travelWidth(4) / lane.length) * 1;
+      expect(gap).toBeGreaterThan(54); // longer than a bus
+    }
+  });
+
+  it('at night about half the windows are dark and some go on and off; by day none', () => {
+    const night = cityModel(3, false, 2).buildings.flatMap((b) => b.dark);
+    expect(night.length).toBeGreaterThan(0);
+    expect(night.some((w) => w.flick)).toBe(true);
+    expect(cityModel(3, true, 2).buildings.every((b) => b.dark.length === 0)).toBe(true);
+  });
+});
+
+describe('CityScene', () => {
+  it('a village by day: houses and a car, no invasion', () => {
+    render(<CityScene pct={10} now={at(10)} />);
+    const scene = screen.getByTestId('city-scene');
+    expect(scene).toHaveAttribute('data-stage', '0');
+    expect(scene).toHaveAttribute('data-time', 'day');
+    expect(screen.getAllByTestId('city-house').length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('city-car').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('city-ufo')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('city-person')).not.toBeInTheDocument();
+  });
+
+  it('the invasion at 90%: UFO, alien, monster, screen, plane, helicopter and people running', () => {
+    render(<CityScene pct={95} now={at(22)} />);
+    expect(screen.getByTestId('city-scene')).toHaveAttribute('data-time', 'night');
+    for (const id of ['city-ufo', 'city-alien', 'city-monster', 'city-screen', 'city-plane', 'city-heli']) expect(screen.getByTestId(id)).toBeInTheDocument();
+    expect(screen.getAllByTestId('city-person').length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('city-moto').length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('city-flick').length).toBeGreaterThan(0);
+  });
+});
