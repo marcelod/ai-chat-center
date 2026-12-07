@@ -309,6 +309,27 @@ body {
 /* A conversation's background (see ChatBackground.tsx) shows through a veil of the page colour of the current
    theme: about a quarter of the colour or image, so bubbles and text keep their contrast in both themes. */
 .chat-bg-veil { background: color-mix(in srgb, var(--c-page) 76%, transparent); }
+.chat-bg-veil-scene { background: color-mix(in srgb, var(--c-page) 40%, transparent); }
+
+/* The weather scene background (WeatherScene.tsx): stages fade into each other; it pauses while the page is
+   hidden and stays still with reduced motion (no rain falling, no lightning). */
+.wx-fade { transition: opacity 2s ease; }
+.wx-sun { right: 10%; top: 36px; width: 64px; height: 64px; background: #ffd34d; box-shadow: 0 0 48px 12px rgb(255 211 77 / 0.45); }
+.wx-moon { right: 10%; top: 40px; width: 48px; height: 48px; background: #f2efdc; box-shadow: 0 0 32px 6px rgb(242 239 220 / 0.25); }
+.wx-cloud { position: absolute; width: 120px; height: 56px; transition: opacity 2s ease; animation: wx-drift 40s ease-in-out infinite alternate; }
+.wx-cloud > span { position: absolute; transition: background-color 2s ease; }
+.wx-drop { position: absolute; width: 1.5px; border-radius: 1px; background: linear-gradient(to bottom, rgb(230 238 250 / 0), rgb(230 238 250 / 0.85)); animation: wx-fall 0.8s linear infinite; }
+.wx-flash { background: #f4f7ff; opacity: 0; animation: wx-flash 8s infinite; }
+.wx-bolt { left: 45%; top: 70px; opacity: 0; animation: wx-flash 8s infinite; }
+@keyframes wx-drift { from { translate: 0 0; } to { translate: 24px 0; } }
+@keyframes wx-fall { from { transform: translate3d(40px, -105vh, 0) rotate(8deg); } to { transform: translate3d(0, 0, 0) rotate(8deg); } }
+@keyframes wx-flash { 0%, 88% { opacity: 0; } 89% { opacity: 0.3; } 90.5% { opacity: 0.04; } 92% { opacity: 0.22; } 94%, 100% { opacity: 0; } }
+.weather[data-paused] * { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .wx-cloud, .wx-drop { animation: none; }
+  .wx-flash, .wx-bolt { animation: none; opacity: 0; }
+  .wx-fade, .wx-cloud { transition: none; }
+}
 
 @keyframes acc-dot { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
 .typing-dot { animation: acc-dot 1.2s infinite ease-in-out; }

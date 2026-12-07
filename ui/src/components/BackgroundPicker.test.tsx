@@ -64,12 +64,13 @@ describe('conversation background', () => {
     expect(screen.queryByRole('menuitem', { name: 'Background' })).not.toBeInTheDocument();
   });
 
-  it('opens a dialog with 8 colours, 6 gradients, Image… and No background; focus goes in', async () => {
+  it('opens a dialog with 8 colours, 6 gradients, the Weather scene, Image… and No background; focus goes in', async () => {
     setup();
     const dialog = await openPicker();
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(within(within(dialog).getByRole('group', { name: 'Colors' })).getAllByRole('button')).toHaveLength(8);
     expect(within(within(dialog).getByRole('group', { name: 'Gradients' })).getAllByRole('button')).toHaveLength(6);
+    expect(within(within(dialog).getByRole('group', { name: 'Scenes' })).getAllByRole('button')).toHaveLength(1);
     expect(within(dialog).getByRole('button', { name: 'Image…' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'No background' })).toBeInTheDocument();
     expect(dialog.contains(document.activeElement)).toBe(true);
@@ -114,6 +115,9 @@ describe('conversation background', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Ocean' }));
     expect(onSetBackground).toHaveBeenLastCalledWith({ kind: 'gradient', value: 'ocean' });
     dialog = await openPicker();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Weather' }));
+    expect(onSetBackground).toHaveBeenLastCalledWith({ kind: 'scene', value: 'weather' });
+    dialog = await openPicker();
     await userEvent.click(within(dialog).getByRole('button', { name: 'No background' }));
     expect(onSetBackground).toHaveBeenLastCalledWith(null);
   });
@@ -123,6 +127,21 @@ describe('conversation background', () => {
     const dialog = await openPicker();
     expect(within(dialog).getByRole('button', { name: 'Dusk' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(dialog).getByRole('button', { name: 'Rose' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('marks the weather scene as pressed when it is the background', async () => {
+    setup({ session: session({ background: { kind: 'scene', value: 'weather' } }) });
+    const dialog = await openPicker();
+    expect(within(dialog).getByRole('button', { name: 'Weather' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('the weather scene follows the context: clear below 45%, a storm from 90%', () => {
+    const { rerender } = setup({ session: session({ background: { kind: 'scene', value: 'weather' }, context: { used: 20_000, size: 200_000 } }) });
+    expect(screen.getByTestId('chat-background')).toHaveAttribute('data-background', 'scene:weather');
+    expect(screen.getByTestId('weather-scene')).toHaveAttribute('data-stage', '0');
+    rerender({ session: session({ background: { kind: 'scene', value: 'weather' }, context: { used: 190_000, size: 200_000 } }) });
+    expect(screen.getByTestId('weather-scene')).toHaveAttribute('data-stage', '4');
+    expect(screen.getByTestId('weather-lightning')).toBeInTheDocument();
   });
 
   it('a refused change keeps the dialog open with an error', async () => {

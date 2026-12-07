@@ -89,6 +89,7 @@
       "title": "Conversation background",
       "colors": "Colors",
       "gradients": "Gradients",
+      "scenes": "Scenes",
       "image": "Image…",
       "none": "No background",
       "close": "Close",
@@ -96,7 +97,9 @@
       "tooBig": "The image is larger than 5 MB",
       "badType": "Use a PNG, JPEG, WebP or GIF image",
       "color": {"rose": "Rose", "peach": "Peach", "sand": "Sand", "mint": "Mint", "teal": "Teal", "sky": "Sky", "lavender": "Lavender", "slate": "Slate"},
-      "gradient": {"sunrise": "Sunrise", "ocean": "Ocean", "meadow": "Meadow", "dusk": "Dusk", "aurora": "Aurora", "ember": "Ember"}
+      "gradient": {"sunrise": "Sunrise", "ocean": "Ocean", "meadow": "Meadow", "dusk": "Dusk", "aurora": "Aurora", "ember": "Ember"},
+      "scene": {"weather": "Weather"},
+      "sceneHint": {"weather": "The sky clouds over, rains and storms as the context fills up"}
     },
     "title": "AI Chat Center",
     "version": "AI Chat Center {v}",

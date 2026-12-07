@@ -16,7 +16,7 @@ A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep 
 - **Terminal mode:** a background session's real Claude Code screen inside the app (see below).
 - **Side panel:** the files Claude mentions, the session's folder, its subagents and its terminal screen.
 - **Answer multiple-choice questions** from the app (opt-in), attach files and images, use quick replies.
-- **Search, export** (Markdown or PDF), rename, pin, group by project, pick a theme and give each conversation a background.
+- **Search, export** (Markdown or PDF), rename, pin, group by project, pick a theme and give each conversation a background (a color, a gradient, an image, or a weather scene that clouds over as the context fills up).
 - In English and Brazilian Portuguese.
 
 ## Requirements

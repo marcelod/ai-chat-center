@@ -3,12 +3,13 @@ import {
   BACKGROUND_COLORS,
   BACKGROUND_GRADIENTS,
   BACKGROUND_IMAGE_MAX,
+  BACKGROUND_SCENES,
   type BackgroundPreset,
   type ChatBackground,
 } from '@shared/background';
 import { useT } from '../i18n';
 import { ApiError } from '../api';
-import { COLOR_CSS, GRADIENT_CSS, IMAGE_TYPES } from './backgrounds';
+import { COLOR_CSS, GRADIENT_CSS, IMAGE_TYPES, SCENE_CSS } from './backgrounds';
 import { useDialogKeys } from './useDialogKeys';
 
 type Props = {
@@ -25,8 +26,8 @@ const errorOf = (e: unknown): ErrorKey =>
   e instanceof ApiError && e.status === 413 ? 'tooBig' : e instanceof ApiError && e.status === 415 ? 'badType' : 'failed';
 
 /**
- * The background picker of a conversation (⋮ menu → Background): preset colours and gradients, an image of
- * up to 5 MB, or none. A modal dialog: Escape or the close button closes it, Tab stays inside.
+ * The background picker of a conversation (⋮ menu → Background): preset colours and gradients, scenes (the
+ * weather that follows the context), an image of up to 5 MB, or none. A modal dialog: Escape or the close button closes it, Tab stays inside.
  */
 export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props) {
   const t = useT();
@@ -66,7 +67,7 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
     void run(() => onUpload(file));
   };
 
-  const isCurrent = (kind: 'color' | 'gradient', value: string) => current?.kind === kind && current.value === value;
+  const isCurrent = (kind: 'color' | 'gradient' | 'scene', value: string) => current?.kind === kind && current.value === value;
   const swatch =
     'h-11 w-full rounded-lg border border-line aria-pressed:ring-2 aria-pressed:ring-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
   const action = 'flex min-h-11 flex-1 items-center justify-center rounded-lg border border-line px-3 text-sm hover:bg-field';
@@ -121,7 +122,7 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
         <p id={`${titleId}-g`} className="mb-1.5 text-xs font-semibold text-muted">
           {t('ui.background.gradients')}
         </p>
-        <div role="group" aria-labelledby={`${titleId}-g`} className="mb-4 grid grid-cols-3 gap-2">
+        <div role="group" aria-labelledby={`${titleId}-g`} className="mb-3 grid grid-cols-3 gap-2">
           {BACKGROUND_GRADIENTS.map((id) => (
             <button
               key={id}
@@ -133,6 +134,24 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
               className={swatch}
               style={{ backgroundImage: GRADIENT_CSS[id] }}
             />
+          ))}
+        </div>
+        <p id={`${titleId}-s`} className="mb-1.5 text-xs font-semibold text-muted">
+          {t('ui.background.scenes')}
+        </p>
+        <div role="group" aria-labelledby={`${titleId}-s`} className="mb-4 grid grid-cols-1 gap-2">
+          {BACKGROUND_SCENES.map((id) => (
+            <button
+              key={id}
+              type="button"
+              title={t(`ui.background.sceneHint.${id}`)}
+              aria-pressed={isCurrent('scene', id)}
+              onClick={() => void run(() => onSelect({ kind: 'scene', value: id }))}
+              className={`${swatch} flex items-center px-3 text-left text-sm font-semibold text-[#14161c]`}
+              style={{ backgroundImage: SCENE_CSS[id] }}
+            >
+              {t(`ui.background.scene.${id}`)}
+            </button>
           ))}
         </div>
         <div className="flex gap-2">

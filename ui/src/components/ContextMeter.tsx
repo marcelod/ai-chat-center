@@ -13,6 +13,12 @@ export function formatTokens(n: number, lang = 'en'): string {
   return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(m)}M`;
 }
 
+/** How full the context is, 0–100 (undefined when unknown). */
+export function contextPct(context: ContextUsage | undefined): number | undefined {
+  if (!context || !(context.size > 0)) return undefined;
+  return Math.min(100, Math.max(0, Math.round((context.used / context.size) * 100)));
+}
+
 export type Level = 'normal' | 'warn' | 'danger';
 export const levelOf = (pct: number): Level => (pct >= 90 ? 'danger' : pct >= 80 ? 'warn' : 'normal');
 export const LEVEL_CLS: Record<Level, string> = { normal: 'text-muted', warn: 'font-semibold text-waiting-text', danger: 'font-semibold text-danger' };
@@ -57,7 +63,7 @@ export function ContextMeter({ context, model }: { context: ContextUsage; model?
     return () => document.removeEventListener('mousedown', onDown);
   }, [pinned]);
 
-  const pct = Math.min(100, Math.max(0, Math.round((context.used / context.size) * 100)));
+  const pct = contextPct(context) ?? 0;
   const level = levelOf(pct);
   const leftTokens = Math.max(0, context.size - context.used);
   const summary = t('ui.context.summary', { pct }) + (level === 'warn' ? `, ${t('ui.context.warn')}` : level === 'danger' ? `, ${t('ui.context.danger')}` : '');

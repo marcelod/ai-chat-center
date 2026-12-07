@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BACKGROUND_COLORS, BACKGROUND_GRADIENTS } from '@shared/background';
-import { avatarStyle, COLOR_CSS, GRADIENT_CSS, initialsColor } from './backgrounds';
+import { avatarStyle, COLOR_CSS, GRADIENT_CSS, initialsColor, SCENE_CSS } from './backgrounds';
 
 function lum(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -24,6 +24,9 @@ describe('the conversation background on its avatar', () => {
   });
   it('a gradient paints the avatar with the gradient', () => {
     expect(avatarStyle({ kind: 'gradient', value: 'ocean' })).toMatchObject({ backgroundImage: GRADIENT_CSS.ocean });
+  });
+  it('the weather scene paints the avatar with its clear sky', () => {
+    expect(avatarStyle({ kind: 'scene', value: 'weather' })).toMatchObject({ backgroundImage: SCENE_CSS.weather });
   });
   it('the initials stay readable on every colour (at least 3:1, large bold text)', () => {
     for (const c of BACKGROUND_COLORS) {

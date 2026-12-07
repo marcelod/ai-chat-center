@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ChatBackground as Background } from '@shared/background';
 import { COLOR_CSS, GRADIENT_CSS } from './backgrounds';
+import { WeatherScene } from './WeatherScene';
 
 /**
  * The image of an image background as a blob: URL. The hub serves it only with the bearer token, which an
@@ -36,8 +37,11 @@ function useImageUrl(file: string | undefined, load: (() => Promise<Blob>) | und
   return url;
 }
 
-/** The conversation's background behind the message list, under a veil of the page colour for legibility. */
-export function ChatBackground({ background, loadImage }: { background: Background; loadImage?: () => Promise<Blob> }) {
+/**
+ * The conversation's background behind the message list, under a veil of the page colour for legibility.
+ * `contextPct` (how full the session's context is) drives the weather scene.
+ */
+export function ChatBackground({ background, loadImage, contextPct }: { background: Background; loadImage?: () => Promise<Blob>; contextPct?: number }) {
   const url = useImageUrl(background.kind === 'image' ? background.file : undefined, loadImage);
   let style: CSSProperties = {};
   let tag: string;
@@ -47,6 +51,13 @@ export function ChatBackground({ background, loadImage }: { background: Backgrou
   } else if (background.kind === 'gradient') {
     style = { backgroundImage: GRADIENT_CSS[background.value] };
     tag = `gradient:${background.value}`;
+  } else if (background.kind === 'scene') {
+    return (
+      <div aria-hidden="true" data-testid="chat-background" data-background={`scene:${background.value}`} className="pointer-events-none absolute inset-0">
+        <WeatherScene pct={contextPct} />
+        <div data-testid="chat-background-veil" className="chat-bg-veil chat-bg-veil-scene absolute inset-0" />
+      </div>
+    );
   } else {
     if (url) style = { backgroundImage: `url("${url}")`, backgroundSize: 'cover', backgroundPosition: 'center' };
     tag = 'image';

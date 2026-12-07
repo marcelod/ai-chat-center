@@ -23,7 +23,7 @@ import { ChatBackground } from './ChatBackground';
 import { useCommandProgress } from '../useCommandProgress';
 import { sentHistory } from '../useMessageHistory';
 import { SessionControls } from './SessionControls';
-import { ContextMeter } from './ContextMeter';
+import { ContextMeter, contextPct } from './ContextMeter';
 import { SidePanel, type PanelApi, type PanelItem } from './SidePanel';
 import { EMPTY_TREE, FileTree, type TreeState } from './FileTree';
 import { lastUserMessageAt, SubagentList, SubagentTranscript } from './SubagentsPanel';
@@ -1004,7 +1004,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
       )}
 
       <div className="relative flex min-h-0 flex-1 flex-col bg-page">
-      {session.background && <ChatBackground background={session.background} loadImage={bg.onLoadBackgroundImage} />}
+      {session.background && <ChatBackground background={session.background} loadImage={bg.onLoadBackgroundImage} contextPct={contextPct(session.context)} />}
       <div
         ref={scroller}
         onScroll={onScroll}

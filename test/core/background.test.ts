@@ -35,6 +35,7 @@ describe('background', () => {
     expect(validBackgroundPreset(null)).toEqual({ ok: true, value: null });
     expect(validBackgroundPreset({ kind: 'color', value: 'rose' })).toEqual({ ok: true, value: { kind: 'color', value: 'rose' } });
     expect(validBackgroundPreset({ kind: 'gradient', value: 'ocean' })).toEqual({ ok: true, value: { kind: 'gradient', value: 'ocean' } });
+    expect(validBackgroundPreset({ kind: 'scene', value: 'weather' })).toEqual({ ok: true, value: { kind: 'scene', value: 'weather' } });
     for (const bad of [
       undefined,
       5,
@@ -44,6 +45,8 @@ describe('background', () => {
       { kind: 'color', value: 'red; background: url(x)' },
       { kind: 'color', value: 'ocean' },
       { kind: 'gradient', value: 'rose' },
+      { kind: 'scene', value: 'ocean' },
+      { kind: 'scene', value: 'weather', extra: 1 },
       { kind: 'image', file: 'x.png' },
       { kind: 'color', value: 'rose', extra: 1 },
     ]) {
@@ -55,6 +58,8 @@ describe('background', () => {
     expect(await getBackground('s1')).toBeNull();
     await setBackground('s1', { kind: 'color', value: 'sky' });
     expect(await getBackground('s1')).toEqual({ kind: 'color', value: 'sky' });
+    await setBackground('s1', { kind: 'scene', value: 'weather' });
+    expect(await getBackground('s1')).toEqual({ kind: 'scene', value: 'weather' });
     await setBackground('s1', null);
     expect(await getBackground('s1')).toBeNull();
   });
