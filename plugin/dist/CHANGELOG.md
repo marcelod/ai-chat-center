@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5
+
+- City background: the UFO, the alien, the monster and the LED screen now stand on the right, where Claude's long replies no longer cover them
+
 ## 0.9.4
 
 - New "City" background (⋮ → Background → Scenes): a village that grows into a packed city as the context fills up, ending in an alien invasion, by day or night following the clock
