@@ -259,6 +259,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             key={hitSearch?.sid === selected.sessionId ? `${selected.sessionId}:${hitSearch.n}` : selected.sessionId}
             initialSearch={hitSearch?.sid === selected.sessionId ? hitSearch.q : undefined}
             session={selected}
+            usage={data.usage}
             hubVersion={data.hubVersion}
             events={eventsById[selected.sessionId] ?? NO_EVENTS}
             pending={pending[selected.sessionId] ?? NO_PENDING}

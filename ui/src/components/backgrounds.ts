@@ -29,6 +29,7 @@ export const GRADIENT_CSS: Record<BackgroundGradient, string> = {
 export const SCENE_CSS: Record<BackgroundScene, string> = {
   weather: 'linear-gradient(180deg, #3f8fdd, #a9d6fb)',
   city: 'linear-gradient(180deg, #8ec9f5 0%, #e3f3ff 62%, #c9d3dd 62%, #b7c2cd 100%)',
+  desk: 'linear-gradient(180deg, #efe6d8 0%, #e4d8c6 62%, #c99a6b 62%, #a87a50 100%)',
 };
 
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];

@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ChatEvent, SessionView } from '@shared/types';
+import type { ChatEvent, SessionView, Usage } from '@shared/types';
 import { formatTime, initials } from '../format';
 import { avatarStyle } from './backgrounds';
 import { useLang, useT } from '../i18n';
@@ -38,6 +38,8 @@ type Props = {
   /** Opens the conversation search with this text (a hit picked in the list search). */
   initialSearch?: string;
   session: SessionView;
+  /** The account's usage, for the desk background's piggy bank. */
+  usage?: Usage;
   events: ChatEvent[];
   pending: PendingMessage[];
   loading: boolean;
@@ -570,7 +572,7 @@ export const EventRow = memo(function EventRow({ event: e, pendingQuestion, answ
   }
 });
 
-export function ChatView({ hubVersion, initialSearch, session, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
@@ -1004,7 +1006,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
       )}
 
       <div className="relative flex min-h-0 flex-1 flex-col bg-page">
-      {session.background && <ChatBackground background={session.background} loadImage={bg.onLoadBackgroundImage} contextPct={contextPct(session.context)} />}
+      {session.background && <ChatBackground background={session.background} loadImage={bg.onLoadBackgroundImage} contextPct={contextPct(session.context)} usage={usage} />}
       <div
         ref={scroller}
         onScroll={onScroll}

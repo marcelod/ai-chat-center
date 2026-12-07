@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ChatBackground as Background } from '@shared/background';
+import type { Usage } from '@shared/types';
 import { COLOR_CSS, GRADIENT_CSS } from './backgrounds';
 import { CityScene } from './CityScene';
+import { DeskScene } from './DeskScene';
 import { WeatherScene } from './WeatherScene';
 
 /**
@@ -40,9 +42,10 @@ function useImageUrl(file: string | undefined, load: (() => Promise<Blob>) | und
 
 /**
  * The conversation's background behind the message list, under a veil of the page colour for legibility.
- * `contextPct` (how full the session's context is) drives the weather scene.
+ * `contextPct` (how full the session's context is) drives the scenes; `usage` (the account's 5-hour usage) the
+ * desk's piggy bank.
  */
-export function ChatBackground({ background, loadImage, contextPct }: { background: Background; loadImage?: () => Promise<Blob>; contextPct?: number }) {
+export function ChatBackground({ background, loadImage, contextPct, usage }: { background: Background; loadImage?: () => Promise<Blob>; contextPct?: number; usage?: Usage }) {
   const url = useImageUrl(background.kind === 'image' ? background.file : undefined, loadImage);
   let style: CSSProperties = {};
   let tag: string;
@@ -55,7 +58,7 @@ export function ChatBackground({ background, loadImage, contextPct }: { backgrou
   } else if (background.kind === 'scene') {
     return (
       <div aria-hidden="true" data-testid="chat-background" data-background={`scene:${background.value}`} className="pointer-events-none absolute inset-0">
-        {background.value === 'city' ? <CityScene pct={contextPct} /> : <WeatherScene pct={contextPct} />}
+        {background.value === 'city' ? <CityScene pct={contextPct} /> : background.value === 'desk' ? <DeskScene pct={contextPct} usage={usage} /> : <WeatherScene pct={contextPct} />}
         <div data-testid="chat-background-veil" className="chat-bg-veil chat-bg-veil-scene absolute inset-0" />
       </div>
     );

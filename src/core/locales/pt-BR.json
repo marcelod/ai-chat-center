@@ -98,8 +98,9 @@
       "badType": "Use uma imagem PNG, JPEG, WebP ou GIF",
       "color": {"rose": "Rosa", "peach": "Pêssego", "sand": "Areia", "mint": "Menta", "teal": "Verde-água", "sky": "Céu", "lavender": "Lavanda", "slate": "Ardósia"},
       "gradient": {"sunrise": "Nascer do sol", "ocean": "Oceano", "meadow": "Campo", "dusk": "Crepúsculo", "aurora": "Aurora", "ember": "Brasa"},
-      "scene": {"weather": "Clima", "city": "Cidade"},
-      "sceneHint": {"weather": "O céu fecha, chove e troveja conforme o contexto enche", "city": "Um vilarejo vira metrópole e depois uma invasão alienígena conforme o contexto enche"}
+      "scene": {"weather": "Clima", "city": "Cidade", "desk": "Mesa"},
+      "sceneHint": {"weather": "O céu fecha, chove e troveja conforme o contexto enche", "city": "Um vilarejo vira metrópole e depois uma invasão alienígena conforme o contexto enche", "desk": "A mesa fica bagunçada conforme o contexto enche; o cofrinho esvazia com o seu uso de 5 horas"},
+      "piggyBroken": "quebrou · volta às {time}"
     },
     "title": "AI Chat Center",
     "version": "AI Chat Center {v}",
