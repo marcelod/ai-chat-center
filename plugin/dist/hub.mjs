@@ -7212,6 +7212,7 @@ import crypto3 from "node:crypto";
 // src/shared/background.ts
 var BACKGROUND_COLORS = ["rose", "peach", "sand", "mint", "teal", "sky", "lavender", "slate"];
 var BACKGROUND_GRADIENTS = ["sunrise", "ocean", "meadow", "dusk", "aurora", "ember"];
+var BACKGROUND_SCENES = ["weather"];
 var BACKGROUND_IMAGE_MAX = 5 * 1024 * 1024;
 
 // src/core/background.ts
@@ -7234,6 +7235,7 @@ function validBackgroundPreset(v) {
   if (!isPlainObject(v) || Object.keys(v).length !== 2) return { ok: false };
   if (v.kind === "color" && BACKGROUND_COLORS.includes(v.value)) return { ok: true, value: v };
   if (v.kind === "gradient" && BACKGROUND_GRADIENTS.includes(v.value)) return { ok: true, value: v };
+  if (v.kind === "scene" && BACKGROUND_SCENES.includes(v.value)) return { ok: true, value: v };
   return { ok: false };
 }
 function sniffImage(b) {
@@ -7891,7 +7893,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.9.2";
+var VERSION = "0.9.3";
 var PROTOCOL = 2;
 
 // src/core/registry.ts

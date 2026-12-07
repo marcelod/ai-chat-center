@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3
+
+- New "Weather" background (⋮ → Background → Scenes): a clear sky that clouds over, rains and storms as the conversation's context fills up, by day or night following the clock
+
 ## 0.9.2
 
 - Terminal mode is on by default; `/ai-chat-center:cc terminal off` still turns it off, and a saved "off" stays off

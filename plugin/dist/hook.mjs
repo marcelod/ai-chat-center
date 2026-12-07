@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.2";
+var VERSION = "0.9.3";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1290,6 +1290,7 @@ var en_default = {
       title: "Conversation background",
       colors: "Colors",
       gradients: "Gradients",
+      scenes: "Scenes",
       image: "Image\u2026",
       none: "No background",
       close: "Close",
@@ -1297,7 +1298,9 @@ var en_default = {
       tooBig: "The image is larger than 5 MB",
       badType: "Use a PNG, JPEG, WebP or GIF image",
       color: { rose: "Rose", peach: "Peach", sand: "Sand", mint: "Mint", teal: "Teal", sky: "Sky", lavender: "Lavender", slate: "Slate" },
-      gradient: { sunrise: "Sunrise", ocean: "Ocean", meadow: "Meadow", dusk: "Dusk", aurora: "Aurora", ember: "Ember" }
+      gradient: { sunrise: "Sunrise", ocean: "Ocean", meadow: "Meadow", dusk: "Dusk", aurora: "Aurora", ember: "Ember" },
+      scene: { weather: "Weather" },
+      sceneHint: { weather: "The sky clouds over, rains and storms as the context fills up" }
     },
     title: "AI Chat Center",
     version: "AI Chat Center {v}",
@@ -1704,6 +1707,7 @@ var pt_BR_default = {
       title: "Fundo da conversa",
       colors: "Cores",
       gradients: "Gradientes",
+      scenes: "Cenas",
       image: "Imagem\u2026",
       none: "Sem fundo",
       close: "Fechar",
@@ -1711,7 +1715,9 @@ var pt_BR_default = {
       tooBig: "A imagem passa de 5 MB",
       badType: "Use uma imagem PNG, JPEG, WebP ou GIF",
       color: { rose: "Rosa", peach: "P\xEAssego", sand: "Areia", mint: "Menta", teal: "Verde-\xE1gua", sky: "C\xE9u", lavender: "Lavanda", slate: "Ard\xF3sia" },
-      gradient: { sunrise: "Nascer do sol", ocean: "Oceano", meadow: "Campo", dusk: "Crep\xFAsculo", aurora: "Aurora", ember: "Brasa" }
+      gradient: { sunrise: "Nascer do sol", ocean: "Oceano", meadow: "Campo", dusk: "Crep\xFAsculo", aurora: "Aurora", ember: "Brasa" },
+      scene: { weather: "Clima" },
+      sceneHint: { weather: "O c\xE9u fecha, chove e troveja conforme o contexto enche" }
     },
     title: "AI Chat Center",
     version: "AI Chat Center {v}",
