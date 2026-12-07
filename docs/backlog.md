@@ -163,6 +163,8 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## A testar no uso
 
+- ✅ 2026-12-07 **Fundos de cena 0.9.3 a 0.9.6 (Clima, Cidade, Mesa):** testados pelo autor ("pode deixar tudo ok desses temas"); ajustes finos podem aparecer com o uso, conforme o contexto e o uso de 5 horas enchem de verdade.
+
 - Celular: nada testado ainda (2026-12-07). Hoje o app só abre no próprio computador (o hub escuta só em `127.0.0.1`); o Remote Control do Claude Code dá acesso às sessões, não ao app. Até a ideia 21 (ou 22), os itens "celular" abaixo dá para conferir pelo modo dispositivo do devtools do Chrome (Ctrl+Shift+M), que testa o desenho em tela estreita, não o toque de verdade.
 
 - 0.9.2 (visual do quadro de design; rode `/reload-plugins` e mande uma mensagem numa sessão conectada):
@@ -214,6 +216,11 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## Feito
 
+- 0.9.3 a 0.9.6 (fundos de cena, maquetes aprovadas pelo autor em 2026-12-07 no quadro de design; testados pelo autor em 2026-12-07, ajustes finos podem vir com o uso):
+  - 0.9.3: fundo **Clima** (⋮ → Fundo → Cenas): céu limpo abaixo de 45%, nublado, garoa, chuva forte e tempestade com relâmpagos a partir de 90%; dia ou noite pelo relógio.
+  - 0.9.4: fundo **Cidade**: vilarejo, bairro, centro, metrópole e invasão alienígena (disco voador, ET, monstro, telão). O percentual de contexto do app passou a contar até o ponto de compactação, como a status line do Claude Code (400k num modelo de 1M; exato com `/cc usage on`).
+  - 0.9.5: na Cidade, disco voador, ET, monstro e telão foram para a direita, fora das respostas largas do Claude.
+  - 0.9.6: fundo **Mesa**: bagunça que cresce com o contexto, janela com o céu do Clima e um cofrinho que esvazia com o uso de 5 horas (chora com menos de 15%, quebra no limite com "volta às HH:MM"; só com `/cc usage on`).
 - 0.9.2 (visual combinado no quadro de design em 2026-12-05):
   - Faixa "O Claude pediu algo no terminal" (a mesma da aprovação, com `claude attach <id>`, "Abrir no modo terminal" e "Abrir no terminal") quando a última resposta pede o terminal; o ícone ao lado do campo saiu. O "Abrir no terminal" do menu ⋮ continua.
   - Modo terminal ligado por padrão; `/ai-chat-center:cc terminal off` desliga. Decidido na implementação: um `false` gravado continua valendo (mais seguro), o que inclui configurações antigas gravadas com o padrão desligado. READMEs atualizados.
