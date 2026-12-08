@@ -22,6 +22,18 @@ A main está vermelha só nos jobs `test (windows-latest, …)`. Dois motivos di
 - **`test/hub/claudeCodeFixtures.test.ts` (Node 22 e 24, em toda execução, desde a 0.9.x):** o caminho da pasta das amostras sai `D:\D:\a\…\test\fixtures\claude-code\` (ENOENT). Provável causa: caminho montado com `new URL(...).pathname` em vez de `fileURLToPath`. Correção só no teste, sem troca de versão.
 - **`test/hub/fileCache.test.ts` "dir lists a folder…" (Node 22, às vezes):** no CI de 2026-12-04 (run 47397780312), mesmo esperando 5 s, o `stat` da pasta não mudou depois de criar um arquivo nela. Não é atraso: no Windows com Node 22 a data da pasta pode não mudar. Efeito real no Windows: uma mensagem nova da fila pode levar até ~10 s para aparecer no app; aí a conferência periódica (VERIFY_MS) percebe e desliga o cache daquele hub. A entrega ao Claude não é afetada (o waiter lê a pasta direto). Correção proposta: no Windows, o `FileCache` não confia no `stat` de pastas e relê a lista a cada montagem (no máximo a cada 200 ms); Linux e macOS iguais. O teste passa a cobrir os dois modos, sem esperar o `stat`. Muda o `plugin/dist`: precisa de versão nova.
 
+### "Retomar" depois de um `/clear` vira outra conversa e o app diz que falhou (visto em 2026-12-08, 0.9.6)
+Conversa "SkyTriggerNice Coletor" (sessão em segundo plano, pasta `sky-trigger-nice`). O app mostra "Session ended" e "Could not resume: the session did not reconnect within 60 s".
+- **O que houve** (pelo registro, pelas transcrições e pelo `claude agents`):
+  - Às 09:36 houve um `/clear` nessa sessão, com o modo terminal aberto. O processo em segundo plano (`9b47a6a6`) continuou vivo, agora com a conversa nova `c7aea875`, que não foi conectada ao app. O waiter marcou a antiga como desconectada (`clear`), e o app passou a mostrar "Session ended".
+  - Cada clique em "Retomar" roda `claude --bg --resume 9b47a6a6 "/cc"`. Como a conversa antiga não está mais em nenhum processo, o Claude Code cria uma sessão em segundo plano nova, com outro id e o histórico copiado: `26487c1d` às 09:36 (depois removida do app às 09:45, mas ainda viva no `claude agents`) e `12d07505` às 09:46 (é a conversa "SKY Coletor Nice", conectada e funcionando).
+  - O app espera a volta do id antigo (`resumeState.ts`). Como ele nunca volta, depois de 60 s mostra o erro, embora o Retomar tenha funcionado. E cada clique cria mais um processo.
+- **Correção sugerida:**
+  - (a) No Retomar, ligar a sessão nova à antiga. O hook do `/cc` recebe `source=resume` e o caminho da transcrição. O hub pode reconhecer um registro novo cuja transcrição começa com o histórico da antiga, ou guardar o pid e a pasta do `--resume` que disparou. Aí ele leva o nome, o fundo e o fixado para a nova, abre a nova no app e esconde a antiga ("continuou em …").
+  - (b) Não repetir o `--resume` enquanto um anterior está esperando.
+  - (c) Avaliar se, depois de um `/clear` numa sessão conectada, a conversa nova deve se conectar sozinha (o waiter já vê `source=clear`), em vez de ficar fora do app.
+- **Para limpar agora:** `claude rm 26487c1d`. Também `claude rm 9b47a6a6`, se a conversa vazia depois do `/clear` não for usada.
+
 ### "Retomar" falhou com "claude not found on the PATH" (visto em 2026-12-04)
 
 No `hub.log`, às 17:59 UTC de 2026-12-04, quatro tentativas de retomar a sessão `cf06539f` falharam com `claude not found on the PATH`, enquanto o modo terminal e o `claude agents` funcionavam no mesmo hub. Investigar como o caminho do Retomar procura o `claude` (a 0.6.13 já procura nas pastas comuns de instalação para o `claude agents`; talvez o Retomar não use a mesma busca).
