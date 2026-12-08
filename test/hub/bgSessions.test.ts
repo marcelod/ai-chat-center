@@ -93,6 +93,7 @@ describe('copyIdFromOutput', () => {
       'That conversation is open in another Claude Code process, so this started a copy as 26487c1d.',
       'This conversation keeps its own saved options, so the flags you passed started a copy as 26487c1d.',
       'note: started a copy of that conversation as 26487c1d',
+      'The conversation is being written in place, so this started a restricted copy as 26487c1d. The original conversation is unchanged.',
       // the full id after "as"
       'note: started a copy of that conversation as 26487c1d-1111-4222-8333-444455556666',
     ]) {

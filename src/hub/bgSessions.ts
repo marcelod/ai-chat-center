@@ -181,9 +181,10 @@ function winQuote(a: string): string {
 /**
  * Since Claude Code 2.1.257, resuming a conversation still owned by a live process (a background job that ran
  * /clear, a terminal without /cc, other saved flags) starts a copy under a new id and says so: "… so this
- * started a copy as <id>", "note: started a copy of that conversation as <id>".
+ * started a copy as <id>", "… so this started a restricted copy as <id>", "note: started a copy of that
+ * conversation as <id>" (wordings read in the 2.1.339 binary).
  */
-const COPY_RE = /started a copy (?:of that conversation )?as\s+([0-9a-f]{8})(?![0-9a-z])/i;
+const COPY_RE = /started a (?:restricted )?copy (?:of that conversation )?as\s+([0-9a-f]{8})(?![0-9a-z])/i;
 
 /**
  * The short id of the copy `claude --bg --resume <sid>` started instead of resuming `sid` itself, or undefined.

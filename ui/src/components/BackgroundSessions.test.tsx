@@ -103,7 +103,7 @@ describe('a Resume that continued in a copy', () => {
   it('a Resume refused because a copy runs says so', async () => {
     linked(session({ state: 'disconnected' }), vi.fn(), async () => Promise.reject(Object.assign(err(409), { code: 'copy-running' })));
     await userEvent.setup().click(screen.getByRole('button', { name: 'Resume in the background' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('A copy of this conversation is already running');
+    expect((await screen.findByRole('alert')).textContent).toContain('started a copy of this conversation, and it still runs in Claude Code');
   });
 });
 
