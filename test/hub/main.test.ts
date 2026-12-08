@@ -383,6 +383,24 @@ describe('main', () => {
       await h?.close();
     }
   });
+  it('hub.log masks the token and the install secret by value, and keeps a bare hash and an address', async () => {
+    // The temp home holds a fresh token and install secret made for this test.
+    const { createHub } = await import('../../src/hub/server.js');
+    let given: { log?: (m: string) => void; token?: string } = {};
+    const h = await startHub({ listLive: async () => [], createHub: async (o) => ((given = o), createHub(o)) });
+    try {
+      const secret = (await fsp.readFile(path.join(home, 'install-secret'), 'utf8')).trim();
+      expect(secret.length).toBeGreaterThanOrEqual(8);
+      const hash = 'deadbeef'.repeat(8);
+      given.log!(`claude agents lookup failed: ${given.token} ${secret} ${hash} http://localhost:4000/graphql`);
+      const text = await fsp.readFile(path.join(home, 'logs', 'hub.log'), 'utf8');
+      expect(text).not.toContain(given.token!);
+      expect(text).not.toContain(secret);
+      expect(text).toContain(`claude agents lookup failed: [redacted] [redacted] ${hash} http://localhost:4000/graphql`);
+    } finally {
+      await h?.close();
+    }
+  });
   it("what's new reads CHANGELOG.md next to the hub's own code (plugin/dist), beside its ui folder", async () => {
     const { createHub } = await import('../../src/hub/server.js');
     let given: { staticDir?: string; changelogFile?: string } = {};
