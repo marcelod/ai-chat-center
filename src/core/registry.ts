@@ -44,6 +44,12 @@ export type Registration = {
    * registration (a later /cc) clears it, since register() writes the whole record anew.
    */
   removedAt?: string;
+  /**
+   * A resume from the app started a copy of this conversation under a new session (Claude Code does so when the
+   * conversation still belongs to a live process): first the copy's short background id (8 hex), then its full
+   * session id once the copy registered and the app's name, background and pin were carried over to it.
+   */
+  continuedAs?: string;
 };
 
 function regFile(sid: string): string {
