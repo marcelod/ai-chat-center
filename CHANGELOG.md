@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.7
+
+- Desk background: the piggy bank no longer has a coin falling into it
+
 ## 0.9.6
 
 - New "Desk" background (⋮ → Background → Scenes): a desk that gets messier as the context fills up, with the Weather sky in its window, and a piggy bank that empties as your 5-hour usage grows (shown with `/cc usage on`)
