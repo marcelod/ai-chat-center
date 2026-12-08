@@ -32,6 +32,7 @@ Conversa "SkyTriggerNice Coletor" (sessão em segundo plano, pasta `sky-trigger-
   - (a) No Retomar, ligar a sessão nova à antiga. O hook do `/cc` recebe `source=resume` e o caminho da transcrição. O hub pode reconhecer um registro novo cuja transcrição começa com o histórico da antiga, ou guardar o pid e a pasta do `--resume` que disparou. Aí ele leva o nome, o fundo e o fixado para a nova, abre a nova no app e esconde a antiga ("continuou em …").
   - (b) Não repetir o `--resume` enquanto um anterior está esperando.
   - (c) Avaliar se, depois de um `/clear` numa sessão conectada, a conversa nova deve se conectar sozinha (o waiter já vê `source=clear`), em vez de ficar fora do app.
+- **Contexto:** não se perde. A conversa retomada começa no resumo da última compactação e traz tudo até o `/clear`, que é o mesmo contexto que o Claude tinha. Só o app mostra menos: a conversa nova exibe a partir do resumo, e o histórico inteiro fica na antiga. Junto da correção (a), o app pode mostrar as duas como uma conversa só, com o histórico antigo em cima. Pergunta do autor em 2026-12-08.
 - **Para limpar agora:** `claude rm 26487c1d`. Também `claude rm 9b47a6a6`, se a conversa vazia depois do `/clear` não for usada.
 
 ### "Retomar" falhou com "claude not found on the PATH" (visto em 2026-12-04)
