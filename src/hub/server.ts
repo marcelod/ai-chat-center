@@ -17,6 +17,7 @@ import { createBackgroundRoutes } from './routes/background.js';
 import { createSidePanelRoutes } from './routes/sidePanel.js';
 import { createMessageRoutes } from './routes/messages.js';
 import { createSessionRoutes } from './routes/sessions.js';
+import { redactAppSecrets } from '../shared/redact.js';
 
 export type { HubOptions } from './hubOptions.js';
 export { WINDOW_FRESH_MS } from './routes/windows.js';
@@ -31,12 +32,15 @@ export async function createHub(
 ): Promise<{ url: string; clients(): number; windows(): number; close(): Promise<void>; server: http.Server }> {
   const { provider, token, staticDir } = opts;
   const pollMs = opts.pollMs ?? 500;
-  const log = opts.log ?? (() => {});
+  // Every hub log line (routes, terminals, event stream) passes here: the token by value and the other secrets by
+  // their shape are masked, so a failure message from claude can be logged as it is.
+  const rawLog = opts.log ?? (() => {});
+  const log = (msg: string) => rawLog(redactAppSecrets(msg, [token]));
   let port = opts.port;
 
   const pairing = createPairing();
   const stream = createEventStream({ provider, pollMs, pollTimeoutMs: opts.pollTimeoutMs ?? 10_000, log });
-  const ctx = createHubContext(opts, stream.fanOut);
+  const ctx = createHubContext({ ...opts, log }, stream.fanOut);
   const publicRoutes = createPublicRoutes(ctx, pairing, () => port);
   const { route: windowRoutes, liveWindows } = createWindowRoutes(ctx, stream, pairing);
   const { route: terminalRoutes, terminals, stopWatch: stopTerminalWatch } = createTerminalRoutes(ctx);
@@ -109,7 +113,7 @@ export async function createHub(
       if (e instanceof SessionProtocolError) {
         return sendJson(res, 409, { error: `session runs ${e.direction === 'older' ? 'an older' : 'a newer'} version`, code: `session-${e.direction}-version` });
       }
-      log(`request failed: ${(e as Error).stack ?? (e as Error).message}`.split(token).join('[redacted]'));
+      log(`request failed: ${(e as Error).stack ?? (e as Error).message}`);
       sendJson(res, 500, { error: 'internal error' });
     }
   });

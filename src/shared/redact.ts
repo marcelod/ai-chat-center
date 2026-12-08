@@ -21,12 +21,13 @@ const CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
  * only the secrets are hidden, never an address, a hash or a command). Group 1 is kept, group 2 is the secret:
  * the app's token or pairing code in a link (`#token=…`, `#pair=…`, `?token=…`, only in the app's format, 64 hex
  * characters: another app's token shows as is), the "AI Chat Center key: …" line the hook adds to Claude's
- * context, and the `key=` of an app message tag.
+ * context, and the `key=` of an app message tag. Masking twice gives the same text (the log writer masks lines the
+ * hub has already masked).
  */
 export const SECRET_SHAPES: readonly RegExp[] = [
   /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
   /(AI Chat Center key: *)(\S+)/g,
-  /(\[AI Chat Center message id=[^\]\s]+ key=)([^\]\s]+)/g,
+  /(\[AI Chat Center message id=[^\]\s]+ key=)(?!\[redacted\])([^\]\s]+)/g,
 ];
 /** The token and the pairing codes are 64 hex characters. */
 const LINK_VALUE_LEN = 64;

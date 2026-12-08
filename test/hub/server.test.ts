@@ -2159,3 +2159,53 @@ describe('file explorer: GET /api/sessions/:sid/files/list (2026-12-04)', () => 
     expect((await list(u, '.ssh', auth, 's2')).status).toBe(403);
   });
 });
+
+describe('failure logs mask the secrets (0.9.0 test "Hub dividido em módulos")', () => {
+  // Fake values only: another hub's token in an app link, a connection key in its two known shapes. A bare hash,
+  // an address and an id are not secrets and stay as they are (decision of 2026-12-05).
+  const OTHER_TOKEN = 'f0'.repeat(32);
+  const KEY = 'k3y-' + 'b'.repeat(40);
+  const HASH = 'deadbeef'.repeat(8);
+  const failure = (head: string) =>
+    `${head} ${TOKEN} http://127.0.0.1:7777/#token=${OTHER_TOKEN} AI Chat Center key: ${KEY} [AI Chat Center message id=m1 key=${KEY}] commit ${HASH} GET http://localhost:4000/graphql session 5e1b5e9b`;
+  const masked = (head: string) =>
+    `${head} [redacted] http://127.0.0.1:7777/#token=•••• AI Chat Center key: [redacted] [AI Chat Center message id=m1 key=[redacted]] commit ${HASH} GET http://localhost:4000/graphql session 5e1b5e9b`;
+  const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'background', bgId: '5e1b5e9b', sessionId: 's1', name: 'n', status: 'waiting', ...over });
+  const newSession = (u: URL) => req(u, '/api/sessions', { method: 'POST', headers: json, body: JSON.stringify({ cwd: '/proj/a' }) });
+
+  it('new session: the output of claude --bg is logged with the token and keys masked, the rest untouched', async () => {
+    await register({ sessionId: 's9', transcriptPath: '/t9.jsonl', cwd: '/proj/a', pid: 49 });
+    const logs: string[] = [];
+    const u = await start(fakeProvider(), { log: (m) => logs.push(m), bg: { listLive: async () => [], start: async () => ({ ok: false as const, error: failure('boom') }), folderExists: async () => true } });
+    expect((await newSession(u)).status).toBe(502);
+    expect(logs.find((l) => l.startsWith('new session in '))).toBe(`new session in /proj/a failed: ${masked('boom')}`);
+  });
+
+  it('Resume: a failure of claude --bg is logged masked', async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/proj/x', pid: 42 });
+    await markDisconnected('s1', 'exited');
+    const logs: string[] = [];
+    const u = await start(fakeProvider(), { log: (m) => logs.push(m), bg: { listLive: async () => [], resume: async () => ({ ok: false as const, error: failure('nope') }) } });
+    expect((await req(u, '/api/sessions/s1/resume', { method: 'POST', headers: auth })).status).toBe(202);
+    await vi.waitFor(() => expect(logs.some((l) => l.startsWith('resume of s1'))).toBe(true));
+    expect(logs.find((l) => l.startsWith('resume of s1'))).toBe(`resume of s1 failed: ${masked('nope')}`);
+  });
+
+  it('open terminal: a failure is logged masked', async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/proj/x', pid: 42 });
+    const logs: string[] = [];
+    const openTerminal = async () => ({ ok: false as const, code: 'spawn-failed' as const, error: failure('no terminal') });
+    const u = await start(fakeProvider(), { log: (m) => logs.push(m), bg: { listLive: async () => [bgLive()], openTerminal } });
+    await req(u, '/api/sessions/s1/open-terminal', { method: 'POST', headers: auth });
+    expect(logs.find((l) => l.startsWith('open terminal for s1'))).toBe(`open terminal for s1 failed: ${masked('no terminal')}`);
+  });
+
+  it('a line with no secret is logged as it is', async () => {
+    await register({ sessionId: 's9', transcriptPath: '/t9.jsonl', cwd: '/proj/a', pid: 49 });
+    const logs: string[] = [];
+    const plain = `Workspace not trusted: /home/u/proj ${HASH} http://localhost:4000/graphql`;
+    const u = await start(fakeProvider(), { log: (m) => logs.push(m), bg: { listLive: async () => [], start: async () => ({ ok: false as const, error: plain }), folderExists: async () => true } });
+    await newSession(u);
+    expect(logs.find((l) => l.startsWith('new session in '))).toBe(`new session in /proj/a failed: ${plain}`);
+  });
+});

@@ -319,6 +319,22 @@ describe('hook', () => {
     expect(fs.readFileSync(path.join(paths().logDir, 'hook.log'), 'utf8')).toContain('hub did not start');
   });
 
+  it('hub failure: hook.log masks an app link token and a key in the error, and keeps hashes and addresses', async () => {
+    // Fake values only (another hub's token, a key): a bare 64-hex hash is not a secret and stays.
+    const fakeToken = 'f0'.repeat(32);
+    const hash = 'deadbeef'.repeat(8);
+    await handleHook('prompt-submit', inp({ prompt: '/cc' }), {
+      ...ctx(),
+      ensureHub: async () => {
+        throw new Error(`Command failed: open http://127.0.0.1:7777/#token=${fakeToken} AI Chat Center key: fake-key-123456 commit ${hash} http://localhost:4000/graphql`);
+      },
+    });
+    const text = fs.readFileSync(path.join(paths().logDir, 'hook.log'), 'utf8');
+    expect(text).not.toContain(fakeToken);
+    expect(text).not.toContain('fake-key-123456');
+    expect(text).toContain(`Command failed: open http://127.0.0.1:7777/#token=•••• AI Chat Center key: [redacted] commit ${hash} http://localhost:4000/graphql`);
+  });
+
   it('/cc re-run records the transcript path and folder Claude Code reports now (session moved into a worktree)', async () => {
     await register({ sessionId: 's1', transcriptPath: '/p/-x/s1.jsonl', cwd: '/x', pid: 42, connectedAt: '2020-01-01T00:00:00.000Z' });
     await handleHook('prompt-submit', inp({ prompt: '/cc', transcript_path: '/p/-x--claude-worktrees-w/s1.jsonl', cwd: '/x/.claude/worktrees/w' }), ctx());

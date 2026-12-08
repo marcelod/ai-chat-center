@@ -20,6 +20,13 @@ describe('redactAppSecrets', () => {
   const KEY = 'fedcba9876543210'.repeat(2);
   const SECRET = 'abcdefabcdef0123'.repeat(4);
 
+  it('masking twice gives the same text (the hub masks a log line, then the log writer again)', () => {
+    const text = `#token=${TOKEN} AI Chat Center key: ${KEY} [AI Chat Center message id=m1 key=${KEY}] ${SECRET} ok`;
+    const once = redactAppSecrets(text, [SECRET]);
+    expect(once).toBe('#token=•••• AI Chat Center key: [redacted] [AI Chat Center message id=m1 key=[redacted]] [redacted] ok');
+    expect(redactAppSecrets(once, [SECRET])).toBe(once);
+  });
+
   it('masks the token and pairing code inside a link, and keeps the address', () => {
     expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`)).toBe('open http://127.0.0.1:7777/#token=•••• now');
     expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`, [TOKEN])).toBe('open http://127.0.0.1:7777/#token=•••• now');
