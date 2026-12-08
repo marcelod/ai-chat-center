@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.7";
+var VERSION = "0.9.8";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1299,9 +1299,10 @@ var en_default = {
       badType: "Use a PNG, JPEG, WebP or GIF image",
       color: { rose: "Rose", peach: "Peach", sand: "Sand", mint: "Mint", teal: "Teal", sky: "Sky", lavender: "Lavender", slate: "Slate" },
       gradient: { sunrise: "Sunrise", ocean: "Ocean", meadow: "Meadow", dusk: "Dusk", aurora: "Aurora", ember: "Ember" },
-      scene: { weather: "Weather", city: "City", desk: "Desk" },
-      sceneHint: { weather: "The sky clouds over, rains and storms as the context fills up", city: "A village grows into a busy city, then an alien invasion, as the context fills up", desk: "The desk gets messier as the context fills up; the piggy bank empties with your 5-hour usage" },
-      piggyBroken: "broke \xB7 back at {time}"
+      scene: { weather: "Weather", city: "City", desk: "Desk", aquarium: "Aquarium" },
+      sceneHint: { weather: "The sky clouds over, rains and storms as the context fills up", city: "A village grows into a busy city, then an alien invasion, as the context fills up", desk: "The desk gets messier as the context fills up; the piggy bank empties with your 5-hour usage", aquarium: "The water clouds over as the context fills up, the fish show what Claude is doing, the food jar empties with your 5-hour usage" },
+      piggyBroken: "broke \xB7 back at {time}",
+      foodEmpty: "out of food \xB7 back at {time}"
     },
     title: "AI Chat Center",
     version: "AI Chat Center {v}",
@@ -1718,9 +1719,10 @@ var pt_BR_default = {
       badType: "Use uma imagem PNG, JPEG, WebP ou GIF",
       color: { rose: "Rosa", peach: "P\xEAssego", sand: "Areia", mint: "Menta", teal: "Verde-\xE1gua", sky: "C\xE9u", lavender: "Lavanda", slate: "Ard\xF3sia" },
       gradient: { sunrise: "Nascer do sol", ocean: "Oceano", meadow: "Campo", dusk: "Crep\xFAsculo", aurora: "Aurora", ember: "Brasa" },
-      scene: { weather: "Clima", city: "Cidade", desk: "Mesa" },
-      sceneHint: { weather: "O c\xE9u fecha, chove e troveja conforme o contexto enche", city: "Um vilarejo vira metr\xF3pole e depois uma invas\xE3o alien\xEDgena conforme o contexto enche", desk: "A mesa fica bagun\xE7ada conforme o contexto enche; o cofrinho esvazia com o seu uso de 5 horas" },
-      piggyBroken: "quebrou \xB7 volta \xE0s {time}"
+      scene: { weather: "Clima", city: "Cidade", desk: "Mesa", aquarium: "Aqu\xE1rio" },
+      sceneHint: { weather: "O c\xE9u fecha, chove e troveja conforme o contexto enche", city: "Um vilarejo vira metr\xF3pole e depois uma invas\xE3o alien\xEDgena conforme o contexto enche", desk: "A mesa fica bagun\xE7ada conforme o contexto enche; o cofrinho esvazia com o seu uso de 5 horas", aquarium: "A \xE1gua turva conforme o contexto enche, os peixes mostram o que o Claude est\xE1 fazendo e o pote de ra\xE7\xE3o esvazia com o seu uso de 5 horas" },
+      piggyBroken: "quebrou \xB7 volta \xE0s {time}",
+      foodEmpty: "acabou \xB7 volta \xE0s {time}"
     },
     title: "AI Chat Center",
     version: "AI Chat Center {v}",

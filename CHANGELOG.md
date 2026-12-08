@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.8
+
+- New "Aquarium" background (⋮ → Background → Scenes): the water clouds over as the context fills up, ending with the kraken, the Loch Ness monster and the glass cracking; the fish swim fast while Claude works and come to the glass when it waits for you; a food jar empties with your 5-hour usage (shown with `/cc usage on`)
+
 ## 0.9.7
 
 - Desk background: the piggy bank no longer has a coin falling into it
