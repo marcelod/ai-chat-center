@@ -9,6 +9,7 @@ Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.7.0. S�
 O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimento pode fazer sozinha, cada um com o nome do item do backlog que tem os detalhes. A tarefa pega o primeiro sem marca, marca "✅ feito na X.Y.Z (branch `auto/dev-agendado`)" ou "⛔ parado: <dúvida>" e passa ao próximo. Regras no item "Tarefas agendadas no Claude Desktop" abaixo.
 
 1. **Versão mínima do Claude Code no plugin** (ideia 28 em "Ideias", liberada em 2026-12-06). Declarar `engines["claude-code"]` no `plugin/.claude-plugin/plugin.json`, só com mínimo e sem máximo. Proposta para a versão mínima: a mais antiga com amostra testada em `test/fixtures/claude-code/` (hoje a 2.1.332). Se o dev achar no CHANGELOG do Claude Code que algum recurso usado pelo plugin (`asyncRewake`, `modules`/mods, `claude agents --json`, hooks com `args`) exige versão mais nova, usa essa e diz no relatório. Atualizar os READMEs (requisito) e o teste que confere o `plugin.json`, se houver. O Claude Code anterior à 2.1.323 ignora o campo; dizer isso no relatório.
+2. **"Retomar" falhou com "claude not found on the PATH"**, junto com o ponto de segurança do PATH (liberado em 2026-12-07). **Só investigar:** não mudar código. Escrever no item a causa, os lugares onde o hub roda `claude`/`script` e a correção proposta, e marcar aqui "⛔ parado: investigação pronta, aguardando aprovação do autor". A investigação conta como o item do dia.
 
 ### Do changelog do Claude Code (a revisar)
 
@@ -87,6 +88,10 @@ Conversa "SkyTriggerNice Coletor" (sessão em segundo plano, pasta `sky-trigger-
 
 No `hub.log`, às 17:59 UTC de 2026-12-04, quatro tentativas de retomar a sessão `cf06539f` falharam com `claude not found on the PATH`, enquanto o modo terminal e o `claude agents` funcionavam no mesmo hub. Investigar como o caminho do Retomar procura o `claude` (a 0.6.13 já procura nas pastas comuns de instalação para o `claude agents`; talvez o Retomar não use a mesma busca).
 
+Juntado com o ponto de segurança do PATH da revisão de 2026-11-27 (2026-12-07): o hub roda `claude` (e `script`, no modo terminal) pelo nome, achado no PATH herdado e com a pasta do projeto da sessão como cwd. No Windows, `NoDefaultCurrentDirectoryInExePath` já impede rodar um `claude.cmd` do repositório. No Linux e no macOS, uma entrada relativa no PATH (`.` ou um `:` sobrando) faria rodar um `claude` de dentro do projeto. Os dois problemas estão em como o hub acha o `claude` e se resolvem juntos, por exemplo com um caminho completo e verdadeiro descoberto uma vez (as pastas comuns de instalação ou o executável de uma sessão em execução), usado em todos os lugares (Retomar, parar, reiniciar, remover, `claude logs`, modo terminal) e ignorando entradas relativas do PATH.
+
+Combinado com o autor (2026-12-07): o dev **investiga primeiro e para**, sem mudar código. Escreve aqui a causa do erro do Retomar e cada lugar onde o hub roda `claude` ou `script` e como o acha, propõe a correção e espera a aprovação do autor.
+
 ### Rodada combinada com o autor em 2026-12-04
 
 Item por item, numa sessão de perguntas. Os detalhes de cada um continuam no próprio item, abaixo.
@@ -110,7 +115,7 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 **Para depois:**
 - Velocidade do hub, conversa longa, partida do hub e busca entre conversas: feitos na 0.6.19; o que sobrou está em "Rodada de desempenho" abaixo.
 - Pasta de configuração do Claude diferente da padrão: sessões nunca marcadas encerradas nem ocupadas; `usage on` guarda uma só linha de status original para todas; limpeza de paradas roda `claude rm` na pasta padrão.
-- Segurança: código de pareamento na linha de comando do navegador (só pesa em máquina com outros usuários); `claude`/`script` achados pelo PATH herdado com a pasta do projeto como cwd. (Corrigidos na 0.6.13: `/cc answers on` digitado pelo app, `statusline.json` sem assinatura, CSP sem `base-uri`/`form-action`.)
+- Segurança: código de pareamento na linha de comando do navegador (só pesa em máquina com outros usuários). O ponto de `claude`/`script` achados pelo PATH foi juntado ao item "Retomar falhou com claude not found on the PATH" em 2026-12-07. (Corrigidos na 0.6.13: `/cc answers on` digitado pelo app, `statusline.json` sem assinatura, CSP sem `base-uri`/`form-action`.)
 - Arquitetura (teste de versão, aviso de formato novo e divisão de `server.ts` e `provider.ts` feitos na 0.9.0): hub importa de hooks e vice-versa; formato do bloco do app e extração de texto repetidos em três lugares.
 
 ### Sugestão aparecer mais vezes no app
