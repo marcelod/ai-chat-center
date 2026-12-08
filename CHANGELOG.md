@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.9
+
+- When Resume continues a conversation as a copy (for example after a /clear in that session), the app opens the copy with the same name, background and pin, and the old conversation says where it went on, instead of showing "did not reconnect within 60 s"
+- Resume is refused, with a message, when a copy of that conversation is already running, so clicking again no longer starts more copies
+- Logs written by the app's server and hooks hide the app link, keys and install secret in error messages
+
 ## 0.9.8
 
 - New "Aquarium" background (⋮ → Background → Scenes): the water clouds over as the context fills up, ending with the kraken, the Loch Ness monster and the glass cracking; the fish swim fast while Claude works and come to the glass when it waits for you; a food jar empties with your 5-hour usage (shown with `/cc usage on`)

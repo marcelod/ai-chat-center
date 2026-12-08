@@ -7037,6 +7037,91 @@ var plainReader = {
 
 // src/core/logFile.ts
 import fs2 from "node:fs";
+
+// src/shared/redact.ts
+var ANSI = [
+  // OSC, DCS, PM, APC end at the next ESC: a lazy match across ESCs rescanned the rest of the text from every
+  // opener without a terminator (quadratic). An opener left alone is removed by the two-byte rule below.
+  /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g,
+  // OSC (window title, hyperlinks)
+  /\x1b[P^_][^\x1b]*\x1b\\/g,
+  // DCS, PM, APC
+  /\x1b\[[0-?]*[ -/]*[@-~]/g,
+  // CSI (colours, cursor)
+  /\x1b[()*+][0-9A-Za-z]/g,
+  // character sets
+  /\x1b[@-Z\\-_=>78]/g
+  // other two-byte escapes
+];
+var CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
+var SECRET_SHAPES = [
+  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
+  /(AI Chat Center key: *)(\S+)/g,
+  /(\[AI Chat Center message id=[^\]\s]+ key=)(?!\[redacted\])([^\]\s]+)/g
+];
+var LINK_VALUE_LEN = 64;
+var CUT_LINK_VALUE = /[#?&](?:token|pair)=([0-9a-fA-F]{1,63})$/i;
+var HEX_HEAD = /^[0-9a-fA-F]+/;
+function cutLinkRest(prev, line, indent = 0) {
+  const cut2 = CUT_LINK_VALUE.exec(prev.trimEnd());
+  if (!cut2) return 0;
+  const head = HEX_HEAD.exec(line.slice(indent));
+  return head && cut2[1].length + head[0].length === LINK_VALUE_LEN ? head[0].length : 0;
+}
+function cutLinkHead(line, next, nextIndent = 0) {
+  return cutLinkRest(line, next, nextIndent) > 0 ? CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0 : 0;
+}
+function secretShapeRanges(text) {
+  const out = [];
+  for (const re of SECRET_SHAPES) {
+    for (const m of text.matchAll(new RegExp(re.source, re.flags))) {
+      const start = m.index + m[1].length;
+      out.push([start, start + m[2].length]);
+    }
+  }
+  return out;
+}
+function stripTerminalCodes(raw) {
+  let s = raw;
+  for (const re of ANSI) s = s.replace(re, "");
+  return s.replace(/\r\n?/g, "\n").replace(CONTROL, "");
+}
+var LINK_VALUE_MASK = "\u2022\u2022\u2022\u2022";
+function redactSecretShapes(text) {
+  let s = text;
+  if (/[#?&](?:token|pair)=/i.test(s)) {
+    const lines2 = s.split("\n");
+    const cuts = [];
+    for (let i = 1; i < lines2.length; i++) {
+      const indent = lines2[i].length - lines2[i].trimStart().length;
+      const rest = cutLinkRest(lines2[i - 1], lines2[i], indent);
+      if (rest > 0) cuts.push({ i, head: cutLinkHead(lines2[i - 1], lines2[i], indent), rest, indent });
+    }
+    for (const { i, head, rest, indent } of cuts) {
+      lines2[i] = lines2[i].slice(0, indent) + LINK_VALUE_MASK + lines2[i].slice(indent + rest);
+      const prev = lines2[i - 1].trimEnd();
+      lines2[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
+    }
+    s = lines2.join("\n");
+  }
+  const [link2, ...keys] = SECRET_SHAPES;
+  s = s.replace(link2, `$1${LINK_VALUE_MASK}`);
+  for (const re of keys) s = s.replace(re, "$1[redacted]");
+  return s;
+}
+function redactAppSecrets(text, secrets = []) {
+  let s = redactSecretShapes(text);
+  for (const secret of secrets) if (secret && secret.length >= 8) s = s.split(secret).join("[redacted]");
+  return s;
+}
+var APP_BLOCK = /\[AI Chat Center message id=[^\]\s]+(?: key=[^\]\s]+)?\]\n([\s\S]*?)\n\[\/AI Chat Center message\]|\[AI Chat Center message(?: [^\]\n]*)?\]|\[\/AI Chat Center message\]/g;
+var unescapeBody = (t) => t.replace(/\[(\\*)\\\/AI Chat Center message\]/g, "[$1/AI Chat Center message]");
+function stripAppBlocks(text) {
+  if (!text.includes("AI Chat Center message")) return text;
+  return text.replace(APP_BLOCK, (_m, body2) => body2 === void 0 ? "" : unescapeBody(body2)).trim();
+}
+
+// src/core/logFile.ts
 var LOG_MAX_BYTES = 5 * 1024 * 1024;
 var LOG_CHECK_EVERY = 200;
 function sizeOf(file) {
@@ -7067,7 +7152,7 @@ function createLogWriter(file, opts = {}) {
   return (line) => {
     try {
       rotateIfDue();
-      const text = `${now().toISOString()} ${line}
+      const text = `${now().toISOString()} ${redactSecretShapes(line)}
 `;
       fs2.appendFileSync(file, text, { mode: FILE_MODE });
       size = (size ?? 0) + Buffer.byteLength(text);
@@ -7310,6 +7395,13 @@ async function readBackgroundImage(sid) {
   } catch {
     return null;
   }
+}
+async function copyBackground(from, to) {
+  const bg = await getBackground(from);
+  if (!bg) return;
+  if (bg.kind !== "image") return setBackground(to, bg);
+  const img = await readBackgroundImage(from);
+  if (img) await saveBackgroundImage(to, img.data);
 }
 async function clearBackground(sid) {
   assertSessionId(sid);
@@ -7832,7 +7924,7 @@ async function storeAttachment(sid, rawName, src, max) {
       let size = 0;
       let tooBig = false;
       let failed = null;
-      let chain = Promise.resolve();
+      let chain2 = Promise.resolve();
       src.on("data", (c) => {
         if (tooBig || failed) return;
         size += c.length;
@@ -7841,14 +7933,14 @@ async function storeAttachment(sid, rawName, src, max) {
           return;
         }
         src.pause();
-        chain = chain.then(async () => {
+        chain2 = chain2.then(async () => {
           await fh.write(c);
         }).catch((e) => {
           failed = e;
         }).finally(() => src.resume());
       });
       src.on("end", () => {
-        void chain.then(() => tooBig ? reject(new AttachmentTooLargeError()) : failed ? reject(failed) : resolve2());
+        void chain2.then(() => tooBig ? reject(new AttachmentTooLargeError()) : failed ? reject(failed) : resolve2());
       });
       src.on("error", reject);
     });
@@ -7900,7 +7992,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.9.8";
+var VERSION = "0.9.9";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -8118,14 +8210,14 @@ import { open as open2, stat } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 
 // src/core/protocol.ts
-var unescapeBody = (t) => t.replace(/\[(\\*)\\\/AI Chat Center message\]/g, "[$1/AI Chat Center message]");
+var unescapeBody2 = (t) => t.replace(/\[(\\*)\\\/AI Chat Center message\]/g, "[$1/AI Chat Center message]");
 function unwrapMessages(text, keys) {
   const trusted = keys === void 0 ? null : new Set((Array.isArray(keys) ? keys : [keys]).filter(Boolean));
   const re = /\[AI Chat Center message id=([^\]\s]+)(?: key=([^\]\s]+))?\]\n([\s\S]*?)\n\[\/AI Chat Center message\]/g;
   const out = [];
   for (const m of text.matchAll(re)) {
     if (trusted && trusted.size > 0 && !(m[2] && trusted.has(m[2]))) continue;
-    out.push({ id: m[1], text: unescapeBody(m[3]) });
+    out.push({ id: m[1], text: unescapeBody2(m[3]) });
   }
   return out;
 }
@@ -8252,89 +8344,6 @@ function toolDiff(edits) {
     kept.push(text === l.text ? l : { op: l.op, text });
   }
   return { lines: kept, added, removed, ...truncated ? { truncated: true } : {} };
-}
-
-// src/shared/redact.ts
-var ANSI = [
-  // OSC, DCS, PM, APC end at the next ESC: a lazy match across ESCs rescanned the rest of the text from every
-  // opener without a terminator (quadratic). An opener left alone is removed by the two-byte rule below.
-  /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g,
-  // OSC (window title, hyperlinks)
-  /\x1b[P^_][^\x1b]*\x1b\\/g,
-  // DCS, PM, APC
-  /\x1b\[[0-?]*[ -/]*[@-~]/g,
-  // CSI (colours, cursor)
-  /\x1b[()*+][0-9A-Za-z]/g,
-  // character sets
-  /\x1b[@-Z\\-_=>78]/g
-  // other two-byte escapes
-];
-var CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
-var SECRET_SHAPES = [
-  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
-  /(AI Chat Center key: *)(\S+)/g,
-  /(\[AI Chat Center message id=[^\]\s]+ key=)([^\]\s]+)/g
-];
-var LINK_VALUE_LEN = 64;
-var CUT_LINK_VALUE = /[#?&](?:token|pair)=([0-9a-fA-F]{1,63})$/i;
-var HEX_HEAD = /^[0-9a-fA-F]+/;
-function cutLinkRest(prev, line, indent = 0) {
-  const cut2 = CUT_LINK_VALUE.exec(prev.trimEnd());
-  if (!cut2) return 0;
-  const head = HEX_HEAD.exec(line.slice(indent));
-  return head && cut2[1].length + head[0].length === LINK_VALUE_LEN ? head[0].length : 0;
-}
-function cutLinkHead(line, next, nextIndent = 0) {
-  return cutLinkRest(line, next, nextIndent) > 0 ? CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0 : 0;
-}
-function secretShapeRanges(text) {
-  const out = [];
-  for (const re of SECRET_SHAPES) {
-    for (const m of text.matchAll(new RegExp(re.source, re.flags))) {
-      const start = m.index + m[1].length;
-      out.push([start, start + m[2].length]);
-    }
-  }
-  return out;
-}
-function stripTerminalCodes(raw) {
-  let s = raw;
-  for (const re of ANSI) s = s.replace(re, "");
-  return s.replace(/\r\n?/g, "\n").replace(CONTROL, "");
-}
-var LINK_VALUE_MASK = "\u2022\u2022\u2022\u2022";
-function redactSecretShapes(text) {
-  let s = text;
-  if (/[#?&](?:token|pair)=/i.test(s)) {
-    const lines2 = s.split("\n");
-    const cuts = [];
-    for (let i = 1; i < lines2.length; i++) {
-      const indent = lines2[i].length - lines2[i].trimStart().length;
-      const rest = cutLinkRest(lines2[i - 1], lines2[i], indent);
-      if (rest > 0) cuts.push({ i, head: cutLinkHead(lines2[i - 1], lines2[i], indent), rest, indent });
-    }
-    for (const { i, head, rest, indent } of cuts) {
-      lines2[i] = lines2[i].slice(0, indent) + LINK_VALUE_MASK + lines2[i].slice(indent + rest);
-      const prev = lines2[i - 1].trimEnd();
-      lines2[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
-    }
-    s = lines2.join("\n");
-  }
-  const [link, ...keys] = SECRET_SHAPES;
-  s = s.replace(link, `$1${LINK_VALUE_MASK}`);
-  for (const re of keys) s = s.replace(re, "$1[redacted]");
-  return s;
-}
-function redactAppSecrets(text, secrets = []) {
-  let s = redactSecretShapes(text);
-  for (const secret of secrets) if (secret && secret.length >= 8) s = s.split(secret).join("[redacted]");
-  return s;
-}
-var APP_BLOCK = /\[AI Chat Center message id=[^\]\s]+(?: key=[^\]\s]+)?\]\n([\s\S]*?)\n\[\/AI Chat Center message\]|\[AI Chat Center message(?: [^\]\n]*)?\]|\[\/AI Chat Center message\]/g;
-var unescapeBody2 = (t) => t.replace(/\[(\\*)\\\/AI Chat Center message\]/g, "[$1/AI Chat Center message]");
-function stripAppBlocks(text) {
-  if (!text.includes("AI Chat Center message")) return text;
-  return text.replace(APP_BLOCK, (_m, body2) => body2 === void 0 ? "" : unescapeBody2(body2)).trim();
 }
 
 // src/hub/transcript/parse.ts
@@ -9414,10 +9423,19 @@ async function manageBackground(action, id, configDir, deps = {}) {
 function winQuote(a) {
   return /^[\w:./-]+$/.test(a) ? a : `"${a}"`;
 }
+var COPY_RE = /started a (?:restricted )?copy (?:of that conversation )?as\s+([0-9a-f]{8})(?![0-9a-z])/i;
+function copyIdFromOutput(out, sid) {
+  const announced = COPY_RE.exec(out)?.[1]?.toLowerCase();
+  if (announced) return announced !== sid.slice(0, 8) ? announced : void 0;
+  const id = bgIdFromOutput(out);
+  return id && id !== sid.slice(0, 8) ? id : void 0;
+}
 async function resumeInBackground(reg, deps = {}) {
   assertSessionId(reg.sessionId);
   const r = await runBg(["--resume", reg.sessionId, RESUME_PROMPT], reg.cwd, reg.configDir, deps);
-  return r.ok ? { ok: true } : r;
+  if (!r.ok) return r;
+  const copyId = copyIdFromOutput(r.out, reg.sessionId);
+  return copyId ? { ok: true, copyId } : { ok: true };
 }
 var EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 var isEffort = (v) => typeof v === "string" && EFFORTS.includes(v);
@@ -10082,6 +10100,8 @@ function sessionsSignature({ connected, others, usage }) {
       s.context ?? null,
       s.resuming ?? false,
       s.resumeError ?? null,
+      s.continuedAs ?? null,
+      s.continuedFrom ?? null,
       s.agentsWorking ?? 0,
       s.suggestion ?? null
     ])
@@ -10487,6 +10507,13 @@ function failResume(sid, error, now = Date.now()) {
   const s = states.get(sid);
   if (s) states.set(sid, { ...s, error, errorAt: now });
 }
+function noteResumeCopy(sid, copy) {
+  const s = states.get(sid);
+  if (s && s.error === void 0) s.copy = copy;
+}
+function endResume(sid) {
+  states.delete(sid);
+}
 function isResuming(sid) {
   const s = states.get(sid);
   return !!s && s.error === void 0;
@@ -10499,7 +10526,7 @@ function resumeView(sid, connectedAt, now = Date.now()) {
     return {};
   }
   if (s.error === void 0 && now - s.at > RESUME_WAIT_MS) {
-    s.error = "the session did not reconnect within 60 s";
+    s.error = s.copy ? `Claude Code started a copy of the conversation (${s.copy}), which did not connect within 60 s` : "the session did not reconnect within 60 s";
     s.errorAt = now;
   }
   if (s.error !== void 0) {
@@ -10510,6 +10537,55 @@ function resumeView(sid, connectedAt, now = Date.now()) {
     return { resumeError: s.error };
   }
   return { resuming: true };
+}
+
+// src/hub/continuations.ts
+var isPendingCopy = (continuedAs) => !!continuedAs && /^[0-9a-f]{8}$/.test(continuedAs);
+function findCopy(regs, from, short) {
+  return regs.find((r) => r.sessionId !== from.sessionId && r.sessionId.startsWith(short));
+}
+async function carryOver(from, to) {
+  const name = await getDisplayName(from);
+  if (name && !await getDisplayName(to)) await setDisplayName(to, name);
+  if (!await getBackground(to)) await copyBackground(from, to);
+  if (await isPinned(from)) {
+    await setPinned(to, true);
+    await setPinned(from, false);
+  }
+}
+var chain = Promise.resolve();
+function linkContinuations(regs, log) {
+  if (!regs.some((r) => isPendingCopy(r.continuedAs))) return Promise.resolve(regs);
+  const run2 = chain.then(() => link(regs, log));
+  chain = run2.catch(() => {
+  });
+  return run2;
+}
+async function link(regs, log) {
+  let out = regs;
+  for (const old of regs) {
+    const short = old.continuedAs;
+    if (!isPendingCopy(short) || isActive(old)) continue;
+    const copy = findCopy(regs, old, short);
+    if (!copy || isRemoved(copy)) continue;
+    try {
+      const cur = await getRegistration(old.sessionId);
+      if (!cur) continue;
+      if (cur.continuedAs !== short || isActive(cur)) {
+        out = out.map((r) => r.sessionId === cur.sessionId ? cur : r);
+        continue;
+      }
+      await carryOver(old.sessionId, copy.sessionId);
+      const next = await updateRegistration(old.sessionId, { continuedAs: copy.sessionId });
+      if (!next) continue;
+      endResume(old.sessionId);
+      out = out.map((r) => r.sessionId === old.sessionId ? next : r);
+      log?.(`resume of ${old.sessionId} continued in ${copy.sessionId}`);
+    } catch (e) {
+      log?.(`linking the copy of ${old.sessionId} failed: ${e.message}`);
+    }
+  }
+  return out;
 }
 
 // src/hub/nextSuggestion.ts
@@ -10579,6 +10655,7 @@ var ClaudeCodeProvider = class {
   snapshotGen = 0;
   now;
   alive;
+  log;
   constructor(listLive = queryLiveSessions, opts = {}) {
     this.now = opts.now ?? Date.now;
     this.alive = opts.isAlive ?? createClaudeProcessCheck();
@@ -10586,6 +10663,7 @@ var ClaudeCodeProvider = class {
     this.exits = new ExitTracker(this.now, this.alive, this.restarting);
     this.locator = new TranscriptLocator(this.now);
     const log = opts.log;
+    this.log = log;
     this.files = new FileCache(Date.now, void 0, (file) => log?.(`state file changed without a new file time (${path16.basename(file)}): file cache off`));
     this.agents = new WorkingAgents(this.now);
     this.markers = new TurnMarkers(this.files, this.now);
@@ -10643,7 +10721,7 @@ var ClaudeCodeProvider = class {
     this.exits.expectRestart(sid);
   }
   async listSessions() {
-    return this.buildList(await listRegistrations(this.files));
+    return this.buildList(await linkContinuations(await listRegistrations(this.files), this.log));
   }
   async currentSessions() {
     const s = this.snapshot;
@@ -10674,6 +10752,11 @@ var ClaudeCodeProvider = class {
     const parkedIds = new Set(live.parked.map((p) => p.sessionId));
     const connected = [];
     const activeIds = /* @__PURE__ */ new Set();
+    const listed = new Set(regs.filter((r) => !isRemoved(r)).map((r) => r.sessionId));
+    const continuedFrom = /* @__PURE__ */ new Map();
+    for (const r of regs) {
+      if (!isRemoved(r) && r.continuedAs && !isPendingCopy(r.continuedAs) && listed.has(r.continuedAs)) continuedFrom.set(r.continuedAs, r.sessionId);
+    }
     for (let reg of regs) {
       if (isRemoved(reg)) continue;
       const loc = located.get(reg.sessionId) ?? await this.locator.locate(reg);
@@ -10781,6 +10864,9 @@ var ClaudeCodeProvider = class {
         if (suggestion) view.suggestion = suggestion;
       }
       Object.assign(view, resumeView(sid, disconnected ? null : reg.connectedAt, this.now()));
+      if (disconnected && reg.continuedAs && continuedFrom.get(reg.continuedAs) === sid) view.continuedAs = reg.continuedAs;
+      const from = continuedFrom.get(sid);
+      if (from) view.continuedFrom = from;
       connected.push(view);
     }
     connected.sort((a, b) => {
@@ -10818,7 +10904,7 @@ var ClaudeCodeProvider = class {
   }
   async poll() {
     const changes = [];
-    const regs = await listRegistrations(this.files);
+    const regs = await linkContinuations(await listRegistrations(this.files), this.log);
     const known = new Set(regs.map((r) => r.sessionId));
     const located = /* @__PURE__ */ new Map();
     for (const r of regs) {
@@ -12827,7 +12913,7 @@ async function openTerminal(t, deps = {}) {
 var isUntrustedError = (error) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
 var CONNECT_COOLDOWN_MS = 15e3;
 function createBackgroundRoutes(ctx, terminals) {
-  const { opts, provider, token, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing } = ctx;
+  const { opts, provider, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing } = ctx;
   const type = opts.bg?.type ?? ((id, text) => typeCommand(id, text));
   const start = opts.bg?.start ?? ((s) => startInBackground(s));
   const openTerm = opts.bg?.openTerminal ?? ((t) => openTerminal(t));
@@ -12847,7 +12933,7 @@ function createBackgroundRoutes(ctx, terminals) {
       managing.delete(key);
     }
     if (!r.ok) {
-      log(`claude ${action} ${bgId} failed: ${redactAppSecrets(r.error, [token])}`);
+      log(`claude ${action} ${bgId} failed: ${r.error}`);
       throw new HttpError(502, `claude ${action} failed`, "claude-failed");
     }
   };
@@ -12927,7 +13013,7 @@ function createBackgroundRoutes(ctx, terminals) {
       } catch (e) {
         connectTries.delete(id);
         if (e instanceof CommandUnsupportedError) throw new HttpError(501, "not available on Windows yet");
-        log(`connect of ${id} failed: ${redactAppSecrets(e.message, [token])}`);
+        log(`connect of ${id} failed: ${e.message}`);
         throw new HttpError(502, "could not type the command", "type-failed");
       } finally {
         typing.delete(key);
@@ -13789,6 +13875,19 @@ function createMessageRoutes(ctx) {
 
 // src/hub/routes/sessions.ts
 import path26 from "node:path";
+async function copyRunning(reg, live) {
+  const copy = reg.continuedAs;
+  if (!copy) return false;
+  if (isPendingCopy(copy)) return live.some((l) => l.sessionId.startsWith(copy));
+  if (live.some((l) => l.sessionId === copy)) return true;
+  let target = null;
+  try {
+    target = await getRegistration(copy);
+  } catch {
+    return false;
+  }
+  return !!target && isActive(target) && !isRemoved(target);
+}
 function createSessionRoutes(ctx, more) {
   const { opts, provider, log, now, listLive, liveFailed, fanOut } = ctx;
   const resume = opts.bg?.resume ?? ((reg) => resumeInBackground(reg));
@@ -13853,12 +13952,20 @@ function createSessionRoutes(ctx, more) {
         const live = await listLive();
         if (live === null) throw liveFailed();
         if (live.some((l) => l.sessionId === sid)) throw new HttpError(409, "session is still running");
+        if (await copyRunning(reg, live)) throw new HttpError(409, "a copy of this conversation is running", "copy-running");
         startResume(sid, now());
         fanOut({ type: "sessions" });
-        void resume(reg).then((r) => {
+        void resume(reg).then(async (r) => {
           if (!r.ok) {
             log(`resume of ${sid} failed: ${r.error}`);
             failResume(sid, r.error, now());
+            fanOut({ type: "sessions" });
+          } else if (r.copyId) {
+            log(`resume of ${sid} started a copy as ${r.copyId}`);
+            noteResumeCopy(sid, r.copyId);
+            const cur = await getRegistration(sid);
+            if (cur && !isActive(cur)) await updateRegistration(sid, { continuedAs: r.copyId });
+            provider.invalidateSessions?.();
             fanOut({ type: "sessions" });
           }
         }).catch((e) => {
@@ -13901,12 +14008,13 @@ function createSessionRoutes(ctx, more) {
 async function createHub(opts) {
   const { provider, token, staticDir } = opts;
   const pollMs = opts.pollMs ?? 500;
-  const log = opts.log ?? (() => {
+  const rawLog = opts.log ?? (() => {
   });
+  const log = (msg) => rawLog(redactAppSecrets(msg, [token]));
   let port = opts.port;
   const pairing = createPairing();
   const stream = createEventStream({ provider, pollMs, pollTimeoutMs: opts.pollTimeoutMs ?? 1e4, log });
-  const ctx = createHubContext(opts, stream.fanOut);
+  const ctx = createHubContext({ ...opts, log }, stream.fanOut);
   const publicRoutes = createPublicRoutes(ctx, pairing, () => port);
   const { route: windowRoutes, liveWindows } = createWindowRoutes(ctx, stream, pairing);
   const { route: terminalRoutes, terminals, stopWatch: stopTerminalWatch } = createTerminalRoutes(ctx);
@@ -13969,7 +14077,7 @@ async function createHub(opts) {
       if (e instanceof SessionProtocolError) {
         return sendJson(res, 409, { error: `session runs ${e.direction === "older" ? "an older" : "a newer"} version`, code: `session-${e.direction}-version` });
       }
-      log(`request failed: ${e.stack ?? e.message}`.split(token).join("[redacted]"));
+      log(`request failed: ${e.stack ?? e.message}`);
       sendJson(res, 500, { error: "internal error" });
     }
   });
@@ -14163,8 +14271,8 @@ async function startHub(opts = {}) {
   const logDir = paths().logDir;
   await ensureDir(logDir);
   const writeLog = createLogWriter(path28.join(logDir, "hub.log"));
-  let secret = "";
-  const log = (msg) => writeLog(secret ? msg.split(secret).join("[redacted]") : msg);
+  const known = [];
+  const log = (msg) => writeLog(redactAppSecrets(msg, known));
   const deferred = (when) => {
     log(`another live hub answers on the port in hub.json (${when}): not starting (pid ${process.pid})`);
     return null;
@@ -14177,7 +14285,7 @@ async function startHub(opts = {}) {
     if (await liveHubExists()) return deferred("under the lock");
     await reapOrphans().catch((e) => log(`reaping old terminals failed: ${e.message}`));
     const token = await rotateToken();
-    secret = token;
+    known.push(token);
     const base = pickPort();
     const tries = base === 0 ? 1 : 11;
     const here = path28.dirname(fileURLToPath(import.meta.url));
@@ -14206,7 +14314,7 @@ async function startHub(opts = {}) {
       return deferred(`after binding port ${port}`);
     }
     try {
-      await installSecret();
+      known.push(await installSecret());
     } catch (e) {
       log(`the install secret could not be prepared: ${e.message}`);
     }

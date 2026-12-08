@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.8";
+var VERSION = "0.9.9";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -201,6 +201,48 @@ var plainReader = {
   dir: (dir) => fs2.readdir(dir)
 };
 
+// src/shared/redact.ts
+var SECRET_SHAPES = [
+  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
+  /(AI Chat Center key: *)(\S+)/g,
+  /(\[AI Chat Center message id=[^\]\s]+ key=)(?!\[redacted\])([^\]\s]+)/g
+];
+var LINK_VALUE_LEN = 64;
+var CUT_LINK_VALUE = /[#?&](?:token|pair)=([0-9a-fA-F]{1,63})$/i;
+var HEX_HEAD = /^[0-9a-fA-F]+/;
+function cutLinkRest(prev, line, indent = 0) {
+  const cut = CUT_LINK_VALUE.exec(prev.trimEnd());
+  if (!cut) return 0;
+  const head = HEX_HEAD.exec(line.slice(indent));
+  return head && cut[1].length + head[0].length === LINK_VALUE_LEN ? head[0].length : 0;
+}
+function cutLinkHead(line, next, nextIndent = 0) {
+  return cutLinkRest(line, next, nextIndent) > 0 ? CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0 : 0;
+}
+var LINK_VALUE_MASK = "\u2022\u2022\u2022\u2022";
+function redactSecretShapes(text) {
+  let s = text;
+  if (/[#?&](?:token|pair)=/i.test(s)) {
+    const lines = s.split("\n");
+    const cuts = [];
+    for (let i = 1; i < lines.length; i++) {
+      const indent = lines[i].length - lines[i].trimStart().length;
+      const rest = cutLinkRest(lines[i - 1], lines[i], indent);
+      if (rest > 0) cuts.push({ i, head: cutLinkHead(lines[i - 1], lines[i], indent), rest, indent });
+    }
+    for (const { i, head, rest, indent } of cuts) {
+      lines[i] = lines[i].slice(0, indent) + LINK_VALUE_MASK + lines[i].slice(indent + rest);
+      const prev = lines[i - 1].trimEnd();
+      lines[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
+    }
+    s = lines.join("\n");
+  }
+  const [link, ...keys] = SECRET_SHAPES;
+  s = s.replace(link, `$1${LINK_VALUE_MASK}`);
+  for (const re of keys) s = s.replace(re, "$1[redacted]");
+  return s;
+}
+
 // src/core/logFile.ts
 var LOG_MAX_BYTES = 5 * 1024 * 1024;
 var LOG_CHECK_EVERY = 200;
@@ -232,7 +274,7 @@ function createLogWriter(file, opts = {}) {
   return (line) => {
     try {
       rotateIfDue();
-      const text = `${now().toISOString()} ${line}
+      const text = `${now().toISOString()} ${redactSecretShapes(line)}
 `;
       fs3.appendFileSync(file, text, { mode: FILE_MODE });
       size = (size ?? 0) + Buffer.byteLength(text);
@@ -1496,7 +1538,8 @@ var en_default = {
       commandRunning: "{cmd} is running\u2026",
       commandDone: "{cmd} finished \xB7 {time}",
       attachments: "Attached files",
-      resume: { title: "Session ended", body: "Resume it in the background: it comes back connected to the app, with no terminal.", button: "Resume in the background", resuming: "Resuming\u2026", failed: "Could not resume: {error}", running: "This session is still open in a terminal. Type /cc there to reconnect.", error: "Could not resume the session." },
+      resume: { title: "Session ended", body: "Resume it in the background: it comes back connected to the app, with no terminal.", button: "Resume in the background", resuming: "Resuming\u2026", failed: "Could not resume: {error}", running: "This session is still open in a terminal. Type /cc there to reconnect.", error: "Could not resume the session.", copyRunning: "An earlier Resume started a copy of this conversation, and it still runs in Claude Code. Connect that copy (Overview, not connected sessions) instead of resuming again." },
+      continued: { title: "Continued in another conversation", body: "Another Claude Code process still held this conversation, so Resume started a copy of it. It goes on in \u201C{name}\u201D.", open: "Open", from: "Continues \u201C{name}\u201D, where the earlier messages are.", openFrom: "Open the earlier conversation" },
       attach: "Open in a terminal",
       attachCopy: "Copy {cmd}",
       attachCopied: "Copied",
@@ -1916,7 +1959,8 @@ var pt_BR_default = {
       commandRunning: "{cmd} rodando\u2026",
       commandDone: "{cmd} terminou \xB7 {time}",
       attachments: "Arquivos anexados",
-      resume: { title: "Sess\xE3o encerrada", body: "Retome-a em segundo plano: ela volta conectada ao app, sem abrir terminal.", button: "Retomar em segundo plano", resuming: "Retomando\u2026", failed: "N\xE3o foi poss\xEDvel retomar: {error}", running: "Esta sess\xE3o ainda est\xE1 aberta num terminal. Digite /cc nela para reconectar.", error: "N\xE3o foi poss\xEDvel retomar a sess\xE3o." },
+      resume: { title: "Sess\xE3o encerrada", body: "Retome-a em segundo plano: ela volta conectada ao app, sem abrir terminal.", button: "Retomar em segundo plano", resuming: "Retomando\u2026", failed: "N\xE3o foi poss\xEDvel retomar: {error}", running: "Esta sess\xE3o ainda est\xE1 aberta num terminal. Digite /cc nela para reconectar.", error: "N\xE3o foi poss\xEDvel retomar a sess\xE3o.", copyRunning: "Um Retomar anterior abriu uma c\xF3pia desta conversa, e ela ainda roda no Claude Code. Conecte essa c\xF3pia (Painel geral, sess\xF5es n\xE3o conectadas) em vez de retomar de novo." },
+      continued: { title: "Continuou em outra conversa", body: "Outro processo do Claude Code ainda estava com esta conversa, ent\xE3o o Retomar abriu uma c\xF3pia dela. Ela segue em \u201C{name}\u201D.", open: "Abrir", from: "Continua \u201C{name}\u201D, onde est\xE3o as mensagens anteriores.", openFrom: "Abrir a conversa anterior" },
       attach: "Abrir no terminal",
       attachCopy: "Copiar {cmd}",
       attachCopied: "Copiado",

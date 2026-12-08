@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.8";
+var VERSION = "0.9.9";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -198,6 +198,48 @@ var plainReader = {
   dir: (dir) => fs2.readdir(dir)
 };
 
+// src/shared/redact.ts
+var SECRET_SHAPES = [
+  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
+  /(AI Chat Center key: *)(\S+)/g,
+  /(\[AI Chat Center message id=[^\]\s]+ key=)(?!\[redacted\])([^\]\s]+)/g
+];
+var LINK_VALUE_LEN = 64;
+var CUT_LINK_VALUE = /[#?&](?:token|pair)=([0-9a-fA-F]{1,63})$/i;
+var HEX_HEAD = /^[0-9a-fA-F]+/;
+function cutLinkRest(prev, line, indent = 0) {
+  const cut = CUT_LINK_VALUE.exec(prev.trimEnd());
+  if (!cut) return 0;
+  const head = HEX_HEAD.exec(line.slice(indent));
+  return head && cut[1].length + head[0].length === LINK_VALUE_LEN ? head[0].length : 0;
+}
+function cutLinkHead(line, next, nextIndent = 0) {
+  return cutLinkRest(line, next, nextIndent) > 0 ? CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0 : 0;
+}
+var LINK_VALUE_MASK = "\u2022\u2022\u2022\u2022";
+function redactSecretShapes(text) {
+  let s = text;
+  if (/[#?&](?:token|pair)=/i.test(s)) {
+    const lines = s.split("\n");
+    const cuts = [];
+    for (let i = 1; i < lines.length; i++) {
+      const indent = lines[i].length - lines[i].trimStart().length;
+      const rest = cutLinkRest(lines[i - 1], lines[i], indent);
+      if (rest > 0) cuts.push({ i, head: cutLinkHead(lines[i - 1], lines[i], indent), rest, indent });
+    }
+    for (const { i, head, rest, indent } of cuts) {
+      lines[i] = lines[i].slice(0, indent) + LINK_VALUE_MASK + lines[i].slice(indent + rest);
+      const prev = lines[i - 1].trimEnd();
+      lines[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
+    }
+    s = lines.join("\n");
+  }
+  const [link, ...keys] = SECRET_SHAPES;
+  s = s.replace(link, `$1${LINK_VALUE_MASK}`);
+  for (const re of keys) s = s.replace(re, "$1[redacted]");
+  return s;
+}
+
 // src/core/logFile.ts
 var LOG_MAX_BYTES = 5 * 1024 * 1024;
 var LOG_CHECK_EVERY = 200;
@@ -229,7 +271,7 @@ function createLogWriter(file, opts = {}) {
   return (line) => {
     try {
       rotateIfDue();
-      const text = `${now().toISOString()} ${line}
+      const text = `${now().toISOString()} ${redactSecretShapes(line)}
 `;
       fs3.appendFileSync(file, text, { mode: FILE_MODE });
       size = (size ?? 0) + Buffer.byteLength(text);
