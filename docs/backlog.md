@@ -22,18 +22,27 @@ A main está vermelha só nos jobs `test (windows-latest, …)`. Dois motivos di
 - **`test/hub/claudeCodeFixtures.test.ts` (Node 22 e 24, em toda execução, desde a 0.9.x):** o caminho da pasta das amostras sai `D:\D:\a\…\test\fixtures\claude-code\` (ENOENT). Provável causa: caminho montado com `new URL(...).pathname` em vez de `fileURLToPath`. Correção só no teste, sem troca de versão.
 - **`test/hub/fileCache.test.ts` "dir lists a folder…" (Node 22, às vezes):** no CI de 2026-12-04 (run 47397780312), mesmo esperando 5 s, o `stat` da pasta não mudou depois de criar um arquivo nela. Não é atraso: no Windows com Node 22 a data da pasta pode não mudar. Efeito real no Windows: uma mensagem nova da fila pode levar até ~10 s para aparecer no app; aí a conferência periódica (VERIFY_MS) percebe e desliga o cache daquele hub. A entrega ao Claude não é afetada (o waiter lê a pasta direto). Correção proposta: no Windows, o `FileCache` não confia no `stat` de pastas e relê a lista a cada montagem (no máximo a cada 200 ms); Linux e macOS iguais. O teste passa a cobrir os dois modos, sem esperar o `stat`. Muda o `plugin/dist`: precisa de versão nova.
 
+### Retomar e troca de conversa: pontos em aberto (conversar com calma antes de desenvolver)
+Combinado com o autor (2026-12-08): é um dos pontos em aberto do app. Antes de mandar qualquer parte para o dev, revisar o conjunto com ele. Os itens:
+- "Retomar" depois de um `/clear` vira outra conversa e o app diz que falhou (logo abaixo).
+- "Retomar" falhou com "claude not found on the PATH" (logo abaixo).
+- Retomar uma sessão que ainda está rodando gera uma cópia com outro id (ver "Do changelog do Claude Code").
+- O que o `/exit` no modo terminal deve fazer (teste da 0.8.6 em "A testar no uso"; pergunta em aberto).
+- A conversa nova de um `/clear` não se conecta sozinha ao app.
+- Aviso de cache frio ao retomar (ideia 26).
+
 ### "Retomar" depois de um `/clear` vira outra conversa e o app diz que falhou (visto em 2026-12-08, 0.9.6)
 Conversa "SkyTriggerNice Coletor" (sessão em segundo plano, pasta `sky-trigger-nice`). O app mostra "Session ended" e "Could not resume: the session did not reconnect within 60 s".
 - **O que houve** (pelo registro, pelas transcrições e pelo `claude agents`):
   - Às 09:36 houve um `/clear` nessa sessão, com o modo terminal aberto. O processo em segundo plano (`9b47a6a6`) continuou vivo, agora com a conversa nova `c7aea875`, que não foi conectada ao app. O waiter marcou a antiga como desconectada (`clear`), e o app passou a mostrar "Session ended".
-  - Cada clique em "Retomar" roda `claude --bg --resume 9b47a6a6 "/cc"`. Como a conversa antiga não está mais em nenhum processo, o Claude Code cria uma sessão em segundo plano nova, com outro id e o histórico copiado: `26487c1d` às 09:36 (depois removida do app às 09:45, mas ainda viva no `claude agents`) e `12d07505` às 09:46 (é a conversa "SKY Coletor Nice", conectada e funcionando).
+  - Cada clique em "Retomar" roda `claude --bg --resume 9b47a6a6 "/cc"`. Como a conversa antiga ainda pertencia a um processo vivo (o `9b47a6a6`, que só trocou de conversa no `/clear`), o Claude Code faz uma cópia, como anunciado na 2.1.257 (ver "Do changelog do Claude Code"): uma sessão em segundo plano nova, com outro id e o histórico copiado: `26487c1d` às 09:36 (depois removida do app às 09:45, mas ainda viva no `claude agents`) e `12d07505` às 09:46 (é a conversa "SKY Coletor Nice", conectada e funcionando).
   - O app espera a volta do id antigo (`resumeState.ts`). Como ele nunca volta, depois de 60 s mostra o erro, embora o Retomar tenha funcionado. E cada clique cria mais um processo.
 - **Correção sugerida:**
   - (a) No Retomar, ligar a sessão nova à antiga. O hook do `/cc` recebe `source=resume` e o caminho da transcrição. O hub pode reconhecer um registro novo cuja transcrição começa com o histórico da antiga, ou guardar o pid e a pasta do `--resume` que disparou. Aí ele leva o nome, o fundo e o fixado para a nova, abre a nova no app e esconde a antiga ("continuou em …").
   - (b) Não repetir o `--resume` enquanto um anterior está esperando.
   - (c) Avaliar se, depois de um `/clear` numa sessão conectada, a conversa nova deve se conectar sozinha (o waiter já vê `source=clear`), em vez de ficar fora do app.
 - **Contexto:** não se perde. A conversa retomada começa no resumo da última compactação e traz tudo até o `/clear`, que é o mesmo contexto que o Claude tinha. Só o app mostra menos: a conversa nova exibe a partir do resumo, e o histórico inteiro fica na antiga. Junto da correção (a), o app pode mostrar as duas como uma conversa só, com o histórico antigo em cima. Pergunta do autor em 2026-12-08.
-- **Para limpar agora:** `claude rm 26487c1d`. Também `claude rm 9b47a6a6`, se a conversa vazia depois do `/clear` não for usada.
+- Limpeza: `claude rm 26487c1d` e `claude rm 9b47a6a6` rodados em 2026-12-08, a pedido do autor.
 
 ### "Retomar" falhou com "claude not found on the PATH" (visto em 2026-12-04)
 
