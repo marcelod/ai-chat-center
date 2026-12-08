@@ -98,9 +98,10 @@
       "badType": "Use a PNG, JPEG, WebP or GIF image",
       "color": {"rose": "Rose", "peach": "Peach", "sand": "Sand", "mint": "Mint", "teal": "Teal", "sky": "Sky", "lavender": "Lavender", "slate": "Slate"},
       "gradient": {"sunrise": "Sunrise", "ocean": "Ocean", "meadow": "Meadow", "dusk": "Dusk", "aurora": "Aurora", "ember": "Ember"},
-      "scene": {"weather": "Weather", "city": "City", "desk": "Desk"},
-      "sceneHint": {"weather": "The sky clouds over, rains and storms as the context fills up", "city": "A village grows into a busy city, then an alien invasion, as the context fills up", "desk": "The desk gets messier as the context fills up; the piggy bank empties with your 5-hour usage"},
-      "piggyBroken": "broke · back at {time}"
+      "scene": {"weather": "Weather", "city": "City", "desk": "Desk", "aquarium": "Aquarium"},
+      "sceneHint": {"weather": "The sky clouds over, rains and storms as the context fills up", "city": "A village grows into a busy city, then an alien invasion, as the context fills up", "desk": "The desk gets messier as the context fills up; the piggy bank empties with your 5-hour usage", "aquarium": "The water clouds over as the context fills up, the fish show what Claude is doing, the food jar empties with your 5-hour usage"},
+      "piggyBroken": "broke · back at {time}",
+      "foodEmpty": "out of food · back at {time}"
     },
     "title": "AI Chat Center",
     "version": "AI Chat Center {v}",

@@ -38,6 +38,7 @@ describe('background', () => {
     expect(validBackgroundPreset({ kind: 'scene', value: 'weather' })).toEqual({ ok: true, value: { kind: 'scene', value: 'weather' } });
     expect(validBackgroundPreset({ kind: 'scene', value: 'city' })).toEqual({ ok: true, value: { kind: 'scene', value: 'city' } });
     expect(validBackgroundPreset({ kind: 'scene', value: 'desk' })).toEqual({ ok: true, value: { kind: 'scene', value: 'desk' } });
+    expect(validBackgroundPreset({ kind: 'scene', value: 'aquarium' })).toEqual({ ok: true, value: { kind: 'scene', value: 'aquarium' } });
     for (const bad of [
       undefined,
       5,

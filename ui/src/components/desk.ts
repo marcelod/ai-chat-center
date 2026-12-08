@@ -63,6 +63,18 @@ export function deskModel(stage: SceneStage, day: boolean): DeskModel {
   };
 }
 
+/**
+ * The account's 5-hour usage (0–100) for the scenes that show it, and when its window restarts. A window whose
+ * reset time has passed started again at 0%. None when no usage is recorded (the status line wrapper is off) or
+ * the status line stopped updating (detached).
+ */
+export function fiveHourUsed(usage: Usage | undefined, now: number): { used: number; resetsAt: string } | null {
+  const w = usage?.fiveHour;
+  if (!w || usage?.detached) return null;
+  const live = Date.parse(w.resetsAt) > now;
+  return { used: live ? Math.min(100, Math.max(0, w.usedPercentage)) : 0, resetsAt: w.resetsAt };
+}
+
 export type Piggy = {
   /** Coins in the two stacks next to it, 16 when the 5-hour window is unused. */
   coins: number;
@@ -77,11 +89,10 @@ export type Piggy = {
  * line wrapper is off) or a status line that stopped updating: no piggy bank.
  */
 export function piggyModel(usage: Usage | undefined, now: number): Piggy | null {
-  const w = usage?.fiveHour;
-  if (!w || usage?.detached) return null;
-  const live = Date.parse(w.resetsAt) > now;
-  const used = live ? Math.min(100, Math.max(0, w.usedPercentage)) : 0;
-  if (used >= 100) return { coins: 0, mood: 'broken', resetsAt: w.resetsAt };
+  const five = fiveHourUsed(usage, now);
+  if (!five) return null;
+  const { used, resetsAt } = five;
+  if (used >= 100) return { coins: 0, mood: 'broken', resetsAt };
   const left = 100 - used;
   const sad = left < 15;
   return { coins: Math.max(sad ? 1 : 0, Math.round((left / 100) * 16)), mood: sad ? 'sad' : 'happy' };

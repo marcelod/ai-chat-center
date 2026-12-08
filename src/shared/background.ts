@@ -7,7 +7,7 @@ export const BACKGROUND_GRADIENTS = ['sunrise', 'ocean', 'meadow', 'dusk', 'auro
  * Animated scenes drawn by the app, both following how full the session's context is. `weather`: the sky
  * clouds over and storms; `city`: a village grows into a metropolis, then an alien invasion.
  */
-export const BACKGROUND_SCENES = ['weather', 'city', 'desk'] as const;
+export const BACKGROUND_SCENES = ['weather', 'city', 'desk', 'aquarium'] as const;
 
 export type BackgroundColor = (typeof BACKGROUND_COLORS)[number];
 export type BackgroundGradient = (typeof BACKGROUND_GRADIENTS)[number];

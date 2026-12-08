@@ -386,6 +386,37 @@ body {
   .dk-fly, .dk-flash { animation: none; opacity: 0; }
 }
 
+/* The aquarium scene background (AquariumScene.tsx): fish, the diver and the Loch Ness monster cross the whole
+   width; paused while the page is hidden, still with reduced motion. */
+.aq-swim { position: absolute; left: 2%; animation: aq-swim 20s linear infinite; }
+.aq-nessie { position: absolute; left: -130px; animation: aq-nessie 30s linear infinite; }
+.aq-rise { animation: aq-rise 3s ease-in infinite; }
+.aq-sway { transform-origin: bottom center; animation: aq-sway 3.4s ease-in-out infinite alternate; }
+.aq-bob { animation: aq-bob 1.4s ease-in-out infinite alternate; }
+.aq-wave { animation: aq-wave 4s linear infinite; }
+.aq-blink { animation: aq-blink 1.2s steps(2) infinite; }
+.aq-crawl { animation: aq-crawl 40s linear infinite alternate; }
+@keyframes aq-swim {
+  0% { left: 2%; transform: scaleX(1); }
+  48% { left: calc(98% - 70px); transform: scaleX(1); }
+  50% { left: calc(98% - 70px); transform: scaleX(-1); }
+  98% { left: 2%; transform: scaleX(-1); }
+  100% { left: 2%; transform: scaleX(1); }
+}
+@keyframes aq-nessie { from { left: -130px; } to { left: calc(100% + 10px); } }
+@keyframes aq-rise { from { transform: translateY(0); opacity: 0.9; } to { transform: translateY(-420px); opacity: 0; } }
+@keyframes aq-sway { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+@keyframes aq-bob { to { transform: translateY(-4px); } }
+@keyframes aq-wave { from { background-position: 0 0; } to { background-position: 40px 0; } }
+@keyframes aq-blink { 50% { opacity: 0.3; } }
+@keyframes aq-crawl { from { transform: translateY(0); } to { transform: translateY(-90px); } }
+.aquarium[data-paused] * { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  /* Paused, not removed: the negative delay is what spreads the fish across the tank. */
+  .aq-swim, .aq-nessie { animation-play-state: paused; }
+  .aq-rise, .aq-sway, .aq-bob, .aq-wave, .aq-blink, .aq-crawl { animation: none; }
+}
+
 @keyframes acc-dot { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
 .typing-dot { animation: acc-dot 1.2s infinite ease-in-out; }
 @media (prefers-reduced-motion: reduce) { .typing-dot { animation: none; } }
