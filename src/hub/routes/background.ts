@@ -2,7 +2,6 @@ import { isCcCommand } from '../../core/ccCommand.js';
 import { assertSessionId } from '../../core/paths.js';
 import { getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, markRemoved, type Registration } from '../../core/registry.js';
 import { isBusy } from '../../core/busy.js';
-import { redactAppSecrets } from '../../shared/redact.js';
 import { queryStoppedBackground } from '../status.js';
 import {
   CommandUnsupportedError,
@@ -42,7 +41,7 @@ export const CONNECT_COOLDOWN_MS = 15_000;
  * `/api/sessions/<id>/…` actions after the hub has checked the session id.
  */
 export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManager): { route: Route; session: SessionRoute } {
-  const { opts, provider, token, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing } = ctx;
+  const { opts, provider, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing } = ctx;
   const type = opts.bg?.type ?? ((id: string, text: string) => typeCommand(id, text));
   const start = opts.bg?.start ?? ((s: NewSession) => startInBackground(s));
   const openTerm = opts.bg?.openTerminal ?? ((t: TerminalTarget) => openTerminal(t));
@@ -70,7 +69,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       managing.delete(key);
     }
     if (!r.ok) {
-      log(`claude ${action} ${bgId} failed: ${redactAppSecrets(r.error, [token])}`);
+      log(`claude ${action} ${bgId} failed: ${r.error}`);
       throw new HttpError(502, `claude ${action} failed`, 'claude-failed');
     }
   };
@@ -161,7 +160,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       } catch (e) {
         connectTries.delete(id);
         if (e instanceof CommandUnsupportedError) throw new HttpError(501, 'not available on Windows yet');
-        log(`connect of ${id} failed: ${redactAppSecrets((e as Error).message, [token])}`);
+        log(`connect of ${id} failed: ${(e as Error).message}`);
         throw new HttpError(502, 'could not type the command', 'type-failed');
       } finally {
         typing.delete(key);
