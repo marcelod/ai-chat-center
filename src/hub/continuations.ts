@@ -3,6 +3,10 @@
 // the copy's /cc registered, its full session id. Linking carries the app's name, background and pin over to the
 // copy and ends the resume, so the old conversation shows where it continued instead of a 60 s failure.
 // The link lives in the registry (the resume state is memory only): a hub restart keeps it.
+// Limits: only resumes started from the app are linked (the copy is known from the output of `claude --bg
+// --resume`); a hub stopped between that command and its answer, a copy made with `claude --resume` in a
+// terminal, and copies made before this code stay unlinked. The transcripts could link them (a copy keeps the
+// `uuid` of the rows it copied), at the cost of reading them: not done.
 import { getDisplayName, setDisplayName } from '../core/names.js';
 import { isPinned, setPinned } from '../core/pins.js';
 import { copyBackground, getBackground } from '../core/background.js';

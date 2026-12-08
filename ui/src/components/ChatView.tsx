@@ -71,6 +71,10 @@ type Props = {
   onLoadBackgroundImage?: () => Promise<Blob>;
   /** Resumes an ended session in the background (spec 2026-11-24-background-sessions); rejects with ApiError. */
   onResume?: () => Promise<void>;
+  /** Opens another conversation of the list: where this one continued after a Resume, or where it came from. */
+  onOpenSession?: (sid: string) => void;
+  /** The name the list shows for a session (undefined: not in the list), for those continuation notices. */
+  nameOf?: (sid: string) => string | undefined;
   /** Types a slash command into a background session; rejects with ApiError (409 busy, 501 Windows). */
   onCommand?: (text: string) => Promise<void>;
   /** Opens the system terminal on a background session (`claude attach`); rejects with ApiError. */
@@ -309,7 +313,7 @@ function OpenTerminalButton({ onOpen }: { onOpen: () => void }) {
 function ResumePanel({ session, onResume }: { session: SessionView; onResume: () => Promise<void> }) {
   const t = useT();
   const [sending, setSending] = useState(false);
-  const [refused, setRefused] = useState<'running' | 'claudeMissing' | 'error' | null>(null);
+  const [refused, setRefused] = useState<'running' | 'copyRunning' | 'claudeMissing' | 'error' | null>(null);
   const resuming = sending || !!session.resuming;
   const click = async () => {
     if (resuming) return;
@@ -318,7 +322,8 @@ function ResumePanel({ session, onResume }: { session: SessionView; onResume: ()
     try {
       await onResume();
     } catch (e) {
-      setRefused(statusOf(e) === 409 ? 'running' : (e as { code?: unknown } | null)?.code === 'claude-missing' ? 'claudeMissing' : 'error');
+      const code = (e as { code?: unknown } | null)?.code;
+      setRefused(code === 'copy-running' ? 'copyRunning' : statusOf(e) === 409 ? 'running' : code === 'claude-missing' ? 'claudeMissing' : 'error');
     } finally {
       setSending(false);
     }
@@ -335,7 +340,15 @@ function ResumePanel({ session, onResume }: { session: SessionView; onResume: ()
         )}
         {refused && (
           <p role="alert" className="mt-1 text-[13px] text-danger">
-            {t(refused === 'running' ? 'ui.chat.resume.running' : refused === 'claudeMissing' ? 'ui.claudeMissing' : 'ui.chat.resume.error')}
+            {t(
+              refused === 'running'
+                ? 'ui.chat.resume.running'
+                : refused === 'copyRunning'
+                  ? 'ui.chat.resume.copyRunning'
+                  : refused === 'claudeMissing'
+                    ? 'ui.claudeMissing'
+                    : 'ui.chat.resume.error',
+            )}
           </p>
         )}
       </div>
@@ -347,6 +360,30 @@ function ResumePanel({ session, onResume }: { session: SessionView; onResume: ()
         className="min-h-11 shrink-0 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-contrast disabled:opacity-60"
       >
         {resuming ? t('ui.chat.resume.resuming') : t('ui.chat.resume.button')}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * An ended conversation that a Resume continued in a copy (Claude Code made one because another process still
+ * held it): where it goes on, in place of "Session ended" and Resume.
+ */
+function ContinuedPanel({ name, onOpen }: { name: string; onOpen: () => void }) {
+  const t = useT();
+  return (
+    <div data-testid="continued-panel" className="flex flex-wrap items-center gap-3 self-stretch rounded-xl border border-line bg-surface p-3.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">{t('ui.chat.continued.title')}</p>
+        <p className="mt-0.5 text-[13px] text-muted">{t('ui.chat.continued.body', { name })}</p>
+      </div>
+      <button
+        type="button"
+        data-open-continued
+        onClick={onOpen}
+        className="min-h-11 shrink-0 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-contrast"
+      >
+        {t('ui.chat.continued.open')}
       </button>
     </div>
   );
@@ -573,7 +610,7 @@ export const EventRow = memo(function EventRow({ event: e, pendingQuestion, answ
   }
 });
 
-export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
@@ -612,6 +649,13 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
     return () => clearTimeout(timer);
   }, [focusN, focusKind]);
   const { state } = session;
+  // A Resume that continued in a copy (both ends shown only while the list has the other one).
+  const linkTo = (sid: string | undefined) => {
+    const name = sid && onOpenSession ? nameOf?.(sid) : undefined;
+    return sid && name !== undefined && onOpenSession ? { name, open: () => onOpenSession(sid) } : null;
+  };
+  const continuedTo = state === 'disconnected' ? linkTo(session.continuedAs) : null;
+  const continuedFrom = linkTo(session.continuedFrom);
   const [override, setOverride] = useState<{ base: string; name: string } | null>(null);
   const shownName = override && override.base === session.name ? override.name : session.name;
   // Once the session moved off the name the override was made on, the override is stale.
@@ -857,7 +901,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
             onDisconnect={onDisconnect}
             onSetBackground={bg.onSetBackground}
             onUploadBackground={bg.onUploadBackground}
-            onResume={onResume}
+            onResume={continuedTo ? undefined : onResume}
             onOpenTerminal={openTerminal}
             onStop={liveBg ? onStop : undefined}
             onRespawn={liveBg ? respawn : undefined}
@@ -1136,7 +1180,19 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
             <p className="text-sm">{t('ui.chat.undeliveredUnsigned')}</p>
           </div>
         )}
-        {state === 'disconnected' && onResume && <ResumePanel session={session} onResume={onResume} />}
+        {continuedFrom && (
+          <div data-testid="continued-from" role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1 self-stretch rounded-xl border border-line bg-surface px-3.5 py-2">
+            <p className="min-w-0 flex-1 text-[13px] text-muted">{t('ui.chat.continued.from', { name: continuedFrom.name })}</p>
+            <button type="button" data-open-continued-from onClick={continuedFrom.open} className="text-[13px] font-semibold text-accent underline-offset-2 hover:underline">
+              {t('ui.chat.continued.openFrom')}
+            </button>
+          </div>
+        )}
+        {continuedTo ? (
+          <ContinuedPanel name={continuedTo.name} onOpen={continuedTo.open} />
+        ) : (
+          state === 'disconnected' && onResume && <ResumePanel session={session} onResume={onResume} />
+        )}
         {state === 'waiting' && (
           <div
             data-testid="waiting-banner"

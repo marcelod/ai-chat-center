@@ -67,6 +67,46 @@ describe('resume panel', () => {
   });
 });
 
+describe('a Resume that continued in a copy', () => {
+  const COPY = '12d07505-0000-4000-8000-000000000002';
+  const names: Record<string, string> = { [COPY]: 'SKY Coletor Nice', s1: 'billing-api' };
+  function linked(s: SessionView, onOpenSession = vi.fn(), onResume: () => Promise<void> = async () => {}) {
+    render(
+      <LangProvider lang="en">
+        <ChatView session={s} events={[]} pending={[]} loading={false} onSend={async () => {}} onBack={() => {}} onResume={onResume} onOpenSession={onOpenSession} nameOf={(sid) => names[sid]} />
+      </LangProvider>,
+    );
+    return onOpenSession;
+  }
+
+  it('the old conversation says where it continued, instead of Session ended and Resume', async () => {
+    const open = linked(session({ state: 'disconnected', continuedAs: COPY }));
+    expect(screen.queryByTestId('resume-panel')).toBeNull();
+    expect(screen.getByTestId('continued-panel').textContent).toContain('It goes on in “SKY Coletor Nice”');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open' }));
+    expect(open).toHaveBeenCalledWith(COPY);
+  });
+
+  it('the copy points back to the earlier conversation', async () => {
+    const open = linked(session({ sessionId: COPY, name: 'SKY Coletor Nice', continuedFrom: 's1' }));
+    expect(screen.getByTestId('continued-from').textContent).toContain('Continues “billing-api”');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open the earlier conversation' }));
+    expect(open).toHaveBeenCalledWith('s1');
+  });
+
+  it('a copy no longer listed: back to the Resume panel', () => {
+    linked(session({ state: 'disconnected', continuedAs: 'aaaaaaaa-0000-4000-8000-000000000009' }));
+    expect(screen.queryByTestId('continued-panel')).toBeNull();
+    expect(screen.getByTestId('resume-panel')).toBeTruthy();
+  });
+
+  it('a Resume refused because a copy runs says so', async () => {
+    linked(session({ state: 'disconnected' }), vi.fn(), async () => Promise.reject(Object.assign(err(409), { code: 'copy-running' })));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Resume in the background' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('A copy of this conversation is already running');
+  });
+});
+
 describe('background session header', () => {
   it('shows claude attach <id> and the background permission hint', () => {
     chat(session({ bgId: '5e1b5e9b', state: 'waiting', waitingKind: 'permission' }));

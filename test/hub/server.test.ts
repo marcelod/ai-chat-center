@@ -1247,8 +1247,7 @@ describe('resume endpoint (background sessions)', () => {
     await markDisconnected('s1', 'clear');
     const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: true as const, copyId: '12d07505' }) } });
     expect((await post(u)).status).toBe(202);
-    await new Promise((r) => setTimeout(r, 30));
-    expect((await getRegistration('s1'))?.continuedAs).toBe('12d07505');
+    await vi.waitFor(async () => expect((await getRegistration('s1'))?.continuedAs).toBe('12d07505'), { timeout: 5000 });
     expect(isResuming('s1')).toBe(true);
   });
   it('409 copy-running while the copy an earlier resume started still runs or is connected', async () => {
