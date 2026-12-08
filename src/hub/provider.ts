@@ -25,6 +25,7 @@ import { VERSION } from '../core/version.js';
 import { SessionDisconnectedError, assertSameProtocol, type Provider } from './providerApi.js';
 import { createClaudeProcessCheck } from '../hooks/parentClaude.js';
 import { resumeView } from './resumeState.js';
+import { isPendingCopy, linkContinuations } from './continuations.js';
 import { currentSuggestion } from './nextSuggestion.js';
 
 export type { LiveSession, SessionView, ProviderChange };
@@ -75,6 +76,7 @@ export class ClaudeCodeProvider implements Provider {
   private snapshotGen = 0;
   private readonly now: () => number;
   private readonly alive: (pid: number) => boolean;
+  private readonly log?: (msg: string) => void;
 
   constructor(listLive: () => Promise<LiveList | null> = queryLiveSessions, opts: ProviderOptions = {}) {
     this.now = opts.now ?? Date.now;
@@ -83,6 +85,7 @@ export class ClaudeCodeProvider implements Provider {
     this.exits = new ExitTracker(this.now, this.alive, this.restarting);
     this.locator = new TranscriptLocator(this.now);
     const log = opts.log;
+    this.log = log;
     this.files = new FileCache(Date.now, undefined, (file) => log?.(`state file changed without a new file time (${path.basename(file)}): file cache off`));
     this.agents = new WorkingAgents(this.now);
     this.markers = new TurnMarkers(this.files, this.now);
@@ -149,7 +152,7 @@ export class ClaudeCodeProvider implements Provider {
   }
 
   async listSessions(): Promise<SessionsResponse> {
-    return this.buildList(await listRegistrations(this.files));
+    return this.buildList(await linkContinuations(await listRegistrations(this.files), this.log));
   }
 
   async currentSessions(): Promise<SessionsResponse> {
@@ -185,6 +188,12 @@ export class ClaudeCodeProvider implements Provider {
     const parkedIds = new Set(live.parked.map((p) => p.sessionId));
     const connected: (SessionView & { _sort: number })[] = [];
     const activeIds = new Set<string>();
+    // Resumes that continued in a copy (continuations.ts): shown only while the app lists both ends.
+    const listed = new Set(regs.filter((r) => !isRemoved(r)).map((r) => r.sessionId));
+    const continuedFrom = new Map<string, string>();
+    for (const r of regs) {
+      if (!isRemoved(r) && r.continuedAs && !isPendingCopy(r.continuedAs) && listed.has(r.continuedAs)) continuedFrom.set(r.continuedAs, r.sessionId);
+    }
 
     for (let reg of regs) {
       // Removed from the app by the user: hidden until a new /cc registers it again.
@@ -304,6 +313,9 @@ export class ClaudeCodeProvider implements Provider {
         if (suggestion) view.suggestion = suggestion;
       }
       Object.assign(view, resumeView(sid, disconnected ? null : reg.connectedAt, this.now()));
+      if (disconnected && reg.continuedAs && continuedFrom.get(reg.continuedAs) === sid) view.continuedAs = reg.continuedAs;
+      const from = continuedFrom.get(sid);
+      if (from) view.continuedFrom = from;
       connected.push(view);
     }
 
@@ -350,7 +362,7 @@ export class ClaudeCodeProvider implements Provider {
 
   async poll(): Promise<ProviderChange[]> {
     const changes: ProviderChange[] = [];
-    const regs = await listRegistrations(this.files);
+    const regs = await linkContinuations(await listRegistrations(this.files), this.log);
     const known = new Set(regs.map((r) => r.sessionId));
     const located = new Map<string, Located>();
     for (const r of regs) {

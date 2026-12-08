@@ -25,6 +25,7 @@ vi.mock('./api', () => ({
   newSession: vi.fn(async () => ({})),
   connectBackground: vi.fn(async () => {}),
   getChangelog: vi.fn(async () => []),
+  resumeSession: vi.fn(async () => {}),
   WINDOW_FOCUS_EVENT: 'acc:window-focus',
 }));
 
@@ -141,6 +142,27 @@ describe('App', () => {
     expect(within(row).getByText('1 unread')).toBeInTheDocument();
     expect(within(row).getByText('Done!')).toBeInTheDocument();
     expect(api.getEvents).not.toHaveBeenCalled();
+  });
+
+  it('a Resume that continued in a copy opens the copy; the old conversation then says where it went on', async () => {
+    const user = userEvent.setup();
+    const copy = { sessionId: 'c1', name: 'billing copy', cwd: '/tmp/old', state: 'idle' as const, pendingAppMessageIds: [], continuedFrom: 's3' };
+    const linked: SessionsResponse = {
+      ...sessions,
+      connected: [...sessions.connected.map((x) => (x.sessionId === 's3' ? { ...x, continuedAs: 'c1' } : x)), copy],
+    };
+    render(<App />);
+    await user.click(await screen.findByText('old'));
+    vi.mocked(api.getSessions).mockResolvedValue(linked);
+    await user.click(await screen.findByRole('button', { name: 'Resume in the background' }));
+    expect(api.resumeSession).toHaveBeenCalledWith('s3');
+    expect(await screen.findByRole('heading', { name: 'billing copy' })).toBeInTheDocument();
+    expect(screen.getByTestId('continued-from').textContent).toContain('Continues “old”');
+    // Going back to the old conversation keeps it open, with the notice instead of Resume.
+    await user.click(screen.getByRole('button', { name: 'Open the earlier conversation' }));
+    expect(await screen.findByRole('heading', { name: 'old' })).toBeInTheDocument();
+    expect(screen.getByTestId('continued-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('resume-panel')).toBeNull();
   });
 
   it('a message hit opens the search bar once: not again after leaving the conversation and coming back', async () => {

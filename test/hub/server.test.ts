@@ -20,7 +20,7 @@ import { installSecret } from '../../src/core/secret.js';
 import { paths } from '../../src/core/paths.js';
 import { getDisplayName } from '../../src/core/names.js';
 import { isPinned } from '../../src/core/pins.js';
-import { register, markDisconnected, markRemoved, getRegistration, isActive, isRemoved } from '../../src/core/registry.js';
+import { register, markDisconnected, markRemoved, getRegistration, isActive, isRemoved, updateRegistration } from '../../src/core/registry.js';
 
 const TOKEN = 'a'.repeat(64);
 let home: string;
@@ -1242,6 +1242,42 @@ describe('resume endpoint (background sessions)', () => {
     expect((await post(u)).status).toBe(202);
     await new Promise((r) => setTimeout(r, 20));
     expect(resumeView('s1', null)).toEqual({ resumeError: 'Workspace not trusted.' });
+  });
+  it('a resume that started a copy records it on the session and keeps waiting for the copy', async () => {
+    await markDisconnected('s1', 'clear');
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: true as const, copyId: '12d07505' }) } });
+    expect((await post(u)).status).toBe(202);
+    await vi.waitFor(async () => expect((await getRegistration('s1'))?.continuedAs).toBe('12d07505'), { timeout: 5000 });
+    expect(isResuming('s1')).toBe(true);
+  });
+  it('409 copy-running while the copy an earlier resume started still runs or is connected', async () => {
+    const COPY = '12d07505-0000-4000-8000-000000000002';
+    await markDisconnected('s1', 'clear');
+    const resume = vi.fn(async () => ({ ok: true as const }));
+    let list: LiveSession[] = [live({ sessionId: COPY, kind: 'background', bgId: '12d07505' })];
+    const u = await start(fakeProvider(), { bg: { listLive: async () => list, resume } });
+    // The copy has not registered yet: known by its short id only.
+    await updateRegistration('s1', { continuedAs: '12d07505' });
+    let r = await post(u);
+    expect(r.status).toBe(409);
+    expect(JSON.parse(r.body).code).toBe('copy-running');
+    // Registered and linked: refused while it runs, or while it is connected to the app.
+    await updateRegistration('s1', { continuedAs: COPY });
+    expect((await post(u)).status).toBe(409);
+    list = [];
+    await register({ sessionId: COPY, transcriptPath: '/t.jsonl', cwd: '/x', pid: 43 });
+    expect(JSON.parse((await post(u)).body).code).toBe('copy-running');
+    // The copy ended too: a new resume is allowed.
+    await markDisconnected(COPY, 'exited');
+    expect((await post(u)).status).toBe(202);
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+  it('a background job that ran /clear keeps its short id but holds another conversation: no refusal', async () => {
+    await markDisconnected('s1', 'clear');
+    await updateRegistration('s1', { continuedAs: '12d07505' });
+    const resume = vi.fn(async () => ({ ok: true as const }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [live({ sessionId: 'c7aea875-0000-4000-8000-000000000003', kind: 'background', bgId: '12d07505' })], resume } });
+    expect((await post(u)).status).toBe(202);
   });
   it('404 for unknown or removed sessions; 401 without token', async () => {
     const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: true as const }) } });

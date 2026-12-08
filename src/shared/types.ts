@@ -195,6 +195,13 @@ export type SessionView = {
   resuming?: true;
   /** Why the last resume from the app failed (output of `claude --bg`, or a timeout). */
   resumeError?: string;
+  /**
+   * A resume from the app continued this ended conversation in a copy (Claude Code made one because a live
+   * process still held it): the copy's session id, set while the app lists the copy.
+   */
+  continuedAs?: string;
+  /** This session is such a copy: the session id of the conversation it continues, while the app lists that one. */
+  continuedFrom?: string;
 };
 
 /** A session's context use (spec 2026-11-26-context-quick-replies). */

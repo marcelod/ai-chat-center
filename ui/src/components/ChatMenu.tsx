@@ -167,8 +167,8 @@ export const ChatMenu = forwardRef<HTMLButtonElement, Props>(function ChatMenu(
     try {
       await onResume();
       close(false);
-    } catch {
-      setFailed(t('ui.chat.resume.error'));
+    } catch (e) {
+      setFailed(t((e as { code?: unknown } | null)?.code === 'copy-running' ? 'ui.chat.resume.copyRunning' : 'ui.chat.resume.error'));
     } finally {
       setBusy(false);
     }

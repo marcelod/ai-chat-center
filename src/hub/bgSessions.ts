@@ -64,7 +64,8 @@ export interface BgDeps {
   home?: string;
 }
 
-export type ResumeResult = { ok: true } | { ok: false; error: string };
+/** `copyId`: the resume started a copy of the conversation under a new background session with that short id. */
+export type ResumeResult = { ok: true; copyId?: string } | { ok: false; error: string };
 export type StartResult = { ok: true; bgId?: string } | { ok: false; error: string };
 
 /** A Windows network path (`\\server\share\…`, also written `//server/share/…`). */
@@ -177,11 +178,33 @@ function winQuote(a: string): string {
   return /^[\w:./-]+$/.test(a) ? a : `"${a}"`;
 }
 
-/** Runs `claude --bg --resume <sid> "/ai-chat-center:cc"` in the session's folder. */
+/**
+ * Since Claude Code 2.1.257, resuming a conversation still owned by a live process (a background job that ran
+ * /clear, a terminal without /cc, other saved flags) starts a copy under a new id and says so: "… so this
+ * started a copy as <id>", "… so this started a restricted copy as <id>", "note: started a copy of that
+ * conversation as <id>" (wordings read in the 2.1.339 binary).
+ */
+const COPY_RE = /started a (?:restricted )?copy (?:of that conversation )?as\s+([0-9a-f]{8})(?![0-9a-z])/i;
+
+/**
+ * The short id of the copy `claude --bg --resume <sid>` started instead of resuming `sid` itself, or undefined.
+ * The announcement wins; otherwise a background id that is not the start of `sid` (a new background session's
+ * short id is the start of its own session id) also means a copy.
+ */
+export function copyIdFromOutput(out: string, sid: string): string | undefined {
+  const announced = COPY_RE.exec(out)?.[1]?.toLowerCase();
+  if (announced) return announced !== sid.slice(0, 8) ? announced : undefined;
+  const id = bgIdFromOutput(out);
+  return id && id !== sid.slice(0, 8) ? id : undefined;
+}
+
+/** Runs `claude --bg --resume <sid> "/ai-chat-center:cc"` in the session's folder; tells when it made a copy. */
 export async function resumeInBackground(reg: Registration, deps: BgDeps = {}): Promise<ResumeResult> {
   assertSessionId(reg.sessionId);
   const r = await runBg(['--resume', reg.sessionId, RESUME_PROMPT], reg.cwd, reg.configDir, deps);
-  return r.ok ? { ok: true } : r;
+  if (!r.ok) return r;
+  const copyId = copyIdFromOutput(r.out, reg.sessionId);
+  return copyId ? { ok: true, copyId } : { ok: true };
 }
 
 /** Reasoning effort levels `claude --effort` takes. */

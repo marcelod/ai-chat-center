@@ -17,6 +17,7 @@ import {
   isWorktreeName,
   isValidCommand,
   resumeInBackground,
+  copyIdFromOutput,
   scriptArgs,
   typeCommand,
   RESUME_PROMPT,
@@ -85,6 +86,28 @@ describe('cleanEnv', () => {
   });
 });
 
+describe('copyIdFromOutput', () => {
+  it('reads every wording of the copy announcement', () => {
+    for (const out of [
+      `${SID.slice(0, 8)} is already running in the background, so this started a copy as 26487c1d. \`claude attach 26487c1d\``,
+      'That conversation is open in another Claude Code process, so this started a copy as 26487c1d.',
+      'This conversation keeps its own saved options, so the flags you passed started a copy as 26487c1d.',
+      'note: started a copy of that conversation as 26487c1d',
+      'The conversation is being written in place, so this started a restricted copy as 26487c1d. The original conversation is unchanged.',
+      // the full id after "as"
+      'note: started a copy of that conversation as 26487c1d-1111-4222-8333-444455556666',
+    ]) {
+      expect(copyIdFromOutput(out, SID)).toBe('26487c1d');
+    }
+  });
+  it('a background id other than the start of the session id is a copy too; the same one is not', () => {
+    expect(copyIdFromOutput('Started 12d07505 in the background', SID)).toBe('12d07505');
+    expect(copyIdFromOutput(`Started ${SID.slice(0, 8)} in the background`, SID)).toBeUndefined();
+    expect(copyIdFromOutput('', SID)).toBeUndefined();
+    expect(copyIdFromOutput(`started a copy as ${SID.slice(0, 8)}`, SID)).toBeUndefined();
+  });
+});
+
 describe('resumeInBackground', () => {
   it('runs claude --bg --resume <sid> /ai-chat-center:cc in the session folder, without the shell', async () => {
     const r = recorder((c) => c.emit('close', 0));
@@ -135,6 +158,19 @@ describe('resumeInBackground', () => {
     expect(await resumeInBackground(reg(), { spawn: missing.spawn, platform: 'linux', env: {} })).toEqual({ ok: false, error: 'claude not found on the PATH' });
     const silent = recorder((c) => c.emit('close', 3));
     expect(await resumeInBackground(reg(), { spawn: silent.spawn, platform: 'linux', env: {} })).toEqual({ ok: false, error: 'claude exited with code 3' });
+  });
+
+  it('reports the copy Claude Code started instead of resuming the conversation itself', async () => {
+    const r = recorder((c) => {
+      c.stdout.write(`5e1b5e9b is already running in the background, so this started a copy as 26487c1d. \`claude attach 26487c1d\` to open it.\n`);
+      setImmediate(() => c.emit('close', 0));
+    });
+    expect(await resumeInBackground(reg(), { spawn: r.spawn, platform: 'linux', env: {} })).toEqual({ ok: true, copyId: '26487c1d' });
+    const same = recorder((c) => {
+      c.stdout.write('Started in the background: 5e1b5e9b. `claude attach 5e1b5e9b`\n');
+      setImmediate(() => c.emit('close', 0));
+    });
+    expect(await resumeInBackground(reg(), { spawn: same.spawn, platform: 'linux', env: {} })).toEqual({ ok: true });
   });
 
   it('refuses an invalid session id', async () => {

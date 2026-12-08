@@ -136,6 +136,25 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
     [selectedId, editQueued, cancelQueued, resendQueued, restoreQueued, sendQueuedNow],
   );
   const selected = data.connected.find((s) => s.sessionId === selectedId);
+  /**
+   * Resumes asked from this tab, until they end. One that Claude Code turned into a copy (the session then shows
+   * `continuedAs`) opens the copy, if the old conversation is still the one shown; opening the old one later
+   * keeps it open (its full history is there).
+   */
+  const resumedFrom = useRef(new Set<string>());
+  useEffect(() => {
+    for (const sid of [...resumedFrom.current]) {
+      const s = data.connected.find((x) => x.sessionId === sid);
+      if (!s || s.state !== 'disconnected' || s.resumeError) {
+        resumedFrom.current.delete(sid);
+        continue;
+      }
+      const to = s.continuedAs;
+      if (!to || !data.connected.some((x) => x.sessionId === to)) continue;
+      resumedFrom.current.delete(sid);
+      if (selectedId === sid) select(to);
+    }
+  }, [data.connected, selectedId, select]);
   useAppWindow(select);
   useSystemNotifications(data.connected, select);
   useWindowSize();
@@ -288,9 +307,18 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             onUploadBackground={(file) => api.uploadBackgroundImage(selected.sessionId, file)}
             onLoadBackgroundImage={() => api.getBackgroundImage(selected.sessionId)}
             onResume={async () => {
-              await api.resumeSession(selected.sessionId);
+              const sid = selected.sessionId;
+              resumedFrom.current.add(sid);
+              try {
+                await api.resumeSession(sid);
+              } catch (e) {
+                resumedFrom.current.delete(sid);
+                throw e;
+              }
               await live.refresh();
             }}
+            onOpenSession={select}
+            nameOf={(sid) => data.connected.find((s) => s.sessionId === sid)?.name}
             onCommand={windowsHub ? undefined : (text) => api.sendCommand(selected.sessionId, text)}
             onOpenTerminal={() => api.openTerminal(selected.sessionId)}
             onStop={async () => {
