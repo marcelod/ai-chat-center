@@ -21,8 +21,8 @@ https://claude.ai/artifact/EbJW7tCSjWRPAVq1pgrooM).
 - The window, the laptop and the piggy bank stand in a 300 px group on the right, clear of Claude's wide replies
   on the left; the desk spans the whole width, with litter spread to the left of the group from 45%.
 - Piggy bank (`piggyModel`): from `Usage.fiveHour`, the same record as the usage meter. 16 coins at 0% used, fewer as
-  it grows, a coin falling into the slot while 40% or more is left, crying with one coin under 15% left, broken
+  it grows (no coin falling into the slot: removed in 0.9.7 at the author's request), crying with one coin under 15% left, broken
   (two halves and shards) at 100% with a tag "broke · back at HH:MM" (the window's reset time). A window whose reset
   time has passed counts as 0%. No usage recorded (`/cc usage on` is off) or a detached status line: no piggy bank.
-- Paused while the page is hidden; still with reduced motion (lightning, flying papers and the falling coin hidden).
+- Paused while the page is hidden; still with reduced motion (lightning and flying papers hidden).
   The same light veil as the other scenes.

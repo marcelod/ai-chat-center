@@ -86,7 +86,6 @@ function PiggyBank({ piggy, day }: { piggy: Piggy; day: boolean }) {
           style={abs({ left: 258 + (k < 8 ? 0 : 17), bottom: 78 + (k % 8) * 4, width: 16, height: 6, borderRadius: '50%', background: '#f2c14e', boxShadow: 'inset 0 -2px 0 #c9971f, 0 0 0 1px #b8860b' })}
         />
       ))}
-      {piggy.dropping && <span className="dk-coin" style={abs({ left: 221, bottom: 122, width: 8, height: 8, borderRadius: '50%', background: '#f2c14e', boxShadow: '0 0 0 1px #b8860b' })} />}
       {piggy.mood === 'broken' && piggy.resetsAt && (
         <span
           data-testid="desk-piggy-tag"

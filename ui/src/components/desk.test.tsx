@@ -32,9 +32,9 @@ describe('desk model', () => {
 
 describe('piggy bank', () => {
   it('is full at 0%, loses coins as the 5-hour usage grows, cries under 15% left and breaks at the limit', () => {
-    expect(piggyModel(usage(0), NOW)).toEqual({ coins: 16, mood: 'happy', dropping: true });
-    expect(piggyModel(usage(50), NOW)).toMatchObject({ coins: 8, mood: 'happy', dropping: true });
-    expect(piggyModel(usage(75), NOW)).toMatchObject({ coins: 4, mood: 'happy', dropping: false });
+    expect(piggyModel(usage(0), NOW)).toEqual({ coins: 16, mood: 'happy' });
+    expect(piggyModel(usage(50), NOW)).toMatchObject({ coins: 8, mood: 'happy' });
+    expect(piggyModel(usage(75), NOW)).toMatchObject({ coins: 4, mood: 'happy' });
     expect(piggyModel(usage(92), NOW)).toMatchObject({ coins: 1, mood: 'sad' });
     const broken = piggyModel(usage(100), NOW);
     expect(broken).toMatchObject({ coins: 0, mood: 'broken' });

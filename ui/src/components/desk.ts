@@ -67,8 +67,6 @@ export type Piggy = {
   /** Coins in the two stacks next to it, 16 when the 5-hour window is unused. */
   coins: number;
   mood: 'happy' | 'sad' | 'broken';
-  /** A coin falling into the slot while there is plenty left. */
-  dropping: boolean;
   /** When broken: when the 5-hour window starts again. */
   resetsAt?: string;
 };
@@ -83,8 +81,8 @@ export function piggyModel(usage: Usage | undefined, now: number): Piggy | null 
   if (!w || usage?.detached) return null;
   const live = Date.parse(w.resetsAt) > now;
   const used = live ? Math.min(100, Math.max(0, w.usedPercentage)) : 0;
-  if (used >= 100) return { coins: 0, mood: 'broken', dropping: false, resetsAt: w.resetsAt };
+  if (used >= 100) return { coins: 0, mood: 'broken', resetsAt: w.resetsAt };
   const left = 100 - used;
   const sad = left < 15;
-  return { coins: Math.max(sad ? 1 : 0, Math.round((left / 100) * 16)), mood: sad ? 'sad' : 'happy', dropping: left >= 40 };
+  return { coins: Math.max(sad ? 1 : 0, Math.round((left / 100) * 16)), mood: sad ? 'sad' : 'happy' };
 }
