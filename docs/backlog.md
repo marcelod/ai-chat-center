@@ -32,8 +32,8 @@ Combinado com o autor (2026-12-08): é um dos pontos em aberto do app. Antes de 
 - Aviso de cache frio ao retomar (ideia 26).
 
 **Decisões do autor (2026-12-08):**
-- **Retomar que vira cópia (a): aprovado.** Reconhecer a cópia pela saída do `claude --bg --resume`, levar para ela o nome, o fundo e o fixado, abrir a nova no app, mostrar "continuou em …" na antiga e não mostrar o erro de 60 s. O (b) também foi aprovado: recusar um novo Retomar quando já existe uma cópia viva dessa conversa e apontar para ela.
-- **Conversa única, antiga e nova juntas (c): fica para depois.**
+- ✅ 0.9.9 **Retomar que vira cópia (a): aprovado.** Reconhecer a cópia pela saída do `claude --bg --resume`, levar para ela o nome, o fundo e o fixado, abrir a nova no app, mostrar "continuou em …" na antiga e não mostrar o erro de 60 s. O (b) também foi aprovado: recusar um novo Retomar quando já existe uma cópia viva dessa conversa e apontar para ela.
+- **Conversa única, antiga e nova juntas (c): fica para depois** (a 0.9.9 já mostra na cópia "Continua …", com um botão para a conversa antiga).
 - **`/clear` e `/exit` conectam sozinhos a conversa nova:** "pode sim conectar sozinho para uma nova conversa, essa é a ideia". Vale para uma sessão já conectada ao app, no mesmo processo (ver a investigação abaixo: o hook precisa devolver as regras e uma chave nova).
 - **`/exit`, no modo terminal e também no chat, encerra a sessão e abre uma nova na mesma pasta**, conectada ao app. Isso substitui o comportamento da 0.8.6 (voltar ao chat com a sessão viva). Falta definir o que acontece com a conversa encerrada no app: provavelmente "continuou em …", como no Retomar.
 
@@ -224,6 +224,13 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## A testar no uso
 
+- 0.9.9 (rode `/reload-plugins` e mande uma mensagem numa sessão conectada; o hub troca sozinho):
+  - **Retomar depois de um `/clear`:** numa sessão em segundo plano conectada, rode `/clear` e clique em Retomar na conversa antiga. O app abre a cópia, com o mesmo nome, fundo e fixado (o fixado passa para a cópia), e mostra nela "Continua …", com um botão para a antiga. A antiga mostra "Continuou em outra conversa", com Abrir, e sem o erro de 60 s. No `hub.log` aparecem "started a copy as" e "continued in". Conferir a nota da cópia nos temas claro e escuro e numa conversa com fundo.
+  - **Conversa aberta num terminal sem `/cc`:** clique em Retomar. Ou aparece a recusa "ainda aberta num terminal" (409), ou acontece o mesmo que no teste acima. Anotar qual dos dois.
+  - **Segundo clique:** um clique duplo rápido dá "already resuming". Depois que a cópia conecta, a antiga não oferece mais Retomar. Remova a cópia do app com ela ainda rodando e clique em Retomar na antiga: aparece a mensagem que aponta para as sessões não conectadas do Painel geral, e o `claude agents` não mostra cópia nova.
+  - **Limites:** só os Retomar feitos pelo app são ligados. Ficam sem ligação as cópias feitas com `claude --resume` no terminal, as anteriores a esta versão e a de um Retomar em que o hub parou no meio.
+  - **Logs:** um erro de nova sessão, Retomar ou abrir terminal não mostra o token, a chave nem o segredo no `~/.ai-chat-center/logs/`. Endereços locais e hashes continuam inteiros.
+
 - ✅ 2026-12-07 **Fundos de cena 0.9.3 a 0.9.6 (Clima, Cidade, Mesa):** testados pelo autor ("pode deixar tudo ok desses temas"); ajustes finos podem aparecer com o uso, conforme o contexto e o uso de 5 horas enchem de verdade.
 
 - Celular: nada testado ainda (2026-12-07). Hoje o app só abre no próprio computador (o hub escuta só em `127.0.0.1`); o Remote Control do Claude Code dá acesso às sessões, não ao app. Até a ideia 21 (ou 22), os itens "celular" abaixo dá para conferir pelo modo dispositivo do devtools do Chrome (Ctrl+Shift+M), que testa o desenho em tela estreita, não o toque de verdade.
@@ -236,7 +243,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
   - ✅ 2026-12-07 **Volta ao chat:** saindo do modo terminal, a conversa fica no fim, nas mensagens mais recentes.
 - 0.9.1 (só o token do app escondido): no modo terminal, peça ao Claude um comando com `localhost:<porta>/caminho` e outro com `?token=abc123` de outro sistema: aparecem inteiros. Rode `/cc` nessa sessão: o link mostra o endereço e o token como `••••`, também com a janela estreita a ponto de quebrar o link. Com o terminal aberto, rode `/cc` em outra sessão: a linha da chave aparece mascarada. Na tela da sessão (painel) e na exportação (Markdown e PDF), o mesmo: link com `#token=••••`, `curl` inteiro, hashes do git visíveis.
 - 0.9.0 (rode `/reload-plugins` e mande uma mensagem numa sessão conectada; a partir desta versão o hub troca sozinho):
-  - **Hub dividido em módulos:** uso normal de tudo (conversas, comandos, terminal, painel); qualquer erro novo de rota é regressão da divisão. Os logs de falha de nova sessão, comando, abrir terminal, retomar e tela não passam pelo `redactAppSecrets` (como antes): conferir se vale padronizar. Decisão do autor (2026-12-08): os logs são importantes. Padronizar a limpeza de segredos em todos eles, com cuidado para não encher o disco: manter o limite de 5 MB com rotação da 0.6.16, sem logs novos a cada ciclo.
+  - **Hub dividido em módulos:** uso normal de tudo (conversas, comandos, terminal, painel); qualquer erro novo de rota é regressão da divisão. Os logs de falha de nova sessão, comando, abrir terminal, retomar e tela não passam pelo `redactAppSecrets` (como antes): conferir se vale padronizar. ✅ 0.9.9. Decisão do autor (2026-12-08): os logs são importantes. Padronizar a limpeza de segredos em todos eles, com cuidado para não encher o disco: manter o limite de 5 MB com rotação da 0.6.16, sem logs novos a cada ciclo.
   - **Troca do hub:** com o app aberto e `window on`, depois de juntar uma versão nova na `main`, um prompt numa sessão conectada troca o hub e a janela fecha e reabre. Com uma aba comum e `window off`, a aba mostra "atualizado". Duas cópias do plugin (antiga e nova) abertas: uma única troca. Uma mensagem mandada pelo app também conta como prompt e pode disparar a troca enquanto você usa. Log em `~/.ai-chat-center/logs/hook.log`.
   - ✅ 2026-12-07 (as trocas funcionam) **Temas:** Dracula, Terminal, Solarized claro e Nord; com o sistema no escuro e Solarized claro escolhido, a página fica clara; a lista do tema e as barras de rolagem em cada tema; o painel do modo terminal continua escuro.
   - ✅ 2026-12-07 **Botão "Abrir no terminal":** clique de verdade numa sessão em segundo plano; o destaque em respostas reais do Claude nos dois idiomas, e falsos acertos.
@@ -277,6 +284,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## Feito
 
+- 0.9.9: Retomar que vira cópia (decisões (a) e (b) do autor, 2026-12-08). O hub lê na saída do `claude --bg --resume` o aviso "started a copy as <id>" (cinco variantes da 2.1.339) e grava `continuedAs` no registro antigo. Quando a cópia se registra, leva o nome, o fundo e o fixado (o fixado muda de conversa), e o app abre a cópia. A antiga mostra "Continuou em outra conversa", e a cópia mostra "Continua …". Um novo Retomar com uma cópia viva é recusado (409 `copy-running`). Os logs de falha do hub, dos hooks e do waiter passam pela limpeza de segredos num ponto só (o embrulho do log do hub e o `createLogWriter`), com o limite de 5 MB mantido.
 - 0.9.3 a 0.9.6 (fundos de cena, maquetes aprovadas pelo autor em 2026-12-07 no quadro de design; testados pelo autor em 2026-12-07, ajustes finos podem vir com o uso):
   - 0.9.3: fundo **Clima** (⋮ → Fundo → Cenas): céu limpo abaixo de 45%, nublado, garoa, chuva forte e tempestade com relâmpagos a partir de 90%; dia ou noite pelo relógio.
   - 0.9.4: fundo **Cidade**: vilarejo, bairro, centro, metrópole e invasão alienígena (disco voador, ET, monstro, telão). O percentual de contexto do app passou a contar até o ponto de compactação, como a status line do Claude Code (400k num modelo de 1M; exato com `/cc usage on`).
