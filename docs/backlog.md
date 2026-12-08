@@ -37,6 +37,31 @@ Combinado com o autor (2026-12-08): é um dos pontos em aberto do app. Antes de 
 - **`/clear` e `/exit` conectam sozinhos a conversa nova:** "pode sim conectar sozinho para uma nova conversa, essa é a ideia". Vale para uma sessão já conectada ao app, no mesmo processo (ver a investigação abaixo: o hook precisa devolver as regras e uma chave nova).
 - **`/exit`, no modo terminal e também no chat, encerra a sessão e abre uma nova na mesma pasta**, conectada ao app. Isso substitui o comportamento da 0.8.6 (voltar ao chat com a sessão viva). Falta definir o que acontece com a conversa encerrada no app: provavelmente "continuou em …", como no Retomar.
 
+**Investigação da frente 2 (2026-12-08; só leitura, aguarda o autor):**
+- **`/clear` conecta sozinho: viável.** Um hook `SessionStart` síncrono no `clear` pode devolver `additionalContext`, e o Claude Code espera os hooks síncronos antes do primeiro prompt.
+  - O hook trocaria as regras do `/cc` e uma **chave nova**: o `/clear` apagou as antigas.
+  - Só conecta se o processo pai (o `claude`) for o pid de uma única sessão conectada, na mesma pasta de configuração, com `connectedAt` depois do início do processo.
+  - Nunca vale para `fork` (inclui `/branch` e ←), e fica de fora no Windows.
+  - Também precisa de um waiter `asyncRewake` no `clear`; hoje ele é só `async`, e sem isso as mensagens do app não chegariam.
+  - Um único passo, com trava, desconecta a conversa antiga e registra a nova; hoje o waiter faz a desconexão em paralelo.
+  - **Risco a testar ao vivo:** se o Claude aceita regras trazidas por um hook com a mesma autoridade do `/cc` digitado.
+- **`/exit` encerra e abre uma nova:**
+  - Não existe `SessionStart` para o `/exit`, então quem cria a sessão nova é o hub.
+  - Proposta: uma rota nova que faz `claude stop` (e não `rm`, que apaga worktrees) e `markDisconnected('exited')`, e depois abre a nova com o `startInBackground` na mesma pasta, já com o `/cc`.
+  - A ligação usa os mesmos campos `continuedAs` e `continuedFrom` da frente 1, pelo id curto.
+  - No modo terminal, entra onde a 0.8.6 fecha com `left`. No chat, o `/exit` ganha um tipo próprio, com confirmação.
+  - Alternativa descartada: digitar `/clear`, porque a conversa antiga continuaria presa a um processo vivo e o Retomar faria cópia.
+- **Perguntas ao autor:**
+  1. Testar ao vivo se o Claude aceita as regras vindas do hook depois do `/clear`.
+  2. No Windows, pular a conexão automática?
+  3. `/exit` com um turno em andamento, ou com uma pergunta ou permissão pendente: recusar, pedir confirmação ou parar assim mesmo?
+  4. Sessão de janela (terminal de verdade): aplicar o `/exit` só às sessões em segundo plano?
+  5. `stop` ou `rm`?
+  6. O que passa para a sessão nova (nome do Claude Code, modelo, esforço, nome no app, fundo, fixado, modo terminal), e o app pula sozinho para ela?
+  7. `/exit` escolhido no menu do `/` depois de `/ex`: aceitar o limite ou interceptar no Enter?
+  8. Liberar o `/clear` pelo campo do chat?
+  9. Reinjetar as regras depois de uma compactação?
+
 ### "Retomar" depois de um `/clear` vira outra conversa e o app diz que falhou (visto em 2026-12-08, 0.9.6)
 Conversa "SkyTriggerNice Coletor" (sessão em segundo plano, pasta `sky-trigger-nice`). O app mostra "Session ended" e "Could not resume: the session did not reconnect within 60 s".
 - **O que houve** (pelo registro, pelas transcrições e pelo `claude agents`):
