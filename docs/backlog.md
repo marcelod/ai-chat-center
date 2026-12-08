@@ -32,7 +32,7 @@ Combinado com o autor (2026-12-08): é um dos pontos em aberto do app. Antes de 
 - Aviso de cache frio ao retomar (ideia 26).
 
 **Decisões do autor (2026-12-08):**
-- **Retomar que vira cópia (a): aprovado.** Reconhecer a cópia pela saída do `claude --bg --resume`, levar para ela o nome, o fundo e o fixado, abrir a nova no app, mostrar "continuou em …" na antiga e não mostrar o erro de 60 s. O (b), recusar um novo Retomar quando já existe uma cópia viva, não foi decidido: confirmar com o autor.
+- **Retomar que vira cópia (a): aprovado.** Reconhecer a cópia pela saída do `claude --bg --resume`, levar para ela o nome, o fundo e o fixado, abrir a nova no app, mostrar "continuou em …" na antiga e não mostrar o erro de 60 s. O (b) também foi aprovado: recusar um novo Retomar quando já existe uma cópia viva dessa conversa e apontar para ela.
 - **Conversa única, antiga e nova juntas (c): fica para depois.**
 - **`/clear` e `/exit` conectam sozinhos a conversa nova:** "pode sim conectar sozinho para uma nova conversa, essa é a ideia". Vale para uma sessão já conectada ao app, no mesmo processo (ver a investigação abaixo: o hook precisa devolver as regras e uma chave nova).
 - **`/exit`, no modo terminal e também no chat, encerra a sessão e abre uma nova na mesma pasta**, conectada ao app. Isso substitui o comportamento da 0.8.6 (voltar ao chat com a sessão viva). Falta definir o que acontece com a conversa encerrada no app: provavelmente "continuou em …", como no Retomar.
