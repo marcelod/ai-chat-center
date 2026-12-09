@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.13
+
+- New sessions can start from a template: one of your Claude Code agents, or a skill that is run as soon as the session connects (skills not on Windows yet)
+
 ## 0.9.12
 
 - /cc reminds you to turn on automatic updates when AI Chat Center was installed from GitHub with them off
