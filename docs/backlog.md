@@ -144,6 +144,16 @@ Seis pontos feitos na 0.9.0. Sobrou:
 - `typeCommand` (comandos do app e o `/cc` do "Conectar") ainda não passa o `CLAUDE_CONFIG_DIR` da sessão; o `claude attach` passou a receber na 0.9.0. Junto do item "pasta de configuração diferente da padrão".
 - Na rota de comandos, a conferência de "terminal aberto" vem antes da espera da sessão ocupada: um terminal aberto durante essa espera ainda pode cruzar com o comando. Conferir de novo logo antes de digitar.
 
+### Agrupar por projeto, não só por pasta (visto em 2026-12-09, 0.9.10)
+
+Pedido do autor (2026-12-09), com print da lista agrupada: o mesmo projeto aparece em vários grupos. `meetaone-v4` e `meetaone-v4-investigacao-recebidas` ficam separados, e `sky-trigger-nice` também aparece como `docs-reprocesso-0812`, que é um worktree dentro dele. O autor quer um grupo só por projeto. Cada pessoa organiza os worktrees do seu jeito (dentro do projeto em `.claude/worktrees/`, ou numa pasta irmã), e o app não deve impor um.
+
+- Causa (conferida): `groupByFolder` em `ui/src/groups.ts` usa a pasta da sessão (`cwd`) como chave e a última parte do caminho como nome. Nas sessões do autor, as três pastas "a mais" são worktrees git: o `git rev-parse --git-common-dir` de `meetaone-v4-investigacao-recebidas` e de `meetaone-v4/.claude/worktrees/google-chat` dá `/home/mdiniz/Programas/meetaone-v4/.git`, e o de `sky-trigger-nice/.claude/worktrees/docs-reprocesso-0812` dá `/home/mdiniz/Programas/sky-trigger-nice/.git`.
+- Correção sugerida: o hub descobrir a raiz do projeto de cada pasta e mandar no `SessionView` (ex.: `projectRoot`). Para isso, ler o arquivo `.git` da pasta (ou de uma pasta acima): se for um arquivo `gitdir: <repo>/.git/worktrees/<nome>`, a raiz é `<repo>`; se for uma pasta `.git`, a raiz é essa pasta. Sem processo `git` e com cache por pasta. Sem git, fica a pasta, como hoje. A UI agrupa por `projectRoot`, com o nome do repositório principal.
+- Dentro do grupo, mostrar de qual worktree cada conversa é (ex.: um chip pequeno com `google-chat` ou `investigacao-recebidas`), para não perder a informação que o grupo por pasta dava. O caminho completo continua ao passar o mouse.
+- Ver também se o painel geral (que também agrupa por pasta) e a busca de pastas do "+" devem usar o mesmo agrupamento.
+- Pontos a decidir com o autor: mudar o comportamento de "Agrupar por projeto" direto (o nome da opção já promete isso) ou ter as duas formas; e uma sessão numa subpasta do projeto que não é worktree (ex.: `meetaone-v4/backend`) entrar no grupo do projeto (sim, se a raiz vier do `.git` achado subindo as pastas).
+
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
 Itens 1 a 4 feitos na 0.6.19 (ver "Feito" e "A testar no uso"; specs `docs/superpowers/specs/2026-12-01-perf-{search,long-chat,hub}-design.md`). Sobrou:
