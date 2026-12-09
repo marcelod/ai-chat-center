@@ -233,6 +233,11 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 30. **Resposta final no próprio Stop:** o hook `Stop` recebe `last_assistant_message` (2.1.47). A notificação de "terminou" poderia sair dali, sem esperar a leitura da transcrição.
 31. **Remote Control amadureceu** (para a ideia 22): respostas em tempo real no celular (2.1.326), permissões de agentes respondidas por ele (2.1.336), `CLAUDE_CLIENT_PRESENCE_FILE` para não mandar push quando a pessoa está no computador (2.1.181).
 
+32. ★ **Modelo de início na nova sessão** (pedido do autor em 2026-12-09). No diálogo do "+", além da pasta, do nome, do modelo e do esforço, um campo "Modelo de início" com uma lista: Nenhum, Coordenador e os modelos que a pessoa criar. O primeiro caso é a sessão que age só como coordenadora e chama agentes desenvolvedores, um ou um time, cada um num worktree, como nas rodadas 0.9.9 e 0.9.12.
+    - **Como:** o hub abre a sessão com `claude --bg --agent <modelo>` (o agente vira o principal da sessão), ou com o `/cc` seguido da primeira mensagem do modelo (uma skill, como `/coordenador`). Os modelos ficam como agentes (`~/.claude/agents/`) ou skills (`~/.claude/skills/`) do próprio Claude Code, e assim funcionam também no terminal.
+    - **Desenho:** ainda não há.
+    - **Já dá hoje, sem mudar o app:** uma skill `/coordenador` do usuário, mandada como primeira mensagem.
+
 **Conferir no uso (pode afetar o app):**
 - **Mensagem longa do app:** desde a 2.1.89, saída de hook com mais de 10 mil caracteres vira um arquivo e Claude recebe só 2 mil caracteres de prévia. Ver se isso vale para a entrega do waiter: um texto grande colado no app pode chegar cortado.
 - **Modo terminal:** desde a 2.1.337, um `←` com o prompt vazio já abre a visão de agentes no primeiro toque (antes eram dois). Uma seta para a esquerda digitada pelo app pode abrir a visão sem querer.
