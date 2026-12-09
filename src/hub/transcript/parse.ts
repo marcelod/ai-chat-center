@@ -274,6 +274,11 @@ export class TranscriptParser {
   turnEndedAt: string | undefined;
   /** `version` (Claude Code) of the latest main-thread entry that carries one. */
   claudeVersion: string | undefined;
+  /**
+   * The latest `custom-title` entry: the name the person gave the conversation (`claude -n` or `/rename`). Claude
+   * Code keeps it in the transcript, so it outlives the process; its `agent-name` may be an automatic title.
+   */
+  customTitle: string | undefined;
   /** Tokens in the context at the latest main-thread reply, or left by the latest compaction (unknown when it did not say). */
   contextTokens: number | undefined;
   /** The latest compaction (`compact_boundary`): when, and whether `/compact` or automatic. */
@@ -299,6 +304,11 @@ export class TranscriptParser {
   /** Returns new or updated events (same id = replace). */
   push(entry: unknown): ChatEvent[] {
     if (!isRecord(entry)) return [];
+    if (entry.type === 'custom-title') {
+      const title = typeof entry.customTitle === 'string' ? entry.customTitle.trim() : '';
+      if (title) this.customTitle = title;
+      return [];
+    }
     if (unknownShape(entry)) this.unrecognized++;
     const uuid = entry.uuid;
     const ts = entry.timestamp;

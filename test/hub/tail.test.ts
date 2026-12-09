@@ -48,6 +48,12 @@ describe('readTranscriptTail', () => {
     expect(t.last?.kind).toBe('assistant');
   });
 
+  it('gives the latest custom-title found in the part read', async () => {
+    const title = (t: string) => JSON.stringify({ type: 'custom-title', customTitle: t, sessionId: 's' });
+    const f = write([title('old'), prompt(0, 'q'), assistant(1, [text('a')]), title('acc-janela')]);
+    expect((await readTranscriptTail(f)).title).toBe('acc-janela');
+    expect((await readTranscriptTail(write([prompt(0, 'q'), assistant(1, [text('a')])]))).title).toBeUndefined();
+  });
   it('grows the tail when it holds no usable entry (one huge tool result at the end)', async () => {
     const f = write([prompt(0, 'go'), assistant(0, [text('ok')]), assistant(1, [tool('t1')]), result(2, 't1', pad(50_000))]);
     const t = await expectSame(f, 1024);

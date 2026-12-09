@@ -232,6 +232,26 @@ describe('provider', () => {
     const p = new ClaudeCodeProvider(async () => [live({ name: '' })]);
     expect((await p.listSessions()).connected[0].name).toBe('proj');
   });
+  it('prefers the name given in Claude Code (custom-title) over the automatic agent name, also once ended', async () => {
+    const title = (t: string) => JSON.stringify({ type: 'custom-title', customTitle: t, sessionId: 's1' }) + '\n';
+    fs.writeFileSync(transcript, title('first') + line('a1', 'hi') + title('acc-teste-1'));
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live({ name: 'ai-chat-center-connection' })]);
+    expect((await p.listSessions()).connected[0].name).toBe('acc-teste-1');
+    // Ended and no longer listed by `claude agents`: still the given name, not the folder's.
+    await markDisconnected('s1', 'exited');
+    const ended = new ClaudeCodeProvider(async () => []);
+    expect((await ended.listSessions()).connected[0]).toMatchObject({ name: 'acc-teste-1', state: 'disconnected' });
+    // An app rename still wins, and the given name becomes the original one.
+    await setDisplayName('s1', 'Mine');
+    expect((await ended.listSessions()).connected[0]).toMatchObject({ name: 'Mine', originalName: 'acc-teste-1' });
+  });
+  it('without a custom-title, an ended session falls back to the folder name', async () => {
+    fs.writeFileSync(transcript, line('a1', 'hi'));
+    await reg();
+    await markDisconnected('s1', 'exited');
+    expect((await new ClaudeCodeProvider(async () => []).listSessions()).connected[0].name).toBe('proj');
+  });
   it('uses the custom display name and exposes originalName; it survives a new register', async () => {
     await reg();
     await setDisplayName('s1', 'Mine');

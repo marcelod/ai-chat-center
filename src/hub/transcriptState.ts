@@ -14,6 +14,7 @@ export class TranscriptState {
   private pending = new Map<string, ChatEvent[]>(); // read but not yet emitted by poll
   private lastEvents = new Map<string, ChatEvent | undefined>(); // disconnected sessions
   private lastModels = new Map<string, string | undefined>(); // disconnected sessions
+  private lastTitles = new Map<string, string | undefined>(); // disconnected sessions
   /** Disconnected sessions whose transcript gave nothing and has lines the hub cannot read. */
   private unrecognizedEnded = new Map<string, boolean>();
 
@@ -61,9 +62,10 @@ export class TranscriptState {
       return existing.reader.all().at(-1); // poll evicts and caches it
     }
     // An ended conversation: only its last event and model, from the end of the file (spec 2026-12-01-perf-hub).
-    const { last, model, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
+    const { last, model, title, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
     this.lastEvents.set(sid, last);
     this.lastModels.set(sid, model);
+    this.lastTitles.set(sid, title);
     this.unrecognizedEnded.set(sid, unrecognized === true);
     return last;
   }
@@ -76,6 +78,11 @@ export class TranscriptState {
   /** The model of an ended session (its tail, or the reader not yet evicted). */
   endedModel(sid: string): string | undefined {
     return this.lastModels.get(sid) ?? this.readers.get(sid)?.reader.model();
+  }
+
+  /** The name given in Claude Code (`-n`, `/rename`) of an ended session, if its transcript holds one. */
+  endedTitle(sid: string): string | undefined {
+    return this.lastTitles.get(sid) ?? this.readers.get(sid)?.reader.customTitle();
   }
 
   /** Whether an ended session's transcript has lines the hub cannot read. */
@@ -98,6 +105,7 @@ export class TranscriptState {
     await this.refresh(sid, e);
     this.lastEvents.set(sid, e.reader.all().at(-1));
     this.lastModels.set(sid, e.reader.model());
+    this.lastTitles.set(sid, e.reader.customTitle());
     this.unrecognizedEnded.set(sid, e.reader.unrecognized());
     this.readers.delete(sid);
   }
@@ -111,7 +119,7 @@ export class TranscriptState {
 
   /** Forgets the sessions no longer registered. */
   prune(known: Set<string>): void {
-    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.unrecognizedEnded] as Map<string, unknown>[]) {
+    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.lastTitles, this.unrecognizedEnded] as Map<string, unknown>[]) {
       for (const sid of [...m.keys()]) if (!known.has(sid)) m.delete(sid);
     }
   }

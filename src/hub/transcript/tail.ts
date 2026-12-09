@@ -21,6 +21,8 @@ export type TranscriptTail = {
   last?: ChatEvent;
   /** The raw model id, as TranscriptReader.model() gives it. */
   model?: string;
+  /** The latest `custom-title` in the part read (TranscriptReader.customTitle): best effort, older ones are not looked for. */
+  title?: string;
   /** Bytes read from the end of the file (for tests and measures). */
   bytes: number;
   /** The whole file gave nothing to show and has lines it cannot read (TranscriptReader.unrecognized). */
@@ -30,6 +32,7 @@ export type TranscriptTail = {
 type Parsed = {
   last?: ChatEvent;
   model?: string;
+  title?: string;
   settled: boolean;
   unrecognized?: boolean;
   /** Offset in the buffer of the first entry parsed (after the cut first line). */
@@ -86,7 +89,7 @@ export async function readTranscriptTail(file: string, keys?: string[], first = 
   const found = await scanTail(file, keys, first);
   if (!found) return { bytes: 0 };
   const { r, bytes } = found;
-  return { ...(r.last ? { last: r.last } : {}), ...(r.model ? { model: r.model } : {}), bytes, ...(r.unrecognized ? { unrecognized: true as const } : {}) };
+  return { ...(r.last ? { last: r.last } : {}), ...(r.model ? { model: r.model } : {}), ...(r.title ? { title: r.title } : {}), bytes, ...(r.unrecognized ? { unrecognized: true as const } : {}) };
 }
 
 /** Where a reader may start in a transcript so that what it gives from there is what a full read gives. */
@@ -159,10 +162,11 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = fa
   }
   const last = [...events.values()].at(-1);
   const model = parser.model;
+  const title = parser.customTitle;
   const hidden = new Set([...createdAt].filter(([, at]) => sync === -1 || at < sync).map(([id]) => id));
   const base = { from, hidden, firstTs };
   const no = { ...base, settled: false };
-  if (whole) return { ...base, last, model, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
+  if (whole) return { ...base, last, model, title, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
   if (!last || model === undefined || sync === -1 || createdAt.get(last.id)! <= sync) return no;
   // A subagent's hand-back is named from an earlier Agent call's result.
   if (last.kind === 'agent' || parser.agentNameMisses > missesAtSync) return no;
@@ -176,5 +180,5 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = fa
     if (ev.origin === 'app' && !everyEvent) continue;
     if (!(Date.parse(ev.ts) - QUEUED_DEDUP_MS >= firstTs)) return no;
   }
-  return { ...base, last, model, settled: true };
+  return { ...base, last, model, title, settled: true };
 }

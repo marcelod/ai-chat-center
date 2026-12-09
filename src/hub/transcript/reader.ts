@@ -111,6 +111,11 @@ export class TranscriptReader {
     return this.parser.effortCommand;
   }
 
+  /** The name the person gave the conversation in Claude Code (`-n`, `/rename`), if any (see TranscriptParser). */
+  customTitle(): string | undefined {
+    return this.parser.customTitle;
+  }
+
   /** Claude Code version recorded in the latest transcript lines, if any. */
   claudeVersion(): string | undefined {
     return this.parser.claudeVersion;

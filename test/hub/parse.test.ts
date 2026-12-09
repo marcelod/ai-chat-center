@@ -516,6 +516,21 @@ describe('TranscriptParser claudeVersion', () => {
   });
 });
 
+describe('TranscriptParser customTitle', () => {
+  it('keeps the latest non-empty custom-title and shows nothing for it', () => {
+    const p = new TranscriptParser();
+    expect(p.customTitle).toBeUndefined();
+    expect(p.push({ type: 'custom-title', customTitle: 'acc-teste-1', sessionId: 's' })).toEqual([]);
+    p.push({ type: 'custom-title', customTitle: '   ', sessionId: 's' });
+    p.push({ type: 'custom-title', customTitle: 7, sessionId: 's' });
+    p.push({ type: 'agent-name', agentName: 'automatic title', sessionId: 's' });
+    expect(p.customTitle).toBe('acc-teste-1');
+    p.push({ type: 'custom-title', customTitle: ' Renamed ', sessionId: 's' });
+    expect(p.customTitle).toBe('Renamed');
+    expect(p.unrecognized).toBe(0);
+  });
+});
+
 describe('TranscriptParser: app attachments', () => {
   const K = 'k'.repeat(32);
   const A = '/h/attachments/s1/0123456789abcdef-shot.png';

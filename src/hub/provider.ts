@@ -219,15 +219,18 @@ export class ClaudeCodeProvider implements Provider {
       let turnEndedAt: string | undefined;
       let lastUserAt: number | undefined;
       let unrecognized: boolean;
+      let title: string | undefined;
       if (disconnected) {
         lastEvent = await this.transcripts.lastEventOf(reg);
         rawModel = this.transcripts.endedModel(sid);
+        title = this.transcripts.endedTitle(sid);
         unrecognized = this.transcripts.endedUnrecognized(sid);
       } else {
         const e = this.transcripts.entry(reg);
         if (!e.read) await this.transcripts.refresh(sid, e);
         lastEvent = e.reader.all().at(-1);
         rawModel = e.reader.model();
+        title = e.reader.customTitle();
         effortCommand = e.reader.effortCommand();
         turnEndedAt = e.reader.turnEndedAt();
         // Read from its end, the conversation's last user message may be in the unread part: then it is older
@@ -247,7 +250,9 @@ export class ClaudeCodeProvider implements Provider {
       const cwd = l?.cwd ?? reg.cwd;
       const inbox = disconnected ? { queued: [], editing: [], unsigned: 0 } : await inboxState(sid, this.files);
       const { queued, editing } = inbox;
-      const originalName = l?.name || path.basename(cwd);
+      // The name the person gave in Claude Code first: `claude agents` may show an automatic title instead (a
+      // copy made by Resume), and an ended session is no longer listed there.
+      const originalName = title || l?.name || path.basename(cwd);
       const custom = await getDisplayName(sid, this.files);
       const view: SessionView & { _sort: number } = {
         sessionId: sid,
