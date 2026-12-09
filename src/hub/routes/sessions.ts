@@ -39,7 +39,7 @@ export function createSessionRoutes(ctx: HubContext, more: SessionRoute[]): Rout
     const method = req.method ?? 'GET';
     // Usually the list the last poll built: the app asks for it right after a poll said it changed.
     if (p === '/api/sessions' && method === 'GET') return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
-    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
+    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|plugin-update|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
     if (m) {
       let sid: string;
       try {

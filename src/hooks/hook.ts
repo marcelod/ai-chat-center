@@ -36,6 +36,7 @@ import { hubUpgradeDue, runHubUpgrade, spawnUpgradeHelper } from './hubUpgrade.j
 import { loadConfig, saveConfig, type Lang } from '../core/config.js';
 import { t } from '../core/i18n.js';
 import { isCcCommand } from '../core/ccCommand.js';
+import { readMarketplaceInstall, type MarketplaceInstall } from '../core/pluginInstall.js';
 
 export { isCcCommand };
 import { resolveClaudePid } from './claudePid.js';
@@ -84,6 +85,11 @@ export interface HookContext {
   upgradeHub?: () => void;
   /** For tests: the Node.js version the hook runs on. Default: process.versions.node. */
   nodeVersion?: string;
+  /**
+   * How the plugin is installed in this session's Claude config dir (src/core/pluginInstall.ts), for the /cc
+   * reminder to turn on automatic updates. Absent (tests): nothing is read.
+   */
+  marketplaceInstall?: () => Promise<MarketplaceInstall | null>;
 }
 export interface HookResult {
   stdout?: string;
@@ -193,6 +199,10 @@ async function connect(input: HookInput, resolve: (sid: string) => Promise<numbe
   }
   // Shown to the user only: the status line they had stopped showing until `usage on` signs its record.
   if (statuslineUnsigned) shown += `\n${t(language, 'hook.statuslineUnsigned')}`;
+  // Shown to the user only: installed from GitHub with automatic updates off, each new version needs /plugin.
+  // A folder install, or a record that cannot be read, says nothing.
+  const install = await ctx.marketplaceInstall?.().catch(() => null);
+  if (install?.kind === 'remote' && !install.autoUpdate) shown += `\n${t(language, 'hook.autoUpdateOff')}`;
   const lines = [status, `AI Chat Center key: ${reg.key}`, ...notices];
   if (pid === null) lines.push(PID_UNKNOWN);
   return output(lines.join('\n'), [shown, ...notices].join('\n'));
@@ -397,6 +407,7 @@ export async function main(): Promise<void> {
     const input = JSON.parse(await readStdin()) as HookInput;
     result = await handleHook(event, input, {
       ensureHub: (notice) => ensureHub({ notice }),
+      marketplaceInstall: () => readMarketplaceInstall(claudeConfigDir()),
       upgradeHub: () => {
         if (hubUpgradeDue()) spawnUpgradeHelper(logError);
       },

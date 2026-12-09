@@ -34,13 +34,13 @@ No Claude Code:
 /plugin install ai-chat-center@ai-chat-center
 ```
 
-Depois digite `/cc` numa sessão.
+Depois ligue a atualização automática: `/plugin` → **Marketplaces** → **ai-chat-center** → ative o auto-update. Assim o Claude Code baixa as versões novas sozinho ao iniciar (o `/cc` lembra enquanto ela estiver desligada). Digite `/cc` numa sessão.
 
 ## Atualização
 
-1. `/plugin marketplace update ai-chat-center`.
-2. Rode `/reload-plugins` em cada sessão aberta (até lá o app mostra a versão do plugin dela em amarelo).
-3. O hub que está rodando é trocado na próxima mensagem de uma sessão conectada. Com `window off`, rode `/cc` para ter um link novo para a sua aba.
+Com a atualização automática ligada, a versão nova é baixada quando o Claude Code inicia. Sem ela, rode `claude plugin marketplace update ai-chat-center` e depois `claude plugin update ai-chat-center@ai-chat-center` num terminal.
+
+As sessões abertas ficam na versão antiga até recarregarem: o app mostra a versão do plugin delas em amarelo, com um botão **Atualizar**. Ele atualiza o plugin e digita `/reload-plugins` nas sessões em segundo plano paradas; numa sessão de terminal, digite `/reload-plugins` você mesmo. O hub é trocado na próxima mensagem de uma sessão conectada. Com `window off`, rode `/cc` para ter um link novo para a sua aba.
 
 ## Uso
 
@@ -79,7 +79,7 @@ Os hooks do plugin estão em `src/hooks/`, o hub em `src/hub/` e o app React em 
 
 ## Privacidade e confiança
 
-Tudo fica no seu computador: o hub só escuta em 127.0.0.1, e o plugin não lê credenciais nem envia nada pela rede.
+Tudo fica no seu computador: o hub só escuta em 127.0.0.1, e o plugin não lê credenciais nem envia nada pela rede. O botão **Atualizar** roda `claude plugin marketplace update` e `claude plugin update`, então o Claude Code busca o plugin no GitHub, como o `/plugin` faz.
 
 - **Mensagens do app têm a mesma autoridade que digitar no terminal**, com as mesmas regras de permissão, exceto que nunca respondem a algo que o Claude perguntou no terminal (um pedido de permissão, "posso continuar?"). Isso depende do comportamento do modelo: se uma versão futura recusar mensagens do app, digite o pedido no terminal.
 - **O link do app leva um token.** Ele muda a cada início do hub e sai da barra de endereço quando o app carrega. O Claude Code o grava na transcrição da sessão, então uma transcrição exportada o leva até o hub reiniciar.

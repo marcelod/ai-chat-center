@@ -2209,3 +2209,101 @@ describe('failure logs mask the secrets (0.9.0 test "Hub dividido em módulos")'
     expect(logs.find((l) => l.startsWith('new session in '))).toBe(`new session in /proj/a failed: ${plain}`);
   });
 });
+
+describe('plugin update endpoint (Update button, backlog idea 29)', () => {
+  const post = (u: URL, sid = 's1', headers: Record<string, string> = auth) => req(u, `/api/sessions/${sid}/plugin-update`, { method: 'POST', headers });
+  const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'background', bgId: '5e1b5e9b', sessionId: 's1', name: 'n', status: 'idle', ...over });
+  const CFG = '/home/u/.claude';
+  beforeEach(async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42, configDir: CFG, version: '0.0.1' });
+  });
+
+  it('runs the update with the session config dir, then types /reload-plugins into idle background sessions on an older plugin', async () => {
+    // s2: a terminal window (manual); s3: already current; s4: another config dir; s5: a busy background session.
+    await register({ sessionId: 's2', transcriptPath: '/t2.jsonl', cwd: '/x', pid: 43, configDir: CFG, version: '0.0.1' });
+    await register({ sessionId: 's3', transcriptPath: '/t3.jsonl', cwd: '/x', pid: 44, configDir: CFG, version: '99.0.0' });
+    await register({ sessionId: 's4', transcriptPath: '/t4.jsonl', cwd: '/x', pid: 45, configDir: '/other', version: '0.0.1' });
+    await register({ sessionId: 's5', transcriptPath: '/t5.jsonl', cwd: '/x', pid: 46, configDir: CFG, version: '0.0.1' });
+    await setBusy('s5');
+    const updatePlugin = vi.fn(async () => ({ outcome: 'updated' as const, from: '0.0.1', to: '99.0.0' }));
+    const type = vi.fn(async () => {});
+    const live = [
+      bgLive(),
+      bgLive({ sessionId: 's2', kind: 'interactive', bgId: undefined, pid: 43 }),
+      bgLive({ sessionId: 's3', bgId: '00000003' }),
+      bgLive({ sessionId: 's4', bgId: '00000004' }),
+      bgLive({ sessionId: 's5', bgId: '00000005', status: 'busy' }),
+    ];
+    const u = await start(fakeProvider(), { bg: { listLive: async () => live, type, updatePlugin, platform: 'linux' } });
+    const r = await post(u);
+    expect(r.status).toBe(200);
+    expect(updatePlugin).toHaveBeenCalledWith(CFG);
+    const body = JSON.parse(r.body);
+    expect(body).toMatchObject({ outcome: 'updated', from: '0.0.1', to: '99.0.0', reloaded: ['s1'] });
+    expect([...body.manual].sort()).toEqual(['s2', 's5']);
+    expect(type).toHaveBeenCalledTimes(1);
+    expect(type).toHaveBeenCalledWith('5e1b5e9b', '/reload-plugins');
+  });
+
+  it('up to date or installed from a folder: sessions older than the hub are still reloaded', async () => {
+    const type = vi.fn(async () => {});
+    let result: { outcome: 'up-to-date'; version: string } | { outcome: 'folder' } = { outcome: 'up-to-date', version: VERSION };
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type, updatePlugin: async () => result, platform: 'linux' } });
+    expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'up-to-date', version: VERSION, reloaded: ['s1'], manual: [] });
+    result = { outcome: 'folder' };
+    expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'folder', reloaded: ['s1'], manual: [] });
+    // A session on the hub's version is left alone.
+    await updateRegistration('s1', { version: VERSION });
+    expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'folder', reloaded: [], manual: [] });
+    expect(type).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failure shows the start of the message with the token and home folder masked; sessions still reload', async () => {
+    const homeDir = os.homedir();
+    const updatePlugin = async () => ({ outcome: 'failed' as const, error: `Failed to refresh marketplace: clone into ${homeDir}/.claude/plugins/x failed #token=${TOKEN}` });
+    const logs: string[] = [];
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type: async () => {}, updatePlugin, platform: 'linux' }, log: (m) => logs.push(m) });
+    const body = JSON.parse((await post(u)).body);
+    expect(body.outcome).toBe('failed');
+    expect(body.error).toContain('clone into ~/.claude/plugins/x failed');
+    expect(body.error).not.toContain(TOKEN);
+    expect(body.reloaded).toEqual(['s1']);
+    expect(logs.join('\n')).toContain('plugin update failed');
+    expect(logs.join('\n')).not.toContain(TOKEN);
+  });
+
+  it('one update at a time (409 update-running); a session the hub could not type into is left for the terminal', async () => {
+    let release!: () => void;
+    const updatePlugin = vi.fn(() => new Promise<{ outcome: 'folder' }>((r) => (release = () => r({ outcome: 'folder' }))));
+    const type = vi.fn(async () => {
+      throw new Error('the session prompt did not show');
+    });
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type, updatePlugin, platform: 'linux' } });
+    const first = post(u);
+    await vi.waitFor(() => expect(updatePlugin).toHaveBeenCalledTimes(1));
+    const second = await post(u);
+    expect(second.status).toBe(409);
+    expect(JSON.parse(second.body).code).toBe('update-running');
+    release();
+    expect(JSON.parse((await first).body)).toMatchObject({ reloaded: [], manual: ['s1'] });
+    expect(updatePlugin).toHaveBeenCalledTimes(1);
+  });
+
+  it('on Windows nothing is typed: every older session is manual', async () => {
+    const type = vi.fn(async () => {});
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type, updatePlugin: async () => ({ outcome: 'folder' as const }), platform: 'win32' } });
+    expect(JSON.parse((await post(u)).body)).toMatchObject({ reloaded: [], manual: ['s1'] });
+    expect(type).not.toHaveBeenCalled();
+  });
+
+  it('POST only, with the token; 404 for an unknown or removed session', async () => {
+    const updatePlugin = vi.fn(async () => ({ outcome: 'folder' as const }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], updatePlugin, platform: 'linux' } });
+    expect((await post(u, 's1', {})).status).toBe(401);
+    expect((await req(u, '/api/sessions/s1/plugin-update', { headers: auth })).status).toBe(404);
+    expect((await post(u, 'nope')).status).toBe(404);
+    await markRemoved('s1');
+    expect((await post(u)).status).toBe(404);
+    expect(updatePlugin).not.toHaveBeenCalled();
+  });
+});

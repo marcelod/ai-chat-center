@@ -1,6 +1,6 @@
 import type { Provider } from './providerApi.js';
 import type { LiveList } from './status.js';
-import type { StoppedBackground } from '../shared/types.js';
+import type { PluginUpdateResult, StoppedBackground } from '../shared/types.js';
 import type { Registration } from '../core/registry.js';
 import type { BgAction, NewSession, ResumeResult, StartResult } from './bgSessions.js';
 import type { OpenTerminalResult, TerminalTarget } from './openTerminal.js';
@@ -32,6 +32,8 @@ export interface HubOptions {
     listStopped?: () => Promise<StoppedBackground[] | null>;
     /** Runs `claude stop|respawn|rm <bgId>` (default: manageBackground). */
     manage?: (action: BgAction, bgId: string, configDir: string | undefined) => Promise<ResumeResult>;
+    /** The Update button: updates the plugin in a Claude config dir (default: updatePlugin). */
+    updatePlugin?: (configDir: string | undefined) => Promise<PluginUpdateResult>;
     /** Opens the system terminal running `claude attach <bgId>` (default: openTerminal). */
     openTerminal?: (t: TerminalTarget) => Promise<OpenTerminalResult>;
     /** Whether a folder exists (default: stat). */

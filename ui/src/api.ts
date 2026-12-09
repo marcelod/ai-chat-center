@@ -1,4 +1,4 @@
-import type { ChatEvent, ProviderChange, SessionsResponse, StoppedBackground, SubagentInfo } from '@shared/types';
+import type { ChatEvent, PluginUpdateResponse, ProviderChange, SessionsResponse, StoppedBackground, SubagentInfo } from '@shared/types';
 import type { BackgroundPreset } from '@shared/background';
 import type { SearchHit } from '@shared/search';
 import type { SuggestedReply } from '@shared/quickReplies';
@@ -450,6 +450,20 @@ export async function sendCommand(sid: string, text: string): Promise<void> {
   }
   if (check === 'unreachable') throw new ApiError(0);
   await request<unknown>(`/api/sessions/${encodeURIComponent(sid)}/command`, { method: 'POST', body: JSON.stringify({ text }) });
+}
+/**
+ * The Update button (backlog idea 29): the hub updates AI Chat Center in the session's Claude config dir, then
+ * reloads the sessions still on an older plugin. Rejects with ApiError: 409 (code `update-running`), 404. Like
+ * sendCommand, never POSTs to a server that cannot prove it is the hub.
+ */
+export async function updatePlugin(sid: string): Promise<PluginUpdateResponse> {
+  const check = await verifyHub();
+  if (check === 'mismatch') {
+    dropToken();
+    throw new ApiError(401);
+  }
+  if (check === 'unreachable') throw new ApiError(0);
+  return request<PluginUpdateResponse>(`/api/sessions/${encodeURIComponent(sid)}/plugin-update`, { method: 'POST' });
 }
 /** Pins or unpins the conversation at the top of the list, for every window. */
 export async function pinSession(sid: string, pinned: boolean): Promise<void> {
