@@ -199,7 +199,15 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 20. ✅ 0.8.0 (no modo terminal) **Responder permissões pelo app:** liberado só no modo terminal, que é o próprio teclado da sessão: desligado por padrão, ligado com `/ai-chat-center:cc terminal on`, só em 127.0.0.1. No modo chat continua proibido.
 
 ### Acesso de outros lugares
-21. ★ **Celular na rede de casa:** o hub escuta só no `127.0.0.1`. Pareamento por QR code e token; o `src/hub/pairing.ts` pode servir de base. Autor (2026-12-07): nunca abriu o app no celular, porque hoje não há como sem ser pelo Remote Control; por isso os testes "no celular" de "A testar no uso" seguem abertos.
+21. ★ **Celular na mesma rede:** abrir o app no celular (ou noutro computador) ligado à mesma rede Wi-Fi do computador onde as sessões rodam, sem servidor externo. O hub passa a aceitar a rede local só quando a pessoa liga, o celular é pareado uma vez por QR code e recebe um acesso próprio, que dá para revogar. O tráfego fica na rede local, e o app no celular é o mesmo do computador.
+    - **Desenho:** ainda não há maquete nem spec. Existe só a base do pareamento (`src/hub/pairing.ts`, códigos de uso único de 60 s, hoje usados para abrir a janela sem o token na linha de comando).
+    - **Partes previstas:**
+      1. Ligar e desligar (`/ai-chat-center:cc phone on|off`): o hub escuta também no IP da rede local, além do `127.0.0.1`.
+      2. Pareamento por QR code: o app do computador mostra o QR com um código de uso único; o celular o lê e ganha um acesso próprio, guardado por aparelho.
+      3. Aparelhos pareados no ⚙: lista com nome e último acesso, e "Revogar".
+      4. Segurança: HTTPS na rede local (certificado próprio) ou outra proteção do tráfego; conferir Host e Origin para o IP da rede; o modo terminal e as permissões continuam só no computador, até o autor decidir.
+      5. App no celular: a tela estreita que já existe, instalável como PWA, com notificações se o navegador do celular permitir.
+    - **Antes de construir:** comparar com o Remote Control oficial (ideia 22), que já dá acesso às sessões pelo celular. Autor (2026-12-07): nunca abriu o app no celular, porque hoje não há como sem ser pelo Remote Control; por isso os testes "no celular" de "A testar no uso" seguem abertos.
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
 ### Do histórico do CHANGELOG do Claude Code (inventário de 2026-12-06, até a 2.1.337)
