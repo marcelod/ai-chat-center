@@ -92,6 +92,37 @@ Juntado com o ponto de segurança do PATH da revisão de 2026-11-27 (2026-12-07)
 
 Combinado com o autor (2026-12-07): o dev **investiga primeiro e para**, sem mudar código. Escreve aqui a causa do erro do Retomar e cada lugar onde o hub roda `claude` ou `script` e como o acha, propõe a correção e espera a aprovação do autor.
 
+### Entender o painel geral: de onde vem cada dado (pedido em 2026-12-08)
+
+O autor quer entender e comparar o painel geral: de onde o app puxa cada dado, o que cada um quer dizer, o que chega quando o app puxa e o que dá para ajustar. Hoje o painel junta duas fontes (`ui/src/overview.ts`):
+- **Sessões conectadas** (`SessionView`, do hub): o estado vem do registro do `/cc`, das marcas de ocupado e esperando em `~/.ai-chat-center`, da transcrição (turno, `busySince`, subagentes trabalhando, contexto) e do `claude agents --json` (`liveBusy`, `needsInput`).
+- **Sessões não conectadas** (`OtherSession`): só o que o `claude agents --json` traz (`status` idle/busy/waiting, `state` done/working/blocked, `kind`, `cwd`, nome, ids).
+- Daí saem os três estados do painel (esperando você, trabalhando, parada), as pílulas ("trabalhando há…", "agentes", "encerrada") e as etiquetas (não conectada, agentes, contexto).
+
+Próximo passo, só leitura (pode ser nesta sessão de backlog, com o acordo do autor): uma tabela campo a campo, com a fonte, um exemplo real do que chega (sem nomes, caminhos nem tokens), como o painel usa e o que falta ou podia mudar. Comparar com a tela do `claude agents`, que já mostra resumo de uma linha, PR e "Needs input".
+
+### Painel geral em forma de desenho: galpão com empresas, salas e bonecos (pedido em 2026-12-08)
+
+Uma segunda visão do painel geral, além da lista de hoje: um desenho de um galpão com várias empresas. Cada empresa é um agrupamento de pastas (um projeto), com uma ou mais salas; cada sala é uma sessão, e uma sessão que sobe muitos agentes pode ocupar mais de uma sala. Os agentes aparecem como bonecos andando: trabalhando, parados ou esperando a pessoa. A ideia segue a linha das cenas de fundo (o desenho muda com o estado).
+
+Pontos para combinar com o autor antes do dev:
+- O que vira empresa (pasta, repositório git, ou grupo escolhido pela pessoa) e o que vira sala (sessão; subagentes e worktrees).
+- O que o boneco mostra: estado (trabalhando, esperando, parado), o que está fazendo (a ferramenta do momento), e o clique (abre a conversa, como a lista).
+- Dados de subagentes: hoje o app sabe quantos agentes trabalham numa sessão conectada (`agentsWorking`), mas não quem são nem o que fazem; ver se a transcrição e o `claude agents --json` dão mais (ideia 25, o mod com `session.state`, também ajuda).
+- Quantidade: muitas sessões e agentes precisam caber; trocar entre lista e desenho num botão; desempenho com animação.
+- Sugestão: fazer primeiro uma maquete (como a do painel geral em 2026-12-02) para o autor aprovar o desenho.
+
+### Notificações e alertas melhores, com som escolhido (pedido em 2026-12-08)
+
+Hoje: uma chave "Notificações do sistema" (desligada por padrão) que mostra a notificação do navegador quando uma sessão termina o turno, pede permissão ou faz uma pergunta (`ui/src/notify.ts`, `useSystemNotifications.ts`). Não há som, não dá para escolher por tipo de evento e nada muda no título ou no ícone da janela.
+
+O autor quer mais meios de aviso e poder escolher um alerta sonoro, e qual. Possibilidades:
+- **Som:** tocado pelo próprio app (Web Audio ou arquivos curtos embutidos), com alguns sons para escolher, volume e um botão "ouvir"; desligado por padrão. Observação: o navegador só deixa tocar som depois que a pessoa já clicou na página.
+- **Por evento:** escolher o que avisa e como (terminou, pergunta, pedido de permissão, esperando há muito tempo), e um som diferente para "precisa de você".
+- **Na janela:** contador de não lidas no título e no ícone (favicon), e a aba piscar quando algo espera.
+- **Fora do app:** a notificação do Claude Code (o hook `Notification`, já usado, e o `terminalSequence`, desde a 2.1.141) e, com a ideia 22, o push do celular.
+- **Horário de silêncio** e não avisar a conversa que já está aberta na frente.
+
 ### Rodada combinada com o autor em 2026-12-04
 
 Item por item, numa sessão de perguntas. Os detalhes de cada um continuam no próprio item, abaixo.
@@ -253,6 +284,14 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 - **Modo terminal:** desde a 2.1.337, um `←` com o prompt vazio já abre a visão de agentes no primeiro toque (antes eram dois). Uma seta para a esquerda digitada pelo app pode abrir a visão sem querer.
 - **`claude agents` sem o serviço em segundo plano** (Linux sem o serviço instalado, 2.1.295): as sessões em segundo plano param em cerca de um minuto se ele não rodar de novo. Ver se o `claude agents --json` do hub conta como "rodar de novo".
 - **Teste da 0.7.0 ("Retomar" reaproveita a sessão?):** desde a 2.1.257, `claude --resume <id> --bg` continua a mesma sessão quando nada a está rodando; uma cópia é anunciada.
+
+### Aparência
+32. ★ **Cenas de fundo em pacotes, fora do app** (pedido em 2026-12-08, para depois). Hoje são quatro cenas embutidas no app (Clima, Cidade, Mesa e Aquário), feitas em código (React), e chegam mais pelas mãos do autor e de outras pessoas. Em vez de o app crescer com dezenas de cenas, deixar poucas de fábrica e o resto em pacotes:
+    - a pessoa pode instalar um pacote da máquina dela, passar o link de um repositório dela no GitHub, ou escolher num catálogo de um repositório do projeto (`ai-chat-center-plugins`), para onde o autor e outras pessoas mandam cenas novas por pull request;
+    - o app lista o catálogo e baixa só a cena escolhida.
+    - **Cuidado de segurança:** uma cena hoje é código que roda dentro do app, e o app tem o token, que dá acesso a mandar mensagens e comandos às sessões. Uma cena de fora não pode rodar código: precisa ser um pacote só de dados (imagens ou SVG e um arquivo que diz o que muda em cada estágio do contexto, de dia ou de noite, com o uso de 5 horas), num formato que o app valida antes de usar. Se um dia precisar de código, ele roda isolado (iframe sem acesso ao app), e o catálogo do projeto passa por revisão.
+    - Também resolver: baixar do GitHub é uma chamada à internet (opcional e explicado na parte de privacidade do README), versão do formato do pacote, e onde os pacotes ficam (`~/.ai-chat-center/scenes/`).
+    - Antes: converter uma das cenas de hoje para o formato de pacote, para provar que o formato basta.
 
 ## A testar no uso
 
