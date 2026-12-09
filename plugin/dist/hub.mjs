@@ -7273,6 +7273,28 @@ function compactLimit(size, used, reported) {
   return { limit: size, exact: false };
 }
 
+// src/shared/promptCache.ts
+var isCacheTtl = (v) => v === "5m" || v === "1h";
+var COLD_CACHE_MIN_TOKENS = 1e5;
+var DEFAULT_CACHE_TTL = "1h";
+var ttlMs = (ttl) => ttl === "1h" ? 36e5 : 3e5;
+var RECORD_SLACK_MS = 6e4;
+function coldCacheTokens(opts) {
+  const { record, transcript = {}, now } = opts;
+  const last = transcript.lastActivityAt ? Date.parse(transcript.lastActivityAt) : NaN;
+  if (record && (Number.isNaN(last) || record.at >= last - RECORD_SLACK_MS)) {
+    if (!record.observed) return null;
+    const warm = record.warm && record.expiresAt !== null && now <= record.expiresAt;
+    if (warm) return null;
+    return worthWarning(record.recacheTokens ?? transcript.tokens);
+  }
+  if (transcript.tokens === void 0) return null;
+  const ttl = ttlMs(transcript.ttl ?? DEFAULT_CACHE_TTL);
+  const cold = Number.isNaN(last) || now - last > ttl;
+  return cold ? worthWarning(transcript.tokens) : null;
+}
+var worthWarning = (tokens) => tokens !== void 0 && tokens > COLD_CACHE_MIN_TOKENS ? tokens : null;
+
 // src/core/meta.ts
 var EFFORT_RE = /^[a-z]{1,16}$/;
 var MODE_RE = /^[a-zA-Z]{1,24}$/;
@@ -7281,13 +7303,25 @@ async function readMeta(sid, read = plainReader) {
   return d && typeof d === "object" && !Array.isArray(d) ? d : {};
 }
 async function getSessionMeta(sid, read) {
-  const { effort, mode, contextWindow, compactWindow } = await readMeta(sid, read);
+  const { effort, mode, contextWindow, compactWindow, promptCache } = await readMeta(sid, read);
   return {
     effort: typeof effort === "string" && EFFORT_RE.test(effort) ? effort : null,
     mode: typeof mode === "string" && MODE_RE.test(mode) ? mode : null,
     contextWindow: isContextWindow(contextWindow) ? contextWindow : null,
-    compactWindow: isContextWindow(compactWindow) ? compactWindow : null
+    compactWindow: isContextWindow(compactWindow) ? compactWindow : null,
+    promptCache: validPromptCache(promptCache)
   };
+}
+var isTime = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+var isTokens = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1e8;
+function validPromptCache(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const r = v;
+  if (typeof r.warm !== "boolean" || typeof r.observed !== "boolean" || !isTime(r.at)) return null;
+  if (r.expiresAt !== null && !isTime(r.expiresAt)) return null;
+  if (r.recacheTokens !== null && !isTokens(r.recacheTokens)) return null;
+  if (r.ttl !== null && !isCacheTtl(r.ttl)) return null;
+  return { warm: r.warm, observed: r.observed, ttl: r.ttl, expiresAt: r.expiresAt, recacheTokens: r.recacheTokens, at: r.at };
 }
 var MODEL_RE = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/;
 function shortModel(id) {
@@ -8016,7 +8050,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.9.13";
+var VERSION = "0.9.14";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -8464,6 +8498,14 @@ function contextTokens(usage) {
   const sum = parts.reduce((a, v) => a + (isTokenCount(v) ? v : 0), 0);
   return sum > 0 ? sum : void 0;
 }
+function cacheTtl(usage) {
+  const c = isRecord(usage) && isRecord(usage.cache_creation) ? usage.cache_creation : void 0;
+  if (!c) return void 0;
+  const positive = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+  if (positive(c.ephemeral_1h_input_tokens)) return "1h";
+  if (positive(c.ephemeral_5m_input_tokens)) return "5m";
+  return void 0;
+}
 function summarize(name, input) {
   if (!isRecord(input)) return "";
   let value;
@@ -8569,6 +8611,13 @@ var TranscriptParser = class {
   customTitle;
   /** Tokens in the context at the latest main-thread reply, or left by the latest compaction (unknown when it did not say). */
   contextTokens;
+  /**
+   * When the prompt cache was last used: the latest main-thread reply, or a compaction after it (the context it
+   * left is written to the cache anew by the next request anyway). See shared/promptCache.ts.
+   */
+  lastActivityAt;
+  /** The lifetime of the latest main-thread cache write ('5m' or '1h'), once one was seen. */
+  cacheTtl;
   /** The latest compaction (`compact_boundary`): when, and whether `/compact` or automatic. */
   lastCompact;
   /**
@@ -8616,7 +8665,12 @@ var TranscriptParser = class {
       if (typeof model === "string" && model && model !== "<synthetic>") {
         this.model = model;
         const used = contextTokens(message.usage);
-        if (used !== void 0) this.contextTokens = used;
+        if (used !== void 0) {
+          this.contextTokens = used;
+          this.lastActivityAt = ts;
+        }
+        const ttl = cacheTtl(message.usage);
+        if (ttl) this.cacheTtl = ttl;
       }
       return this.assistant(uuid, ts, message.content);
     }
@@ -8638,6 +8692,7 @@ var TranscriptParser = class {
     const trigger = m.trigger === "manual" || m.trigger === "auto" ? m.trigger : void 0;
     this.lastCompact = { at: ts, ...trigger ? { trigger } : {} };
     this.contextTokens = isTokenCount(m.postTokens) ? m.postTokens : void 0;
+    this.lastActivityAt = ts;
   }
   /**
    * A prompt the user typed while Claude was busy is recorded only as a queued_command attachment. So is an app
@@ -8878,6 +8933,13 @@ var TranscriptParser = class {
     return [...out.values()];
   }
 };
+function cacheOf(p) {
+  return {
+    ...p.contextTokens !== void 0 ? { tokens: p.contextTokens } : {},
+    ...p.lastActivityAt ? { lastActivityAt: p.lastActivityAt } : {},
+    ...p.cacheTtl ? { ttl: p.cacheTtl } : {}
+  };
+}
 
 // src/hub/transcript/tail.ts
 import { open } from "node:fs/promises";
@@ -8918,7 +8980,8 @@ async function readTranscriptTail(file, keys, first = TAIL_BYTES) {
   const found = await scanTail(file, keys, first);
   if (!found) return { bytes: 0 };
   const { r, bytes } = found;
-  return { ...r.last ? { last: r.last } : {}, ...r.model ? { model: r.model } : {}, ...r.title ? { title: r.title } : {}, bytes, ...r.unrecognized ? { unrecognized: true } : {} };
+  const cache2 = r.cache && Object.keys(r.cache).length > 0 ? { cache: r.cache } : {};
+  return { ...r.last ? { last: r.last } : {}, ...r.model ? { model: r.model } : {}, ...r.title ? { title: r.title } : {}, ...cache2, bytes, ...r.unrecognized ? { unrecognized: true } : {} };
 }
 async function findTailStart(file, keys, first = TAIL_BYTES, max = MAX_TAIL_BYTES) {
   const found = await scanTail(file, keys, first, max, true);
@@ -8971,10 +9034,11 @@ function parseTail(buf, whole, keys, everyEvent = false) {
   const last = [...events.values()].at(-1);
   const model = parser.model;
   const title = parser.customTitle;
+  const cache2 = cacheOf(parser);
   const hidden = new Set([...createdAt].filter(([, at]) => sync === -1 || at < sync).map(([id]) => id));
   const base = { from, hidden, firstTs };
   const no = { ...base, settled: false };
-  if (whole) return { ...base, last, model, title, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
+  if (whole) return { ...base, last, model, title, cache: cache2, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
   if (!last || model === void 0 || sync === -1 || createdAt.get(last.id) <= sync) return no;
   if (last.kind === "agent" || parser.agentNameMisses > missesAtSync) return no;
   for (const ev of events.values()) {
@@ -8982,7 +9046,7 @@ function parseTail(buf, whole, keys, everyEvent = false) {
     if (ev.origin === "app" && !everyEvent) continue;
     if (!(Date.parse(ev.ts) - QUEUED_DEDUP_MS >= firstTs)) return no;
   }
-  return { ...base, last, model, title, settled: true };
+  return { ...base, last, model, title, cache: cache2, settled: true };
 }
 
 // src/hub/transcript/reader.ts
@@ -9096,6 +9160,10 @@ var TranscriptReader = class _TranscriptReader {
    */
   unrecognized() {
     return this.events.size === 0 && this.skipped + this.parser.unrecognized > 0;
+  }
+  /** What the prompt cache warning needs (see shared/promptCache.ts). */
+  cache() {
+    return cacheOf(this.parser);
   }
   /** Tokens in the context now, and the last compaction (see TranscriptParser). */
   context() {
@@ -9945,6 +10013,8 @@ var TranscriptState = class {
   // disconnected sessions
   lastTitles = /* @__PURE__ */ new Map();
   // disconnected sessions
+  lastCaches = /* @__PURE__ */ new Map();
+  // disconnected sessions
   /** Disconnected sessions whose transcript gave nothing and has lines the hub cannot read. */
   unrecognizedEnded = /* @__PURE__ */ new Map();
   /** Cached reader of an active session; replaced when its transcript (resume) or keys change. */
@@ -9985,10 +10055,11 @@ var TranscriptState = class {
       await this.refresh(sid, existing);
       return existing.reader.all().at(-1);
     }
-    const { last, model, title, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
+    const { last, model, title, cache: cache2, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
     this.lastEvents.set(sid, last);
     this.lastModels.set(sid, model);
     this.lastTitles.set(sid, title);
+    this.lastCaches.set(sid, cache2);
     this.unrecognizedEnded.set(sid, unrecognized === true);
     return last;
   }
@@ -10003,6 +10074,10 @@ var TranscriptState = class {
   /** The name given in Claude Code (`-n`, `/rename`) of an ended session, if its transcript holds one. */
   endedTitle(sid) {
     return this.lastTitles.get(sid) ?? this.readers.get(sid)?.reader.customTitle();
+  }
+  /** The prompt cache facts of an ended session's transcript (see shared/promptCache.ts). */
+  endedCache(sid) {
+    return this.lastCaches.get(sid) ?? this.readers.get(sid)?.reader.cache();
   }
   /** Whether an ended session's transcript has lines the hub cannot read. */
   endedUnrecognized(sid) {
@@ -10022,6 +10097,7 @@ var TranscriptState = class {
     this.lastEvents.set(sid, e.reader.all().at(-1));
     this.lastModels.set(sid, e.reader.model());
     this.lastTitles.set(sid, e.reader.customTitle());
+    this.lastCaches.set(sid, e.reader.cache());
     this.unrecognizedEnded.set(sid, e.reader.unrecognized());
     this.readers.delete(sid);
   }
@@ -10033,7 +10109,7 @@ var TranscriptState = class {
   }
   /** Forgets the sessions no longer registered. */
   prune(known) {
-    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.lastTitles, this.unrecognizedEnded]) {
+    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.lastTitles, this.lastCaches, this.unrecognizedEnded]) {
       for (const sid of [...m.keys()]) if (!known.has(sid)) m.delete(sid);
     }
   }
@@ -10161,7 +10237,8 @@ function sessionsSignature({ connected, others, usage }) {
       s.continuedAs ?? null,
       s.continuedFrom ?? null,
       s.agentsWorking ?? 0,
-      s.suggestion ?? null
+      s.suggestion ?? null,
+      s.coldCache?.tokens ?? null
     ])
   });
 }
@@ -10580,13 +10657,13 @@ function readProcessArgv(pid, platform) {
     return null;
   }
 }
-function createClaudeProcessCheck(platform = process.platform, readArgv = (p) => readProcessArgv(p, platform), now = Date.now, ttlMs = 1e4) {
+function createClaudeProcessCheck(platform = process.platform, readArgv = (p) => readProcessArgv(p, platform), now = Date.now, ttlMs2 = 1e4) {
   const cache2 = /* @__PURE__ */ new Map();
   return (pid) => {
     if (!Number.isInteger(pid) || pid <= 1 || platform === "win32") return false;
     const t = now();
     const hit = cache2.get(pid);
-    if (hit && t - hit.at < ttlMs) return hit.ok;
+    if (hit && t - hit.at < ttlMs2) return hit.ok;
     const argv = readArgv(pid);
     const ok = argv !== null && isClaudeArgv(argv);
     if (cache2.size > 256) cache2.clear();
@@ -10965,6 +11042,11 @@ var ClaudeCodeProvider = class {
           ...limit < size ? { limit } : {},
           ...limitExact ? { limitExact: true } : {}
         };
+      }
+      if (state === "disconnected" || state === "idle") {
+        const transcript = disconnected ? this.transcripts.endedCache(sid) : this.transcripts.reader(sid)?.cache();
+        const tokens = coldCacheTokens({ record: meta.promptCache, transcript, now: this.now() });
+        if (tokens !== null) view.coldCache = { tokens };
       }
       if (!disconnected) {
         const n = await this.agents.count(reg);

@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.13";
+var VERSION = "0.9.14";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1635,6 +1635,15 @@ var en_default = {
       sendAsText: "Send as text",
       cancel: "Cancel"
     },
+    coldCache: {
+      resumeTitle: "Cold cache \xB7 resuming reloads ~{tokens} tokens of context",
+      resumeBody: "This conversation has been idle longer than its prompt cache lasts, so the first request processes the whole context again. That counts toward your usage limits.",
+      usage: "5-hour usage now: {pct}%",
+      resumeAnyway: "Resume anyway",
+      cancel: "Cancel",
+      reply: "Cold cache \xB7 the next message reloads ~{tokens} tokens",
+      replyTitle: "The conversation has been idle longer than its prompt cache lasts: the next request processes the whole context again, which counts toward your usage limits."
+    },
     usage: {
       label: "5-hour usage",
       fiveHour: "5-hour window",
@@ -2077,6 +2086,15 @@ var pt_BR_default = {
       commandTerminal: "{cmd} abre um menu ou precisa do terminal, ent\xE3o n\xE3o roda pelo app. Use no terminal: {attach}",
       sendAsText: "Enviar como texto",
       cancel: "Cancelar"
+    },
+    coldCache: {
+      resumeTitle: "Cache frio \xB7 retomar recarrega ~{tokens} tokens de contexto",
+      resumeBody: "Esta conversa ficou parada mais tempo do que dura o cache do prompt, ent\xE3o a primeira requisi\xE7\xE3o processa todo o contexto de novo. Isso conta nos seus limites de uso.",
+      usage: "Uso de 5 horas agora: {pct}%",
+      resumeAnyway: "Retomar mesmo assim",
+      cancel: "Cancelar",
+      reply: "Cache frio \xB7 a pr\xF3xima mensagem recarrega ~{tokens} tokens",
+      replyTitle: "A conversa ficou parada mais tempo do que dura o cache do prompt: a pr\xF3xima requisi\xE7\xE3o processa todo o contexto de novo, o que conta nos seus limites de uso."
     },
     usage: {
       label: "Uso de 5 horas",

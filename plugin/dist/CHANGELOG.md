@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.14
+
+- Resuming a long conversation whose prompt cache has gone cold first asks you to confirm: it says how many tokens of context Claude must reload (which counts toward your usage limits) and your current 5-hour usage
+- A long idle conversation whose prompt cache has gone cold says so above the message box, with the tokens your next message will reload
+
 ## 0.9.13
 
 - New sessions can start from a template: one of your Claude Code agents, or a skill that is run as soon as the session connects (skills not on Windows yet)
