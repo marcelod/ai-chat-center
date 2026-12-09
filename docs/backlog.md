@@ -152,7 +152,7 @@ Pedido do autor (2026-12-09), com print da lista agrupada: o mesmo projeto apare
 - Correção sugerida: o hub descobrir a raiz do projeto de cada pasta e mandar no `SessionView` (ex.: `projectRoot`). Para isso, ler o arquivo `.git` da pasta (ou de uma pasta acima): se for um arquivo `gitdir: <repo>/.git/worktrees/<nome>`, a raiz é `<repo>`; se for uma pasta `.git`, a raiz é essa pasta. Sem processo `git` e com cache por pasta. Sem git, fica a pasta, como hoje. A UI agrupa por `projectRoot`, com o nome do repositório principal.
 - Dentro do grupo, mostrar de qual worktree cada conversa é (ex.: um chip pequeno com `google-chat` ou `investigacao-recebidas`), para não perder a informação que o grupo por pasta dava. O caminho completo continua ao passar o mouse.
 - Ver também se o painel geral (que também agrupa por pasta) e a busca de pastas do "+" devem usar o mesmo agrupamento.
-- Pontos a decidir com o autor: mudar o comportamento de "Agrupar por projeto" direto (o nome da opção já promete isso) ou ter as duas formas; e uma sessão numa subpasta do projeto que não é worktree (ex.: `meetaone-v4/backend`) entrar no grupo do projeto (sim, se a raiz vier do `.git` achado subindo as pastas).
+- Combinado com o autor (2026-12-09): "Agrupar por projeto" passa a agrupar pelo projeto, sem manter a forma antiga por pasta. Uma sessão numa subpasta do projeto que não é worktree (ex.: `meetaone-v4/backend`) entra no grupo do projeto: a raiz vem do `.git` achado subindo as pastas.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
