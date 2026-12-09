@@ -880,7 +880,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
 
   const view = (
     <section ref={root} tabIndex={-1} className="flex h-full min-h-0 min-w-0 flex-1 flex-col outline-none" aria-label={shownName}>
-      <header className="flex items-center gap-3 border-b border-line bg-surface px-3 py-3 md:px-5">
+      <header className="flex items-center gap-2 border-b border-line bg-surface px-3 py-3 sm:gap-3 md:px-5">
         <button
           type="button"
           aria-label={t('ui.back')}
@@ -889,9 +889,10 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
         >
           <BackIcon />
         </button>
+        {/* On a phone the header has no room for it: the name would be cut to nothing (live test 2026-12-08). */}
         <div
           data-avatar
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-avatar text-sm font-semibold text-avatar-text"
+          className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-avatar text-sm font-semibold text-avatar-text sm:flex"
           style={avatarStyle(session.background)}
         >
           {initials(shownName)}
