@@ -279,3 +279,21 @@ export type SubagentInfo = {
   /** The name of the last tool it called. */
   lastTool?: string;
 };
+
+/**
+ * What the app's Update button got (backlog idea 29): `updated` from one version to another, `up-to-date`, `folder`
+ * (the plugin is read from a folder on this computer: update that folder), or `failed` with the first lines of
+ * claude's message.
+ */
+export type PluginUpdateResult =
+  | { outcome: 'updated'; from?: string; to?: string }
+  | { outcome: 'up-to-date'; version?: string }
+  | { outcome: 'folder' }
+  | { outcome: 'failed'; error: string };
+
+/**
+ * The answer of `POST /api/sessions/<id>/plugin-update`: the update, then the sessions on an older plugin version
+ * in the same Claude config dir. `reloaded`: background sessions the hub typed /reload-plugins into; `manual`:
+ * sessions where it must be typed by hand (a terminal window, a busy session, a terminal open in the app, Windows).
+ */
+export type PluginUpdateResponse = PluginUpdateResult & { reloaded: string[]; manual: string[] };

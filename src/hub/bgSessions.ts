@@ -23,6 +23,9 @@ export function isValidCommand(text: unknown): text is string {
   return /^\/[A-Za-z0-9][\w:.-]*( .*)?$/.test(text);
 }
 
+/** Claude Code's command that loads an updated plugin into an open session (typed by the hub after an update). */
+export const RELOAD_PLUGINS = '/reload-plugins';
+
 /** The command `/cc` that reconnects a resumed session to the app (as if the user typed it). */
 export const RESUME_PROMPT = '/ai-chat-center:cc';
 
@@ -75,6 +78,7 @@ const UNC_ERROR = 'Windows cannot start a session in a network folder (\\\\serve
 const RESUME_TIMEOUT_MS = 60_000;
 const MANAGE_TIMEOUT_MS = 30_000;
 const MAX_ERROR = 500;
+const MAX_STDOUT = 64 * 1024;
 
 /**
  * Runs `claude --bg <args>` in `cwd`. `claude --bg` returns as soon as the session runs in the background:
@@ -92,25 +96,40 @@ async function runBg(args: string[], cwd: string, configDir: string | undefined,
  * Runs `claude <argv>` in `cwd`, never through a shell except on Windows (see below). Exit 0 is success with
  * the output; anything else gives the first lines of the output (without terminal escapes) as the error.
  */
-function runClaude(
+async function runClaude(
   argv: string[],
   cwd: string,
   configDir: string | undefined,
   deps: BgDeps,
   timeoutMs: number,
 ): Promise<{ ok: true; out: string } | { ok: false; error: string }> {
+  const r = await runClaudeProcess(argv, cwd, configDir, deps, timeoutMs);
+  if ('error' in r) return { ok: false, error: r.error };
+  if (r.code === 0) return { ok: true, out: r.out };
+  return { ok: false, error: r.out.trim().slice(0, MAX_ERROR) || `claude exited with code ${r.code}` };
+}
+
+/** How `claude` ended: its exit code, stdout and stderr interleaved (`out`), and stdout alone, without terminal escapes. */
+export type ClaudeRun = { code: number | null; out: string; stdout: string } | { error: string };
+
+/**
+ * Runs `claude <argv>` in `cwd` and gives its exit code and output, or `error` when it could not run or did not end
+ * in time (then it is killed). `out` keeps the first 2000 characters, `stdout` the first 64 KB. Windows: `claude` is
+ * a .cmd shim and needs the shell; the line is built from validated values only (see winQuote, and
+ * runClaudeAgentsJson for why it is one string).
+ */
+export function runClaudeProcess(argv: string[], cwd: string, configDir: string | undefined, deps: BgDeps, timeoutMs: number): Promise<ClaudeRun> {
   const platform = deps.platform ?? process.platform;
   const win = platform === 'win32';
   const spawn = deps.spawn ?? (nodeSpawn as Spawn);
-  // Windows: `claude` is a .cmd shim and needs the shell; the line is built from validated values only
-  // (see winQuote, and runClaudeAgentsJson for why it is one string).
   const cmd = win ? ['claude', ...argv.map(winQuote)].join(' ') : 'claude';
   const args = win ? [] : argv;
   const label = `claude ${argv[0] ?? ''}`.trim();
   return new Promise((resolve) => {
     let out = '';
+    let stdout = '';
     let done = false;
-    const finish = (r: { ok: true; out: string } | { ok: false; error: string }) => {
+    const finish = (r: ClaudeRun) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
@@ -130,24 +149,22 @@ function runClaude(
         stdio: ['ignore', 'pipe', 'pipe'],
       });
     } catch (e) {
-      return resolve({ ok: false, error: (e as Error).message });
+      return resolve({ error: (e as Error).message });
     }
     const timer = setTimeout(() => {
       child.kill();
-      finish({ ok: false, error: `${label} did not answer in ${Math.round(timeoutMs / 1000)} s` });
+      finish({ error: `${label} did not answer in ${Math.round(timeoutMs / 1000)} s` });
     }, timeoutMs);
     const collect = (d: Buffer | string) => {
       if (out.length < 4 * MAX_ERROR) out += String(d);
     };
-    child.stdout?.on('data', collect);
-    child.stderr?.on('data', collect);
-    child.on('error', (e) =>
-      finish({ ok: false, error: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'claude not found on the PATH' : e.message }),
-    );
-    child.on('close', (code) => {
-      if (code === 0) return finish({ ok: true, out: stripAnsi(out) });
-      finish({ ok: false, error: stripAnsi(out).trim().slice(0, MAX_ERROR) || `claude exited with code ${code}` });
+    child.stdout?.on('data', (d: Buffer | string) => {
+      if (stdout.length < MAX_STDOUT) stdout += String(d);
+      collect(d);
     });
+    child.stderr?.on('data', collect);
+    child.on('error', (e) => finish({ error: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'claude not found on the PATH' : e.message }));
+    child.on('close', (code) => finish({ code, out: stripAnsi(out), stdout: stripAnsi(stdout) }));
   });
 }
 

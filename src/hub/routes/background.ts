@@ -1,4 +1,11 @@
+import os from 'node:os';
+import path from 'node:path';
 import { isCcCommand } from '../../core/ccCommand.js';
+import { VERSION } from '../../core/version.js';
+import { compareVersions } from '../../shared/version.js';
+import { redactAppSecrets } from '../../shared/redact.js';
+import type { LiveSession, PluginUpdateResponse, PluginUpdateResult } from '../../shared/types.js';
+import { updatePlugin } from '../pluginUpdate.js';
 import { assertSessionId } from '../../core/paths.js';
 import { getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, markRemoved, type Registration } from '../../core/registry.js';
 import { isBusy } from '../../core/busy.js';
@@ -13,6 +20,7 @@ import {
   isSessionName,
   isWorktreeName,
   isValidCommand,
+  RELOAD_PLUGINS,
   RESUME_PROMPT,
   startInBackground,
   typeCommand,
@@ -47,6 +55,59 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
   const openTerm = opts.bg?.openTerminal ?? ((t: TerminalTarget) => openTerminal(t));
   const listStopped = opts.bg?.listStopped ?? (() => queryStoppedBackground());
   const manage = opts.bg?.manage ?? ((a: BgAction, id: string, configDir: string | undefined) => manageBackground(a, id, configDir));
+  const update = opts.bg?.updatePlugin ?? ((configDir: string | undefined) => updatePlugin(configDir));
+  const home = opts.bg?.home ?? os.homedir();
+  /** The Update button runs one update at a time, whichever session asked. */
+  let updating = false;
+  /**
+   * Why a command cannot be typed into the background session `l` (session `sid`) now, or null. Only at a free
+   * prompt: a second attach would type into whatever is half-typed in a terminal open in the app, and typed text
+   * would answer a permission or question dialog. `claude agents` says busy while a background task runs after
+   * the turn ended: only the hub's turn marker makes it a running turn. Waiting stays busy.
+   */
+  const typeBlocked = async (sid: string, l: LiveSession & { bgId: string }): Promise<'terminal-open' | 'busy' | null> => {
+    if (terminals.isOpen(l.bgId)) return 'terminal-open';
+    const turnOn = l.status === 'busy' ? await isBusy(sid) : l.status !== 'idle';
+    return turnOn || typing.has(sid) ? 'busy' : null;
+  };
+  /**
+   * After an update, the sessions of the config dir `configDir` still on a plugin older than `target`: the idle
+   * background ones get /reload-plugins typed (one at a time), the others are listed for the app to say "run
+   * /reload-plugins in the terminal". Claude Code loads an updated plugin only at session start or /reload-plugins.
+   */
+  const reloadSessions = async (configDir: string | undefined, target: string): Promise<{ reloaded: string[]; manual: string[] }> => {
+    const dirOf = (d: string | undefined) => path.resolve(d ?? path.join(home, '.claude'));
+    const stale = (await listRegistrations()).filter(
+      (r) =>
+        isActive(r) &&
+        !isRemoved(r) &&
+        sameFolder(dirOf(r.configDir), dirOf(configDir), bgPlatform) &&
+        typeof r.version === 'string' &&
+        compareVersions(r.version, target) < 0,
+    );
+    const reloaded: string[] = [];
+    const manual: string[] = [];
+    if (stale.length === 0) return { reloaded, manual };
+    const live = bgPlatform === 'win32' ? null : await listLive();
+    for (const r of stale) {
+      const l = live?.find((x) => x.sessionId === r.sessionId);
+      if (!l || l.kind !== 'background' || !l.bgId || (await typeBlocked(r.sessionId, { ...l, bgId: l.bgId }))) {
+        manual.push(r.sessionId);
+        continue;
+      }
+      typing.add(r.sessionId);
+      try {
+        await type(l.bgId, RELOAD_PLUGINS);
+        reloaded.push(r.sessionId);
+      } catch (e) {
+        log(`reload of ${r.sessionId} failed: ${(e as Error).message}`);
+        manual.push(r.sessionId);
+      } finally {
+        typing.delete(r.sessionId);
+      }
+    }
+    return { reloaded, manual };
+  };
   /**
    * Background short ids with a stop, respawn or rm under way: one at a time each, whichever route asked (the
    * ⋮ menu of a session and the clean-up of stopped ones may name the same session).
@@ -231,11 +292,10 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       if (live === null) throw liveFailed();
       const l = live.find((x) => x.sessionId === sid);
       if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(404, 'not a background session');
-      if (terminals.isOpen(l.bgId)) throw new HttpError(409, 'a terminal is open', 'terminal-open');
-      // Same rule as the session list (provider): `claude agents` says busy while a background task runs
-      // after the turn ended; only the hub's turn marker makes it a running turn. Waiting stays busy.
-      const turnOn = l.status === 'busy' ? await isBusy(sid) : l.status !== 'idle';
-      if (turnOn || typing.has(sid)) throw new HttpError(409, 'session is busy');
+      // Same rule as the session list (provider), see typeBlocked.
+      const blocked = await typeBlocked(sid, { ...l, bgId: l.bgId });
+      if (blocked === 'terminal-open') throw new HttpError(409, 'a terminal is open', 'terminal-open');
+      if (blocked) throw new HttpError(409, 'session is busy');
       typing.add(sid);
       try {
         await type(l.bgId, text);
@@ -247,6 +307,40 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
         typing.delete(sid);
       }
       return sendJson(res, 200, { ok: true });
+    }
+    if (m[2] === 'plugin-update' && method === 'POST') {
+      // The Update button (backlog idea 29), offered where the app shows a session on an older plugin: updates
+      // AI Chat Center in that session's Claude config dir, then reloads the sessions still on an older version.
+      req.resume();
+      const reg = await getRegistration(sid);
+      if (!reg || isRemoved(reg)) throw new HttpError(404, 'no such session');
+      if (updating) throw new HttpError(409, 'an update is under way', 'update-running');
+      updating = true;
+      try {
+        let result: PluginUpdateResult;
+        try {
+          result = await update(reg.configDir);
+        } catch (e) {
+          result = { outcome: 'failed', error: (e as Error).message };
+        }
+        if (result.outcome === 'failed') {
+          log(`plugin update failed: ${result.error}`);
+          // Unlike stop/respawn/rm (fixed message, audit B4), the app shows the start of claude's message, as the
+          // Update button asks: what failed (network, marketplace not added) is the useful part. The secrets are
+          // masked and the home folder becomes ~.
+          result = { outcome: 'failed', error: redactAppSecrets(result.error.split(home).join('~'), [ctx.token]) };
+        }
+        // Even after a failed update the sessions older than the hub are reloaded: the hub's version is already
+        // installed (it is what started it).
+        const installed = result.outcome === 'updated' ? result.to : result.outcome === 'up-to-date' ? result.version : undefined;
+        // The version the sessions should run: the one installed now, or the hub's when that is newer or unknown.
+        const target = installed && compareVersions(installed, VERSION) > 0 ? installed : VERSION;
+        const { reloaded, manual } = await reloadSessions(reg.configDir, target);
+        if (reloaded.length) fanOut({ type: 'sessions' });
+        return sendJson(res, 200, { ...result, reloaded, manual } satisfies PluginUpdateResponse);
+      } finally {
+        updating = false;
+      }
     }
     if ((m[2] === 'stop' || m[2] === 'respawn' || m[2] === 'rm') && method === 'POST') {
       // claude stop | respawn | rm on a background session (spec 2026-11-26-stop-respawn-rm). The app asks
