@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.11
+
+- "Group by project" now groups by git project: a project's worktrees (inside it or in a folder next to it) and its subfolders join the project's group, named after the main repository
+- Inside a project group, a small tag next to the conversation's name shows the worktree or subfolder it runs in
+- The overview groups by project the same way, with the same tag
+
 ## 0.9.10
 
 - A copy started by Resume and an ended conversation keep the name you gave the session in Claude Code, instead of an automatic name or the folder name

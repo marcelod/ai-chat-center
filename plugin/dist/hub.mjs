@@ -8016,7 +8016,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.9.10";
+var VERSION = "0.9.11";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -10138,6 +10138,8 @@ function sessionsSignature({ connected, others, usage }) {
       s.transcriptUnrecognized ?? false,
       s.undeliveredUnsigned ?? 0,
       s.branch ?? null,
+      s.projectRoot ?? null,
+      s.worktreeRoot ?? null,
       s.model ?? null,
       s.effort ?? null,
       s.mode ?? null,
@@ -10165,7 +10167,7 @@ function parseHead(head) {
   if (ref) return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) || null : ref;
   return HASH_RE.test(text) ? text.slice(0, 7) : null;
 }
-async function gitHeadFile(cwd, read = plainReader) {
+async function findDotGit(cwd, read = plainReader) {
   try {
     if (typeof cwd !== "string" || !path13.isAbsolute(cwd)) return null;
     let dir = path13.resolve(cwd);
@@ -10178,13 +10180,10 @@ async function gitHeadFile(cwd, read = plainReader) {
         st = null;
       }
       if (st) {
-        let gitDir = dotGit;
-        if (st.isFile()) {
-          const target = /^gitdir:\s*(.+?)\s*$/m.exec(await read.text(dotGit) ?? "")?.[1];
-          if (!target) return null;
-          gitDir = path13.resolve(dir, target);
-        }
-        return path13.join(gitDir, "HEAD");
+        if (!st.isFile()) return { top: dir, gitDir: dotGit, linked: false };
+        const target = /^gitdir:\s*(.+?)\s*$/m.exec(await read.text(dotGit) ?? "")?.[1];
+        if (!target) return null;
+        return { top: dir, gitDir: path13.resolve(dir, target), linked: true };
       }
       const parent = path13.dirname(dir);
       if (parent === dir) return null;
@@ -10193,6 +10192,30 @@ async function gitHeadFile(cwd, read = plainReader) {
   } catch {
     return null;
   }
+}
+async function gitHeadFile(cwd, read = plainReader) {
+  const found = await findDotGit(cwd, read);
+  return found === null ? null : path13.join(found.gitDir, "HEAD");
+}
+function normalizeFolder(dir, p = path13) {
+  const r = p.resolve(dir);
+  return p.sep === "\\" ? r.replace(/^[a-z]:/, (d) => d.toUpperCase()) : r;
+}
+function projectOf(found, p = path13) {
+  const top = normalizeFolder(found.top, p);
+  if (found.linked) {
+    const wtDir = p.dirname(p.resolve(found.gitDir));
+    const dotGit = p.dirname(wtDir);
+    if (p.basename(wtDir) === "worktrees" && p.basename(dotGit) === ".git") {
+      const root = normalizeFolder(p.dirname(dotGit), p);
+      return root === top ? { root } : { root, worktree: top };
+    }
+  }
+  return { root: top };
+}
+async function readProjectRoot(cwd, read = plainReader) {
+  const found = await findDotGit(cwd, read);
+  return found === null ? null : projectOf(found);
 }
 async function branchOfHead(headFile, read = plainReader) {
   const head = await read.text(headFile);
@@ -10451,6 +10474,26 @@ var GitBranches = class {
     return branch;
   }
 };
+var PROJECT_ROOT_TTL_MS = 6e4;
+var ProjectRoots = class {
+  constructor(files, now) {
+    this.files = files;
+    this.now = now;
+  }
+  files;
+  now;
+  roots = /* @__PURE__ */ new Map();
+  /** The project of `cwd` (see readProjectRoot): searched at most every PROJECT_ROOT_TTL_MS per folder. */
+  async project(cwd) {
+    const t = this.now();
+    const c = this.roots.get(cwd);
+    if (c && t >= c.at && t - c.at < PROJECT_ROOT_TTL_MS) return c.project;
+    const project = await readProjectRoot(cwd, this.files);
+    if (this.roots.size > 500) this.roots.clear();
+    this.roots.set(cwd, { at: t, project });
+    return project;
+  }
+};
 var WorkingAgents = class {
   constructor(now) {
     this.now = now;
@@ -10693,6 +10736,8 @@ var ClaudeCodeProvider = class {
   markers;
   /** The git branch of each session folder. */
   branches;
+  /** The project (git main checkout) of each session folder. */
+  projects;
   lastSignature = null;
   /** The small state files, read again only when they change. */
   files;
@@ -10715,6 +10760,13 @@ var ClaudeCodeProvider = class {
     this.agents = new WorkingAgents(this.now);
     this.markers = new TurnMarkers(this.files, this.now);
     this.branches = new GitBranches(this.files, this.now);
+    this.projects = new ProjectRoots(this.files, this.now);
+  }
+  /** The project fields of a folder (see SessionView.projectRoot); none outside a repository. */
+  async projectFields(cwd) {
+    const p = await this.projects.project(cwd);
+    if (!p) return {};
+    return { projectRoot: p.root, ...p.worktree ? { worktreeRoot: p.worktree } : {} };
   }
   /**
    * Exit detection on its own, for the hub's background check (no browser needed). Same rules as
@@ -10880,6 +10932,7 @@ var ClaudeCodeProvider = class {
       if (lastEvent) view.lastEvent = lastEvent;
       const branch = await this.branches.branch(cwd);
       if (branch) view.branch = branch;
+      Object.assign(view, await this.projectFields(cwd));
       if (rawModel) view.model = shortModel(rawModel);
       const meta = await getSessionMeta(sid, this.files);
       const effort = effortCommand ?? meta.effort;
@@ -10930,7 +10983,11 @@ var ClaudeCodeProvider = class {
       return b._sort - a._sort;
     });
     const shown = new Set(connected.map((s) => s.sessionId));
-    const others = [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))];
+    const others = await Promise.all(
+      [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))].map(
+        async (o) => ({ ...o, ...await this.projectFields(o.cwd) })
+      )
+    );
     const recorded = await readUsage(this.files);
     const usage = recorded && await statuslineDetached(path16.join(claudeConfigDir(), "settings.json"), this.files) ? { ...recorded, detached: true } : recorded;
     const missing = this.lives.claudeMissing();
