@@ -240,6 +240,8 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 33. **Ver a saída de uma ação com erro** (pedido do autor em 2026-12-09). Hoje uma ação com falha aparece só com o comando e o rótulo "error", sem dizer se foi grave ou só um tropeço (o caso visto: um `ls` de `~/.claude/agents`, que não existia, marcou a ação como erro, embora o resto do comando tenha funcionado). Ao clicar na ação, mostrar as últimas linhas da saída, que já estão no resultado da ferramenta na transcrição, também nas ações dos agentes. Esconder o token, as chaves e o segredo da instalação, como nos logs.
 
+34. **Favoritos no "Modelo de início"** (pedido do autor em 2026-12-09, visto na 0.9.13). A lista do "+" mostra todas as skills e agentes do usuário e da pasta, inclusive os que não servem para começar uma sessão (ex.: `bom-dia`, `horas-trabalhadas`). Com a lista crescendo, deixar a pessoa marcar favoritos (no topo) e esconder os que não quer ver, guardado no app, sem mexer nos arquivos do Claude Code.
+
 **Conferir no uso (pode afetar o app):**
 - **Texto antes de uma ferramenta some do app** (visto em 2026-12-09, Claude Code 2.1.340): numa resposta com texto, depois uma chamada de ferramenta e depois mais texto, só o texto final foi gravado na transcrição. O app mostrou "2 actions" e a última frase, e a resposta principal se perdeu. Conferir se acontece sempre (é do Claude Code, não do app) e se vale avisar no app ou relatar ao Claude Code.
 - **Mensagem longa do app:** desde a 2.1.89, saída de hook com mais de 10 mil caracteres vira um arquivo e Claude recebe só 2 mil caracteres de prévia. Ver se isso vale para a entrega do waiter: um texto grande colado no app pode chegar cortado.
