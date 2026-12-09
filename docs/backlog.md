@@ -233,7 +233,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 30. **Resposta final no próprio Stop:** o hook `Stop` recebe `last_assistant_message` (2.1.47). A notificação de "terminou" poderia sair dali, sem esperar a leitura da transcrição.
 31. **Remote Control amadureceu** (para a ideia 22): respostas em tempo real no celular (2.1.326), permissões de agentes respondidas por ele (2.1.336), `CLAUDE_CLIENT_PRESENCE_FILE` para não mandar push quando a pessoa está no computador (2.1.181).
 
-32. ★ **Modelo de início na nova sessão** (pedido do autor em 2026-12-09). No diálogo do "+", além da pasta, do nome, do modelo e do esforço, um campo "Modelo de início" com uma lista: Nenhum, Coordenador e os modelos que a pessoa criar. O primeiro caso é a sessão que age só como coordenadora e chama agentes desenvolvedores, um ou um time, cada um num worktree, como nas rodadas 0.9.9 e 0.9.12.
+32. ★ ✅ 0.9.13 **Modelo de início na nova sessão** (pedido do autor em 2026-12-09). No diálogo do "+", além da pasta, do nome, do modelo e do esforço, um campo "Modelo de início" com uma lista: Nenhum, Coordenador e os modelos que a pessoa criar. O primeiro caso é a sessão que age só como coordenadora e chama agentes desenvolvedores, um ou um time, cada um num worktree, como nas rodadas 0.9.9 e 0.9.12.
     - **Como:** o hub abre a sessão com `claude --bg --agent <modelo>` (o agente vira o principal da sessão), ou com o `/cc` seguido da primeira mensagem do modelo (uma skill, como `/coordenador`). Os modelos ficam como agentes (`~/.claude/agents/`) ou skills (`~/.claude/skills/`) do próprio Claude Code, e assim funcionam também no terminal.
     - **Desenho:** ainda não há.
     - **Já dá hoje, sem mudar o app:** uma skill `/coordenador` do usuário, mandada como primeira mensagem.
@@ -246,6 +246,15 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 - **Teste da 0.7.0 ("Retomar" reaproveita a sessão?):** desde a 2.1.257, `claude --resume <id> --bg` continua a mesma sessão quando nada a está rodando; uma cópia é anunciada.
 
 ## A testar no uso
+
+- 0.9.13 (ideia 32; rode `/reload-plugins` e mande uma mensagem numa sessão conectada; o hub troca sozinho):
+  - **Coordenador numa pasta git:** no "+", escolha a pasta do projeto, marque "Sessão isolada (worktree)" se quiser, e em "Modelo de início" escolha `coordinator` (grupo Skills). A sessão conecta e, alguns segundos depois do "conectado", aparece o `/coordinator` digitado e a sessão responde como coordenadora (lê o CLAUDE.md, `git worktree list`, diz que está pronta). Se não aparecer em 3 minutos, o hub desiste (motivo no log do hub) e dá para digitar `/coordinator` no chat.
+  - **Nenhum:** sessão normal, como antes; o "Modelo de início" abre com a última escolha, e volta para Nenhum numa pasta que não tem aquele modelo.
+  - **Agente:** crie um agente em `~/.claude/agents/<nome>.md` (com `name` e `description`) e comece uma sessão com ele. **A conferir:** se o `claude --bg --agent <nome>` conecta com o `/cc` normalmente e a sessão age como o agente (não foi testado ao vivo; nenhuma sessão real foi criada no desenvolvimento). Conferir também se o modelo do agente ou o escolhido no diálogo vale.
+  - **Skill e agente da pasta:** um `.claude/skills/<nome>/SKILL.md` do projeto aparece como "<nome> (desta pasta)" só para aquela pasta.
+  - **Windows:** a lista mostra só agentes e a linha "No Windows, as skills ainda não podem iniciar uma sessão; os agentes podem."
+  - **Tela:** o campo e a descrição nos temas claro e escuro e no celular (a lista do select é a do sistema).
+  - **Limites:** uma mensagem mandada pelo app logo no início pode chegar antes do `/coordinator`, que então roda depois dela. Skills e agentes de plugins não aparecem. Uma skill com o mesmo nome de um comando do Claude Code (`clear`, `model`…) ou com `user-invocable: false` não aparece. Os modelos da pasta vêm só do `.claude` da pasta escolhida (numa subpasta, não do projeto); numa sessão isolada, uma skill ou agente da pasta que não está commitado não existe no worktree novo. Conferir também que o `/coordinator` aparece depois da resposta do `/cc`, não no meio dela.
 
 - 0.9.12 (ideia 29; rode `/reload-plugins` e mande uma mensagem numa sessão conectada):
   - **Botão Atualizar:** com o hub mais novo que uma sessão (versão em amarelo), clique em Atualizar. Na sua instalação por pasta aparece "instalado de uma pasta", e as sessões em segundo plano paradas recebem `/reload-plugins` (confira na tela da sessão). As sessões de terminal aparecem na lista de quem precisa digitar `/reload-plugins`. Uma sessão ocupada ou com o terminal aberto no app não recebe nada. Dois cliques dão "já está rodando". Confira o painel nos dois temas, numa conversa com fundo e no celular, porque a barra pode ficar apertada.
@@ -348,6 +357,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## Feito
 
+- 0.9.13 (ideia 32): "Modelo de início" no diálogo do "+": Nenhum, as skills e os agentes do usuário (`~/.claude` ou o `CLAUDE_CONFIG_DIR` da pasta) e os do `.claude` da pasta. Agente: `claude --bg --agent <nome> … "/ai-chat-center:cc"`. Skill: o hub espera a sessão nova registrar e ficar livre em duas consultas seguidas (o turno do `/cc` acabou) e digita `/<nome>` uma vez pelo `claude attach`, com limite de 3 minutos; no Windows não há skills (a lista e o hub recusam). O app recebe só nome e descrição (até 200 caracteres); o hub lê só o começo de cada arquivo, valida o nome (letras, dígitos, `-`, `_`, `:`) e só aceita um modelo que esteja na lista daquela pasta. Descartados: `--append-system-prompt` (depende do modelo obedecer e fica no prompt da sessão inteira, voltaria depois de um `/clear`) e argumentos novos no `/cc`. A última escolha fica no navegador. Spec `docs/superpowers/specs/2026-12-09-start-template-design.md`.
 - 0.9.12 (ideia 29, partes 1 a 3):
   - `/cc` lembra de ligar a atualização automática quando o plugin veio do GitHub com ela desligada (lê `known_marketplaces.json` e o `extraKnownMarketplaces` das configurações, só leitura).
   - Botão Atualizar ao lado da versão antiga: `POST /api/sessions/<id>/plugin-update` roda `claude plugin marketplace update` e `claude plugin update` com `--json` e argumentos fixos, um de cada vez. Instalação por pasta não roda nada. Depois digita `/reload-plugins` nas sessões em segundo plano paradas e lista as outras.
