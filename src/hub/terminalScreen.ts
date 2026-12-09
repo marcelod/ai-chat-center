@@ -123,6 +123,11 @@ function sgrOf(c: Cell): string {
 export class TerminalMirror {
   private term: HeadlessTerminal;
   private sentRows: string[] = [];
+  /**
+   * The size changed since the last frame: the next one clears the screen first. Sending every row is not
+   * enough: a taller view (another tab) would keep the rows below the new height.
+   */
+  private clearNext = false;
   private sentModes = new Map<number, boolean>();
   private sentCursor = '';
   private priv = new Map<number, boolean>();
@@ -153,6 +158,7 @@ export class TerminalMirror {
   resize(cols: number, rows: number): void {
     this.term.resize(cols, rows);
     this.sentRows = [];
+    this.clearNext = true;
   }
 
   cursor(): { x: number; y: number } {
@@ -260,8 +266,10 @@ export class TerminalMirror {
   /** The next frame: every row when `full` (a new client), else what changed since the last one; null if nothing. */
   frame(full: boolean): string | null {
     const rows = this.rows().map((r) => this.serialize(r));
-    let out = full ? `${RESET}\x1b[2J` : '';
-    let changed = full;
+    const clear = full || this.clearNext;
+    this.clearNext = false;
+    let out = clear ? `${RESET}\x1b[2J` : '';
+    let changed = clear;
     for (const n of TRACKED) {
       const on = this.priv.get(n) === true;
       if (full ? on : on !== (this.sentModes.get(n) ?? false)) {

@@ -36,6 +36,19 @@ describe('TerminalMirror frames', () => {
     expect(f).not.toContain('world');
   });
 
+  it('after a resize, the next frame clears the screen first (a taller tab keeps no old rows), then only changes', async () => {
+    const m = mirror(20, 6);
+    await m.write('a\r\nb\r\nc\r\nd\r\ne');
+    m.frame(false);
+    m.resize(20, 3);
+    const f = m.frame(false)!;
+    expect(f.startsWith('\x1b[0m\x1b[2J')).toBe(true);
+    expect(m.frame(false)).toBeNull();
+    await m.write('\x1b[1;1HX');
+    expect(m.frame(false)!.includes('\x1b[2J')).toBe(false);
+    m.dispose();
+  });
+
   it('keeps colours', async () => {
     const m = mirror(20, 2);
     await m.write('\x1b[1;38;2;255;0;0mR\x1b[0m\x1b[38;5;200mP\x1b[0m');
