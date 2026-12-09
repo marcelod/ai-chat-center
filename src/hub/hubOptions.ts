@@ -41,6 +41,11 @@ export interface HubOptions {
     /** Whether a folder is in a git repository (default: isGitFolder, files only). */
     isGitFolder?: (p: string) => Promise<boolean>;
     platform?: NodeJS.Platform;
+    /**
+     * Typing a skill start template after the new session connects (backlog idea 32): how often to look and how long
+     * to wait (defaults 2 s and 3 min), and the pause between looks.
+     */
+    templateWatch?: { intervalMs?: number; timeoutMs?: number; sleep?: (ms: number) => Promise<void> };
     /** The home folder the folder browser and a new session are limited to (default: os.homedir()). */
     home?: string;
     /** The raw screen of a background session, `claude logs <bgId>` (default: readScreen). */

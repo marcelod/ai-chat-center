@@ -147,6 +147,7 @@ export async function createHub(
       new Promise<void>((resolve) => {
         stream.stop();
         stopTerminalWatch();
+        backgroundRoutes.stop();
         void terminals.closeAll();
         // The open pages learn that this hub is going away (stopped, or replaced by a newer version): the
         // window /cc opened closes itself, a tab says it can be closed (spec 2026-11-27-old-window-after-update).

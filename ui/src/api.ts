@@ -1,4 +1,4 @@
-import type { ChatEvent, PluginUpdateResponse, ProviderChange, SessionsResponse, StoppedBackground, SubagentInfo } from '@shared/types';
+import type { ChatEvent, PluginUpdateResponse, ProviderChange, SessionsResponse, StartTemplateKind, StartTemplatesResponse, StoppedBackground, SubagentInfo } from '@shared/types';
 import type { BackgroundPreset } from '@shared/background';
 import type { SearchHit } from '@shared/search';
 import type { SuggestedReply } from '@shared/quickReplies';
@@ -235,7 +235,13 @@ export async function browseFolders(path?: string, hidden = false): Promise<Fold
   const qs = q.toString();
   return request<FolderListing>(`/api/folders/browse${qs ? `?${qs}` : ''}`);
 }
-export type NewSessionInput = { cwd: string; name?: string; model?: string; effort?: string; worktree?: string };
+/** `template`: a start template the hub listed for the folder (backlog idea 32). */
+export type NewSessionInput = { cwd: string; name?: string; model?: string; effort?: string; worktree?: string; template?: { kind: StartTemplateKind; name: string } };
+
+/** The start templates (skills and agents) the hub offers for a new session in `cwd`: names and descriptions only. */
+export async function listTemplates(cwd: string): Promise<StartTemplatesResponse> {
+  return request<StartTemplatesResponse>(`/api/templates?cwd=${encodeURIComponent(cwd)}`);
+}
 /**
  * Starts a new background session that connects to the app at once. Resolves to its short id when
  * `claude --bg` showed one. Rejects with ApiError (`detail`: the output of `claude --bg` on a 502; `code`

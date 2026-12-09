@@ -206,6 +206,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
         <NewSessionDialog
           loadFolders={api.listFolders}
           browse={api.browseFolders}
+          loadTemplates={api.listTemplates}
           onStart={async (input) => {
             const r = await api.newSession(input);
             if (r.bgId) setStartedBg(r.bgId);

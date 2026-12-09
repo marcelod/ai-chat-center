@@ -61,7 +61,7 @@ Essas configurações valem para todas as sessões, e só um comando digitado no
 
 As sessões iniciadas pelo botão **+** do app, ou retomadas por ele, rodam como sessões em segundo plano do Claude Code (`claude --bg`). O app consegue rodar comandos `/` nelas, trocar o modelo e o esforço e abri-las num terminal pelo menu ⋮. Uma sessão que você abriu num terminal só recebe mensagens: digite os comandos `/` no terminal dela. Como no Claude Code, `/model` e `/effort` pelo app também viram o padrão das novas sessões (`~/.claude/settings.json`).
 
-Novas sessões podem começar em qualquer pasta dentro da sua pasta pessoal; uma pasta que você nunca abriu no Claude Code precisa ser confiável antes (rode `claude` nela uma vez). Numa pasta git, uma sessão nova pode rodar isolada num worktree próprio; remover essa sessão também apaga o worktree dela.
+Novas sessões podem começar em qualquer pasta dentro da sua pasta pessoal; uma pasta que você nunca abriu no Claude Code precisa ser confiável antes (rode `claude` nela uma vez). Numa pasta git, uma sessão nova pode rodar isolada num worktree próprio; remover essa sessão também apaga o worktree dela. Uma sessão nova também pode começar de um modelo: um dos seus agentes do Claude Code (`~/.claude/agents` ou o `.claude/agents` da pasta) ou uma skill (`~/.claude/skills` ou o `.claude/skills` da pasta), que o app digita como `/<nome>` assim que a sessão conecta (ainda não no Windows).
 
 ### Modo terminal
 
