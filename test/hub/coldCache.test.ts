@@ -106,6 +106,17 @@ describe('provider: cold prompt cache', () => {
     expect((await p.listSessions()).connected[0].coldCache).toEqual({ tokens: 240_000 });
   });
 
+  it('after a compaction: the size it left, not the size before it', async () => {
+    const boundary = (uuid: string, at: number, post: number) =>
+      JSON.stringify({ type: 'system', subtype: 'compact_boundary', uuid, timestamp: new Date(at).toISOString(), compactMetadata: { trigger: 'auto', preTokens: 250_000, postTokens: post } }) + '\n';
+    await reg();
+    fs.appendFileSync(transcript, reply('a1', T, 250_000));
+    fs.appendFileSync(transcript, boundary('b1', T + min, 30_000));
+    expect((await provider(() => T + 3 * 60 * min).listSessions()).connected[0].coldCache).toBeUndefined();
+    fs.appendFileSync(transcript, boundary('b2', T + 2 * min, 140_000));
+    expect((await provider(() => T + 3 * 60 * min).listSessions()).connected[0].coldCache).toEqual({ tokens: 140_000 });
+  });
+
   it('a record left from before the latest reply (usage turned off since) is ignored', async () => {
     await reg();
     await setPromptCache('s1', { warm: false, observed: true, ttl: '1h', expiresAt: null, recacheTokens: 400_000, at: T });

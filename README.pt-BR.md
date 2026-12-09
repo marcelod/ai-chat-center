@@ -52,7 +52,7 @@ O `/cc` conecta a sessão e abre o app. O link do app aparece no terminal; o Cla
 | `/ai-chat-center:cc off` | Desconecta a sessão. As mensagens ainda não entregues são descartadas. |
 | `/ai-chat-center:cc answers on` / `off` | Deixa o app responder às perguntas de múltipla escolha do Claude, inclusive confirmações. Desligado por padrão. |
 | `/ai-chat-center:cc window on` / `off` | Abre o app numa janela própria a cada `/cc`. Ligado por padrão. |
-| `/ai-chat-center:cc usage on` / `off` | Mostra o seu uso de 5 horas no app (envolve a sua status line); o percentual de contexto passa a usar o ponto de compactação exato que o Claude Code informa, e os fundos Mesa e Aquário mostram o cofrinho e o pote de ração. |
+| `/ai-chat-center:cc usage on` / `off` | Mostra o seu uso de 5 horas no app (envolve a sua status line); o percentual de contexto passa a usar o ponto de compactação exato que o Claude Code informa, o aviso de cache frio usa o estado do cache que ele informa, e os fundos Mesa e Aquário mostram o cofrinho e o pote de ração. |
 | `/ai-chat-center:cc terminal on` / `off` | Libera o modo terminal. Ligado por padrão. |
 
 Essas configurações valem para todas as sessões, e só um comando digitado no terminal as muda. Digite os comandos com argumentos com o nome completo, `/ai-chat-center:cc`: digitado à mão, `/cc off` pode responder "Unknown command".

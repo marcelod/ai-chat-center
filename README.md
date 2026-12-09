@@ -52,7 +52,7 @@ Open sessions keep the old version until they reload it: the app shows their plu
 | `/ai-chat-center:cc off` | Disconnects the session. Messages not yet delivered are discarded. |
 | `/ai-chat-center:cc answers on` / `off` | Lets the app answer Claude's multiple-choice questions, confirmations included. Off by default. |
 | `/ai-chat-center:cc window on` / `off` | Opens the app in its own window on every `/cc`. On by default. |
-| `/ai-chat-center:cc usage on` / `off` | Shows your 5-hour usage in the app (wraps your status line); the context percentage then uses the exact compaction point Claude Code reports, and the Desk and Aquarium backgrounds show their piggy bank and food jar. |
+| `/ai-chat-center:cc usage on` / `off` | Shows your 5-hour usage in the app (wraps your status line); the context percentage then uses the exact compaction point Claude Code reports, the cold-cache warning its prompt cache state, and the Desk and Aquarium backgrounds show their piggy bank and food jar. |
 | `/ai-chat-center:cc terminal on` / `off` | Allows terminal mode. On by default. |
 
 These settings apply to every session, and only a command typed in the terminal changes them. Type commands with arguments with the full name, `/ai-chat-center:cc`: typed by hand, `/cc off` may answer "Unknown command".
