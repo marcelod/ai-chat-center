@@ -22,6 +22,7 @@
     "usageFailed": "AI Chat Center: não foi possível alterar a status line no settings.json. Veja {log}",
     "statuslineUnsigned": "AI Chat Center: a sua status line vem de uma versão anterior e não tem assinatura, então não aparece por enquanto. Digite /ai-chat-center:cc usage on para trazê-la de volta (ele mostra o comando que ela roda).",
     "usageResigned": "AI Chat Center: o app mostra o uso de 5 horas, e a sua status line voltou. Ela roda este comando: {cmd}. Se você não reconhece, digite /ai-chat-center:cc usage off.",
+    "autoUpdateOff": "AI Chat Center: a atualização automática está desligada. Para receber as versões novas sem roteiro: /plugin → Marketplaces → ai-chat-center → ligue a atualização automática (auto-update).",
     "statuslineNone": "(nenhuma)"
   },
   "ui": {

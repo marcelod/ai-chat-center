@@ -102,6 +102,29 @@ describe('hook', () => {
     expect(out(u).hookSpecificOutput.additionalContext).toBe('AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.');
   });
 
+  // Idea 29: installed from GitHub with automatic updates off, /cc reminds the user (only them) to turn it on.
+  it('/cc reminds the user to turn on automatic updates only for a GitHub install that has them off', async () => {
+    const msg = async (install: Awaited<ReturnType<NonNullable<Parameters<typeof handleHook>[2]['marketplaceInstall']>>> | 'throws') => {
+      const r = await handleHook('prompt-submit', inp({ prompt: '/cc' }), {
+        ...ctx(),
+        marketplaceInstall: async () => {
+          if (install === 'throws') throw new Error('x');
+          return install;
+        },
+      });
+      return out(r);
+    };
+    const off = await msg({ kind: 'remote', autoUpdate: false });
+    expect(off.systemMessage).toBe(`AI Chat Center is ready: ${URL_}\nAI Chat Center: automatic updates are off. To get new versions without steps: /plugin → Marketplaces → ai-chat-center → turn on auto-update.`);
+    // Never in Claude's context.
+    expect(off.hookSpecificOutput.additionalContext).not.toContain('auto-update');
+    for (const quiet of [{ kind: 'remote' as const, autoUpdate: true }, { kind: 'folder' as const }, null, 'throws' as const]) {
+      expect((await msg(quiet)).systemMessage).toBe(`AI Chat Center is ready: ${URL_}`);
+    }
+    await saveConfig({ language: 'pt-BR' });
+    expect((await msg({ kind: 'remote', autoUpdate: false })).systemMessage).toContain('a atualização automática está desligada');
+  });
+
   // Audit S4-U3: the registration records the Claude config dir of the session.
   // Audit R5-M1: the hub refuses sends to a session running another protocol; /cc stamps the registration.
   it('/cc records the plugin version and the protocol in the registration', async () => {
