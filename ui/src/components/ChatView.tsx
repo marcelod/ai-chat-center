@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ChatEvent, SessionView, Usage } from '@shared/types';
+import type { ChatEvent, PluginUpdateResponse, SessionView, Usage } from '@shared/types';
 import { formatTime, initials } from '../format';
 import { avatarStyle } from './backgrounds';
 import { useLang, useT } from '../i18n';
@@ -79,6 +79,8 @@ type Props = {
   onCommand?: (text: string) => Promise<void>;
   /** Opens the system terminal on a background session (`claude attach`); rejects with ApiError. */
   onOpenTerminal?: () => Promise<void>;
+  /** The Update button where the session's plugin is older than the hub (backlog idea 29). */
+  onUpdatePlugin?: () => Promise<PluginUpdateResponse>;
   /** Terminal mode is on in the hub (`/cc terminal on`) and the platform has it: the Chat/Terminal toggle shows. */
   terminalAvailable?: boolean;
   /** `claude stop` on a running background session (⋮ menu, after a confirmation); rejects with ApiError. */
@@ -143,34 +145,102 @@ function InfoPart({ label, value, glyph, cls }: { label: string; value: string; 
 
 /**
  * The session's plugin version, discreet (Claude Code's is in its title). Flagged when it differs from the hub's,
- * with the fix for whichever side is older: the session (reload the plugin) or the hub (run /cc anywhere).
+ * with the fix for whichever side is older: the session (reload the plugin) or the hub (run /cc anywhere). An
+ * older session also gets the Update button (`onUpdate`, backlog idea 29), with its progress and result above.
  */
-function VersionInfo({ session, hubVersion }: { session: SessionView; hubVersion?: string }) {
+function VersionInfo({ session, hubVersion, onUpdate }: { session: SessionView; hubVersion?: string; onUpdate?: () => Promise<PluginUpdateResponse> }) {
   const t = useT();
   const { pluginVersion, claudeVersion } = session;
+  const [update, setUpdate] = useState<{ running: true } | { lines: string[]; failed: boolean } | null>(null);
   if (!pluginVersion) return null;
   const order = hubVersion ? compareVersions(pluginVersion, hubVersion) : 0;
   const stale = order < 0;
   const hubOld = order > 0;
   const hint = stale ? t('ui.chat.versionOld') : hubOld ? t('ui.chat.versionHubOld') : '';
   const claude = claudeVersion ? ` · ${t('ui.chat.claudeVersionValue', { v: claudeVersion })}` : '';
+  const running = update !== null && 'running' in update;
+  const run = async () => {
+    if (!onUpdate || running) return;
+    setUpdate({ running: true });
+    try {
+      const r = await onUpdate();
+      setUpdate({ lines: updateLines(r, session.sessionId, t), failed: r.outcome === 'failed' });
+    } catch (e) {
+      const code = (e as { code?: unknown }).code;
+      setUpdate({ lines: [t(code === 'update-running' ? 'ui.chat.update.alreadyRunning' : 'ui.chat.update.couldNotRun')], failed: true });
+    }
+  };
   return (
-    <span
-      data-testid="version-info"
-      data-stale={stale ? 'true' : undefined}
-      data-hub-old={hubOld ? 'true' : undefined}
-      title={(hint || t('ui.chat.pluginVersion')) + claude}
-      className={`shrink-0 whitespace-nowrap text-[11px] ${stale ? 'font-semibold text-waiting-text' : 'text-muted'}`}
-    >
-      {t('ui.chat.pluginVersionValue', { v: pluginVersion })}
-      {hint && <span aria-hidden="true"> ↻</span>}
-      <span className="sr-only">{hint ? ` · ${hint}` : ''}{claude}</span>
-    </span>
+    <>
+      <span
+        data-testid="version-info"
+        data-stale={stale ? 'true' : undefined}
+        data-hub-old={hubOld ? 'true' : undefined}
+        title={(hint || t('ui.chat.pluginVersion')) + claude}
+        className={`shrink-0 whitespace-nowrap text-[11px] ${stale ? 'font-semibold text-waiting-text' : 'text-muted'}`}
+      >
+        {t('ui.chat.pluginVersionValue', { v: pluginVersion })}
+        {hint && <span aria-hidden="true"> ↻</span>}
+        <span className="sr-only">{hint ? ` · ${hint}` : ''}{claude}</span>
+      </span>
+      {stale && onUpdate && (
+        <button
+          type="button"
+          data-testid="plugin-update"
+          onClick={() => void run()}
+          disabled={running}
+          title={t('ui.chat.update.buttonTitle')}
+          className="inline-flex h-6 shrink-0 items-center rounded-full border border-banner-border bg-banner-bg px-2 text-[11px] font-semibold text-waiting-text disabled:opacity-60"
+        >
+          {t('ui.chat.update.button')}
+        </button>
+      )}
+      {update && (
+        <div
+          data-testid="plugin-update-status"
+          role={!running && 'failed' in update && update.failed ? 'alert' : 'status'}
+          className="absolute bottom-full right-0 z-20 mb-1 flex max-w-[min(22rem,90vw)] items-start gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink shadow-lg"
+        >
+          <div className="min-w-0 flex-1 whitespace-pre-line break-words">{'running' in update ? `⏳ ${t('ui.chat.update.running')}` : update.lines.join('\n')}</div>
+          {!running && (
+            <button type="button" onClick={() => setUpdate(null)} aria-label={t('ui.chat.update.dismiss')} className="-my-1 shrink-0 px-1 text-muted hover:text-ink">
+              ×
+            </button>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
+/** What the Update button says once the hub answered: the update, then what is left to reload. */
+function updateLines(r: PluginUpdateResponse, sid: string, t: ReturnType<typeof useT>): string[] {
+  const lines: string[] = [];
+  if (r.outcome === 'updated') lines.push(r.to ? t('ui.chat.update.updated', { v: r.to }) : t('ui.chat.update.updatedNoVersion'));
+  else if (r.outcome === 'up-to-date') lines.push(r.version ? t('ui.chat.update.upToDate', { v: r.version }) : t('ui.chat.update.upToDateNoVersion'));
+  else if (r.outcome === 'folder') lines.push(t('ui.chat.update.folder'));
+  else lines.push(t('ui.chat.update.failed', { error: r.error }));
+  const otherReloaded = r.reloaded.filter((x) => x !== sid).length;
+  const otherManual = r.manual.filter((x) => x !== sid).length;
+  if (r.reloaded.includes(sid)) lines.push(t('ui.chat.update.thisReloaded'));
+  if (r.manual.includes(sid)) lines.push(t('ui.chat.update.thisManual'));
+  if (otherReloaded) lines.push(t('ui.chat.update.othersReloaded', { n: String(otherReloaded) }));
+  if (otherManual) lines.push(t('ui.chat.update.othersManual', { n: String(otherManual) }));
+  return lines;
+}
+
 /** Under the message field, right of the keyboard hint: context use, model and effort chip, permission mode, plugin version. */
-function SessionBar({ session, hubVersion, runCommand }: { session: SessionView; hubVersion?: string; runCommand?: (line: string) => Promise<void> }) {
+function SessionBar({
+  session,
+  hubVersion,
+  runCommand,
+  onUpdatePlugin,
+}: {
+  session: SessionView;
+  hubVersion?: string;
+  runCommand?: (line: string) => Promise<void>;
+  onUpdatePlugin?: () => Promise<PluginUpdateResponse>;
+}) {
   const t = useT();
   const live = session.state !== 'disconnected';
   return (
@@ -196,7 +266,7 @@ function SessionBar({ session, hubVersion, runCommand }: { session: SessionView;
           </span>
         </span>
       )}
-      <VersionInfo session={session} hubVersion={hubVersion} />
+      <VersionInfo session={session} hubVersion={hubVersion} onUpdate={live ? onUpdatePlugin : undefined} />
     </div>
   );
 }
@@ -618,7 +688,7 @@ export const EventRow = memo(function EventRow({ event: e, pendingQuestion, answ
   }
 });
 
-export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, onOpenTerminal, onUpdatePlugin, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
@@ -1292,7 +1362,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
         blockedByQuestion={Boolean(session.pendingQuestion)} onSend={send} onUpload={onUpload}
         onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={state === 'disconnected' ? false : !session.bgId ? true : runCommand ? false : 'ui.composer.commandWindows'}
-        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />}
+        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} onUpdatePlugin={onUpdatePlugin} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
         onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history}
         suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined} />

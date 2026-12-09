@@ -321,6 +321,11 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             nameOf={(sid) => data.connected.find((s) => s.sessionId === sid)?.name}
             onCommand={windowsHub ? undefined : (text) => api.sendCommand(selected.sessionId, text)}
             onOpenTerminal={() => api.openTerminal(selected.sessionId)}
+            onUpdatePlugin={async () => {
+              const r = await api.updatePlugin(selected.sessionId);
+              await live.refresh();
+              return r;
+            }}
             onStop={async () => {
               await api.stopSession(selected.sessionId);
               await live.refresh();
