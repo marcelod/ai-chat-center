@@ -80,5 +80,11 @@ out and says so (`skillsUnavailable`), and a skill template in a POST is refused
   type `/<name>` in the chat.
 - An agent's own `model` in its frontmatter and the dialog's model: Claude Code decides which wins.
 - Plugin skills and agents are not listed.
+- The folder's templates come from `<cwd>/.claude` only (not from the git root when a subfolder is chosen). With
+  an isolated session the session runs in the new worktree: a folder skill or agent that is not committed is not
+  there, and `/<name>` is then an unknown command.
+- "Free" is what `claude agents` says (`idle`; the hub's busy marker is read only when it says busy), so the two
+  looks 2 s apart are what keeps the skill from landing inside the /cc turn.
+- The list of Claude Code's own command names left out is partial.
 - `--agent` together with the `/cc` prompt in a background session is not verified live yet (no real session was
   created while building this).

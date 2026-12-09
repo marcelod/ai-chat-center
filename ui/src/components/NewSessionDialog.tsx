@@ -122,7 +122,8 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
         ...(effort ? { effort } : {}),
         ...(chosen ? { template: { kind: chosen.kind, name: chosen.name } } : {}),
       });
-      if (loadTemplates) saveLastTemplate(chosen ? templateKey(chosen) : '');
+      // Remembered only when the list was there to choose from: a start before it loaded keeps the last choice.
+      if (templates) saveLastTemplate(chosen ? templateKey(chosen) : '');
       onClose();
     } catch (err) {
       const { detail, code } = (err ?? {}) as { detail?: unknown; code?: unknown };

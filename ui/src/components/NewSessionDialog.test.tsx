@@ -310,11 +310,13 @@ describe('NewSessionDialog start template (backlog idea 32)', () => {
     expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/site' });
   });
 
-  it('a failed list says so and still lets the session start with None', async () => {
+  it('a failed list says so and still lets the session start with None, keeping the remembered choice', async () => {
+    localStorage.setItem('acc.lastTemplate', 'skill:coordinator');
     const onStart = openWith(async () => Promise.reject(new ApiError(500)));
     expect(await screen.findByText("Couldn't list the templates.")).toBeTruthy();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Start' }));
     expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/billing' });
+    expect(localStorage.getItem('acc.lastTemplate')).toBe('skill:coordinator');
   });
 
   it('Windows: only agents, and a line saying skills are not available there', async () => {
