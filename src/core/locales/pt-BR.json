@@ -118,6 +118,7 @@
     "overview": {"open": "Painel geral", "openWaiting": "Painel geral, {n} esperando você", "title": "Painel geral", "close": "Fechar o painel geral", "back": "Voltar para a lista", "summary": {"waiting": "{n} esperando você", "working": "{n} trabalhando", "stopped": "{n} paradas", "stoppedOne": "{n} parada", "empty": "Nenhuma sessão"}, "filters": "Filtrar por estado", "filter": {"all": "Todas", "waiting": "Esperando você", "working": "Trabalhando", "stopped": "Paradas"}, "state": {"waiting": "Esperando você", "working": "Trabalhando", "workingFor": "Trabalhando {d}", "agents": "Agentes trabalhando", "idle": "Parada", "ended": "Encerrada"}, "group": "Agrupar por pasta", "groupCount": "· {n}", "groupStopped": "· {n} paradas", "groupStoppedOne": "· {n} parada", "chip": {"background": "2º plano", "terminal": "terminal", "context": "{pct}%", "agents": "agentes {n}", "notConnected": "não conectada"}, "stoppedHint": "Parada no Claude Code esperando sua resposta: nenhum processo roda, então o app não consegue conectá-la. Abra-a na tela claude agents e responda (isso a retoma); depois digite /cc nela.", "resumeHint": "Parada no Claude Code esperando a sua resposta: nenhum processo roda. Retomar a reinicia na mesma conversa; depois conecte-a para responder por aqui.", "parkedSummary": "Parada no Claude Code: retome-a para responder por aqui", "resume": {"aria": "Retomar {name}", "button": "Retomar", "sending": "Retomando…", "sent": "Retomada: o Conectar aparece aqui em alguns segundos.", "failed": "Não foi possível retomar a sessão. Abra-a na tela do claude agents e responda lá."}, "notConnectedSummary": "Não conectada ao app", "noMatch": "Nenhuma sessão neste estado.", "reply": "Responder", "replyAria": "Responder a {name}", "ago": {"now": "agora", "minutes": "{n} min", "hours": "{n} h", "days": "{n} d"}, "duration": {"seconds": "{n} s", "minutes": "{n} min", "hours": "{h} h {m}"}, "connectHint": "Para conversar com ela aqui, conecte: o app digita /cc na sessão (ou rode claude attach e digite /cc você mesmo).", "connectHintManual": "Para conversar com ela aqui, rode claude attach e digite /cc nela.","connect": {"button": "Conectar", "sending": "Conectando…", "sent": "/cc digitado: a sessão aparece como conversa em alguns segundos.", "busy": "A sessão está ocupada ou esperando numa janela de confirmação: tente de novo quando ela estiver parada.", "already": "A sessão já está conectada.", "terminalOpen": "Esta sessão está aberta no modo terminal do app: digite /cc lá.", "underWay": "Já há uma conexão em andamento: espere alguns segundos.", "windows": "Ainda não disponível no Windows.", "noClaude": "Não foi possível listar as sessões (claude não encontrado?).", "failed": "Não foi possível digitar /cc na sessão.", "notNow": "Conectar funciona quando a sessão está parada."}},
     "waiting": "Esperando por você no terminal",
     "disconnected": "Desconectada — digite /cc de novo",
+    "continuedPreview": "Continuou em outra conversa",
     "noMessages": "Nenhuma mensagem ainda",
     "noResults": "Nenhuma conversa encontrada",
     "empty": "Nenhuma sessão conectada ainda. Digite /cc em uma sessão do terminal para conectá-la.",
@@ -198,7 +199,8 @@
       "agents": "agentes trabalhando ({n})",
       "idle": "parada",
       "waiting": "aguardando você no terminal",
-      "disconnected": "desconectada — digite /cc de novo"
+      "disconnected": "desconectada — digite /cc de novo",
+      "continued": "continuou em outra conversa"
     },
     "chat": {
       "respawned": "Reiniciando com a versão atual do Claude Code. A conversa se reconecta sozinha; se não voltar em um minuto, abra no terminal e digite /cc.",
@@ -316,6 +318,7 @@
       "disconnectedPlaceholder": "Sessão desconectada",
       "hint": "Enter envia · Shift+Enter quebra a linha · enquanto o Claude trabalha, as mensagens ficam na fila · Ctrl+Enter (⌘+Enter no Mac) envia agora, no turno em andamento",
       "disconnectedHint": "Esta sessão está desconectada. Digite /cc no terminal dela para reconectar.",
+      "continuedHint": "Esta conversa segue em “{name}”: escreva lá.",
       "suggestionHint": "Tab, → ou um toque usa a sugestão do Claude Code · Esc esconde",
       "suggestionTake": "Usar esta sugestão",
       "suggestionLabel": "Sugestão do Claude Code: {text}. Aperte Tab para usar.",

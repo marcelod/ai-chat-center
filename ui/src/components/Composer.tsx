@@ -13,6 +13,8 @@ type Props = {
   sessionId: string;
   name: string;
   disabled: boolean;
+  /** Shown under the box while `disabled`, instead of the "type /cc in its terminal" hint. */
+  disabledHint?: string;
   blockedByQuestion?: boolean;
   /** `now` (spec 2026-12-02-send-now): sent with Ctrl+Enter (⌘+Enter), delivered into the running turn. */
   onSend: (text: string, opts?: { now?: boolean }) => Promise<void>;
@@ -99,7 +101,7 @@ export const PAD_PX = 12;
 export const MAX_LINES = 8;
 export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
-export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion }: Props) {
+export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion }: Props) {
   const t = useT();
   const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
@@ -664,7 +666,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
         </button>
       </div>
       {sessionOff ? (
-        <p className="mt-2 rounded-lg bg-field px-3 py-2 text-[12.5px] text-muted">{t('ui.composer.disconnectedHint')}</p>
+        <p className="mt-2 rounded-lg bg-field px-3 py-2 text-[12.5px] text-muted">{disabledHint ?? t('ui.composer.disconnectedHint')}</p>
       ) : (
         <div className="mt-2 flex min-w-0 items-center gap-2">
           <QuickReplies disabled={disabled || uploading} onPick={pickQuickReply} />

@@ -202,11 +202,17 @@ function SessionBar({ session, hubVersion, runCommand }: { session: SessionView;
 }
 
 /** The session state; a button that opens the subagents in the side panel when `onOpen` is given. */
-function StatusPill({ state, asking, agents = 0, onOpen }: { state: SessionView['state']; asking: boolean; agents?: number; onOpen?: () => void }) {
+function StatusPill({ state, asking, agents = 0, continued = false, onOpen }: { state: SessionView['state']; asking: boolean; agents?: number; continued?: boolean; onOpen?: () => void }) {
   const t = useT();
   // The turn ended but subagents still work: a state of its own, never "working" (spec 2026-11-26-side-panel).
   const agentsOnly = state === 'idle' && agents > 0;
-  const label = asking ? t('ui.question.waiting') : agentsOnly ? t('ui.status.agents', { n: agents }) : t(`ui.status.${state}`);
+  const label = asking
+    ? t('ui.question.waiting')
+    : agentsOnly
+      ? t('ui.status.agents', { n: agents })
+      : continued && state === 'disconnected'
+        ? t('ui.status.continued')
+        : t(`ui.status.${state}`);
   const style: Record<SessionView['state'], string> = {
     busy: 'bg-busy-bg text-busy-text',
     waiting: 'bg-warn-bg text-waiting-text',
@@ -969,6 +975,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
           state={state}
           asking={session.waitingKind === 'question'}
           agents={session.agentsWorking}
+          continued={continuedTo !== null}
           onOpen={panel?.subagents ? () => setPanelStack([{ kind: 'subagents' }]) : undefined}
         />
       </header>
@@ -1278,6 +1285,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
       </div>
 
       <Composer key={session.sessionId} sessionId={session.sessionId} name={session.name} disabled={state === 'disconnected'}
+        disabledHint={continuedTo ? t('ui.composer.continuedHint', { name: continuedTo.name }) : undefined}
         blockedByQuestion={Boolean(session.pendingQuestion)} onSend={send} onUpload={onUpload}
         onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={state === 'disconnected' ? false : !session.bgId ? true : runCommand ? false : 'ui.composer.commandWindows'}

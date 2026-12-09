@@ -87,6 +87,13 @@ describe('a Resume that continued in a copy', () => {
     expect(open).toHaveBeenCalledWith(COPY);
   });
 
+  it('the old conversation does not say to type /cc again: its status and hint point to the copy', () => {
+    linked(session({ state: 'disconnected', continuedAs: COPY }));
+    expect(screen.getByText('continued in another conversation')).toBeTruthy();
+    expect(screen.getByText('This conversation goes on in “SKY Coletor Nice”: write there.')).toBeTruthy();
+    expect(screen.queryByText(/Type \/cc in its terminal/)).toBeNull();
+  });
+
   it('the copy points back to the earlier conversation', async () => {
     const open = linked(session({ sessionId: COPY, name: 'SKY Coletor Nice', continuedFrom: 's1' }));
     expect(screen.getByTestId('continued-from').textContent).toContain('Continues “billing-api”');
