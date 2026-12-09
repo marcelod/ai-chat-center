@@ -19,23 +19,36 @@ export type MarketplaceInstall = { kind: 'folder' } | { kind: 'remote'; autoUpda
 /** Larger than any real record; a bigger file is not read. */
 const MAX_FILE = 1024 * 1024;
 
+type Entry = { source?: { source?: unknown }; autoUpdate?: unknown };
+
+/** The `ai-chat-center` entry of a JSON object found at `keyPath` in `file`, or null. Throws on a read error. */
+async function readEntry(file: string, keyPath: string[]): Promise<Entry | null> {
+  const st = await fs.promises.stat(file);
+  if (!st.isFile() || st.size > MAX_FILE) return null;
+  let cur = JSON.parse(await fs.promises.readFile(file, 'utf8')) as unknown;
+  for (const k of [...keyPath, MARKETPLACE]) {
+    if (!cur || typeof cur !== 'object' || Array.isArray(cur) || !Object.hasOwn(cur, k)) return null;
+    cur = (cur as Record<string, unknown>)[k];
+  }
+  return cur && typeof cur === 'object' && !Array.isArray(cur) ? (cur as Entry) : null;
+}
+
 /**
  * The AI Chat Center marketplace as Claude Code records it in `configDir`, or null when it cannot be told (no
- * file, no entry, unreadable or unexpected content). Never throws.
+ * file, no entry, unreadable or unexpected content). Never throws. The `/plugin` switch writes `autoUpdate` in
+ * known_marketplaces.json; an `autoUpdate` on the marketplace's entry in the user settings
+ * (`extraKnownMarketplaces`) wins over it, as Claude Code says when that entry turns it off.
  */
 export async function readMarketplaceInstall(configDir: string): Promise<MarketplaceInstall | null> {
   try {
-    const file = path.join(configDir, 'plugins', 'known_marketplaces.json');
-    const st = await fs.promises.stat(file);
-    if (!st.isFile() || st.size > MAX_FILE) return null;
-    const all = JSON.parse(await fs.promises.readFile(file, 'utf8')) as unknown;
-    if (!all || typeof all !== 'object' || Array.isArray(all) || !Object.hasOwn(all, MARKETPLACE)) return null;
-    const entry = (all as Record<string, unknown>)[MARKETPLACE] as { source?: { source?: unknown }; autoUpdate?: unknown } | null;
-    const kind = entry && typeof entry === 'object' ? entry.source?.source : undefined;
+    const entry = await readEntry(path.join(configDir, 'plugins', 'known_marketplaces.json'), []);
+    const kind = entry?.source?.source;
     if (typeof kind !== 'string') return null;
     // `file`: a local marketplace.json, its plugins in folders next to it.
     if (kind === 'directory' || kind === 'file') return { kind: 'folder' };
-    return { kind: 'remote', autoUpdate: entry?.autoUpdate === true };
+    const declared = await readEntry(path.join(configDir, 'settings.json'), ['extraKnownMarketplaces']).catch(() => null);
+    const setting = declared?.autoUpdate;
+    return { kind: 'remote', autoUpdate: typeof setting === 'boolean' ? setting : entry?.autoUpdate === true };
   } catch {
     return null;
   }

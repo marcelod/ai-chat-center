@@ -24,6 +24,23 @@ describe('readMarketplaceInstall', () => {
     });
   });
 
+  it('an autoUpdate on the user settings entry (extraKnownMarketplaces) wins; anything else there is ignored', async () => {
+    const gh = { source: { source: 'github', repo: 'marcelod/ai-chat-center' } };
+    const withSettings = (known: object, settings: string | object) => {
+      const dir = withRecord({ 'ai-chat-center': known });
+      fs.writeFileSync(path.join(dir, 'settings.json'), typeof settings === 'string' ? settings : JSON.stringify(settings));
+      return dir;
+    };
+    const declared = (autoUpdate?: unknown) => ({ extraKnownMarketplaces: { 'ai-chat-center': { ...gh, ...(autoUpdate === undefined ? {} : { autoUpdate }) } } });
+    expect(await readMarketplaceInstall(withSettings(gh, declared(true)))).toEqual({ kind: 'remote', autoUpdate: true });
+    expect(await readMarketplaceInstall(withSettings({ ...gh, autoUpdate: true }, declared(false)))).toEqual({ kind: 'remote', autoUpdate: false });
+    expect(await readMarketplaceInstall(withSettings({ ...gh, autoUpdate: true }, declared()))).toEqual({ kind: 'remote', autoUpdate: true });
+    expect(await readMarketplaceInstall(withSettings({ ...gh, autoUpdate: true }, declared('no')))).toEqual({ kind: 'remote', autoUpdate: true });
+    expect(await readMarketplaceInstall(withSettings({ ...gh, autoUpdate: true }, '{broken'))).toEqual({ kind: 'remote', autoUpdate: true });
+    // A folder install stays a folder install whatever the settings say.
+    expect(await readMarketplaceInstall(withSettings({ source: { source: 'directory', path: '/r' } }, declared(false)))).toEqual({ kind: 'folder' });
+  });
+
   it('a folder marketplace (how the author runs it) or a local marketplace file', async () => {
     expect(await readMarketplaceInstall(withRecord({ 'ai-chat-center': { source: { source: 'directory', path: '/repo' } } }))).toEqual({ kind: 'folder' });
     expect(await readMarketplaceInstall(withRecord({ 'ai-chat-center': { source: { source: 'file', path: '/repo/m.json' } } }))).toEqual({ kind: 'folder' });
