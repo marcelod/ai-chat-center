@@ -144,16 +144,6 @@ Seis pontos feitos na 0.9.0. Sobrou:
 - `typeCommand` (comandos do app e o `/cc` do "Conectar") ainda não passa o `CLAUDE_CONFIG_DIR` da sessão; o `claude attach` passou a receber na 0.9.0. Junto do item "pasta de configuração diferente da padrão".
 - Na rota de comandos, a conferência de "terminal aberto" vem antes da espera da sessão ocupada: um terminal aberto durante essa espera ainda pode cruzar com o comando. Conferir de novo logo antes de digitar.
 
-### Agrupar por projeto, não só por pasta (visto em 2026-12-09, 0.9.10)
-
-Pedido do autor (2026-12-09), com print da lista agrupada: o mesmo projeto aparece em vários grupos. `meetaone-v4` e `meetaone-v4-investigacao-recebidas` ficam separados, e `sky-trigger-nice` também aparece como `docs-reprocesso-0812`, que é um worktree dentro dele. O autor quer um grupo só por projeto. Cada pessoa organiza os worktrees do seu jeito (dentro do projeto em `.claude/worktrees/`, ou numa pasta irmã), e o app não deve impor um.
-
-- Causa (conferida): `groupByFolder` em `ui/src/groups.ts` usa a pasta da sessão (`cwd`) como chave e a última parte do caminho como nome. Nas sessões do autor, as três pastas "a mais" são worktrees git: o `git rev-parse --git-common-dir` de `meetaone-v4-investigacao-recebidas` e de `meetaone-v4/.claude/worktrees/google-chat` dá `/home/mdiniz/Programas/meetaone-v4/.git`, e o de `sky-trigger-nice/.claude/worktrees/docs-reprocesso-0812` dá `/home/mdiniz/Programas/sky-trigger-nice/.git`.
-- Correção sugerida: o hub descobrir a raiz do projeto de cada pasta e mandar no `SessionView` (ex.: `projectRoot`). Para isso, ler o arquivo `.git` da pasta (ou de uma pasta acima): se for um arquivo `gitdir: <repo>/.git/worktrees/<nome>`, a raiz é `<repo>`; se for uma pasta `.git`, a raiz é essa pasta. Sem processo `git` e com cache por pasta. Sem git, fica a pasta, como hoje. A UI agrupa por `projectRoot`, com o nome do repositório principal.
-- Dentro do grupo, mostrar de qual worktree cada conversa é (ex.: um chip pequeno com `google-chat` ou `investigacao-recebidas`), para não perder a informação que o grupo por pasta dava. O caminho completo continua ao passar o mouse.
-- Ver também se o painel geral (que também agrupa por pasta) e a busca de pastas do "+" devem usar o mesmo agrupamento.
-- Combinado com o autor (2026-12-09): "Agrupar por projeto" passa a agrupar pelo projeto, sem manter a forma antiga por pasta. Uma sessão numa subpasta do projeto que não é worktree (ex.: `meetaone-v4/backend`) entra no grupo do projeto: a raiz vem do `.git` achado subindo as pastas.
-
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
 Itens 1 a 4 feitos na 0.6.19 (ver "Feito" e "A testar no uso"; specs `docs/superpowers/specs/2026-12-01-perf-{search,long-chat,hub}-design.md`). Sobrou:
@@ -196,7 +186,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
 18. **Uso e custo por sessão:** tokens, contexto ocupado (a pizza da 0.6.7 já mostra o da conversa) e o histórico do uso de 5 horas.
 19. ✅ 0.6.8 **Agrupar sessões por projeto ou pasta** na lista. Desenho combinado com o autor (2026-11-27):
     - Opcional, **desligado por padrão** ("Agrupar por projeto" nas configurações); desligado, a lista fica como hoje (mais recentes no topo).
-    - Um grupo por pasta da sessão, com o nome da última parte do caminho e a contagem ("ai-chat-center (3)"); o caminho completo ao passar o mouse.
+    - Um grupo por pasta da sessão, com o nome da última parte do caminho e a contagem ("ai-chat-center (3)"); o caminho completo ao passar o mouse. Desde a 0.9.11, um grupo por projeto git (worktrees e subpastas entram no projeto, com um chip).
     - Grupos ordenados pela conversa mais recente de cada um; dentro do grupo, também da mais recente para a mais antiga.
     - ▾/▸ abre e fecha cada grupo; o app lembra o estado.
     - Fixadas continuam no topo, fora dos grupos.
@@ -251,6 +241,12 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## A testar no uso
 
+- 0.9.11 (rode `/reload-plugins` e mande uma mensagem numa sessão conectada; o hub troca sozinho), com "Agrupar por projeto" ligado no ⚙:
+  - **Um grupo por projeto:** as conversas em `meetaone-v4`, `meetaone-v4-investigacao-recebidas`, `meetaone-v4/.claude/worktrees/google-chat` (e numa subpasta, como `meetaone-v4/backend`) ficam num grupo só, `meetaone-v4`; `sky-trigger-nice` e `.claude/worktrees/docs-reprocesso-0812` ficam em `sky-trigger-nice`. Ao passar o mouse no grupo aparece `/home/mdiniz/Programas/meetaone-v4`.
+  - **Chip:** ao lado do nome, `investigacao-recebidas`, `google-chat`, `docs-reprocesso-0812` ou `backend`; nada na raiz do projeto nem nas fixadas. Ao passar o mouse no chip aparece a pasta inteira. Conferir nos temas claro e escuro, numa linha selecionada e com o mouse em cima (o chip tem só borda), e que um nome longo não some (o chip encolhe primeiro).
+  - **Grupos fechados:** um grupo de projeto que estava fechado continua fechado; os grupos de worktree antigos somem.
+  - **Painel geral:** grupos por projeto, com o mesmo chip, no computador e no celular (devtools, 390 px); a caixa diz "Agrupar por projeto" e, desmarcada, a lista corrida fica sem chip.
+  - Conferido só por leitura (2026-12-09): a função do hub, nas pastas reais, deu `meetaone-v4` para `meetaone-v4-investigacao-recebidas`, `meetaone-v4-backends` e `.claude/worktrees/google-chat`, e `sky-trigger-nice` para `docs-reprocesso-0812`. Submódulo e Windows só nos testes automáticos.
 - 0.9.10 (rode `/reload-plugins` e mande uma mensagem numa sessão conectada; o hub troca sozinho):
   - **Nomes:** depois de um Retomar que vira cópia, a antiga e a cópia mostram o nome dado no Claude Code (`-n` ou `/rename`), e não o nome automático nem o da pasta. Uma conversa encerrada também.
   - **Conversa que continuou em outra:** na lista aparece "Continuou em outra conversa", no topo "continuou em outra conversa" e acima do campo "Esta conversa segue em “…”: escreva lá", sem "digite /cc de novo".
@@ -337,6 +333,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## Feito
 
+- 0.9.11: "Agrupar por projeto" agrupa pelo projeto git (pedido e decisões do autor em 2026-12-09: troca direta, sem manter o agrupamento por pasta; uma subpasta que não é worktree, como `meetaone-v4/backend`, entra no grupo do projeto). O hub sobe as pastas até o primeiro `.git`, só lendo arquivos e com cache de 60 s por pasta. Pasta `.git`: o projeto é a pasta que a contém. Arquivo `gitdir: <repo>/.git/worktrees/<nome>` (absoluto ou relativo): o projeto é `<repo>`, para worktree dentro do projeto e em pasta irmã. Outro `gitdir` (submódulo, `.git/modules/...`) fica como projeto próprio. Sem `.git`, fica a pasta. Vai no `SessionView` e nas sessões não conectadas como `projectRoot` e `worktreeRoot`. A lista e o painel geral agrupam por ele, com o nome do repositório principal (caminho ao passar o mouse) e um chip com o worktree ou a subpasta (`google-chat`, `investigacao-recebidas`, `backend`); no painel geral o chip aparece também no celular e só com "Agrupar por projeto" ligado (o texto da caixa era "Agrupar por pasta"). Grupos fechados: a chave de um projeto é a pasta da raiz, a mesma de antes, então um grupo de projeto fechado continua fechado; as chaves dos antigos grupos de worktree ficam sem uso (sem migração). A busca de pastas do "+" ficou como estava. Limites: um worktree em pasta irmã já apagado (conversa encerrada) não tem mais `.git` e volta a ser um grupo próprio; um apagado dentro do projeto (`.claude/worktrees/x`) cai no projeto, com o chip `x`. Worktrees de um repositório bare ficam cada um no seu grupo. Spec `docs/superpowers/specs/2026-12-09-group-by-git-project-design.md`.
 - 0.9.10 (achados da rodada de testes de 2026-12-08): a cópia e a conversa encerrada usam o nome dado no Claude Code (`custom-title` da transcrição). A conversa que continuou em outra diz isso na lista, no topo e acima do campo, em vez de "digite /cc de novo". O terminal limpa a tela depois de mudar de tamanho, então uma aba maior não fica com linhas antigas. No celular, o cabeçalho esconde o avatar e mostra o nome, e um status longo aparece cortado. O link do `/cc` quebrado em três linhas num terminal estreito fica todo mascarado, no modo terminal, na tela da sessão e na exportação.
 - 0.9.9: Retomar que vira cópia (decisões (a) e (b) do autor, 2026-12-08). O hub lê na saída do `claude --bg --resume` o aviso "started a copy as <id>" (cinco variantes da 2.1.339) e grava `continuedAs` no registro antigo. Quando a cópia se registra, leva o nome, o fundo e o fixado (o fixado muda de conversa), e o app abre a cópia. A antiga mostra "Continuou em outra conversa", e a cópia mostra "Continua …". Um novo Retomar com uma cópia viva é recusado (409 `copy-running`). Os logs de falha do hub, dos hooks e do waiter passam pela limpeza de segredos num ponto só (o embrulho do log do hub e o `createLogWriter`), com o limite de 5 MB mantido.
 - 0.9.3 a 0.9.6 (fundos de cena, maquetes aprovadas pelo autor em 2026-12-07 no quadro de design; testados pelo autor em 2026-12-07, ajustes finos podem vir com o uso):
