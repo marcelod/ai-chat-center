@@ -52,6 +52,34 @@ export function cutLinkHead(line: string, next: string, nextIndent = 0): number 
   return cutLinkRest(line, next, nextIndent) > 0 ? (CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0) : 0;
 }
 
+/**
+ * Link values (token or pairing code) cut over three or more lines, as a narrow terminal shows them when the
+ * program wraps the line itself, with an indent (seen at phone width: a 7-character head stayed in clear).
+ * Each middle line must be nothing but hex; the pieces must make exactly 64 hex characters. Gives, per line
+ * index, the [start, end) ranges to hide. Values cut over two lines are cutLinkRest/cutLinkHead's job.
+ */
+export function cutLinkRuns(lines: string[]): Map<number, [number, number][]> {
+  const out = new Map<number, [number, number][]>();
+  for (let i = 0; i < lines.length; i++) {
+    const end = lines[i].trimEnd();
+    const cut = CUT_LINK_VALUE.exec(end);
+    if (!cut) continue;
+    const found: [number, [number, number]][] = [[i, [end.length - cut[1].length, end.length]]];
+    let total = cut[1].length;
+    for (let j = i + 1; j < lines.length && total < LINK_VALUE_LEN; j++) {
+      const indent = lines[j].length - lines[j].trimStart().length;
+      const head = HEX_HEAD.exec(lines[j].slice(indent));
+      if (!head) break;
+      total += head[0].length;
+      found.push([j, [indent, indent + head[0].length]]);
+      if (indent + head[0].length < lines[j].trimEnd().length) break; // the line goes on: the value ends here
+    }
+    if (total !== LINK_VALUE_LEN || found.length < 3) continue;
+    for (const [k, r] of found) out.set(k, [...(out.get(k) ?? []), r]);
+  }
+  return out;
+}
+
 /** The secret parts of `text` found by their shape (SECRET_SHAPES), as [start, end) ranges. */
 export function secretShapeRanges(text: string): [number, number][] {
   const out: [number, number][] = [];
@@ -96,6 +124,10 @@ export function redactSecretShapes(text: string): string {
       lines[i] = lines[i].slice(0, indent) + LINK_VALUE_MASK + lines[i].slice(indent + rest);
       const prev = lines[i - 1].trimEnd();
       lines[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
+    }
+    // Values cut over three or more lines (a narrow terminal): each piece masked, right to left on a line.
+    for (const [i, ranges] of cutLinkRuns(lines)) {
+      for (const [a, b] of [...ranges].sort((x, y) => y[0] - x[0])) lines[i] = lines[i].slice(0, a) + LINK_VALUE_MASK + lines[i].slice(b);
     }
     s = lines.join('\n');
   }

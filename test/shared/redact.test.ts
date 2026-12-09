@@ -58,6 +58,13 @@ describe('redactAppSecrets', () => {
     // Another app's shorter token: neither it nor the next line is masked.
     expect(redactAppSecrets(`GET http://localhost:4000/?token=${'ab12'.repeat(8)}\necho done`)).toBe(`GET http://localhost:4000/?token=${'ab12'.repeat(8)}\necho done`);
   });
+  it('masks a link value cut over three lines, with a head shorter than 8 characters (phone width)', () => {
+    const t = `   ready: http://127.0.0.1:7791/#token=${TOKEN.slice(0, 7)}\n   ${TOKEN.slice(7, 50)}\n   ${TOKEN.slice(50)}\n> next`;
+    expect(redactAppSecrets(t)).toBe('   ready: http://127.0.0.1:7791/#token=••••\n   ••••\n   ••••\n> next');
+    // A short hex word after a cut that does not add up to 64 stays.
+    const short = `#token=${TOKEN.slice(0, 7)}\n   ${TOKEN.slice(7, 20)}\n   abc rest`;
+    expect(redactAppSecrets(short)).toBe(short);
+  });
   it('shows every other address, command, hash and id as is', () => {
     const text = [
       "curl -s http://localhost:4000/graphql -H 'Content-Type: application/json'",

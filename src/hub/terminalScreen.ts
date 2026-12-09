@@ -5,7 +5,7 @@
 // (mouse, focus, bracketed paste), then the cursor. OSC (window title) and anything else never pass.
 import xtermHeadless from '@xterm/headless';
 import unicode11 from '@xterm/addon-unicode11';
-import { cutLinkHead, cutLinkRest, secretShapeRanges } from '../shared/redact.js';
+import { cutLinkHead, cutLinkRest, cutLinkRuns, secretShapeRanges } from '../shared/redact.js';
 
 type HeadlessTerminal = InstanceType<typeof xtermHeadless.Terminal>;
 type Cell = NonNullable<ReturnType<NonNullable<ReturnType<HeadlessTerminal['buffer']['active']['getLine']>>['getCell']>>;
@@ -230,8 +230,10 @@ export class TerminalMirror {
     rows.forEach((r, y) => (r.wrapped && groups.length > 0 ? groups[groups.length - 1].push(y) : groups.push([y])));
     const texts = groups.map((g) => g.map((y) => rows[y].text).join(''));
     const secrets = this.secrets();
+    const runs = cutLinkRuns(texts);
     groups.forEach((g, i) => {
       const mask = maskRow(texts[i], texts[i + 1], texts[i - 1], secrets);
+      for (const [a, b] of runs.get(i) ?? []) for (let k = a; k < b && k < mask.length; k++) mask[k] = true;
       let at = 0;
       for (const y of g) {
         const r = rows[y];
