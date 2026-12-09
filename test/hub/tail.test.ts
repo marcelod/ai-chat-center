@@ -48,6 +48,21 @@ describe('readTranscriptTail', () => {
     expect(t.last?.kind).toBe('assistant');
   });
 
+  it('gives the prompt cache facts of the last reply (context, time, cache lifetime), like a full read', async () => {
+    const withUsage = (min: number, usage: unknown) =>
+      JSON.stringify({ type: 'assistant', uuid: `a${++n}`, timestamp: ts(min), message: { role: 'assistant', model: 'claude-opus-5-5', content: [text('a')], usage } });
+    const lines: string[] = [];
+    for (let i = 0; i < 100; i++) lines.push(prompt(i * 40, `q${i} ${pad(200)}`), withUsage(i * 40 + 1, { input_tokens: 2, cache_read_input_tokens: 150_000 + i, cache_creation_input_tokens: 10, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 10 } }));
+    const f = write(lines);
+    const t = await readTranscriptTail(f, undefined, 4096);
+    expect(t.bytes).toBe(4096);
+    expect(t.cache).toEqual({ tokens: 150_111, lastActivityAt: ts(99 * 40 + 1), ttl: '1h' });
+    const r = new TranscriptReader(f);
+    await r.readNew();
+    expect(r.cache()).toEqual(t.cache);
+    expect((await readTranscriptTail(write([prompt(0, 'q'), assistant(1, [text('a')])]))).cache).toBeUndefined();
+  });
+
   it('gives the latest custom-title found in the part read', async () => {
     const title = (t: string) => JSON.stringify({ type: 'custom-title', customTitle: t, sessionId: 's' });
     const f = write([title('old'), prompt(0, 'q'), assistant(1, [text('a')]), title('acc-janela')]);

@@ -213,6 +213,11 @@ export type SessionView = {
   continuedAs?: string;
   /** This session is such a copy: the session id of the conversation it continues, while the app lists that one. */
   continuedFrom?: string;
+  /**
+   * An ended or idle session whose prompt cache has gone cold: the next request (Resume, or a reply) writes about
+   * this many tokens of context to the cache again. Only above 100k tokens (see shared/promptCache.ts).
+   */
+  coldCache?: { tokens: number };
 };
 
 /** A session's context use (spec 2026-11-26-context-quick-replies). */

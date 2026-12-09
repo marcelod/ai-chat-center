@@ -5,6 +5,7 @@ import type { ChatEvent, ToolAction } from '../../shared/types.js';
 import { attachmentPaths, splitAttachments } from '../../shared/attachments.js';
 import { toolDiff } from '../../shared/diff.js';
 import { stripAppBlocks } from '../../shared/redact.js';
+import type { CacheTtl, TranscriptCache } from '../../shared/promptCache.js';
 
 type ActionsEvent = Extract<ChatEvent, { kind: 'actions' }>;
 type QuestionEvent = Extract<ChatEvent, { kind: 'question' }>;
@@ -163,6 +164,16 @@ function contextTokens(usage: unknown): number | undefined {
   return sum > 0 ? sum : undefined;
 }
 
+/** The lifetime of the cache this response wrote (`cache_creation.ephemeral_1h/5m_input_tokens`), when it wrote any. */
+function cacheTtl(usage: unknown): CacheTtl | undefined {
+  const c = isRecord(usage) && isRecord(usage.cache_creation) ? usage.cache_creation : undefined;
+  if (!c) return undefined;
+  const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  if (positive(c.ephemeral_1h_input_tokens)) return '1h';
+  if (positive(c.ephemeral_5m_input_tokens)) return '5m';
+  return undefined;
+}
+
 function summarize(name: string, input: unknown): string {
   if (!isRecord(input)) return '';
   let value: unknown;
@@ -281,6 +292,13 @@ export class TranscriptParser {
   customTitle: string | undefined;
   /** Tokens in the context at the latest main-thread reply, or left by the latest compaction (unknown when it did not say). */
   contextTokens: number | undefined;
+  /**
+   * When the prompt cache was last used: the latest main-thread reply, or a compaction after it (the context it
+   * left is written to the cache anew by the next request anyway). See shared/promptCache.ts.
+   */
+  lastActivityAt: string | undefined;
+  /** The lifetime of the latest main-thread cache write ('5m' or '1h'), once one was seen. */
+  cacheTtl: CacheTtl | undefined;
   /** The latest compaction (`compact_boundary`): when, and whether `/compact` or automatic. */
   lastCompact: { at: string; trigger?: 'manual' | 'auto' } | undefined;
   /**
@@ -335,7 +353,12 @@ export class TranscriptParser {
       if (typeof model === 'string' && model && model !== '<synthetic>') {
         this.model = model;
         const used = contextTokens(message.usage);
-        if (used !== undefined) this.contextTokens = used;
+        if (used !== undefined) {
+          this.contextTokens = used;
+          this.lastActivityAt = ts;
+        }
+        const ttl = cacheTtl(message.usage);
+        if (ttl) this.cacheTtl = ttl;
       }
       return this.assistant(uuid, ts, message.content);
     }
@@ -359,6 +382,7 @@ export class TranscriptParser {
     const trigger = m.trigger === 'manual' || m.trigger === 'auto' ? m.trigger : undefined;
     this.lastCompact = { at: ts, ...(trigger ? { trigger } : {}) };
     this.contextTokens = isTokenCount(m.postTokens) ? m.postTokens : undefined;
+    this.lastActivityAt = ts;
   }
 
   /**
@@ -616,4 +640,13 @@ export class TranscriptParser {
     }
     return [...out.values()];
   }
+}
+
+/** The parser's prompt cache facts, only those it has (TranscriptReader.cache, readTranscriptTail). */
+export function cacheOf(p: Pick<TranscriptParser, 'contextTokens' | 'lastActivityAt' | 'cacheTtl'>): TranscriptCache {
+  return {
+    ...(p.contextTokens !== undefined ? { tokens: p.contextTokens } : {}),
+    ...(p.lastActivityAt ? { lastActivityAt: p.lastActivityAt } : {}),
+    ...(p.cacheTtl ? { ttl: p.cacheTtl } : {}),
+  };
 }

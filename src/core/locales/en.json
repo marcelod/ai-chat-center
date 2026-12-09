@@ -368,6 +368,15 @@
       "sendAsText": "Send as text",
       "cancel": "Cancel"
     },
+    "coldCache": {
+      "resumeTitle": "Cold cache · resuming reloads ~{tokens} tokens of context",
+      "resumeBody": "This conversation has been idle longer than its prompt cache lasts, so the first request processes the whole context again. That counts toward your usage limits.",
+      "usage": "5-hour usage now: {pct}%",
+      "resumeAnyway": "Resume anyway",
+      "cancel": "Cancel",
+      "reply": "Cold cache · the next message reloads ~{tokens} tokens",
+      "replyTitle": "The conversation has been idle longer than its prompt cache lasts: the next request processes the whole context again, which counts toward your usage limits."
+    },
     "usage": {
       "label": "5-hour usage",
       "fiveHour": "5-hour window",

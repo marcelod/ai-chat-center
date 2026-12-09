@@ -23,7 +23,8 @@ import { ChatBackground } from './ChatBackground';
 import { useCommandProgress } from '../useCommandProgress';
 import { sentHistory } from '../useMessageHistory';
 import { SessionControls } from './SessionControls';
-import { ContextMeter, contextPct } from './ContextMeter';
+import { ContextMeter, contextPct, formatTokens } from './ContextMeter';
+import { ColdCacheDialog } from './ColdCacheDialog';
 import { sessionState } from '../overview';
 import { SidePanel, type PanelApi, type PanelItem } from './SidePanel';
 import { EMPTY_TREE, FileTree, type TreeState } from './FileTree';
@@ -388,11 +389,12 @@ function OpenTerminalButton({ onOpen }: { onOpen: () => void }) {
 }
 
 /** Offers to resume an ended session in the background; shows the hub's progress and failures. */
-function ResumePanel({ session, onResume }: { session: SessionView; onResume: () => Promise<void> }) {
+/** `asking`: the cold cache question is open (ColdCacheDialog): the button does not say "Resuming…" yet. */
+function ResumePanel({ session, onResume, asking = false }: { session: SessionView; onResume: () => Promise<void>; asking?: boolean }) {
   const t = useT();
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<'running' | 'copyRunning' | 'claudeMissing' | 'error' | null>(null);
-  const resuming = sending || !!session.resuming;
+  const resuming = (sending && !asking) || !!session.resuming;
   const click = async () => {
     if (resuming) return;
     setSending(true);
@@ -434,7 +436,7 @@ function ResumePanel({ session, onResume }: { session: SessionView; onResume: ()
         type="button"
         data-resume
         onClick={() => void click()}
-        disabled={resuming}
+        disabled={resuming || asking}
         className="min-h-11 shrink-0 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-contrast disabled:opacity-60"
       >
         {resuming ? t('ui.chat.resume.resuming') : t('ui.chat.resume.button')}
@@ -734,6 +736,34 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
   };
   const continuedTo = state === 'disconnected' ? linkTo(session.continuedAs) : null;
   const continuedFrom = linkTo(session.continuedFrom);
+  // Cold prompt cache (backlog idea 26): Resume, from the panel or the menu, asks first when it would reload a
+  // large context. The question settles the caller's promise: Cancel resolves it, Resume anyway runs onResume.
+  const coldTokens = state === 'disconnected' ? session.coldCache?.tokens : undefined;
+  const [coldAsk, setColdAsk] = useState<{ tokens: number; resolve: () => void; reject: (e: unknown) => void } | null>(null);
+  const coldAskRef = useRef(coldAsk);
+  coldAskRef.current = coldAsk;
+  useEffect(
+    () => () => {
+      coldAskRef.current?.resolve();
+      setColdAsk(null);
+    },
+    [session.sessionId],
+  );
+  const resume =
+    onResume && coldTokens !== undefined
+      ? () => new Promise<void>((resolve, reject) => setColdAsk({ tokens: coldTokens, resolve, reject }))
+      : onResume;
+  const confirmCold = () => {
+    const ask = coldAsk;
+    setColdAsk(null);
+    if (!ask) return;
+    if (onResume) onResume().then(ask.resolve, ask.reject);
+    else ask.resolve();
+  };
+  const cancelCold = () => {
+    coldAsk?.resolve();
+    setColdAsk(null);
+  };
   const [override, setOverride] = useState<{ base: string; name: string } | null>(null);
   const shownName = override && override.base === session.name ? override.name : session.name;
   // Once the session moved off the name the override was made on, the override is stale.
@@ -980,7 +1010,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
             onDisconnect={onDisconnect}
             onSetBackground={bg.onSetBackground}
             onUploadBackground={bg.onUploadBackground}
-            onResume={continuedTo ? undefined : onResume}
+            onResume={continuedTo ? undefined : resume}
             onOpenTerminal={openTerminal}
             onStop={liveBg ? onStop : undefined}
             onRespawn={liveBg ? respawn : undefined}
@@ -1271,8 +1301,9 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
         {continuedTo ? (
           <ContinuedPanel name={continuedTo.name} onOpen={continuedTo.open} />
         ) : (
-          state === 'disconnected' && onResume && <ResumePanel session={session} onResume={onResume} />
+          state === 'disconnected' && resume && <ResumePanel session={session} onResume={resume} asking={coldAsk !== null} />
         )}
+        {coldAsk && <ColdCacheDialog tokens={coldAsk.tokens} usage={usage} now={now} onConfirm={confirmCold} onCancel={cancelCold} />}
         {state === 'waiting' && (
           <div
             data-testid="waiting-banner"
@@ -1365,7 +1396,8 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
         controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} onUpdatePlugin={onUpdatePlugin} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
         onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history}
-        suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined} />
+        suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined}
+        notice={state === 'idle' && session.coldCache ? { text: t('ui.coldCache.reply', { tokens: formatTokens(session.coldCache.tokens, lang) }), title: t('ui.coldCache.replyTitle') } : undefined} />
       </>
       )}
     </section>

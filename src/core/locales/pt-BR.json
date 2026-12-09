@@ -368,6 +368,15 @@
       "sendAsText": "Enviar como texto",
       "cancel": "Cancelar"
     },
+    "coldCache": {
+      "resumeTitle": "Cache frio · retomar recarrega ~{tokens} tokens de contexto",
+      "resumeBody": "Esta conversa ficou parada mais tempo do que dura o cache do prompt, então a primeira requisição processa todo o contexto de novo. Isso conta nos seus limites de uso.",
+      "usage": "Uso de 5 horas agora: {pct}%",
+      "resumeAnyway": "Retomar mesmo assim",
+      "cancel": "Cancelar",
+      "reply": "Cache frio · a próxima mensagem recarrega ~{tokens} tokens",
+      "replyTitle": "A conversa ficou parada mais tempo do que dura o cache do prompt: a próxima requisição processa todo o contexto de novo, o que conta nos seus limites de uso."
+    },
     "usage": {
       "label": "Uso de 5 horas",
       "fiveHour": "Período de 5 horas",

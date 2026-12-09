@@ -69,3 +69,37 @@ describe('TranscriptParser: context size', () => {
     expect(evs).toEqual([{ kind: 'notice', id: 'u1', ts: '2026-11-26T10:05:00Z', code: 'compacted' }]);
   });
 });
+
+// Cold prompt cache warning (backlog idea 26): when the cache was last used and how long it lives.
+describe('TranscriptParser: prompt cache facts', () => {
+  const written = (ttl: '5m' | '1h', n = 500) => ({ ...usage, cache_creation: { ephemeral_5m_input_tokens: ttl === '5m' ? n : 0, ephemeral_1h_input_tokens: ttl === '1h' ? n : 0 } });
+  it('the time of the last main-thread reply with a usage; not a subagent or synthetic one', () => {
+    const p = new TranscriptParser();
+    expect(p.lastActivityAt).toBeUndefined();
+    p.push(assistant('a1', '2026-11-26T10:00:00Z', usage));
+    p.push(assistant('a2', '2026-11-26T10:09:00Z', usage, { isSidechain: true }));
+    p.push(assistant('a3', '2026-11-26T10:10:00Z', 'nope'));
+    expect(p.lastActivityAt).toBe('2026-11-26T10:00:00Z');
+  });
+  it('the cache lifetime of the latest reply that wrote to the cache (1h or 5m); replies that only read keep it', () => {
+    const p = new TranscriptParser();
+    p.push(assistant('a1', '2026-11-26T10:00:00Z', usage));
+    expect(p.cacheTtl).toBeUndefined();
+    p.push(assistant('a2', '2026-11-26T10:01:00Z', written('5m')));
+    expect(p.cacheTtl).toBe('5m');
+    p.push(assistant('a3', '2026-11-26T10:02:00Z', written('1h')));
+    expect(p.cacheTtl).toBe('1h');
+    p.push(assistant('a4', '2026-11-26T10:03:00Z', written('1h', 0)));
+    expect(p.cacheTtl).toBe('1h');
+  });
+  it('a compaction moves the time to it (with the size left), until the next reply', () => {
+    const p = new TranscriptParser();
+    p.push(assistant('a1', '2026-11-26T10:00:00Z', written('1h')));
+    p.push(boundary('b1', '2026-11-26T10:05:00Z', { trigger: 'auto', postTokens: 20467 }));
+    expect(p.lastActivityAt).toBe('2026-11-26T10:05:00Z');
+    expect(p.contextTokens).toBe(20467);
+    expect(p.cacheTtl).toBe('1h');
+    p.push(assistant('a2', '2026-11-26T10:06:00Z', usage));
+    expect(p.lastActivityAt).toBe('2026-11-26T10:06:00Z');
+  });
+});

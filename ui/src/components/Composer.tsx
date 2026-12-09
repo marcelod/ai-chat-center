@@ -57,6 +57,8 @@ type Props = {
    * the empty field; Tab, → or a tap on it fills the field (never sends). Untrusted text, shown as text only.
    */
   suggestion?: string;
+  /** A line above the box that does not stop sending (ChatView: the cold prompt cache warning). `title`: its tooltip. */
+  notice?: { text: string; title?: string };
 };
 /** A one-line message that names a slash command (`/compact`, `/rename x`): the hub's rule (bgSessions.isValidCommand). A path such as `/home/x` is text. */
 export const isSlashCommand = (text: string) => text.length <= 200 && /^\/[A-Za-z0-9][\w:.-]*( [^\n]*)?$/.test(text);
@@ -101,7 +103,7 @@ export const PAD_PX = 12;
 export const MAX_LINES = 8;
 export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
-export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion }: Props) {
+export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion, notice }: Props) {
   const t = useT();
   const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
@@ -513,6 +515,11 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
       {tooLong && text.trim().length > MAX_MESSAGE_TEXT && (
         <p role="alert" className="mb-2 text-sm text-danger">
           {t('ui.composer.tooLong', { n: text.trim().length.toLocaleString(lang), max: MAX_MESSAGE_TEXT.toLocaleString(lang) })}
+        </p>
+      )}
+      {notice && !disabled && (
+        <p data-testid="composer-notice" role="note" title={notice.title} className="mb-2 text-sm text-waiting-text">
+          {notice.text}
         </p>
       )}
       {showTerminalHint && (

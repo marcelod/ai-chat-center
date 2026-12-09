@@ -2,6 +2,7 @@ import { isPinned } from '../core/pins.js';
 import { getDisplayName } from '../core/names.js';
 import { getSessionMeta, shortModel } from '../core/meta.js';
 import { compactLimit, contextWindowSize } from '../shared/context.js';
+import { coldCacheTokens } from '../shared/promptCache.js';
 import { readUsage, statuslineDetached } from '../core/usage.js';
 import { getBackground } from '../core/background.js';
 import fs from 'node:fs/promises';
@@ -318,6 +319,12 @@ export class ClaudeCodeProvider implements Provider {
           ...(limit < size ? { limit } : {}),
           ...(limitExact ? { limitExact: true as const } : {}),
         };
+      }
+      // Cold prompt cache (backlog idea 26): an ended conversation (Resume) or an idle one (reply).
+      if (state === 'disconnected' || state === 'idle') {
+        const transcript = disconnected ? this.transcripts.endedCache(sid) : this.transcripts.reader(sid)?.cache();
+        const tokens = coldCacheTokens({ record: meta.promptCache, transcript, now: this.now() });
+        if (tokens !== null) view.coldCache = { tokens };
       }
       if (!disconnected) {
         const n = await this.agents.count(reg);

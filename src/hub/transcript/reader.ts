@@ -1,8 +1,9 @@
 import { open, stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import type { ChatEvent } from '../../shared/types.js';
-import { TranscriptParser } from './parse.js';
+import { cacheOf, TranscriptParser } from './parse.js';
 import { findTailStart } from './tail.js';
+import type { TranscriptCache } from '../../shared/promptCache.js';
 
 const CHUNK = 64 * 1024;
 
@@ -128,6 +129,11 @@ export class TranscriptReader {
    */
   unrecognized(): boolean {
     return this.events.size === 0 && this.skipped + this.parser.unrecognized > 0;
+  }
+
+  /** What the prompt cache warning needs (see shared/promptCache.ts). */
+  cache(): TranscriptCache {
+    return cacheOf(this.parser);
   }
 
   /** Tokens in the context now, and the last compaction (see TranscriptParser). */

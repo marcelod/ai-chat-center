@@ -2,6 +2,7 @@ import type { ChatEvent } from '../shared/types.js';
 import { trustedKeys, type Registration } from '../core/registry.js';
 import { TranscriptReader } from './transcript/reader.js';
 import { readTranscriptTail, TAIL_BYTES } from './transcript/tail.js';
+import type { TranscriptCache } from '../shared/promptCache.js';
 
 export type Entry = { reader: TranscriptReader; read: boolean; /** Ids already sent by the reader this one replaced. */ seen?: Set<string> };
 
@@ -15,6 +16,7 @@ export class TranscriptState {
   private lastEvents = new Map<string, ChatEvent | undefined>(); // disconnected sessions
   private lastModels = new Map<string, string | undefined>(); // disconnected sessions
   private lastTitles = new Map<string, string | undefined>(); // disconnected sessions
+  private lastCaches = new Map<string, TranscriptCache | undefined>(); // disconnected sessions
   /** Disconnected sessions whose transcript gave nothing and has lines the hub cannot read. */
   private unrecognizedEnded = new Map<string, boolean>();
 
@@ -62,10 +64,11 @@ export class TranscriptState {
       return existing.reader.all().at(-1); // poll evicts and caches it
     }
     // An ended conversation: only its last event and model, from the end of the file (spec 2026-12-01-perf-hub).
-    const { last, model, title, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
+    const { last, model, title, cache, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
     this.lastEvents.set(sid, last);
     this.lastModels.set(sid, model);
     this.lastTitles.set(sid, title);
+    this.lastCaches.set(sid, cache);
     this.unrecognizedEnded.set(sid, unrecognized === true);
     return last;
   }
@@ -83,6 +86,11 @@ export class TranscriptState {
   /** The name given in Claude Code (`-n`, `/rename`) of an ended session, if its transcript holds one. */
   endedTitle(sid: string): string | undefined {
     return this.lastTitles.get(sid) ?? this.readers.get(sid)?.reader.customTitle();
+  }
+
+  /** The prompt cache facts of an ended session's transcript (see shared/promptCache.ts). */
+  endedCache(sid: string): TranscriptCache | undefined {
+    return this.lastCaches.get(sid) ?? this.readers.get(sid)?.reader.cache();
   }
 
   /** Whether an ended session's transcript has lines the hub cannot read. */
@@ -106,6 +114,7 @@ export class TranscriptState {
     this.lastEvents.set(sid, e.reader.all().at(-1));
     this.lastModels.set(sid, e.reader.model());
     this.lastTitles.set(sid, e.reader.customTitle());
+    this.lastCaches.set(sid, e.reader.cache());
     this.unrecognizedEnded.set(sid, e.reader.unrecognized());
     this.readers.delete(sid);
   }
@@ -119,7 +128,7 @@ export class TranscriptState {
 
   /** Forgets the sessions no longer registered. */
   prune(known: Set<string>): void {
-    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.lastTitles, this.unrecognizedEnded] as Map<string, unknown>[]) {
+    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.lastTitles, this.lastCaches, this.unrecognizedEnded] as Map<string, unknown>[]) {
       for (const sid of [...m.keys()]) if (!known.has(sid)) m.delete(sid);
     }
   }

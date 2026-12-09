@@ -153,6 +153,7 @@ export function sessionsSignature({ connected, others, usage }: SessionsResponse
       s.continuedFrom ?? null,
       s.agentsWorking ?? 0,
       s.suggestion ?? null,
+      s.coldCache?.tokens ?? null,
     ]),
   });
 }
