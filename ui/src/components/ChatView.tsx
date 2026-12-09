@@ -219,13 +219,15 @@ function StatusPill({ state, asking, agents = 0, continued = false, onOpen }: { 
     idle: 'bg-field text-muted',
     disconnected: 'bg-field text-muted',
   };
-  const cls = `ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${agentsOnly ? 'bg-busy-bg text-busy-text' : style[state]}`;
+  // On a phone a long label ("continued in another conversation") would leave the name no room: it is cut
+  // there, whole in the title (live test 2026-12-08).
+  const cls = `ml-auto flex min-w-0 max-w-[30%] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold sm:max-w-none ${agentsOnly ? 'bg-busy-bg text-busy-text' : style[state]}`;
   const inner = (
     <>
       {state === 'busy' && <span className="h-2 w-2 rounded-full bg-busy" />}
       {agentsOnly && <span aria-hidden="true" className="h-2 w-2 rounded-full border-2 border-busy" />}
-      {state === 'waiting' && <WarningIcon width={14} height={14} />}
-      {label}
+      {state === 'waiting' && <WarningIcon width={14} height={14} className="shrink-0" />}
+      <span className="truncate">{label}</span>
     </>
   );
   if (onOpen) {
@@ -244,7 +246,7 @@ function StatusPill({ state, asking, agents = 0, continued = false, onOpen }: { 
     );
   }
   return (
-    <span data-state={agentsOnly ? 'agents' : state} className={cls}>
+    <span data-state={agentsOnly ? 'agents' : state} title={label} className={cls}>
       {inner}
     </span>
   );
@@ -897,7 +899,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
         >
           {initials(shownName)}
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 sm:flex-none">
           <SessionTitle
             session={session}
             name={shownName}

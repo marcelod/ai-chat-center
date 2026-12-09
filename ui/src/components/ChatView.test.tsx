@@ -459,7 +459,7 @@ describe('ChatView', () => {
       events: [],
     });
     expect(screen.getByText('Claude is asking you a question — answer below')).toBeInTheDocument();
-    expect(screen.getByText('waiting for your answer', { selector: '[data-state="waiting"]' })).toBeInTheDocument();
+    expect(screen.getByText('waiting for your answer', { selector: '[data-state="waiting"] span' })).toBeInTheDocument();
     // The card's own "Answer in the terminal" button is expected; no banner or status may send the user there.
     expect(screen.queryByText(/waiting .*in the terminal/i)).toBeNull();
   });

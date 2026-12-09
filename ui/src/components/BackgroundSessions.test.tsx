@@ -89,7 +89,11 @@ describe('a Resume that continued in a copy', () => {
 
   it('the old conversation does not say to type /cc again: its status and hint point to the copy', () => {
     linked(session({ state: 'disconnected', continuedAs: COPY }));
-    expect(screen.getByText('continued in another conversation')).toBeTruthy();
+    const label = screen.getByText('continued in another conversation');
+    // On a phone the long label is cut (whole in the title), so the header keeps room for the name.
+    expect(label.className).toContain('truncate');
+    expect(label.closest('[data-state]')?.getAttribute('title')).toBe('continued in another conversation');
+    expect(label.closest('[data-state]')?.className).toContain('max-w-[30%]');
     expect(screen.getByText('This conversation goes on in “SKY Coletor Nice”: write there.')).toBeTruthy();
     expect(screen.queryByText(/Type \/cc in its terminal/)).toBeNull();
   });
