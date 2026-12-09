@@ -239,6 +239,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
     - **Já dá hoje, sem mudar o app:** uma skill `/coordenador` do usuário, mandada como primeira mensagem.
 
 **Conferir no uso (pode afetar o app):**
+- **Texto antes de uma ferramenta some do app** (visto em 2026-12-09, Claude Code 2.1.340): numa resposta com texto, depois uma chamada de ferramenta e depois mais texto, só o texto final foi gravado na transcrição. O app mostrou "2 actions" e a última frase, e a resposta principal se perdeu. Conferir se acontece sempre (é do Claude Code, não do app) e se vale avisar no app ou relatar ao Claude Code.
 - **Mensagem longa do app:** desde a 2.1.89, saída de hook com mais de 10 mil caracteres vira um arquivo e Claude recebe só 2 mil caracteres de prévia. Ver se isso vale para a entrega do waiter: um texto grande colado no app pode chegar cortado.
 - **Modo terminal:** desde a 2.1.337, um `←` com o prompt vazio já abre a visão de agentes no primeiro toque (antes eram dois). Uma seta para a esquerda digitada pelo app pode abrir a visão sem querer.
 - **`claude agents` sem o serviço em segundo plano** (Linux sem o serviço instalado, 2.1.295): as sessões em segundo plano param em cerca de um minuto se ele não rodar de novo. Ver se o `claude agents --json` do hub conta como "rodar de novo".
