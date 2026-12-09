@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.11";
+var VERSION = "0.9.12";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -957,6 +957,7 @@ function isCcCommand(prompt) {
 // src/hub/bgSessions.ts
 var BG_ID_RE = /^[0-9a-f]{8}$/;
 var isBgId = (id) => typeof id === "string" && BG_ID_RE.test(id);
+var MAX_STDOUT = 64 * 1024;
 
 // src/hub/status.ts
 function toLive(x) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.12
+
+- /cc reminds you to turn on automatic updates when AI Chat Center was installed from GitHub with them off
+- An Update button next to an older plugin version updates AI Chat Center and reloads idle background sessions; it says which sessions still need /reload-plugins
+- The old-version hint no longer asks you to run /cc
+
 ## 0.9.11
 
 - "Group by project" now groups by git project: a project's worktrees (inside it or in a folder next to it) and its subfolders join the project's group, named after the main repository

@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.11";
+var VERSION = "0.9.12";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -144,9 +144,9 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/hook.ts
-import fs16 from "node:fs";
+import fs17 from "node:fs";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
-import path16 from "node:path";
+import path17 from "node:path";
 import crypto7 from "node:crypto";
 
 // src/core/logFile.ts
@@ -1289,6 +1289,7 @@ var en_default = {
     usageFailed: "AI Chat Center: could not change the status line in settings.json. See {log}",
     statuslineUnsigned: "AI Chat Center: your status line comes from an older version and is not signed, so it is not shown for now. Type /ai-chat-center:cc usage on to bring it back (it then shows the command it runs).",
     usageResigned: "AI Chat Center: the app shows the 5-hour usage, and your status line is back. It runs this command: {cmd}. If you don't recognize it, type /ai-chat-center:cc usage off.",
+    autoUpdateOff: "AI Chat Center: automatic updates are off. To get new versions without steps: /plugin \u2192 Marketplaces \u2192 ai-chat-center \u2192 turn on auto-update.",
     statuslineNone: "(none)"
   },
   ui: {
@@ -1524,8 +1525,26 @@ var en_default = {
       controlsWindows: "Changing the model or effort from the app is not available on Windows yet: change it in the terminal",
       pluginVersion: "Plugin version in this session",
       pluginVersionValue: "plugin {v}",
-      versionOld: "old version: run /reload-plugins and /ai-chat-center:cc",
+      versionOld: "old version: run /reload-plugins in this session, or use Update",
       versionHubOld: "the app is out of date: run /ai-chat-center:cc in any session",
+      update: {
+        button: "Update",
+        buttonTitle: "Update AI Chat Center on this computer, then reload the sessions on an older version",
+        running: "Updating AI Chat Center\u2026",
+        updated: "AI Chat Center updated to {v}.",
+        updatedNoVersion: "AI Chat Center updated.",
+        upToDate: "AI Chat Center is up to date ({v}).",
+        upToDateNoVersion: "AI Chat Center is up to date.",
+        folder: "AI Chat Center is installed from a folder on this computer: update that folder to get a new version.",
+        failed: "The update didn't work: {error}",
+        thisReloaded: "This session is reloading the plugin; its version here changes after its next message.",
+        thisManual: "Type /reload-plugins in this session's terminal.",
+        othersReloaded: "Plugin reloaded in other background sessions: {n}.",
+        othersManual: "Other sessions where /reload-plugins must be typed in the terminal: {n}.",
+        alreadyRunning: "An update is already running.",
+        couldNotRun: "Couldn't reach AI Chat Center to update. Try again.",
+        dismiss: "Close"
+      },
       claudeVersion: "Claude Code version",
       claudeVersionValue: "Claude Code {v}",
       switchModel: "Switch model",
@@ -1713,6 +1732,7 @@ var pt_BR_default = {
     usageFailed: "AI Chat Center: n\xE3o foi poss\xEDvel alterar a status line no settings.json. Veja {log}",
     statuslineUnsigned: "AI Chat Center: a sua status line vem de uma vers\xE3o anterior e n\xE3o tem assinatura, ent\xE3o n\xE3o aparece por enquanto. Digite /ai-chat-center:cc usage on para traz\xEA-la de volta (ele mostra o comando que ela roda).",
     usageResigned: "AI Chat Center: o app mostra o uso de 5 horas, e a sua status line voltou. Ela roda este comando: {cmd}. Se voc\xEA n\xE3o reconhece, digite /ai-chat-center:cc usage off.",
+    autoUpdateOff: "AI Chat Center: a atualiza\xE7\xE3o autom\xE1tica est\xE1 desligada. Para receber as vers\xF5es novas sem roteiro: /plugin \u2192 Marketplaces \u2192 ai-chat-center \u2192 ligue a atualiza\xE7\xE3o autom\xE1tica (auto-update).",
     statuslineNone: "(nenhuma)"
   },
   ui: {
@@ -1948,8 +1968,26 @@ var pt_BR_default = {
       controlsWindows: "Trocar o modelo ou o esfor\xE7o pelo app ainda n\xE3o funciona no Windows: troque no terminal",
       pluginVersion: "Vers\xE3o do plugin nesta sess\xE3o",
       pluginVersionValue: "plugin {v}",
-      versionOld: "vers\xE3o antiga: rode /reload-plugins e /ai-chat-center:cc",
+      versionOld: "vers\xE3o antiga: rode /reload-plugins nesta sess\xE3o, ou use Atualizar",
       versionHubOld: "o app est\xE1 desatualizado: rode /ai-chat-center:cc em qualquer sess\xE3o",
+      update: {
+        button: "Atualizar",
+        buttonTitle: "Atualizar o AI Chat Center neste computador e recarregar as sess\xF5es em vers\xE3o antiga",
+        running: "Atualizando o AI Chat Center\u2026",
+        updated: "AI Chat Center atualizado para a {v}.",
+        updatedNoVersion: "AI Chat Center atualizado.",
+        upToDate: "O AI Chat Center est\xE1 atualizado ({v}).",
+        upToDateNoVersion: "O AI Chat Center est\xE1 atualizado.",
+        folder: "O AI Chat Center est\xE1 instalado de uma pasta deste computador: atualize essa pasta para ter uma vers\xE3o nova.",
+        failed: "A atualiza\xE7\xE3o n\xE3o deu certo: {error}",
+        thisReloaded: "Esta sess\xE3o est\xE1 recarregando o plugin; a vers\xE3o aqui muda depois da pr\xF3xima mensagem dela.",
+        thisManual: "Digite /reload-plugins no terminal desta sess\xE3o.",
+        othersReloaded: "Plugin recarregado em outras sess\xF5es em segundo plano: {n}.",
+        othersManual: "Outras sess\xF5es em que \xE9 preciso digitar /reload-plugins no terminal: {n}.",
+        alreadyRunning: "J\xE1 h\xE1 uma atualiza\xE7\xE3o em andamento.",
+        couldNotRun: "N\xE3o foi poss\xEDvel falar com o AI Chat Center para atualizar. Tente de novo.",
+        dismiss: "Fechar"
+      },
       claudeVersion: "Vers\xE3o do Claude Code",
       claudeVersionValue: "Claude Code {v}",
       switchModel: "Trocar modelo",
@@ -2147,6 +2185,36 @@ function isCcCommand(prompt) {
   return "unknown";
 }
 
+// src/core/pluginInstall.ts
+import fs11 from "node:fs";
+import path12 from "node:path";
+var MARKETPLACE = "ai-chat-center";
+var PLUGIN_ID = `ai-chat-center@${MARKETPLACE}`;
+var MAX_FILE = 1024 * 1024;
+async function readEntry(file, keyPath) {
+  const st = await fs11.promises.stat(file);
+  if (!st.isFile() || st.size > MAX_FILE) return null;
+  let cur = JSON.parse(await fs11.promises.readFile(file, "utf8"));
+  for (const k of [...keyPath, MARKETPLACE]) {
+    if (!cur || typeof cur !== "object" || Array.isArray(cur) || !Object.hasOwn(cur, k)) return null;
+    cur = cur[k];
+  }
+  return cur && typeof cur === "object" && !Array.isArray(cur) ? cur : null;
+}
+async function readMarketplaceInstall(configDir) {
+  try {
+    const entry = await readEntry(path12.join(configDir, "plugins", "known_marketplaces.json"), []);
+    const kind = entry?.source?.source;
+    if (typeof kind !== "string") return null;
+    if (kind === "directory" || kind === "file") return { kind: "folder" };
+    const declared = await readEntry(path12.join(configDir, "settings.json"), ["extraKnownMarketplaces"]).catch(() => null);
+    const setting = declared?.autoUpdate;
+    return { kind: "remote", autoUpdate: typeof setting === "boolean" ? setting : entry?.autoUpdate === true };
+  } catch {
+    return null;
+  }
+}
+
 // src/core/claudeAgents.ts
 import { execFile } from "node:child_process";
 import os4 from "node:os";
@@ -2194,7 +2262,7 @@ async function resolveClaudePid(sessionId, opts = {}) {
 }
 
 // src/hooks/parentClaude.ts
-import fs11 from "node:fs";
+import fs12 from "node:fs";
 import { execFileSync } from "node:child_process";
 function isClaudeArgv(argv) {
   const base = (s) => s.split(/[\\/]/).pop() ?? "";
@@ -2215,7 +2283,7 @@ function macPsArgv(comm, args) {
 function readProcessArgv(pid, platform) {
   try {
     if (platform === "linux") {
-      return fs11.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      return fs12.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
     }
     const ps = (field) => execFileSync("ps", ["-o", field, "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
     const comm = ps("comm=");
@@ -2227,28 +2295,28 @@ function readProcessArgv(pid, platform) {
 }
 
 // src/hooks/launcher.ts
-import fs15 from "node:fs";
+import fs16 from "node:fs";
 import os5 from "node:os";
-import path15 from "node:path";
+import path16 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/hooks/launcherFiles.ts
-import fs12 from "node:fs";
-import path12 from "node:path";
+import fs13 from "node:fs";
+import path13 from "node:path";
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 function writeIfChanged(file, data, mode = 420) {
   try {
-    if (fs12.readFileSync(file).equals(data)) {
-      if (process.platform !== "win32" && (fs12.statSync(file).mode & 511) !== mode) fs12.chmodSync(file, mode);
+    if (fs13.readFileSync(file).equals(data)) {
+      if (process.platform !== "win32" && (fs13.statSync(file).mode & 511) !== mode) fs13.chmodSync(file, mode);
       return;
     }
   } catch {
   }
-  fs12.mkdirSync(path12.dirname(file), { recursive: true });
+  fs13.mkdirSync(path13.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs12.writeFileSync(tmp, data, { mode });
-  if (process.platform !== "win32") fs12.chmodSync(tmp, mode);
-  fs12.renameSync(tmp, file);
+  fs13.writeFileSync(tmp, data, { mode });
+  if (process.platform !== "win32") fs13.chmodSync(tmp, mode);
+  fs13.renameSync(tmp, file);
 }
 function pngSize(png) {
   if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE) || png.toString("latin1", 12, 16) !== "IHDR") {
@@ -2285,17 +2353,17 @@ function pngToIcns(png) {
 }
 
 // src/hooks/launcherMac.ts
-import fs13 from "node:fs";
-import path13 from "node:path";
+import fs14 from "node:fs";
+import path14 from "node:path";
 var BUNDLE_ID = "com.ai-chat-center.launcher";
 var EXECUTABLE = "ai-chat-center";
 function macLauncherPaths(home) {
-  const app = path13.join(home, "Applications", "AI Chat Center.app");
+  const app = path14.join(home, "Applications", "AI Chat Center.app");
   return {
     app,
-    plist: path13.join(app, "Contents", "Info.plist"),
-    exec: path13.join(app, "Contents", "MacOS", EXECUTABLE),
-    icon: path13.join(app, "Contents", "Resources", "icon.icns")
+    plist: path14.join(app, "Contents", "Info.plist"),
+    exec: path14.join(app, "Contents", "MacOS", EXECUTABLE),
+    icon: path14.join(app, "Contents", "Resources", "icon.icns")
   };
 }
 var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
@@ -2326,20 +2394,20 @@ function infoPlist() {
     ""
   ].join("\n");
 }
-var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path13.join("Contents", "MacOS"), path13.join("Contents", "Resources")]);
-var OUR_EXEC = path13.join("Contents", "MacOS", EXECUTABLE);
-var OUR_ICON = path13.join("Contents", "Resources", "icon.icns");
+var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path14.join("Contents", "MacOS"), path14.join("Contents", "Resources")]);
+var OUR_EXEC = path14.join("Contents", "MacOS", EXECUTABLE);
+var OUR_ICON = path14.join("Contents", "Resources", "icon.icns");
 function onlyOurFiles(app) {
   const walk = (rel) => {
-    for (const e of fs13.readdirSync(path13.join(app, rel), { withFileTypes: true })) {
-      const r = rel ? path13.join(rel, e.name) : e.name;
+    for (const e of fs14.readdirSync(path14.join(app, rel), { withFileTypes: true })) {
+      const r = rel ? path14.join(rel, e.name) : e.name;
       if (e.isDirectory()) {
         if (!OUR_DIRS.has(r) || !walk(r)) return false;
       } else if (!e.isFile()) {
         return false;
       } else if (r === OUR_EXEC) {
-        const st = fs13.statSync(path13.join(app, r));
-        if (st.size > 64 * 1024 || !fs13.readFileSync(path13.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
+        const st = fs14.statSync(path14.join(app, r));
+        if (st.size > 64 * 1024 || !fs14.readFileSync(path14.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
       } else if (r !== OUR_ICON) {
         return false;
       }
@@ -2347,16 +2415,16 @@ function onlyOurFiles(app) {
     return true;
   };
   try {
-    return fs13.lstatSync(app).isDirectory() && walk("");
+    return fs14.lstatSync(app).isDirectory() && walk("");
   } catch {
     return false;
   }
 }
 function ownership(p) {
-  if (!fs13.existsSync(p.app)) return "none";
+  if (!fs14.existsSync(p.app)) return "none";
   let plist;
   try {
-    plist = fs13.readFileSync(p.plist, "utf8");
+    plist = fs14.readFileSync(p.plist, "utf8");
   } catch (e) {
     const missing = e.code === "ENOENT" && !lexists(p.plist);
     return missing && onlyOurFiles(p.app) ? "partial" : "foreign";
@@ -2365,7 +2433,7 @@ function ownership(p) {
 }
 function lexists(f) {
   try {
-    fs13.lstatSync(f);
+    fs14.lstatSync(f);
     return true;
   } catch {
     return false;
@@ -2375,30 +2443,30 @@ function installMacLauncher(o) {
   const p = macLauncherPaths(o.home);
   if (ownership(p) === "foreign") throw new Error(`launcher: ${p.app} exists and is not ours; left alone`);
   writeIfChanged(p.plist, Buffer.from(infoPlist(), "utf8"));
-  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path13.join(o.distDir, "open.mjs")), "utf8"), 493);
-  writeIfChanged(p.icon, pngToIcns(fs13.readFileSync(path13.join(o.distDir, "ui", "icons", "icon-512.png"))));
+  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path14.join(o.distDir, "open.mjs")), "utf8"), 493);
+  writeIfChanged(p.icon, pngToIcns(fs14.readFileSync(path14.join(o.distDir, "ui", "icons", "icon-512.png"))));
   return true;
 }
 function removeMacLauncher(home) {
   const p = macLauncherPaths(home);
   const owner = ownership(p);
-  if (owner === "ours" || owner === "partial") fs13.rmSync(p.app, { recursive: true, force: true });
+  if (owner === "ours" || owner === "partial") fs14.rmSync(p.app, { recursive: true, force: true });
 }
 
 // src/hooks/launcherWin.ts
 import { spawnSync } from "node:child_process";
-import fs14 from "node:fs";
-import path14 from "node:path";
+import fs15 from "node:fs";
+import path15 from "node:path";
 function winLauncherPaths(env, home) {
-  const roaming = env.APPDATA && path14.isAbsolute(env.APPDATA) ? env.APPDATA : path14.join(home, "AppData", "Roaming");
-  const local = env.LOCALAPPDATA && path14.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path14.join(home, "AppData", "Local");
-  const dir = path14.join(local, "ai-chat-center");
+  const roaming = env.APPDATA && path15.isAbsolute(env.APPDATA) ? env.APPDATA : path15.join(home, "AppData", "Roaming");
+  const local = env.LOCALAPPDATA && path15.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path15.join(home, "AppData", "Local");
+  const dir = path15.join(local, "ai-chat-center");
   return {
-    shortcut: path14.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
+    shortcut: path15.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
     dir,
-    icon: path14.join(dir, "ai-chat-center.ico"),
-    stamp: path14.join(dir, "launcher.json"),
-    failStamp: path14.join(dir, "launcher-failed.json")
+    icon: path15.join(dir, "ai-chat-center.ico"),
+    stamp: path15.join(dir, "launcher.json"),
+    failStamp: path15.join(dir, "launcher-failed.json")
   };
 }
 var SHORTCUT_SCRIPT = [
@@ -2415,7 +2483,7 @@ var SHORTCUT_SCRIPT = [
 var RETRY_AFTER_FAILURE_MS = 24 * 36e5;
 function lastFailure(file, stamp) {
   try {
-    const f = JSON.parse(fs14.readFileSync(file, "utf8"));
+    const f = JSON.parse(fs15.readFileSync(file, "utf8"));
     return f.stamp === stamp && typeof f.at === "number" ? f.at : null;
   } catch {
     return null;
@@ -2424,16 +2492,16 @@ function lastFailure(file, stamp) {
 var defaultSpawn = (cmd, args, opts) => spawnSync(cmd, args, opts);
 function powershell(env) {
   const root = env.SystemRoot ?? env.SYSTEMROOT;
-  return root ? path14.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
+  return root ? path15.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
 }
 function installWinLauncher(o) {
   const p = winLauncherPaths(o.env, o.home);
-  writeIfChanged(p.icon, pngToIco(fs14.readFileSync(path14.join(o.distDir, "ui", "icons", "icon-256.png"))));
-  const openScript = path14.join(o.distDir, "open.mjs");
+  writeIfChanged(p.icon, pngToIco(fs15.readFileSync(path15.join(o.distDir, "ui", "icons", "icon-256.png"))));
+  const openScript = path15.join(o.distDir, "open.mjs");
   const stamp = JSON.stringify({ node: o.node, openScript, icon: p.icon, comment: o.comment });
   let same = false;
   try {
-    same = fs14.existsSync(p.shortcut) && fs14.readFileSync(p.stamp, "utf8") === stamp;
+    same = fs15.existsSync(p.shortcut) && fs15.readFileSync(p.stamp, "utf8") === stamp;
   } catch {
   }
   if (same) return true;
@@ -2442,7 +2510,7 @@ function installWinLauncher(o) {
   if (failedAt !== null && now - failedAt >= 0 && now - failedAt < RETRY_AFTER_FAILURE_MS) {
     throw new Error(`launcher: Start menu shortcut skipped: PowerShell failed at ${new Date(failedAt).toISOString()}; next try 24 h later or when the plugin or Node path changes`);
   }
-  fs14.mkdirSync(path14.dirname(p.shortcut), { recursive: true });
+  fs15.mkdirSync(path15.dirname(p.shortcut), { recursive: true });
   const r = (o.spawn ?? defaultSpawn)(
     powershell(o.env),
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_SCRIPT],
@@ -2467,14 +2535,14 @@ function installWinLauncher(o) {
     throw new Error(`launcher: PowerShell could not create the Start menu shortcut (${r.error?.message ?? `exit ${r.status}`})`);
   }
   writeIfChanged(p.stamp, Buffer.from(stamp, "utf8"));
-  fs14.rmSync(p.failStamp, { force: true });
+  fs15.rmSync(p.failStamp, { force: true });
   return true;
 }
 function removeWinLauncher(env, home) {
   const p = winLauncherPaths(env, home);
-  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs14.rmSync(f, { force: true });
+  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs15.rmSync(f, { force: true });
   try {
-    fs14.rmdirSync(p.dir);
+    fs15.rmdirSync(p.dir);
   } catch {
   }
 }
@@ -2483,10 +2551,10 @@ function removeWinLauncher(env, home) {
 var DESKTOP_ID = "ai-chat-center";
 var APP_WM_CLASS = "chrome-127.0.0.1__-Default";
 function launcherPaths(env = process.env, home = os5.homedir()) {
-  const data = env.XDG_DATA_HOME && path15.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path15.join(home, ".local", "share");
+  const data = env.XDG_DATA_HOME && path16.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path16.join(home, ".local", "share");
   return {
-    desktopFile: path15.join(data, "applications", `${DESKTOP_ID}.desktop`),
-    iconFile: path15.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
+    desktopFile: path16.join(data, "applications", `${DESKTOP_ID}.desktop`),
+    iconFile: path16.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
   };
 }
 function quoteExecArg(a) {
@@ -2509,7 +2577,7 @@ function desktopEntry(o) {
     ""
   ].join("\n");
 }
-var defaultDist = () => path15.dirname(fileURLToPath4(import.meta.url));
+var defaultDist = () => path16.dirname(fileURLToPath4(import.meta.url));
 var DEFAULT_COMMENT = "Follow and answer your Claude Code sessions";
 function installLauncher(o = {}) {
   const platform = o.platform ?? process.platform;
@@ -2522,8 +2590,8 @@ function installLauncher(o = {}) {
   if (platform === "darwin") return installMacLauncher({ home, node, distDir });
   if (platform !== "linux") return false;
   const p = launcherPaths(env, home);
-  writeIfChanged(p.iconFile, fs15.readFileSync(path15.join(distDir, "ui", "icons", "icon-512.png")));
-  const entry = desktopEntry({ node, openScript: path15.join(distDir, "open.mjs"), icon: p.iconFile, comment });
+  writeIfChanged(p.iconFile, fs16.readFileSync(path16.join(distDir, "ui", "icons", "icon-512.png")));
+  const entry = desktopEntry({ node, openScript: path16.join(distDir, "open.mjs"), icon: p.iconFile, comment });
   writeIfChanged(p.desktopFile, Buffer.from(entry, "utf8"));
   return true;
 }
@@ -2535,7 +2603,7 @@ function removeLauncher(o = {}) {
   if (platform === "darwin") return removeMacLauncher(home);
   if (platform !== "linux") return;
   const p = launcherPaths(env, home);
-  for (const f of [p.desktopFile, p.iconFile]) fs15.rmSync(f, { force: true });
+  for (const f of [p.desktopFile, p.iconFile]) fs16.rmSync(f, { force: true });
 }
 
 // src/hooks/hook.ts
@@ -2568,7 +2636,7 @@ var output = (context, systemMessage) => ({
 async function tightenHome() {
   try {
     await ensureDir(paths().home);
-    await fs16.promises.chmod(paths().home, DIR_MODE);
+    await fs17.promises.chmod(paths().home, DIR_MODE);
   } catch {
   }
 }
@@ -2595,7 +2663,7 @@ async function connect(input, resolve, ctx) {
   await setBusy(sid);
   await clearWaiting(sid);
   await clearTurnOrigin(sid);
-  await fs16.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
+  await fs17.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
   const { language, openWindow } = await loadConfig();
   const statuslineUnsigned = await refreshStatusline(ctx);
   let status;
@@ -2619,12 +2687,15 @@ ${t(language, "hook.noDisplay")}`;
     }
   } catch (e) {
     logError(e);
-    const log = path16.join(paths().logDir, "hook.log");
+    const log = path17.join(paths().logDir, "hook.log");
     status = `AI Chat Center: the hub failed to start. See ${log}`;
     shown = t(language, "hook.hubFailed", { log });
   }
   if (statuslineUnsigned) shown += `
 ${t(language, "hook.statuslineUnsigned")}`;
+  const install = await ctx.marketplaceInstall?.().catch(() => null);
+  if (install?.kind === "remote" && !install.autoUpdate) shown += `
+${t(language, "hook.autoUpdateOff")}`;
   const lines = [status, `AI Chat Center key: ${reg.key}`, ...notices];
   if (pid === null) lines.push(PID_UNKNOWN);
   return output(lines.join("\n"), [shown, ...notices].join("\n"));
@@ -2646,7 +2717,7 @@ async function usageCommand(on, ctx) {
     return output(USAGE_OFF, t(language, r === "changed-since" ? "hook.usageOffChanged" : "hook.usageOff"));
   } catch (e) {
     logError(e);
-    const log = path16.join(paths().logDir, "hook.log");
+    const log = path17.join(paths().logDir, "hook.log");
     return output(`${USAGE_FAILED}. See ${log}`, t(language, "hook.usageFailed", { log }));
   }
 }
@@ -2789,7 +2860,7 @@ async function readStdin() {
 function logError(e) {
   logLine("hook.log", errorText(e));
 }
-var wrapperSource = () => path16.join(path16.dirname(fileURLToPath5(import.meta.url)), "statusline.mjs");
+var wrapperSource = () => path17.join(path17.dirname(fileURLToPath5(import.meta.url)), "statusline.mjs");
 async function main() {
   let result = { exitCode: 0 };
   try {
@@ -2802,6 +2873,7 @@ async function main() {
     const input = JSON.parse(await readStdin());
     result = await handleHook(event, input, {
       ensureHub: (notice) => ensureHub({ notice }),
+      marketplaceInstall: () => readMarketplaceInstall(claudeConfigDir()),
       upgradeHub: () => {
         if (hubUpgradeDue()) spawnUpgradeHelper(logError);
       },
