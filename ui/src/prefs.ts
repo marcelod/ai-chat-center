@@ -158,3 +158,24 @@ export function useTerminalModeIds(): string[] {
   const raw = useSyncExternalStore(subscribeTerminal, readTerminalRaw);
   return terminalIds(raw);
 }
+
+// The start template last chosen in the "+" dialog (backlog idea 32), as `<kind>:<name>`; '' for None. Offered
+// again only when the chosen folder still lists it.
+const LAST_TEMPLATE_KEY = 'acc.lastTemplate';
+let lastTemplateMemory: string | null = null;
+export function readLastTemplate(): string {
+  if (lastTemplateMemory !== null) return lastTemplateMemory;
+  try {
+    return localStorage.getItem(LAST_TEMPLATE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+export function saveLastTemplate(value: string): void {
+  try {
+    localStorage.setItem(LAST_TEMPLATE_KEY, value);
+    lastTemplateMemory = null;
+  } catch {
+    lastTemplateMemory = value; // storage unavailable: the choice lasts until the page reloads
+  }
+}

@@ -249,6 +249,9 @@ export const isWorktreeName = (v: unknown): v is string =>
   !v.endsWith('.') &&
   !v.endsWith('.lock');
 
+/** An agent name for `claude --agent` (the start template rule, startTemplates.isTemplateName). */
+export const isAgentName = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_:-]{0,63}$/.test(v);
+
 export interface NewSession {
   cwd: string;
   name?: string;
@@ -256,6 +259,8 @@ export interface NewSession {
   worktree?: string;
   model?: string;
   effort?: Effort;
+  /** The session's main agent (`claude --agent <name>`), a start template (backlog idea 32). */
+  agent?: string;
   /** The Claude config dir to run with (undefined: the default). */
   configDir?: string;
 }
@@ -268,19 +273,22 @@ export function bgIdFromOutput(out: string): string | undefined {
 
 /**
  * Starts a new background session in `cwd` that connects to the app at once: `claude --bg [-n name]
- * [--worktree=w] [--model m] [--effort e] "/ai-chat-center:cc"` (spec 2026-11-25-app-batch). Every value is validated.
+ * [--worktree=w] [--model m] [--effort e] [--agent a] "/ai-chat-center:cc"` (spec 2026-11-25-app-batch). Every value is
+ * validated.
  */
 export async function startInBackground(s: NewSession, deps: BgDeps = {}): Promise<StartResult> {
   if (s.name !== undefined && !isSessionName(s.name)) throw new Error('invalid session name');
   if (s.model !== undefined && !isModel(s.model)) throw new Error('invalid model');
   if (s.effort !== undefined && !isEffort(s.effort)) throw new Error('invalid effort');
   if (s.worktree !== undefined && !isWorktreeName(s.worktree)) throw new Error('invalid worktree name');
+  if (s.agent !== undefined && !isAgentName(s.agent)) throw new Error('invalid agent');
   const args = [
     ...(s.name ? ['-n', s.name] : []),
     // One argument with `=`: `--worktree` takes an optional value, so a separate one could be read otherwise.
     ...(s.worktree ? [`--worktree=${s.worktree}`] : []),
     ...(s.model ? ['--model', s.model] : []),
     ...(s.effort ? ['--effort', s.effort] : []),
+    ...(s.agent ? ['--agent', s.agent] : []),
     RESUME_PROMPT,
   ];
   const r = await runBg(args, s.cwd, s.configDir, deps);

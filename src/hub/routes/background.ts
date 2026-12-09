@@ -4,7 +4,8 @@ import { isCcCommand } from '../../core/ccCommand.js';
 import { VERSION } from '../../core/version.js';
 import { compareVersions } from '../../shared/version.js';
 import { redactAppSecrets } from '../../shared/redact.js';
-import type { LiveSession, PluginUpdateResponse, PluginUpdateResult } from '../../shared/types.js';
+import type { LiveSession, PluginUpdateResponse, PluginUpdateResult, StartTemplate, StartTemplatesResponse } from '../../shared/types.js';
+import { isTemplateKind, isTemplateName, listTemplates, typeWhenReady } from '../startTemplates.js';
 import { updatePlugin } from '../pluginUpdate.js';
 import { assertSessionId } from '../../core/paths.js';
 import { getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, markRemoved, type Registration } from '../../core/registry.js';
@@ -48,7 +49,7 @@ export const CONNECT_COOLDOWN_MS = 15_000;
  * controls of a connected one (a typed command, stop, respawn, rm, the system terminal). `session` takes the
  * `/api/sessions/<id>/…` actions after the hub has checked the session id.
  */
-export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManager): { route: Route; session: SessionRoute } {
+export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManager): { route: Route; session: SessionRoute; stop: () => void } {
   const { opts, provider, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing } = ctx;
   const type = opts.bg?.type ?? ((id: string, text: string) => typeCommand(id, text));
   const start = opts.bg?.start ?? ((s: NewSession) => startInBackground(s));
@@ -136,30 +137,63 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
   };
   /** Connect from the overview panel: background short id -> when it was last typed (see CONNECT_COOLDOWN_MS). */
   const connectTries = new Map<string, number>();
+  /** Skill start templates waiting for their new session to connect (backlog idea 32); stopped with the hub. */
+  const watches = new AbortController();
+  const watch = opts.bg?.templateWatch ?? {};
+  const sleep = watch.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.()));
+
+  /**
+   * The folder of a new session: a known one, or any folder inside the home folder (spec 2026-11-25-any-folder).
+   * The listing of start templates checks its folder the same way, so it never looks into another place.
+   */
+  const startFolder = async (cwd: unknown): Promise<string> => {
+    if (typeof cwd !== 'string' || !cwd) throw new HttpError(400, 'invalid folder');
+    if ((await folders()).some((f) => sameFolder(f.cwd, cwd, bgPlatform))) return cwd;
+    try {
+      return await resolveHomeFolder(cwd, opts.bg?.home);
+    } catch (e) {
+      if (e instanceof FolderError) throw folderHttpError(e, 400);
+      throw e;
+    }
+  };
+  /** The start templates for a new session in `dir`: the user's (in the folder's Claude config dir) and the folder's. */
+  const templatesFor = async (dir: string): Promise<StartTemplate[]> => {
+    const configDir = configDirOf(await listRegistrations(), dir, bgPlatform);
+    return listTemplates({ userDir: configDir ?? path.join(home, '.claude'), cwd: dir, skills: bgPlatform !== 'win32' });
+  };
 
   const route: Route = async (req, res, url) => {
     const p = url.pathname;
     const method = req.method ?? 'GET';
+    if (p === '/api/templates' && method === 'GET') {
+      // The start templates the "+" dialog offers for a folder (backlog idea 32): names and descriptions only.
+      const dir = await startFolder(url.searchParams.get('cwd'));
+      const body: StartTemplatesResponse = { templates: await templatesFor(dir), ...(bgPlatform === 'win32' ? { skillsUnavailable: true } : {}) };
+      return sendJson(res, 200, body);
+    }
     if (p === '/api/sessions' && method === 'POST') {
       // A new background session that connects at once (spec 2026-11-25-app-batch): in a known folder, or in
       // any folder inside the home folder (spec 2026-11-25-any-folder).
       const body = (await readJsonBody(req)) as Record<string, unknown> | null;
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'invalid body');
-      const { cwd, name, model, effort, worktree } = body;
+      const { cwd, name, model, effort, worktree, template } = body;
       const opt = (v: unknown) => v === undefined || v === null || v === '';
       if (typeof cwd !== 'string') throw new HttpError(400, 'invalid folder');
       if (!opt(name) && !isSessionName(name)) throw new HttpError(400, 'invalid name');
       if (!opt(model) && !isModel(model)) throw new HttpError(400, 'invalid model');
       if (!opt(effort) && !isEffort(effort)) throw new HttpError(400, 'invalid effort');
       if (!opt(worktree) && !isWorktreeName(worktree)) throw new HttpError(400, 'invalid worktree name');
-      let dir = cwd;
-      if (!(await folders()).some((f) => sameFolder(f.cwd, cwd, bgPlatform))) {
-        try {
-          dir = await resolveHomeFolder(cwd, opts.bg?.home);
-        } catch (e) {
-          if (e instanceof FolderError) throw folderHttpError(e, 400);
-          throw e;
-        }
+      const tpl = template as { kind?: unknown; name?: unknown } | null | undefined;
+      if (!opt(tpl) && (typeof tpl !== 'object' || Array.isArray(tpl) || !isTemplateKind(tpl?.kind) || !isTemplateName(tpl?.name))) {
+        throw new HttpError(400, 'invalid template');
+      }
+      const chosen = opt(tpl) ? undefined : { kind: tpl!.kind as StartTemplate['kind'], name: tpl!.name as string };
+      // A skill is typed through `claude attach`, which Windows does not have yet: refused before anything starts.
+      if (chosen?.kind === 'skill' && bgPlatform === 'win32') throw new HttpError(400, 'skills are not available on Windows yet', 'template-unavailable');
+      const dir = await startFolder(cwd);
+      // Only a template the listing offers for this folder: never a name taken from the request alone.
+      if (chosen && !(await templatesFor(dir)).some((t) => t.kind === chosen.kind && t.name === chosen.name)) {
+        throw new HttpError(400, 'unknown template', 'unknown-template');
       }
       // An isolated session (idea 8): `claude --worktree` needs a git repository.
       if (!opt(worktree) && !(await isGit(dir).catch(() => false))) throw new HttpError(400, 'not a git folder', 'not-git');
@@ -169,6 +203,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
         ...(opt(worktree) ? {} : { worktree: worktree as string }),
         model: opt(model) ? undefined : (model as string),
         effort: opt(effort) ? undefined : (effort as NewSession['effort']),
+        ...(chosen?.kind === 'agent' ? { agent: chosen.name } : {}),
         // A folder with no earlier session gets undefined: the default config dir, never passed explicitly
         // (see configDirFor, fix 291854c).
         configDir: configDirOf(await listRegistrations(), dir, bgPlatform),
@@ -178,6 +213,36 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
         return sendJson(res, 502, isUntrustedError(r.error) ? { error: r.error, code: 'untrusted' } : { error: r.error });
       }
       fanOut({ type: 'sessions' });
+      if (chosen?.kind === 'skill') {
+        // The skill is typed as `/<name>` once the session's /cc turn has ended; without a short id there is no
+        // session to type into (the dialog already tells to type it in the chat when it does not show).
+        if (!r.bgId) {
+          log(`start template /${chosen.name}: claude --bg showed no session id`);
+          return sendJson(res, 201, { ok: true, template: 'not-typed' });
+        }
+        void typeWhenReady(r.bgId, `/${chosen.name}`, {
+          listLive,
+          isConnected: async (sid) => {
+            try {
+              assertSessionId(sid);
+            } catch {
+              return false;
+            }
+            const reg = await getRegistration(sid);
+            return !!reg && isActive(reg);
+          },
+          blocked: typeBlocked,
+          type,
+          typing,
+          sleep,
+          now,
+          signal: watches.signal,
+          log,
+          intervalMs: watch.intervalMs,
+          timeoutMs: watch.timeoutMs,
+        });
+        return sendJson(res, 201, { ok: true, bgId: r.bgId, template: 'pending' });
+      }
       return sendJson(res, 201, { ok: true, bgId: r.bgId });
     }
     if (p === '/api/background/stopped' && method === 'GET') {
@@ -398,5 +463,5 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
     return false;
   };
 
-  return { route, session };
+  return { route, session, stop: () => watches.abort() };
 }

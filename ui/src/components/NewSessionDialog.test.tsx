@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StartTemplatesResponse } from '@shared/types';
 import { LangProvider } from '../i18n';
 import { NewSessionDialog, validName, validWorktree } from './NewSessionDialog';
 import { ApiError, type FolderListing } from '../api';
@@ -237,5 +238,103 @@ describe('isolated session in a worktree (idea 8)', () => {
   it('validWorktree follows the hub rule', () => {
     expect(validWorktree('v1.2_x-y')).toBe(true);
     for (const bad of ['', '-x', 'a b', 'a..b', 'x.', 'x.lock', 'ação', 'a'.repeat(65)]) expect(validWorktree(bad)).toBe(false);
+  });
+});
+
+describe('NewSessionDialog start template (backlog idea 32)', () => {
+  const listing: StartTemplatesResponse = {
+    templates: [
+      { kind: 'skill', name: 'coordinator', scope: 'user', description: 'Coordinates developer agents.' },
+      { kind: 'skill', name: 'release', scope: 'project' },
+      { kind: 'agent', name: 'code-reviewer', scope: 'user', description: 'Reviews code' },
+    ],
+  };
+  beforeEach(() => localStorage.clear());
+  function openWith(loadTemplates: (cwd: string) => Promise<StartTemplatesResponse>, onStart = vi.fn(async () => {}), lang: 'en' | 'pt-BR' = 'en') {
+    render(
+      <LangProvider lang={lang}>
+        <NewSessionDialog loadFolders={async () => folders} browse={fakeBrowse} onStart={onStart} onClose={vi.fn()} loadTemplates={loadTemplates} />
+      </LangProvider>,
+    );
+    return onStart;
+  }
+  const field = () => screen.getByRole('combobox', { name: 'Start template' }) as HTMLSelectElement;
+
+  it('offers None, the skills and the agents of the folder; None starts a plain session', async () => {
+    const load = vi.fn(async () => listing);
+    const onStart = openWith(load);
+    await waitFor(() => expect(field()).not.toBeDisabled());
+    expect(load).toHaveBeenCalledWith('/home/me/billing');
+    expect(within(field()).getAllByRole('option').map((o) => o.textContent)).toEqual(['None', 'coordinator', 'release (this folder)', 'code-reviewer']);
+    expect(field().value).toBe('');
+    expect(screen.getByText('Start as one of your Claude Code skills or agents.')).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Start' }));
+    expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/billing' });
+  });
+
+  it('a skill is sent as a template, says it is typed after connecting, and is remembered for next time', async () => {
+    const onStart = openWith(async () => listing);
+    const user = userEvent.setup();
+    await waitFor(() => expect(field()).not.toBeDisabled());
+    await user.selectOptions(field(), 'skill:coordinator');
+    expect(screen.getByText('Coordinates developer agents.')).toBeTruthy();
+    expect(screen.getByText("Typed as /coordinator once the session has connected. If it doesn't show, type it in the chat.")).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/billing', template: { kind: 'skill', name: 'coordinator' } });
+    cleanup();
+    openWith(async () => listing);
+    await waitFor(() => expect(field().value).toBe('skill:coordinator'));
+  });
+
+  it('an agent says the session runs as it', async () => {
+    const onStart = openWith(async () => listing);
+    const user = userEvent.setup();
+    await waitFor(() => expect(field()).not.toBeDisabled());
+    await user.selectOptions(field(), 'agent:code-reviewer');
+    expect(screen.getByText('The session runs as the agent code-reviewer.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/billing', template: { kind: 'agent', name: 'code-reviewer' } });
+  });
+
+  it('another folder asks again; a choice it does not list goes back to None', async () => {
+    const load = vi.fn(async (cwd: string) => (cwd === '/home/me/billing' ? listing : { templates: [listing.templates[2]] }));
+    const onStart = openWith(load);
+    const user = userEvent.setup();
+    await waitFor(() => expect(field()).not.toBeDisabled());
+    await user.selectOptions(field(), 'skill:release');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Folder' }), '/home/me/site');
+    await waitFor(() => expect(load).toHaveBeenCalledWith('/home/me/site'));
+    await waitFor(() => expect(within(field()).getAllByRole('option')).toHaveLength(2));
+    expect(field().value).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/site' });
+  });
+
+  it('a failed list says so and still lets the session start with None', async () => {
+    const onStart = openWith(async () => Promise.reject(new ApiError(500)));
+    expect(await screen.findByText("Couldn't list the templates.")).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Start' }));
+    expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/billing' });
+  });
+
+  it('Windows: only agents, and a line saying skills are not available there', async () => {
+    openWith(async () => ({ templates: [listing.templates[2]], skillsUnavailable: true }));
+    expect(await screen.findByText("Skills can't start a session on Windows yet; agents can.")).toBeTruthy();
+    expect(within(field()).getAllByRole('option').map((o) => o.textContent)).toEqual(['None', 'code-reviewer']);
+  });
+
+  it('a template the hub no longer offers shows a clear message', async () => {
+    openWith(async () => listing, vi.fn(async () => Promise.reject(new ApiError(400, 'unknown-template'))));
+    const user = userEvent.setup();
+    await waitFor(() => expect(field()).not.toBeDisabled());
+    await user.selectOptions(field(), 'agent:code-reviewer');
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('This template is no longer offered for this folder.');
+  });
+
+  it('pt-BR labels', async () => {
+    openWith(async () => listing, undefined, 'pt-BR');
+    const f = await screen.findByRole('combobox', { name: 'Modelo de início' });
+    await waitFor(() => expect(within(f).getAllByRole('option').map((o) => o.textContent)).toEqual(['Nenhum', 'coordinator', 'release (desta pasta)', 'code-reviewer']));
   });
 });

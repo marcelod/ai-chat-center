@@ -1794,6 +1794,122 @@ describe('new session endpoint (spec 2026-11-25-app-batch)', () => {
   });
 });
 
+describe('start templates (backlog idea 32)', () => {
+  const post = (u: URL, body: unknown) => req(u, '/api/sessions', { method: 'POST', headers: json, body: JSON.stringify(body) });
+  const list = (u: URL, cwd: string) => req(u, `/api/templates?cwd=${encodeURIComponent(cwd)}`, { headers: auth });
+  let me: string;
+  let proj: string;
+  const BG = 'abcd1234';
+  const SID = 'abcd1234-0000-4000-8000-000000000000';
+  const write = (file: string, text: string) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  beforeEach(() => {
+    me = fs.realpathSync(tmpDir('acc-me-'));
+    proj = path.join(me, 'proj');
+    write(path.join(me, '.claude', 'skills', 'coordinator', 'SKILL.md'), '---\nname: coordinator\ndescription: Coordinates developer agents.\n---\nTHE BODY\n');
+    write(path.join(me, '.claude', 'agents', 'r.md'), '---\nname: code-reviewer\ndescription: Reviews code\n---\nTHE PROMPT\n');
+    write(path.join(proj, '.claude', 'skills', 'release', 'SKILL.md'), '---\ndescription: Releases\n---\n');
+  });
+  const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: proj, kind: 'background', sessionId: SID, bgId: BG, name: 'n', status: 'idle', ...over });
+
+  it('lists the user and folder templates (names and descriptions only) for a folder inside the home folder', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me } });
+    const r = await list(u, proj);
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({
+      templates: [
+        { kind: 'skill', name: 'coordinator', scope: 'user', description: 'Coordinates developer agents.' },
+        { kind: 'skill', name: 'release', scope: 'project', description: 'Releases' },
+        { kind: 'agent', name: 'code-reviewer', scope: 'user', description: 'Reviews code' },
+      ],
+    });
+    expect(r.body).not.toMatch(/THE BODY|THE PROMPT/);
+    expect((await req(u, `/api/templates?cwd=${encodeURIComponent(proj)}`)).status).toBe(401);
+  });
+
+  it('refuses a folder outside the home folder or none: it never looks into another place', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me } });
+    expect((await list(u, '/etc')).status).toBe(400);
+    expect((await req(u, '/api/templates', { headers: auth })).status).toBe(400);
+  });
+
+  it('Windows lists agents only and says skills are unavailable', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me, platform: 'win32' } });
+    expect(JSON.parse((await list(u, proj)).body)).toEqual({ templates: [{ kind: 'agent', name: 'code-reviewer', scope: 'user', description: 'Reviews code' }], skillsUnavailable: true });
+  });
+
+  it('an agent template starts claude --bg with --agent <name>; nothing is typed afterwards', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: BG }));
+    const type = vi.fn(async () => {});
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, type, home: me } });
+    const r = await post(u, { cwd: proj, template: { kind: 'agent', name: 'code-reviewer' } });
+    expect(r.status).toBe(201);
+    expect(JSON.parse(r.body)).toEqual({ ok: true, bgId: BG });
+    expect(startFn).toHaveBeenCalledWith(expect.objectContaining({ cwd: proj, agent: 'code-reviewer' }));
+    expect(type).not.toHaveBeenCalled();
+  });
+
+  it('a template that is not offered for the folder, or malformed, gives 400 and starts nothing', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: BG }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, home: me } });
+    const unknown = await post(u, { cwd: proj, template: { kind: 'agent', name: 'coordinator' } });
+    expect(unknown.status).toBe(400);
+    expect(JSON.parse(unknown.body).code).toBe('unknown-template');
+    // The folder's own skill is offered only for that folder.
+    expect((await post(u, { cwd: me, template: { kind: 'skill', name: 'release' } })).status).toBe(400);
+    for (const template of [{ kind: 'skill', name: 'a; rm' }, { kind: 'command', name: 'coordinator' }, 'coordinator', ['skill'], { kind: 'skill' }]) {
+      expect((await post(u, { cwd: proj, template })).status).toBe(400);
+    }
+    expect(startFn).not.toHaveBeenCalled();
+    // None (null or absent) starts a plain session.
+    expect((await post(u, { cwd: proj, template: null })).status).toBe(201);
+    expect(startFn).toHaveBeenCalledWith(expect.not.objectContaining({ agent: expect.anything() }));
+  });
+
+  it('a skill template types /<name> once the new session has connected and is free (two looks in a row)', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: BG }));
+    let typed: (v: [string, string]) => void = () => {};
+    const done = new Promise<[string, string]>((r) => (typed = r));
+    const type = vi.fn(async (id: string, text: string) => typed([id, text]));
+    let looks = 0;
+    const listLive = async () => {
+      looks++;
+      return looks < 3 ? [] : [bgLive()];
+    };
+    const u = await start(fakeProvider(), { bg: { listLive, start: startFn, type, home: me, templateWatch: { intervalMs: 1, sleep: () => new Promise((res) => setTimeout(res, 1)) } } });
+    const r = await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator' } });
+    expect(r.status).toBe(201);
+    expect(JSON.parse(r.body)).toEqual({ ok: true, bgId: BG, template: 'pending' });
+    expect(startFn).toHaveBeenCalledWith(expect.not.objectContaining({ agent: expect.anything() }));
+    // Not connected yet: nothing typed while the registration is missing.
+    await new Promise((res) => setTimeout(res, 30));
+    expect(type).not.toHaveBeenCalled();
+    await register({ sessionId: SID, transcriptPath: '/t.jsonl', cwd: proj, pid: 7 });
+    expect(await done).toEqual([BG, '/coordinator']);
+    expect(type).toHaveBeenCalledTimes(1);
+  });
+
+  it('a skill template without a short id from claude --bg says it was not typed', async () => {
+    const type = vi.fn(async () => {});
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => ({ ok: true as const }), type, home: me } });
+    const r = await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator' } });
+    expect(r.status).toBe(201);
+    expect(JSON.parse(r.body)).toEqual({ ok: true, template: 'not-typed' });
+    expect(type).not.toHaveBeenCalled();
+  });
+
+  it('Windows: a skill template is refused before anything starts', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: BG }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, home: me, platform: 'win32' } });
+    const r = await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator' } });
+    expect(r.status).toBe(400);
+    expect(JSON.parse(r.body).code).toBe('template-unavailable');
+    expect(startFn).not.toHaveBeenCalled();
+  });
+});
+
 describe('folder browser and any folder (spec 2026-11-25-any-folder)', () => {
   const post = (u: URL, body: unknown) => req(u, '/api/sessions', { method: 'POST', headers: json, body: JSON.stringify(body) });
   let me: string;

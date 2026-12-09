@@ -308,3 +308,10 @@ export type PluginUpdateResult =
  * sessions where it must be typed by hand (a terminal window, a busy session, a terminal open in the app, Windows).
  */
 export type PluginUpdateResponse = PluginUpdateResult & { reloaded: string[]; manual: string[] };
+
+/** What a new session can start as (backlog idea 32): a Claude Code skill, typed after /cc, or an agent (`--agent`). */
+export type StartTemplateKind = 'skill' | 'agent';
+/** A start template: only its name and description ever reach the app, never the file. */
+export type StartTemplate = { kind: StartTemplateKind; name: string; description?: string; scope: 'user' | 'project' };
+/** `skillsUnavailable`: the hub runs on Windows, where it cannot type a skill into a session yet. */
+export type StartTemplatesResponse = { templates: StartTemplate[]; skillsUnavailable?: boolean };

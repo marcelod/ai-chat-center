@@ -303,6 +303,20 @@ describe('startInBackground', () => {
     expect(w.calls[0].cmd).toBe(`claude --bg "--worktree=a.b_c" ${RESUME_PROMPT}`);
   });
 
+  it('an agent start template runs claude --bg --agent <name> before the /cc prompt (idea 32); an invalid name starts nothing', async () => {
+    const r = recorder((c) => c.emit('close', 0));
+    await startInBackground({ cwd: '/p', model: 'opus', agent: 'code-reviewer' }, { spawn: r.spawn, platform: 'linux', env: {} });
+    expect(r.calls[0].args).toEqual(['--bg', '--model', 'opus', '--agent', 'code-reviewer', RESUME_PROMPT]);
+    const w = recorder((c) => c.emit('close', 0));
+    await startInBackground({ cwd: 'C:\\p', agent: 'team:lead_1' }, { spawn: w.spawn, platform: 'win32', env: {} });
+    expect(w.calls[0].cmd).toBe(`claude --bg --agent team:lead_1 ${RESUME_PROMPT}`);
+    const bad = recorder();
+    for (const agent of ['-x', 'a b', 'a"&calc', '', 'x'.repeat(65)]) {
+      await expect(startInBackground({ cwd: '/p', agent }, { spawn: bad.spawn, platform: 'linux', env: {} })).rejects.toThrow('invalid agent');
+    }
+    expect(bad.calls).toHaveLength(0);
+  });
+
   it('worktree names: letters, digits and . _ - only, starting with a letter or digit, at most 64, git-safe', async () => {
     for (const ok of ['billing-fix', 'a', 'v1.2_x', 'A'.repeat(64)]) expect(isWorktreeName(ok)).toBe(true);
     for (const bad of ['', '-x', '.x', 'a b', 'a/b', 'a..b', 'x.', 'x.lock', 'ação', 'a"&calc', 'A'.repeat(65), 3, null]) expect(isWorktreeName(bad)).toBe(false);
