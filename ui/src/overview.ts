@@ -1,17 +1,18 @@
 import type { OtherSession, SessionView } from '@shared/types';
 import { eventPreview } from './format';
-import { folderKey } from './groups';
+import { folderKey, placeLabel, projectPath } from './groups';
 import type { T } from './i18n';
 
 // The overview panel's model (spec 2026-12-02-overview-panel): every session in one state, counted, sorted and
-// grouped by folder. Pure, so the panel and the footer badge share one count.
+// grouped by project as the list is (spec 2026-12-09-group-by-git-project). Pure, so the panel and the footer badge share one count.
 
 export type OverviewState = 'waiting' | 'working' | 'stopped';
 export type OverviewFilter = 'all' | OverviewState;
 
+/** `root`: the project the row is grouped in; `place`: its worktree or subfolder in it (see groups.placeLabel). */
 export type OverviewRow =
-  | { type: 'session'; key: string; s: SessionView; state: OverviewState; cwd: string; ts?: string }
-  | { type: 'other'; key: string; o: OtherSession; state: OverviewState; cwd: string; ts?: undefined };
+  | { type: 'session'; key: string; s: SessionView; state: OverviewState; cwd: string; root: string; place: string | null; ts?: string }
+  | { type: 'other'; key: string; o: OtherSession; state: OverviewState; cwd: string; root: string; place: string | null; ts?: undefined };
 
 export type OverviewGroup = { key: string; path: string; rows: OverviewRow[] };
 
@@ -41,8 +42,19 @@ export function otherState(o: OtherSession): OverviewState {
 export function overviewRows(connected: SessionView[], others: OtherSession[]): OverviewRow[] {
   const known = new Set(connected.map((s) => s.sessionId));
   return [
-    ...connected.map((s): OverviewRow => ({ type: 'session', key: s.sessionId, s, state: sessionState(s), cwd: s.cwd, ...(s.lastEvent ? { ts: s.lastEvent.ts } : {}) })),
-    ...others.filter((o) => !known.has(o.sessionId)).map((o): OverviewRow => ({ type: 'other', key: `other:${o.sessionId}`, o, state: otherState(o), cwd: o.cwd })),
+    ...connected.map((s): OverviewRow => ({
+      type: 'session',
+      key: s.sessionId,
+      s,
+      state: sessionState(s),
+      cwd: s.cwd,
+      root: projectPath(s),
+      place: placeLabel(s),
+      ...(s.lastEvent ? { ts: s.lastEvent.ts } : {}),
+    })),
+    ...others
+      .filter((o) => !known.has(o.sessionId))
+      .map((o): OverviewRow => ({ type: 'other', key: `other:${o.sessionId}`, o, state: otherState(o), cwd: o.cwd, root: projectPath(o), place: placeLabel(o) })),
   ];
 }
 
@@ -70,14 +82,17 @@ export function sortRows(rows: OverviewRow[]): OverviewRow[] {
   return [...rows].sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || rank(a) - rank(b) || time(b) - time(a));
 }
 
-/** Groups by folder (pinned ones stay in their folder), ordered by their best state, then their most recent row. */
+/**
+ * Groups by project, as the list (pinned ones stay in their project), ordered by their best state, then their most
+ * recent row.
+ */
 export function overviewGroups(rows: OverviewRow[]): OverviewGroup[] {
   const groups = new Map<string, OverviewGroup>();
   for (const r of sortRows(rows)) {
-    const key = folderKey(r.cwd);
+    const key = folderKey(r.root);
     let g = groups.get(key);
     if (!g) {
-      g = { key, path: r.cwd, rows: [] };
+      g = { key, path: r.root, rows: [] };
       groups.set(key, g);
     }
     g.rows.push(r);

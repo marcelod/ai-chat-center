@@ -207,8 +207,10 @@ function OtherNote({ o, onConnect, resume, onResume }: { o: OtherSession; onConn
   );
 }
 
-function Row({ r, unread, now, open, onToggle, onOpen, onReply, onConnect, onResume }: {
+function Row({ r, place, unread, now, open, onToggle, onOpen, onReply, onConnect, onResume }: {
   r: OverviewRow;
+  /** The worktree or subfolder chip, inside a project group. */
+  place: string | null;
   unread: number;
   now: number;
   open: boolean;
@@ -238,12 +240,17 @@ function Row({ r, unread, now, open, onToggle, onOpen, onReply, onConnect, onRes
   const ago = r.ts ? formatAgo(r.ts, t, now) : '';
   const waiting = r.state === 'waiting';
   const reply = waiting && r.type === 'session';
-  const label = [name, p.text, summary, ago, unread > 0 ? t('ui.unread', { n: unread }) : ''].filter(Boolean).join(', ');
+  const label = [name, place, p.text, summary, ago, unread > 0 ? t('ui.unread', { n: unread }) : ''].filter(Boolean).join(', ');
   const cells = (
     <>
       <span aria-hidden="true" className="flex min-w-0 items-center gap-2.5 text-sm font-semibold">
         <span className={`h-[9px] w-[9px] shrink-0 rounded-full ${dotClass(r)}`} />
         <span className="truncate">{name}</span>
+        {place && (
+          <span data-place className="max-w-[45%] shrink truncate rounded-md border border-line px-1.5 text-[11px] font-normal leading-[18px] text-muted">
+            {place}
+          </span>
+        )}
         {r.type === 'session' && r.s.pinned && <PinIcon width={13} height={13} className="shrink-0 text-muted" />}
       </span>
     </>
@@ -258,6 +265,7 @@ function Row({ r, unread, now, open, onToggle, onOpen, onReply, onConnect, onRes
         type="button"
         data-open={r.key}
         aria-label={label}
+        {...(place ? { title: r.cwd } : {})}
         {...(r.type === 'other' ? { 'aria-expanded': open } : {})}
         onClick={() => (r.type === 'session' ? onOpen(r.s.sessionId) : onToggle())}
         className="absolute inset-0 h-full w-full rounded-none text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
@@ -395,6 +403,7 @@ export function OverviewPanel({ connected, others, unread, view, onView, onOpen,
     <Row
       key={r.key}
       r={r}
+      place={groups ? r.place : null}
       unread={r.type === 'session' ? (unread[r.s.sessionId] ?? 0) : 0}
       now={t0}
       open={Boolean(openNotes[r.key])}
@@ -449,7 +458,7 @@ export function OverviewPanel({ connected, others, unread, view, onView, onOpen,
         </div>
 
         {shown.length > 0 && groups ? (
-          // One card per folder, apart from the next, so where a group ends is plain (open or closed).
+          // One card per project, apart from the next, so where a group ends is plain (open or closed).
           <div className="flex flex-col gap-3">
             {groups.map((g) => {
               const open = view.groups[g.key] ?? !startsClosed(g);

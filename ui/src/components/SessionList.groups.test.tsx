@@ -45,7 +45,7 @@ describe('group by project', () => {
     expect(order()).toEqual(['p', 'a1', 'b1', 'a2', 'b2']);
   });
 
-  it('groups by folder, pinned on top outside the groups, groups and members most recent first', () => {
+  it('groups by project (the folder outside git), pinned on top outside the groups, groups and members most recent first', () => {
     saveGroupByProject(true);
     setup();
     expect(order()).toEqual(['p', 'a1', 'a2', 'b1', 'b2']);
@@ -53,6 +53,50 @@ describe('group by project', () => {
     expect(alpha).toHaveAttribute('aria-expanded', 'true');
     expect(alpha).toHaveAttribute('title', '/home/me/alpha');
     expect(screen.getByRole('button', { name: /^beta \(2\)/ })).toBeInTheDocument();
+  });
+
+  it('groups worktrees and subfolders under their git project, with a chip for where each one runs', () => {
+    saveGroupByProject(true);
+    const root = '/home/me/meetaone-v4';
+    const sib = '/home/me/meetaone-v4-investigacao-recebidas';
+    render(
+      <LangProvider lang="en">
+        <SessionList
+          connected={[
+            s('wt', 'Chat', `${root}/.claude/worktrees/google-chat`, { projectRoot: root, worktreeRoot: `${root}/.claude/worktrees/google-chat` }),
+            s('sib', 'Received', sib, { projectRoot: root, worktreeRoot: sib }),
+            s('sub', 'Back', `${root}/backend`, { projectRoot: root }),
+            s('main', 'Main', root, { projectRoot: root }),
+            s('pin', 'Pinned', `${root}/backend`, { projectRoot: root, pinned: true }),
+          ]}
+          others={[]}
+          unread={{}}
+          selectedId={null}
+          onSelect={() => {}}
+          onLanguage={() => {}}
+        />
+      </LangProvider>,
+    );
+    const header = screen.getByRole('button', { name: /^meetaone-v4 \(4\)/ });
+    expect(header).toHaveAttribute('title', root);
+    expect(screen.getAllByRole('button', { name: /^meetaone-v4/ })).toHaveLength(1);
+    const chip = (id: string) => document.querySelector(`[data-session="${id}"] [data-place]`);
+    expect(chip('wt')).toHaveTextContent('google-chat');
+    expect(chip('sib')).toHaveTextContent('investigacao-recebidas');
+    expect(chip('sub')).toHaveTextContent('backend');
+    expect(chip('sub')).toHaveAttribute('title', `${root}/backend`);
+    expect(chip('main')).toBeNull();
+    expect(chip('pin')).toBeNull(); // pinned rows sit outside the groups
+  });
+
+  it('shows no chip in the flat list', () => {
+    const root = '/home/me/p';
+    render(
+      <LangProvider lang="en">
+        <SessionList connected={[s('sub', 'Back', `${root}/backend`, { projectRoot: root })]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onLanguage={() => {}} />
+      </LangProvider>,
+    );
+    expect(document.querySelector('[data-place]')).toBeNull();
   });
 
   it('closes and opens a group and remembers it', async () => {

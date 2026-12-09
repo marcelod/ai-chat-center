@@ -44,13 +44,13 @@ export const readSystemNotifications = systemNotifications.read;
 export const saveSystemNotifications = systemNotifications.save;
 export const useSystemNotificationsPref = systemNotifications.use;
 
-// "Group by project": the session list grouped by folder (spec 2026-11-27-group-by-project). Off by default.
+// "Group by project": the session list grouped by git project (specs 2026-11-27-group-by-project, 2026-12-09-group-by-git-project). Off by default.
 const groupByProject = booleanPref('acc.groupByProject');
 export const readGroupByProject = groupByProject.read;
 export const saveGroupByProject = groupByProject.save;
 export const useGroupByProject = groupByProject.use;
 
-// "Group by folder" in the overview panel (spec 2026-12-02-overview-panel): on by default, so the stored key is
+// "Group by project" in the overview panel (spec 2026-12-02-overview-panel): on by default, so the stored key is
 // the opposite choice. Separate from the list's "Group by project".
 const overviewFlat = booleanPref('acc.overviewFlat');
 export const saveOverviewFlat = overviewFlat.save;

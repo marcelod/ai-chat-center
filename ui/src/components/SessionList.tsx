@@ -10,7 +10,7 @@ import { ChevronIcon, GridIcon, PanelIcon, PinIcon, SearchIcon } from './icons';
 import { SettingsMenu } from './SettingsMenu';
 import { UsageMeter } from './UsageMeter';
 import type { Language } from '../api';
-import { groupActivity, groupByFolder, type SessionGroup } from '../groups';
+import { groupActivity, groupByProject, placeLabel, type SessionGroup } from '../groups';
 import { toggleClosedGroup, useClosedGroups, useGroupByProject, useTerminalModeIds } from '../prefs';
 
 type Props = {
@@ -67,7 +67,7 @@ type GroupItem = { group: SessionGroup; open: boolean };
 
 /** Pinned rows, then each group's header followed by its rows when open. */
 function groupedItems(sessions: SessionView[], closed: string[]): (SessionView | GroupItem)[] {
-  const { pinned, groups } = groupByFolder(sessions);
+  const { pinned, groups } = groupByProject(sessions);
   const out: (SessionView | GroupItem)[] = [...pinned];
   for (const group of groups) {
     const open = !closed.includes(group.key);
@@ -194,7 +194,8 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
   // Group by project (spec 2026-11-27-group-by-project): not while searching nor in the icon-only list.
   const groupOn = useGroupByProject();
   const closedGroups = useClosedGroups();
-  const items: (SessionView | GroupItem)[] = groupOn && !q && !collapsed ? groupedItems(found, closedGroups) : rows;
+  const grouped = groupOn && !q && !collapsed;
+  const items: (SessionView | GroupItem)[] = grouped ? groupedItems(found, closedGroups) : rows;
 
   return (
     <div className="flex h-full flex-col bg-surface">
@@ -259,6 +260,8 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
           const s = item;
           const selected = s.sessionId === selectedId;
           const n = unread[s.sessionId] ?? 0;
+          // Inside a project group: the worktree or subfolder the conversation runs in (none at the root).
+          const place = grouped && !s.pinned ? placeLabel(s) : null;
           return (
             <li key={s.sessionId}>
               <button
@@ -302,6 +305,15 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
                     <span className="flex-1 truncate text-[15px] font-bold">{s.name}</span>
+                    {place && (
+                      <span
+                        data-place
+                        title={s.cwd}
+                        className="max-w-[40%] shrink truncate self-center rounded-md border border-line px-1.5 text-[11px] leading-[18px] text-muted"
+                      >
+                        {place}
+                      </span>
+                    )}
                     {s.pinned && (
                       <>
                         <PinIcon width={14} height={14} className="shrink-0 text-muted" />
