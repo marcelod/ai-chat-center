@@ -34,13 +34,13 @@ In Claude Code:
 /plugin install ai-chat-center@ai-chat-center
 ```
 
-Then type `/cc` in a session.
+Then turn on automatic updates: `/plugin` → **Marketplaces** → **ai-chat-center** → enable auto-update. Claude Code then downloads new versions by itself when it starts (`/cc` reminds you while it is off). Type `/cc` in a session.
 
 ## Update
 
-1. `/plugin marketplace update ai-chat-center`.
-2. Run `/reload-plugins` in each open session (until then the app shows its plugin version in yellow).
-3. The running hub is replaced on the next message of a connected session. With `window off`, run `/cc` to get a new link for your tab.
+With automatic updates on, a new version is downloaded when Claude Code starts. Without them, run `claude plugin marketplace update ai-chat-center` and then `claude plugin update ai-chat-center@ai-chat-center` in a terminal.
+
+Open sessions keep the old version until they reload it: the app shows their plugin version in yellow, with an **Update** button. It updates the plugin and types `/reload-plugins` in the idle background sessions; in a terminal session, type `/reload-plugins` yourself. The hub is replaced on the next message of a connected session. With `window off`, run `/cc` to get a new link for your tab.
 
 ## Usage
 
@@ -79,7 +79,7 @@ The plugin's hooks are in `src/hooks/`, the hub in `src/hub/` and the React app 
 
 ## Privacy and trust
 
-Everything stays on your computer: the hub listens only on 127.0.0.1, and the plugin reads no credentials and sends nothing over the network.
+Everything stays on your computer: the hub listens only on 127.0.0.1, and the plugin reads no credentials and sends nothing over the network. The **Update** button runs `claude plugin marketplace update` and `claude plugin update`, so Claude Code fetches the plugin from GitHub, as `/plugin` does.
 
 - **App messages have the same authority as typing in the terminal**, under the same permission rules, except that they never answer something Claude asked in the terminal (a permission prompt, "should I proceed?"). This relies on the model's behavior: if a future version refuses app messages, type the request in the terminal.
 - **The app link carries a token.** It changes every time the hub starts and is removed from the address bar when the app loads. Claude Code saves it in the session transcript, so an exported transcript carries it until the hub restarts.
