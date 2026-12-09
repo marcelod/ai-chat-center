@@ -1,5 +1,5 @@
 import type { Registration } from '../core/registry.js';
-import { branchOfHead, gitHeadFile } from '../core/gitBranch.js';
+import { branchOfHead, gitHeadFile, readProjectRoot, type ProjectRoot } from '../core/gitBranch.js';
 import { runningSubagents, subagentsDir } from './subagents.js';
 import type { FileCache } from './fileCache.js';
 
@@ -35,6 +35,30 @@ export class GitBranches {
     const branch = await branchOfHead(g.head, this.files);
     if (branch === null) this.gitHeads.delete(cwd); // HEAD gone (worktree removed): search again next time
     return branch;
+  }
+}
+
+/** How long the project found for a folder is reused before the folder is searched again. */
+const PROJECT_ROOT_TTL_MS = 60_000;
+
+/** The project (main checkout, linked worktree) of each session folder, for grouping by project. */
+export class ProjectRoots {
+  private roots = new Map<string, { at: number; project: ProjectRoot | null }>();
+
+  constructor(
+    private readonly files: FileCache,
+    private readonly now: () => number,
+  ) {}
+
+  /** The project of `cwd` (see readProjectRoot): searched at most every PROJECT_ROOT_TTL_MS per folder. */
+  async project(cwd: string): Promise<ProjectRoot | null> {
+    const t = this.now();
+    const c = this.roots.get(cwd);
+    if (c && t >= c.at && t - c.at < PROJECT_ROOT_TTL_MS) return c.project;
+    const project = await readProjectRoot(cwd, this.files);
+    if (this.roots.size > 500) this.roots.clear();
+    this.roots.set(cwd, { at: t, project });
+    return project;
   }
 }
 

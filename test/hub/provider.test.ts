@@ -864,6 +864,21 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
       v = (await new ClaudeCodeProvider(async () => [live({ cwd })]).listSessions()).connected[0];
       expect(v).toMatchObject({ branch: 'feat', model: 'Opus 5.5', effort: 'high' });
     });
+    it('fills the project of the folder (group by project), for the sessions connected and the others', async () => {
+      await reg();
+      expect((await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0].projectRoot).toBeUndefined();
+      const root = gitCwd('ref: refs/heads/main\n');
+      const wt = path.join(root, '.claude', 'worktrees', 'x');
+      fs.mkdirSync(path.join(root, '.git', 'worktrees', 'x'), { recursive: true });
+      fs.mkdirSync(wt, { recursive: true });
+      fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(root, '.git', 'worktrees', 'x')}\n`);
+      await register({ sessionId: 's1', transcriptPath: transcript, cwd: wt, pid: 1, version: VERSION, protocol: PROTOCOL });
+      const other = live({ sessionId: 's2', pid: 2, cwd: path.join(root, 'backend') });
+      const r = await new ClaudeCodeProvider(async () => [live({ cwd: wt }), other]).listSessions();
+      expect(r.connected[0]).toMatchObject({ projectRoot: root, worktreeRoot: wt });
+      expect(r.others.find((o) => o.sessionId === 's2')).toMatchObject({ projectRoot: root });
+      expect(r.others.find((o) => o.sessionId === 's2')?.worktreeRoot).toBeUndefined();
+    });
     it('carries the background, and poll reports a change of it', async () => {
       const { setBackground } = await import('../../src/core/background.js');
       await reg();

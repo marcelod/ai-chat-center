@@ -20,7 +20,7 @@ import { ExitTracker } from './exitDetection.js';
 import { TranscriptLocator, type Located } from './transcriptLocation.js';
 import { TranscriptState } from './transcriptState.js';
 import { deriveState, lastUserTime, sessionsSignature, TurnMarkers } from './sessionStatus.js';
-import { GitBranches, WorkingAgents } from './sessionCaches.js';
+import { GitBranches, ProjectRoots, WorkingAgents } from './sessionCaches.js';
 import { VERSION } from '../core/version.js';
 import { SessionDisconnectedError, assertSameProtocol, type Provider } from './providerApi.js';
 import { createClaudeProcessCheck } from '../hooks/parentClaude.js';
@@ -67,6 +67,8 @@ export class ClaudeCodeProvider implements Provider {
   private readonly markers: TurnMarkers;
   /** The git branch of each session folder. */
   private readonly branches: GitBranches;
+  /** The project (git main checkout) of each session folder. */
+  private readonly projects: ProjectRoots;
   private lastSignature: string | null = null;
   /** The small state files, read again only when they change. */
   private readonly files: FileCache;
@@ -90,6 +92,14 @@ export class ClaudeCodeProvider implements Provider {
     this.agents = new WorkingAgents(this.now);
     this.markers = new TurnMarkers(this.files, this.now);
     this.branches = new GitBranches(this.files, this.now);
+    this.projects = new ProjectRoots(this.files, this.now);
+  }
+
+  /** The project fields of a folder (see SessionView.projectRoot); none outside a repository. */
+  private async projectFields(cwd: string): Promise<{ projectRoot?: string; worktreeRoot?: string }> {
+    const p = await this.projects.project(cwd);
+    if (!p) return {};
+    return { projectRoot: p.root, ...(p.worktree ? { worktreeRoot: p.worktree } : {}) };
   }
 
   /**
@@ -284,6 +294,7 @@ export class ClaudeCodeProvider implements Provider {
       if (lastEvent) view.lastEvent = lastEvent;
       const branch = await this.branches.branch(cwd);
       if (branch) view.branch = branch;
+      Object.assign(view, await this.projectFields(cwd));
       if (rawModel) view.model = shortModel(rawModel);
       const meta = await getSessionMeta(sid, this.files);
       const effort = effortCommand ?? meta.effort;
@@ -339,7 +350,12 @@ export class ClaudeCodeProvider implements Provider {
     // keeps its interactive-only section). Then the background ones stopped at "Needs input" (no process) that
     // the app does not already list, connected or ended.
     const shown = new Set(connected.map((s) => s.sessionId));
-    const others: OtherSession[] = [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))];
+    // Copies: the objects of the `claude agents` cache are not touched.
+    const others: OtherSession[] = await Promise.all(
+      [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))].map(
+        async (o): Promise<OtherSession> => ({ ...o, ...(await this.projectFields(o.cwd)) }),
+      ),
+    );
     const recorded = await readUsage(this.files);
     const usage = recorded && (await statuslineDetached(path.join(claudeConfigDir(), 'settings.json'), this.files)) ? { ...recorded, detached: true } : recorded;
     const missing = this.lives.claudeMissing();

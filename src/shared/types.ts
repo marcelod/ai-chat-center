@@ -81,6 +81,10 @@ export type LiveSession = {
    * (spec 2026-12-02-overview-panel). Absent for interactive sessions.
    */
   state?: 'done' | 'working' | 'blocked';
+  /** As SessionView.projectRoot (set by the hub's session list). */
+  projectRoot?: string;
+  /** As SessionView.worktreeRoot. */
+  worktreeRoot?: string;
 };
 
 /**
@@ -116,6 +120,13 @@ export type SessionView = {
   cwd: string;
   /** Git branch of the session folder (short hash when detached); absent outside a repository. */
   branch?: string;
+  /**
+   * The project the folder belongs to: the main checkout of its git repository, also for a linked worktree or a
+   * subfolder (the app groups by it). Absent outside a repository: the folder is its own project.
+   */
+  projectRoot?: string;
+  /** The top folder of the linked git worktree the folder sits in; absent in the main checkout. */
+  worktreeRoot?: string;
   /** Short model name of the last assistant reply ("Opus 5.5"); absent before the first reply. */
   model?: string;
   /** Reasoning effort level recorded at the last prompt; absent when Claude Code does not send it. */

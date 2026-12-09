@@ -138,6 +138,8 @@ export function sessionsSignature({ connected, others, usage }: SessionsResponse
       s.transcriptUnrecognized ?? false,
       s.undeliveredUnsigned ?? 0,
       s.branch ?? null,
+      s.projectRoot ?? null,
+      s.worktreeRoot ?? null,
       s.model ?? null,
       s.effort ?? null,
       s.mode ?? null,
