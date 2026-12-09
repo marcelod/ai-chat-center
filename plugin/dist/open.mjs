@@ -77,7 +77,7 @@ function isAlive(pid) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.9";
+var VERSION = "0.9.10";
 
 // src/shared/version.ts
 function compareVersions(a, b) {
@@ -408,6 +408,27 @@ function cutLinkRest(prev, line, indent = 0) {
 function cutLinkHead(line, next, nextIndent = 0) {
   return cutLinkRest(line, next, nextIndent) > 0 ? CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0 : 0;
 }
+function cutLinkRuns(lines) {
+  const out = /* @__PURE__ */ new Map();
+  for (let i = 0; i < lines.length; i++) {
+    const end = lines[i].trimEnd();
+    const cut = CUT_LINK_VALUE.exec(end);
+    if (!cut) continue;
+    const found = [[i, [end.length - cut[1].length, end.length]]];
+    let total = cut[1].length;
+    for (let j = i + 1; j < lines.length && total < LINK_VALUE_LEN; j++) {
+      const indent = lines[j].length - lines[j].trimStart().length;
+      const head = HEX_HEAD.exec(lines[j].slice(indent));
+      if (!head) break;
+      total += head[0].length;
+      found.push([j, [indent, indent + head[0].length]]);
+      if (indent + head[0].length < lines[j].trimEnd().length) break;
+    }
+    if (total !== LINK_VALUE_LEN || found.length < 3) continue;
+    for (const [k, r] of found) out.set(k, [...out.get(k) ?? [], r]);
+  }
+  return out;
+}
 var LINK_VALUE_MASK = "\u2022\u2022\u2022\u2022";
 function redactSecretShapes(text) {
   let s = text;
@@ -423,6 +444,9 @@ function redactSecretShapes(text) {
       lines[i] = lines[i].slice(0, indent) + LINK_VALUE_MASK + lines[i].slice(indent + rest);
       const prev = lines[i - 1].trimEnd();
       lines[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
+    }
+    for (const [i, ranges] of cutLinkRuns(lines)) {
+      for (const [a, b] of [...ranges].sort((x, y) => y[0] - x[0])) lines[i] = lines[i].slice(0, a) + LINK_VALUE_MASK + lines[i].slice(b);
     }
     s = lines.join("\n");
   }

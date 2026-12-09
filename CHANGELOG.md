@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.10
+
+- A copy started by Resume and an ended conversation keep the name you gave the session in Claude Code, instead of an automatic name or the folder name
+- An ended conversation that went on in a copy says so in the list and above the message box, pointing to the copy, instead of asking to type /cc again
+- Terminal mode: opening the same session in a taller tab no longer leaves old lines on screen after a resize
+- On a phone, the conversation header shows the name again, also when its status is long (the full status stays above the message box)
+- Terminal mode on a narrow screen: the app link in the /cc line is hidden in full when it wraps over three lines
+
 ## 0.9.9
 
 - When Resume continues a conversation as a copy (for example after a /clear in that session), the app opens the copy with the same name, background and pin, and the old conversation says where it went on, instead of showing "did not reconnect within 60 s"

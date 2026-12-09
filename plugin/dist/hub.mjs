@@ -7071,6 +7071,27 @@ function cutLinkRest(prev, line, indent = 0) {
 function cutLinkHead(line, next, nextIndent = 0) {
   return cutLinkRest(line, next, nextIndent) > 0 ? CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0 : 0;
 }
+function cutLinkRuns(lines2) {
+  const out = /* @__PURE__ */ new Map();
+  for (let i = 0; i < lines2.length; i++) {
+    const end = lines2[i].trimEnd();
+    const cut2 = CUT_LINK_VALUE.exec(end);
+    if (!cut2) continue;
+    const found = [[i, [end.length - cut2[1].length, end.length]]];
+    let total = cut2[1].length;
+    for (let j = i + 1; j < lines2.length && total < LINK_VALUE_LEN; j++) {
+      const indent = lines2[j].length - lines2[j].trimStart().length;
+      const head = HEX_HEAD.exec(lines2[j].slice(indent));
+      if (!head) break;
+      total += head[0].length;
+      found.push([j, [indent, indent + head[0].length]]);
+      if (indent + head[0].length < lines2[j].trimEnd().length) break;
+    }
+    if (total !== LINK_VALUE_LEN || found.length < 3) continue;
+    for (const [k, r] of found) out.set(k, [...out.get(k) ?? [], r]);
+  }
+  return out;
+}
 function secretShapeRanges(text) {
   const out = [];
   for (const re of SECRET_SHAPES) {
@@ -7101,6 +7122,9 @@ function redactSecretShapes(text) {
       lines2[i] = lines2[i].slice(0, indent) + LINK_VALUE_MASK + lines2[i].slice(indent + rest);
       const prev = lines2[i - 1].trimEnd();
       lines2[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
+    }
+    for (const [i, ranges] of cutLinkRuns(lines2)) {
+      for (const [a, b] of [...ranges].sort((x, y) => y[0] - x[0])) lines2[i] = lines2[i].slice(0, a) + LINK_VALUE_MASK + lines2[i].slice(b);
     }
     s = lines2.join("\n");
   }
@@ -7992,7 +8016,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.9.9";
+var VERSION = "0.9.10";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -8538,6 +8562,11 @@ var TranscriptParser = class {
   turnEndedAt;
   /** `version` (Claude Code) of the latest main-thread entry that carries one. */
   claudeVersion;
+  /**
+   * The latest `custom-title` entry: the name the person gave the conversation (`claude -n` or `/rename`). Claude
+   * Code keeps it in the transcript, so it outlives the process; its `agent-name` may be an automatic title.
+   */
+  customTitle;
   /** Tokens in the context at the latest main-thread reply, or left by the latest compaction (unknown when it did not say). */
   contextTokens;
   /** The latest compaction (`compact_boundary`): when, and whether `/compact` or automatic. */
@@ -8556,6 +8585,11 @@ var TranscriptParser = class {
   /** Returns new or updated events (same id = replace). */
   push(entry) {
     if (!isRecord(entry)) return [];
+    if (entry.type === "custom-title") {
+      const title = typeof entry.customTitle === "string" ? entry.customTitle.trim() : "";
+      if (title) this.customTitle = title;
+      return [];
+    }
     if (unknownShape(entry)) this.unrecognized++;
     const uuid = entry.uuid;
     const ts = entry.timestamp;
@@ -8884,7 +8918,7 @@ async function readTranscriptTail(file, keys, first = TAIL_BYTES) {
   const found = await scanTail(file, keys, first);
   if (!found) return { bytes: 0 };
   const { r, bytes } = found;
-  return { ...r.last ? { last: r.last } : {}, ...r.model ? { model: r.model } : {}, bytes, ...r.unrecognized ? { unrecognized: true } : {} };
+  return { ...r.last ? { last: r.last } : {}, ...r.model ? { model: r.model } : {}, ...r.title ? { title: r.title } : {}, bytes, ...r.unrecognized ? { unrecognized: true } : {} };
 }
 async function findTailStart(file, keys, first = TAIL_BYTES, max = MAX_TAIL_BYTES) {
   const found = await scanTail(file, keys, first, max, true);
@@ -8936,10 +8970,11 @@ function parseTail(buf, whole, keys, everyEvent = false) {
   }
   const last = [...events.values()].at(-1);
   const model = parser.model;
+  const title = parser.customTitle;
   const hidden = new Set([...createdAt].filter(([, at]) => sync === -1 || at < sync).map(([id]) => id));
   const base = { from, hidden, firstTs };
   const no = { ...base, settled: false };
-  if (whole) return { ...base, last, model, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
+  if (whole) return { ...base, last, model, title, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
   if (!last || model === void 0 || sync === -1 || createdAt.get(last.id) <= sync) return no;
   if (last.kind === "agent" || parser.agentNameMisses > missesAtSync) return no;
   for (const ev of events.values()) {
@@ -8947,7 +8982,7 @@ function parseTail(buf, whole, keys, everyEvent = false) {
     if (ev.origin === "app" && !everyEvent) continue;
     if (!(Date.parse(ev.ts) - QUEUED_DEDUP_MS >= firstTs)) return no;
   }
-  return { ...base, last, model, settled: true };
+  return { ...base, last, model, title, settled: true };
 }
 
 // src/hub/transcript/reader.ts
@@ -9045,6 +9080,10 @@ var TranscriptReader = class _TranscriptReader {
   /** Effort level of the latest `/effort`, when no prompt was typed after it (see TranscriptParser.effortCommand). */
   effortCommand() {
     return this.parser.effortCommand;
+  }
+  /** The name the person gave the conversation in Claude Code (`-n`, `/rename`), if any (see TranscriptParser). */
+  customTitle() {
+    return this.parser.customTitle;
   }
   /** Claude Code version recorded in the latest transcript lines, if any. */
   claudeVersion() {
@@ -9895,6 +9934,8 @@ var TranscriptState = class {
   // disconnected sessions
   lastModels = /* @__PURE__ */ new Map();
   // disconnected sessions
+  lastTitles = /* @__PURE__ */ new Map();
+  // disconnected sessions
   /** Disconnected sessions whose transcript gave nothing and has lines the hub cannot read. */
   unrecognizedEnded = /* @__PURE__ */ new Map();
   /** Cached reader of an active session; replaced when its transcript (resume) or keys change. */
@@ -9935,9 +9976,10 @@ var TranscriptState = class {
       await this.refresh(sid, existing);
       return existing.reader.all().at(-1);
     }
-    const { last, model, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
+    const { last, model, title, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
     this.lastEvents.set(sid, last);
     this.lastModels.set(sid, model);
+    this.lastTitles.set(sid, title);
     this.unrecognizedEnded.set(sid, unrecognized === true);
     return last;
   }
@@ -9948,6 +9990,10 @@ var TranscriptState = class {
   /** The model of an ended session (its tail, or the reader not yet evicted). */
   endedModel(sid) {
     return this.lastModels.get(sid) ?? this.readers.get(sid)?.reader.model();
+  }
+  /** The name given in Claude Code (`-n`, `/rename`) of an ended session, if its transcript holds one. */
+  endedTitle(sid) {
+    return this.lastTitles.get(sid) ?? this.readers.get(sid)?.reader.customTitle();
   }
   /** Whether an ended session's transcript has lines the hub cannot read. */
   endedUnrecognized(sid) {
@@ -9966,6 +10012,7 @@ var TranscriptState = class {
     await this.refresh(sid, e);
     this.lastEvents.set(sid, e.reader.all().at(-1));
     this.lastModels.set(sid, e.reader.model());
+    this.lastTitles.set(sid, e.reader.customTitle());
     this.unrecognizedEnded.set(sid, e.reader.unrecognized());
     this.readers.delete(sid);
   }
@@ -9977,7 +10024,7 @@ var TranscriptState = class {
   }
   /** Forgets the sessions no longer registered. */
   prune(known) {
-    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.unrecognizedEnded]) {
+    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.lastTitles, this.unrecognizedEnded]) {
       for (const sid of [...m.keys()]) if (!known.has(sid)) m.delete(sid);
     }
   }
@@ -10779,15 +10826,18 @@ var ClaudeCodeProvider = class {
       let turnEndedAt;
       let lastUserAt;
       let unrecognized;
+      let title;
       if (disconnected) {
         lastEvent = await this.transcripts.lastEventOf(reg);
         rawModel = this.transcripts.endedModel(sid);
+        title = this.transcripts.endedTitle(sid);
         unrecognized = this.transcripts.endedUnrecognized(sid);
       } else {
         const e = this.transcripts.entry(reg);
         if (!e.read) await this.transcripts.refresh(sid, e);
         lastEvent = e.reader.all().at(-1);
         rawModel = e.reader.model();
+        title = e.reader.customTitle();
         effortCommand = e.reader.effortCommand();
         turnEndedAt = e.reader.turnEndedAt();
         lastUserAt = lastUserTime(e.reader.all()) ?? e.reader.unreadBefore();
@@ -10803,7 +10853,7 @@ var ClaudeCodeProvider = class {
       const cwd = l?.cwd ?? reg.cwd;
       const inbox = disconnected ? { queued: [], editing: [], unsigned: 0 } : await inboxState(sid, this.files);
       const { queued, editing } = inbox;
-      const originalName = l?.name || path16.basename(cwd);
+      const originalName = title || l?.name || path16.basename(cwd);
       const custom = await getDisplayName(sid, this.files);
       const view = {
         sessionId: sid,
@@ -12076,6 +12126,11 @@ var TerminalMirror = class {
   secrets;
   term;
   sentRows = [];
+  /**
+   * The size changed since the last frame: the next one clears the screen first. Sending every row is not
+   * enough: a taller view (another tab) would keep the rows below the new height.
+   */
+  clearNext = false;
   sentModes = /* @__PURE__ */ new Map();
   sentCursor = "";
   priv = /* @__PURE__ */ new Map();
@@ -12085,6 +12140,7 @@ var TerminalMirror = class {
   resize(cols, rows) {
     this.term.resize(cols, rows);
     this.sentRows = [];
+    this.clearNext = true;
   }
   cursor() {
     const b = this.term.buffer.active;
@@ -12147,8 +12203,10 @@ var TerminalMirror = class {
     rows.forEach((r, y) => r.wrapped && groups.length > 0 ? groups[groups.length - 1].push(y) : groups.push([y]));
     const texts = groups.map((g) => g.map((y) => rows[y].text).join(""));
     const secrets = this.secrets();
+    const runs = cutLinkRuns(texts);
     groups.forEach((g, i) => {
       const mask = maskRow(texts[i], texts[i + 1], texts[i - 1], secrets);
+      for (const [a, b2] of runs.get(i) ?? []) for (let k = a; k < b2 && k < mask.length; k++) mask[k] = true;
       let at = 0;
       for (const y of g) {
         const r = rows[y];
@@ -12181,8 +12239,10 @@ var TerminalMirror = class {
   /** The next frame: every row when `full` (a new client), else what changed since the last one; null if nothing. */
   frame(full) {
     const rows = this.rows().map((r) => this.serialize(r));
-    let out = full ? `${RESET}\x1B[2J` : "";
-    let changed = full;
+    const clear = full || this.clearNext;
+    this.clearNext = false;
+    let out = clear ? `${RESET}\x1B[2J` : "";
+    let changed = clear;
     for (const n of TRACKED) {
       const on = this.priv.get(n) === true;
       if (full ? on : on !== (this.sentModes.get(n) ?? false)) {
