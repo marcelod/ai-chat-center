@@ -292,6 +292,12 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
     - **Cuidado de segurança:** uma cena hoje é código que roda dentro do app, e o app tem o token, que dá acesso a mandar mensagens e comandos às sessões. Uma cena de fora não pode rodar código: precisa ser um pacote só de dados (imagens ou SVG e um arquivo que diz o que muda em cada estágio do contexto, de dia ou de noite, com o uso de 5 horas), num formato que o app valida antes de usar. Se um dia precisar de código, ele roda isolado (iframe sem acesso ao app), e o catálogo do projeto passa por revisão.
     - Também resolver: baixar do GitHub é uma chamada à internet (opcional e explicado na parte de privacidade do README), versão do formato do pacote, e onde os pacotes ficam (`~/.ai-chat-center/scenes/`).
     - Antes: converter uma das cenas de hoje para o formato de pacote, para provar que o formato basta.
+36. **Cenas de pessoas trabalhando: escritório e mina** (pedido do autor em 2026-12-09). Maquete interativa: https://claude.ai/artifact/Hz1LkKkbTongLsW2YVcPRW
+    - **Escritório:** mesas com gente digitando. Os estágios do contexto (45, 65, 80 e 90%, como as outras cenas) trazem canecas e papéis, pilhas e telefones tocando, luzes piscando e papéis voando, até o caos com alarme vermelho e a impressora pegando fogo.
+    - **Mina:** um corte da montanha com três túneis, poço com elevador, trilhos e lanternas; mineiros batem picareta na rocha. Os estágios trazem carrinhos de minério, pedras e gotas caindo, escoras tortas, até o caos com luz de alerta, túnel alagando e todos fugindo para o poço.
+    - **Quantas pessoas, duas formas (o autor escolhe):** "uma por agente" (só a conversa com o Claude é uma pessoa; cada subagente trabalhando vira mais uma, com o `agentsWorking` que o app já tem) ou "pelo contexto" (1, 3, 6, 9 e 12 pessoas). Nas duas, o contexto decide o caos. O agente principal tem camisa (ou capacete) laranja.
+    - Dia e noite pelo relógio, como as outras cenas. Falta decidir se o uso de 5 horas aparece (como o cofrinho da Mesa).
+    - Pode virar um dos primeiros pacotes da ideia 35, se ela andar antes.
 
 ## A testar no uso
 
