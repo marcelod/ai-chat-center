@@ -298,6 +298,18 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
     - **Quantas pessoas, duas formas (o autor escolhe):** "uma por agente" (só a conversa com o Claude é uma pessoa; cada subagente trabalhando vira mais uma, com o `agentsWorking` que o app já tem) ou "pelo contexto" (1, 3, 6, 9 e 12 pessoas). Nas duas, o contexto decide o caos. O agente principal tem camisa (ou capacete) laranja.
     - Dia e noite pelo relógio, como as outras cenas. Falta decidir se o uso de 5 horas aparece (como o cofrinho da Mesa).
     - Pode virar um dos primeiros pacotes da ideia 35, se ela andar antes.
+37. **Mais sinais da sessão para as cenas** (conversa com o autor em 2026-12-09). Hoje as cenas usam o contexto, o que o Claude está fazendo (Aquário), o uso de 5 horas (Mesa e Aquário) e o relógio. O app já tem, por sessão, sem mudar o hub:
+    - **Agentes trabalhando** (`agentsWorking`): quantas pessoas ou bichos na cena (ideia 36).
+    - **Estado** (trabalhando, esperando você, parada, encerrada) e **há quanto tempo o turno roda** (`busySince`): cansaço, suor, café, luzes apagadas numa sessão encerrada.
+    - **Pergunta esperando resposta** (`pendingQuestion`) ou pedido de permissão: alguém levanta a mão, um sino toca.
+    - **Compactação** (`context.lastCompactAt`): o contexto cai de uma vez; a cena pode mostrar a "faxina" (alguém varrendo, os papéis somem).
+    - **Cache frio** (`coldCache`): sessão parada há muito tempo; teia de aranha, máquinas esfriando, poeira.
+    - **Mensagens do app na fila** (`pendingAppMessages`): um carteiro chegando, cartas na caixa.
+    - **Modelo e esforço** (`model`, `effort`): o tamanho ou o tipo do personagem principal (Opus, Sonnet, Haiku) e a concentração dele (esforço alto).
+    - **Uso de 7 dias** (vem junto com o de 5 horas na status line, com `usage on`).
+    - **A última ação do Claude** (o último evento da conversa): o que o boneco faz (lendo arquivo, escrevendo, rodando comando, pesquisando na web).
+  Precisa de dado novo: **tokens e custo da sessão inteira** (não só o contexto), que dependem da ideia 18 ou do mod da ideia 25 (`$.session.usage()`); poderiam virar a pilha de ouro da mina ou o dinheiro do escritório.
+38. **Estágios das cenas configuráveis** (pedido do autor em 2026-12-09). Hoje os estágios mudam em 45, 65, 80 e 90% do contexto, fixos (`STAGE_FROM` em `ui/src/components/scene.ts`), e 80 e 90 coincidem com as cores de aviso da pizza do contexto. Ideia: nas configurações das cenas, a pessoa ajusta os quatro limites (com "voltar ao padrão"); valem para todas as cenas. Combinar com o autor: se a pizza segue os mesmos limites ou fica fixa; se cada cena pode ter os seus; e, junto com a ideia 37, se a pessoa escolhe o que move a cena (contexto, agentes, tokens).
 
 ## A testar no uso
 
