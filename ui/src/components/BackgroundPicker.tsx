@@ -11,6 +11,7 @@ import { useT } from '../i18n';
 import { ApiError } from '../api';
 import { COLOR_CSS, GRADIENT_CSS, IMAGE_TYPES, SCENE_CSS } from './backgrounds';
 import { useDialogKeys } from './useDialogKeys';
+import { openSceneSettings } from './SceneSettingsDialog';
 
 type Props = {
   current?: ChatBackground;
@@ -139,7 +140,7 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
         <p id={`${titleId}-s`} className="mb-1.5 text-xs font-semibold text-muted">
           {t('ui.background.scenes')}
         </p>
-        <div role="group" aria-labelledby={`${titleId}-s`} className="mb-4 grid grid-cols-2 gap-2">
+        <div role="group" aria-labelledby={`${titleId}-s`} className="mb-1 grid grid-cols-2 gap-2">
           {BACKGROUND_SCENES.map((id) => (
             <button
               key={id}
@@ -154,6 +155,16 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            openSceneSettings(current?.kind === 'scene' ? current.value : undefined);
+          }}
+          className="mb-4 min-h-9 px-1 text-sm text-accent"
+        >
+          {t('ui.sceneSettings.adjust')}
+        </button>
         <div className="flex gap-2">
           <button type="button" aria-pressed={current?.kind === 'image'} onClick={() => fileInput.current?.click()} className={action}>
             {t('ui.background.image')}

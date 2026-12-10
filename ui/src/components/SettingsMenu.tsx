@@ -5,6 +5,7 @@ import { GearIcon } from './icons';
 import { saveGroupByProject, saveShowDiffs, useGroupByProject, useShowDiffs, useSystemNotificationsPref } from '../prefs';
 import { notificationStatus, setNotificationsEnabled, type NotificationStatus } from '../notify';
 import { readTheme, saveTheme, THEMES, type Theme } from '../theme';
+import { openSceneSettings } from './SceneSettingsDialog';
 
 /** The name key of each theme, and the colours of its swatch: page, surface and accent (from index.css). */
 const THEME_INFO: Record<Theme, { key: string; page: string; surface: string; accent: string }> = {
@@ -245,6 +246,19 @@ export function SettingsMenu({
                 label={t('ui.language')}
                 value={LANGUAGES.find((l) => l.value === lang)?.name}
                 onOpen={() => setView('language')}
+              />
+              <NavRow
+                icon={
+                  <RowIcon tint="bg-selected text-accent">
+                    <path d="M3 18l5-7 4 5 3-3 6 5" />
+                    <circle cx="16" cy="7" r="2" />
+                  </RowIcon>
+                }
+                label={t('ui.sceneSettings.open')}
+                onOpen={() => {
+                  setOpen(false);
+                  openSceneSettings();
+                }}
               />
               <div className="my-1 h-px bg-line" />
               <SwitchRow

@@ -1,3 +1,4 @@
+import { SceneSettingsHost } from './components/SceneSettingsDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from './api';
 import type { Language } from './api';
@@ -192,6 +193,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
 
   return (
     <div className="flex h-full">
+      <SceneSettingsHost />
       {cleanupOpen && (
         <StoppedSessionsDialog
           load={api.listStoppedBackground}

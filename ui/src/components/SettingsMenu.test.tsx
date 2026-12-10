@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { LangProvider } from '../i18n';
 import { saveGroupByProject, saveShowDiffs, saveSystemNotifications } from '../prefs';
 import { SettingsMenu } from './SettingsMenu';
+import { SceneSettingsHost } from './SceneSettingsDialog';
 
 afterEach(() => {
   saveShowDiffs(false);
@@ -18,6 +19,24 @@ function setup(lang: 'en' | 'pt-BR' = 'en') {
     </LangProvider>,
   );
 }
+
+describe('SettingsMenu scenes', () => {
+  it('Scenes closes the menu and opens the scene settings', async () => {
+    const user = userEvent.setup();
+    render(
+      <LangProvider lang="en">
+        <SceneSettingsHost />
+        <SettingsMenu onLanguage={() => {}} />
+      </LangProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Scenes' }));
+    expect(screen.getByRole('dialog', { name: 'Scenes' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Theme, System' })).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
 
 describe('SettingsMenu theme', () => {
   it('Theme shows the current value and opens a grid; picking one applies it and is remembered', async () => {
