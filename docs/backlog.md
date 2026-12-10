@@ -286,7 +286,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 - **Teste da 0.7.0 ("Retomar" reaproveita a sessão?):** desde a 2.1.257, `claude --resume <id> --bg` continua a mesma sessão quando nada a está rodando; uma cópia é anunciada.
 
 ### Aparência
-32. ★ **Cenas de fundo em pacotes, fora do app** (pedido em 2026-12-08, para depois). Hoje são quatro cenas embutidas no app (Clima, Cidade, Mesa e Aquário), feitas em código (React), e chegam mais pelas mãos do autor e de outras pessoas. Em vez de o app crescer com dezenas de cenas, deixar poucas de fábrica e o resto em pacotes:
+35. ★ **Cenas de fundo em pacotes, fora do app** (pedido em 2026-12-08, para depois). Hoje são quatro cenas embutidas no app (Clima, Cidade, Mesa e Aquário), feitas em código (React), e chegam mais pelas mãos do autor e de outras pessoas. Em vez de o app crescer com dezenas de cenas, deixar poucas de fábrica e o resto em pacotes:
     - a pessoa pode instalar um pacote da máquina dela, passar o link de um repositório dela no GitHub, ou escolher num catálogo de um repositório do projeto (`ai-chat-center-plugins`), para onde o autor e outras pessoas mandam cenas novas por pull request;
     - o app lista o catálogo e baixa só a cena escolhida.
     - **Cuidado de segurança:** uma cena hoje é código que roda dentro do app, e o app tem o token, que dá acesso a mandar mensagens e comandos às sessões. Uma cena de fora não pode rodar código: precisa ser um pacote só de dados (imagens ou SVG e um arquivo que diz o que muda em cada estágio do contexto, de dia ou de noite, com o uso de 5 horas), num formato que o app valida antes de usar. Se um dia precisar de código, ele roda isolado (iframe sem acesso ao app), e o catálogo do projeto passa por revisão.
