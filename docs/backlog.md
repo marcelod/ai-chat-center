@@ -312,7 +312,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 38. **Estágios das cenas configuráveis** (pedido do autor em 2026-12-09). Hoje os estágios mudam em 45, 65, 80 e 90% do contexto, fixos (`STAGE_FROM` em `ui/src/components/scene.ts`), e 80 e 90 coincidem com as cores de aviso da pizza do contexto. Ideia: nas configurações das cenas, a pessoa ajusta os quatro limites (com "voltar ao padrão"); valem para todas as cenas. Combinado com o autor (2026-12-09):
     - **A pizza do contexto fica fixa** (80 e 90%). A configuração muda só o fundo.
     - **Cada cena tem os seus limites**, com uma opção para usar os mesmos em todas.
-    - **A pessoa escolhe o que move a cena:** pelo menos um entre contexto, agentes e tokens, e pode marcar mais de um. Tokens dependem do dado novo da ideia 37.
+    - **A pessoa escolhe o que move a cena:** pelo menos um entre contexto, agentes e uso de 5 horas, e pode marcar mais de um. Esclarecido com o autor (2026-12-10): os "tokens" que ele quis dizer são o mesmo uso de 5 horas do cofrinho da Mesa e da ração do Aquário (porcentagem da conta, com `/cc usage on`), que o app já tem. O total de tokens e o custo de uma sessão (ideia 37) ficam como opção futura.
     - **As reações da ideia 37 entram também:** compactação, modelo e esforço, pergunta ou permissão esperando.
 
 ## A testar no uso
