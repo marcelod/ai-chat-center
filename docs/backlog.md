@@ -192,6 +192,17 @@ Seis pontos feitos na 0.9.0. Sobrou:
 - `typeCommand` (comandos do app e o `/cc` do "Conectar") ainda não passa o `CLAUDE_CONFIG_DIR` da sessão; o `claude attach` passou a receber na 0.9.0. Junto do item "pasta de configuração diferente da padrão".
 - Na rota de comandos, a conferência de "terminal aberto" vem antes da espera da sessão ocupada: um terminal aberto durante essa espera ainda pode cruzar com o comando. Conferir de novo logo antes de digitar.
 
+### Avisar quando há versão nova (visto em 2026-12-10, 0.9.14)
+
+O autor subiu a 0.9.15 pelo notebook pessoal e esperava que o app, no computador do trabalho (ainda na 0.9.14), percebesse e sugerisse atualizar. Não aconteceu, porque nada no app olha o GitHub: era a parte 4 da ideia 29, que ficou de fora da 0.9.12. O botão "Atualizar" da 0.9.12 só aparece quando uma sessão roda um plugin mais velho que o do hub. Na instalação por pasta (o caso do autor, que roda o plugin direto do repositório), o botão de propósito não faz nada (`src/hub/pluginUpdate.ts` devolve `folder`).
+
+Combinado com o autor (2026-12-10): fazer os dois casos.
+- **Instalação pelo GitHub (marketplace):** de tempos em tempos, comparar a versão instalada com a do GitHub e mostrar "Versão X disponível" no app, com o botão "Atualizar" que já existe.
+- **Instalação por pasta:** `git fetch` no repositório do plugin e aviso quando o `origin/<branch>` tem versão mais nova (ler `src/core/version.ts` ou o `plugin.json` do ref remoto). Atualizar com `git pull --ff-only`, por botão no app, só com a árvore limpa e no branch que segue o remoto; senão, o app diz o motivo e não mexe.
+- Os dois fazem uma chamada à internet de tempos em tempos: explicar na parte de privacidade dos dois READMEs, com um jeito de desligar.
+- Depois de atualizar, o caminho que já existe segue igual: sessões recarregam o plugin, o hub troca na próxima mensagem e o app mostra "Atualizado para X".
+- A decidir no desenho: de quanto em quanto tempo checar (ex.: ao iniciar o hub e a cada poucas horas), onde o aviso aparece (rodapé da lista, junto da versão) e o que fazer sem rede ou com o `git fetch` pedindo senha (não travar, não pedir nada, só não avisar).
+
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
 Itens 1 a 4 feitos na 0.6.19 (ver "Feito" e "A testar no uso"; specs `docs/superpowers/specs/2026-12-01-perf-{search,long-chat,hub}-design.md`). Sobrou:
@@ -275,6 +286,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
       2. **Botão "Atualizar" no app:** o app já sabe quando a sessão roda uma versão mais velha que a do hub (versão em amarelo). Um botão roda no computador `claude plugin marketplace update ai-chat-center` e `claude plugin update ai-chat-center@ai-chat-center`, que são os mesmos acessos ao GitHub que o Claude Code já faz.
       3. **Recarregar as sessões sozinho:** nas sessões em segundo plano, o hub digita `/reload-plugins` quando elas estão paradas. Nas sessões de janela, o app mostra "rode /reload-plugins no terminal" no lugar da versão em amarelo.
       4. **Saber que há versão nova** (opcional, e só se for explicado na privacidade do README): comparar a versão instalada com a do GitHub. Sem isso, o aviso aparece quando a atualização automática (parte 1) já baixou a versão.
+         → Retomada em "A fazer" em 2026-12-10 ("Avisar quando há versão nova").
     - **Investigar antes:**
       - Desde a 2.1.339, sessões abertas carregam sozinhas plugins **novos**. Ver se isso vale também para um plugin **atualizado**: se valer, a parte 3 cai.
       - Ver como o `claude plugin update` se comporta com uma sessão aberta.
