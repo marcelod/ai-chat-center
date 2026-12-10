@@ -31,6 +31,8 @@ export const SCENE_CSS: Record<BackgroundScene, string> = {
   city: 'linear-gradient(180deg, #8ec9f5 0%, #e3f3ff 62%, #c9d3dd 62%, #b7c2cd 100%)',
   desk: 'linear-gradient(180deg, #efe6d8 0%, #e4d8c6 62%, #c99a6b 62%, #a87a50 100%)',
   aquarium: 'linear-gradient(180deg, #5ec8f2 0%, #1f8fc9 70%, #e8d5a3 70%, #e8d5a3 100%)',
+  office: 'linear-gradient(180deg, #ece7dc 0%, #ddd5c4 65%, #b98b5e 65%, #a87b50 100%)',
+  mine: 'linear-gradient(180deg, #6dbcef 0%, #d8efff 22%, #6aa25a 22%, #6aa25a 27%, #8a6142 27%, #583c27 100%)',
 };
 
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];

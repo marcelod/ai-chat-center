@@ -99,10 +99,12 @@
       "badType": "Use uma imagem PNG, JPEG, WebP ou GIF",
       "color": {"rose": "Rosa", "peach": "Pêssego", "sand": "Areia", "mint": "Menta", "teal": "Verde-água", "sky": "Céu", "lavender": "Lavanda", "slate": "Ardósia"},
       "gradient": {"sunrise": "Nascer do sol", "ocean": "Oceano", "meadow": "Campo", "dusk": "Crepúsculo", "aurora": "Aurora", "ember": "Brasa"},
-      "scene": {"weather": "Clima", "city": "Cidade", "desk": "Mesa", "aquarium": "Aquário"},
-      "sceneHint": {"weather": "O céu fecha, chove e troveja conforme o contexto enche", "city": "Um vilarejo vira metrópole e depois uma invasão alienígena conforme o contexto enche", "desk": "A mesa fica bagunçada conforme o contexto enche; o cofrinho esvazia com o seu uso de 5 horas", "aquarium": "A água turva conforme o contexto enche, os peixes mostram o que o Claude está fazendo e o pote de ração esvazia com o seu uso de 5 horas"},
+      "scene": {"weather": "Clima", "city": "Cidade", "desk": "Mesa", "aquarium": "Aquário", "office": "Escritório", "mine": "Mina"},
+      "sceneHint": {"weather": "O céu fecha, chove e troveja conforme o contexto enche", "city": "Um vilarejo vira metrópole e depois uma invasão alienígena conforme o contexto enche", "desk": "A mesa fica bagunçada conforme o contexto enche; o cofrinho esvazia com o seu uso de 5 horas", "aquarium": "A água turva conforme o contexto enche, os peixes mostram o que o Claude está fazendo e o pote de ração esvazia com o seu uso de 5 horas", "office": "Pessoas nas mesas, uma por agente; o escritório fica bagunçado conforme o contexto enche e o café acaba com o seu uso de 5 horas", "mine": "Mineiros nos túneis, um por agente; a mina fica perigosa conforme o contexto enche e a lanterna fica sem óleo com o seu uso de 5 horas"},
       "piggyBroken": "quebrou · volta às {time}",
-      "foodEmpty": "acabou · volta às {time}"
+      "foodEmpty": "acabou · volta às {time}",
+      "coffeeEmpty": "acabou o café · volta às {time}",
+      "oilEmpty": "acabou o óleo · volta às {time}"
     },
     "title": "AI Chat Center",
     "version": "AI Chat Center {v}",

@@ -5,6 +5,9 @@ import { COLOR_CSS, GRADIENT_CSS } from './backgrounds';
 import { CityScene } from './CityScene';
 import { DeskScene } from './DeskScene';
 import { AquariumScene } from './AquariumScene';
+import { MineScene } from './MineScene';
+import { OfficeScene } from './OfficeScene';
+import { sceneStage, sceneView, type SceneView } from './scene';
 import type { OverviewState } from '../overview';
 import { WeatherScene } from './WeatherScene';
 
@@ -47,7 +50,7 @@ function useImageUrl(file: string | undefined, load: (() => Promise<Blob>) | und
  * `contextPct` (how full the session's context is) drives the scenes; `usage` (the account's 5-hour usage) the
  * desk's piggy bank and the aquarium's food jar; `mood` (what Claude is doing) the aquarium's fish.
  */
-export function ChatBackground({ background, loadImage, contextPct, usage, mood }: { background: Background; loadImage?: () => Promise<Blob>; contextPct?: number; usage?: Usage; mood?: OverviewState }) {
+export function ChatBackground({ background, loadImage, contextPct, usage, mood, view }: { background: Background; loadImage?: () => Promise<Blob>; contextPct?: number; usage?: Usage; mood?: OverviewState; view?: SceneView }) {
   const url = useImageUrl(background.kind === 'image' ? background.file : undefined, loadImage);
   let style: CSSProperties = {};
   let tag: string;
@@ -64,6 +67,10 @@ export function ChatBackground({ background, loadImage, contextPct, usage, mood 
           <CityScene pct={contextPct} />
         ) : background.value === 'desk' ? (
           <DeskScene pct={contextPct} usage={usage} />
+        ) : background.value === 'office' ? (
+          <OfficeScene view={view ?? sceneView({ stage: sceneStage(contextPct) })} />
+        ) : background.value === 'mine' ? (
+          <MineScene view={view ?? sceneView({ stage: sceneStage(contextPct) })} />
         ) : background.value === 'aquarium' ? (
           <AquariumScene pct={contextPct} usage={usage} mood={mood} />
         ) : (

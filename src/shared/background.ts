@@ -4,10 +4,11 @@
 export const BACKGROUND_COLORS = ['rose', 'peach', 'sand', 'mint', 'teal', 'sky', 'lavender', 'slate'] as const;
 export const BACKGROUND_GRADIENTS = ['sunrise', 'ocean', 'meadow', 'dusk', 'aurora', 'ember'] as const;
 /**
- * Animated scenes drawn by the app, both following how full the session's context is. `weather`: the sky
- * clouds over and storms; `city`: a village grows into a metropolis, then an alien invasion.
+ * Animated scenes drawn by the app, following the session (its context, agents, usage and state). `weather`: the
+ * sky clouds over and storms; `city`: a village grows into a metropolis, then an alien invasion; `desk`, `aquarium`;
+ * `office` and `mine`: people working, one per agent.
  */
-export const BACKGROUND_SCENES = ['weather', 'city', 'desk', 'aquarium'] as const;
+export const BACKGROUND_SCENES = ['weather', 'city', 'desk', 'aquarium', 'office', 'mine'] as const;
 
 export type BackgroundColor = (typeof BACKGROUND_COLORS)[number];
 export type BackgroundGradient = (typeof BACKGROUND_GRADIENTS)[number];
