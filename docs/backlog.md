@@ -309,7 +309,11 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
     - **Uso de 7 dias** (vem junto com o de 5 horas na status line, com `usage on`).
     - **A última ação do Claude** (o último evento da conversa): o que o boneco faz (lendo arquivo, escrevendo, rodando comando, pesquisando na web).
   Precisa de dado novo: **tokens e custo da sessão inteira** (não só o contexto), que dependem da ideia 18 ou do mod da ideia 25 (`$.session.usage()`); poderiam virar a pilha de ouro da mina ou o dinheiro do escritório.
-38. **Estágios das cenas configuráveis** (pedido do autor em 2026-12-09). Hoje os estágios mudam em 45, 65, 80 e 90% do contexto, fixos (`STAGE_FROM` em `ui/src/components/scene.ts`), e 80 e 90 coincidem com as cores de aviso da pizza do contexto. Ideia: nas configurações das cenas, a pessoa ajusta os quatro limites (com "voltar ao padrão"); valem para todas as cenas. Combinar com o autor: se a pizza segue os mesmos limites ou fica fixa; se cada cena pode ter os seus; e, junto com a ideia 37, se a pessoa escolhe o que move a cena (contexto, agentes, tokens).
+38. **Estágios das cenas configuráveis** (pedido do autor em 2026-12-09). Hoje os estágios mudam em 45, 65, 80 e 90% do contexto, fixos (`STAGE_FROM` em `ui/src/components/scene.ts`), e 80 e 90 coincidem com as cores de aviso da pizza do contexto. Ideia: nas configurações das cenas, a pessoa ajusta os quatro limites (com "voltar ao padrão"); valem para todas as cenas. Combinado com o autor (2026-12-09):
+    - **A pizza do contexto fica fixa** (80 e 90%). A configuração muda só o fundo.
+    - **Cada cena tem os seus limites**, com uma opção para usar os mesmos em todas.
+    - **A pessoa escolhe o que move a cena:** pelo menos um entre contexto, agentes e tokens, e pode marcar mais de um. Tokens dependem do dado novo da ideia 37.
+    - **As reações da ideia 37 entram também:** compactação, modelo e esforço, pergunta ou permissão esperando.
 
 ## A testar no uso
 
