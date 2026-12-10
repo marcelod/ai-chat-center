@@ -64,13 +64,13 @@ describe('conversation background', () => {
     expect(screen.queryByRole('menuitem', { name: 'Background' })).not.toBeInTheDocument();
   });
 
-  it('opens a dialog with 8 colours, 6 gradients, the Weather, City, Desk and Aquarium scenes, Image… and No background; focus goes in', async () => {
+  it('opens a dialog with 8 colours, 6 gradients, the Weather, City, Desk, Aquarium, Office and Mine scenes, Image… and No background; focus goes in', async () => {
     setup();
     const dialog = await openPicker();
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(within(within(dialog).getByRole('group', { name: 'Colors' })).getAllByRole('button')).toHaveLength(8);
     expect(within(within(dialog).getByRole('group', { name: 'Gradients' })).getAllByRole('button')).toHaveLength(6);
-    expect(within(within(dialog).getByRole('group', { name: 'Scenes' })).getAllByRole('button')).toHaveLength(4);
+    expect(within(within(dialog).getByRole('group', { name: 'Scenes' })).getAllByRole('button')).toHaveLength(6);
     expect(within(dialog).getByRole('button', { name: 'Image…' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'No background' })).toBeInTheDocument();
     expect(dialog.contains(document.activeElement)).toBe(true);
@@ -126,6 +126,12 @@ describe('conversation background', () => {
     dialog = await openPicker();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Aquarium' }));
     expect(onSetBackground).toHaveBeenLastCalledWith({ kind: 'scene', value: 'aquarium' });
+    dialog = await openPicker();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Office' }));
+    expect(onSetBackground).toHaveBeenLastCalledWith({ kind: 'scene', value: 'office' });
+    dialog = await openPicker();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mine' }));
+    expect(onSetBackground).toHaveBeenLastCalledWith({ kind: 'scene', value: 'mine' });
     dialog = await openPicker();
     await userEvent.click(within(dialog).getByRole('button', { name: 'No background' }));
     expect(onSetBackground).toHaveBeenLastCalledWith(null);

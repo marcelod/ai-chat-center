@@ -5,6 +5,8 @@ import { COLOR_CSS, GRADIENT_CSS } from './backgrounds';
 import { CityScene } from './CityScene';
 import { DeskScene } from './DeskScene';
 import { AquariumScene } from './AquariumScene';
+import { MineScene } from './MineScene';
+import { OfficeScene } from './OfficeScene';
 import { WeatherScene } from './WeatherScene';
 import { useSceneView } from './useSceneView';
 
@@ -51,6 +53,8 @@ function SceneBackground({ scene, session, usage }: { scene: BackgroundScene; se
   if (scene === 'city') return <CityScene view={view} />;
   if (scene === 'desk') return <DeskScene view={view} />;
   if (scene === 'aquarium') return <AquariumScene view={view} />;
+  if (scene === 'office') return <OfficeScene view={view} />;
+  if (scene === 'mine') return <MineScene view={view} />;
   return <WeatherScene view={view} />;
 }
 
