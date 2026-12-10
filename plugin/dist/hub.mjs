@@ -7362,7 +7362,7 @@ import crypto3 from "node:crypto";
 // src/shared/background.ts
 var BACKGROUND_COLORS = ["rose", "peach", "sand", "mint", "teal", "sky", "lavender", "slate"];
 var BACKGROUND_GRADIENTS = ["sunrise", "ocean", "meadow", "dusk", "aurora", "ember"];
-var BACKGROUND_SCENES = ["weather", "city", "desk", "aquarium"];
+var BACKGROUND_SCENES = ["weather", "city", "desk", "aquarium", "office", "mine"];
 var BACKGROUND_IMAGE_MAX = 5 * 1024 * 1024;
 
 // src/core/background.ts
@@ -8050,7 +8050,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.9.14";
+var VERSION = "0.9.15";
 var PROTOCOL = 2;
 
 // src/core/registry.ts

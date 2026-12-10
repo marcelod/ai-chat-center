@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.15
+
+- Two new scene backgrounds: an office whose desks fill with people and a mine whose tunnels fill with miners, both getting more chaotic as the context fills up
+- Scenes add a worker for each working subagent (birds, drones, robots, small fish, people, miners) and empty a resource with your 5-hour usage, showing when it comes back
+- Scenes react to the session: they clean up after a compaction, follow the model and effort, ring when a question is waiting, dim when the cache has gone cold and show queued app messages
+- Settings → Scenes (also "Adjust scenes…" in the background picker) chooses what moves each scene, its stage limits and the reactions, with a stage preview
+
 ## 0.9.14
 
 - Resuming a long conversation whose prompt cache has gone cold first asks you to confirm: it says how many tokens of context Claude must reload (which counts toward your usage limits) and your current 5-hour usage
