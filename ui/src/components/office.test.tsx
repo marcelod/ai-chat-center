@@ -271,6 +271,12 @@ describe('OfficeScene', () => {
     }
   });
 
+  it('a cold cache dims the office and queued app messages show an envelope', () => {
+    renderOffice(sceneView({ stage: 1, cold: true, queued: 2 }));
+    expect(screen.getByTestId('scene-cold')).toBeInTheDocument();
+    expect(screen.getByTestId('scene-queue')).toHaveTextContent('2');
+  });
+
   it('still renders without a 2D context', () => {
     canvas.restore();
     canvas = installCanvas({ nullContext: true });

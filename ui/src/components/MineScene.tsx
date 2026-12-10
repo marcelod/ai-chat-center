@@ -5,6 +5,7 @@ import { mineLayout, mineModel, SURFACE, TUNNEL_H, type Miner, type MineModel } 
 import { seeded, type SceneView } from './scene';
 import { bubble, circle, designBox, ellipse, glow, lastOf, Layer, line, lookOf, MAIN_COLOR, person, rr, SHIRTS, tag, TAU, useCanvasScene, useReducedMotion, type Ctx, type Look } from './sceneCanvas';
 import { defaultNow, useDaytime, usePageHidden } from './useScene';
+import { SceneOverlays } from './SceneExtras';
 
 const LOOKS: Look[] = Array.from({ length: 12 }, (_, i) => lookOf(i, i === 0 ? '#9c4f35' : SHIRTS[(i + 2) % SHIRTS.length], i === 0 ? MAIN_COLOR : '#f2c230'));
 const ORE = ['#5ad1ff', '#ffd34a', '#ff6fa8', '#8ef0a0'];
@@ -497,6 +498,7 @@ export function MineScene({ view, now = defaultNow }: { view: SceneView; now?: (
       style={{ background: day ? '#7a5538' : '#36261b' }}
     >
       <canvas ref={ref} className="absolute inset-0 h-full w-full" />
+      <SceneOverlays view={view} />
     </div>
   );
 }

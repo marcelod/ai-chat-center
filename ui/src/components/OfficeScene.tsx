@@ -25,6 +25,7 @@ import {
   type PersonPose,
 } from './sceneCanvas';
 import { defaultNow, useDaytime, usePageHidden } from './useScene';
+import { SceneOverlays } from './SceneExtras';
 
 const LOOKS = Array.from({ length: 12 }, (_, i) => lookOf(i, i === 0 ? MAIN_COLOR : SHIRTS[(i - 1) % SHIRTS.length]));
 const CLEANER = { ...lookOf(97, '#3f8f8a'), hair: '#3a2a20' };
@@ -628,6 +629,7 @@ export function OfficeScene({ view, now = defaultNow }: { view: SceneView; now?:
       style={{ background: day ? '#e4ddcf' : '#2a2f3d' }}
     >
       <canvas ref={ref} className="absolute inset-0 h-full w-full" />
+      <SceneOverlays view={view} />
     </div>
   );
 }
