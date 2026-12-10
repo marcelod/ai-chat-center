@@ -16,7 +16,7 @@ Um plugin do Claude Code com um pequeno app web local, no estilo do WhatsApp. Fi
 - **Modo terminal:** a tela de verdade do Claude Code de uma sessão em segundo plano dentro do app (veja abaixo).
 - **Painel lateral:** os arquivos que o Claude cita, a pasta da sessão, os subagentes dela e a tela do terminal.
 - **Responda às perguntas de múltipla escolha** pelo app (opcional), anexe arquivos e imagens, use respostas rápidas.
-- **Busque, exporte** (Markdown ou PDF), renomeie, fixe, agrupe por projeto, escolha um tema e dê um fundo a cada conversa (cor, degradê, imagem ou uma cena que muda conforme o contexto enche: um clima que vira tempestade, uma cidade que termina numa invasão alienígena uma mesa que vira bagunça enquanto um cofrinho esvazia com o seu uso de 5 horas ou um aquário cujos peixes mostram o que o Claude está fazendo).
+- **Busque, exporte** (Markdown ou PDF), renomeie, fixe, agrupe por projeto, escolha um tema e dê um fundo a cada conversa (cor, degradê, imagem ou uma cena que muda conforme o contexto enche: um clima que vira tempestade, uma cidade que termina numa invasão alienígena, uma mesa que vira bagunça, um aquário cujos peixes mostram o que o Claude está fazendo, um escritório ou uma mina). As cenas também põem um trabalhador para cada subagente trabalhando, esvaziam um recurso com o seu uso de 5 horas e reagem à compactação, ao modelo, a uma pergunta esperando, ao cache frio e às mensagens na fila; **Configurações → Cenas** escolhe o que move cada cena, os limites dos estágios e as reações (guardado no navegador).
 - Em inglês e português do Brasil.
 
 ## Requisitos
@@ -52,7 +52,7 @@ O `/cc` conecta a sessão e abre o app. O link do app aparece no terminal; o Cla
 | `/ai-chat-center:cc off` | Desconecta a sessão. As mensagens ainda não entregues são descartadas. |
 | `/ai-chat-center:cc answers on` / `off` | Deixa o app responder às perguntas de múltipla escolha do Claude, inclusive confirmações. Desligado por padrão. |
 | `/ai-chat-center:cc window on` / `off` | Abre o app numa janela própria a cada `/cc`. Ligado por padrão. |
-| `/ai-chat-center:cc usage on` / `off` | Mostra o seu uso de 5 horas no app (envolve a sua status line); o percentual de contexto passa a usar o ponto de compactação exato que o Claude Code informa, o aviso de cache frio usa o estado do cache que ele informa, e os fundos Mesa e Aquário mostram o cofrinho e o pote de ração. |
+| `/ai-chat-center:cc usage on` / `off` | Mostra o seu uso de 5 horas no app (envolve a sua status line); o percentual de contexto passa a usar o ponto de compactação exato que o Claude Code informa, o aviso de cache frio usa o estado do cache que ele informa, e os fundos de cena mostram o seu recurso de 5 horas (o cofrinho, o pote de ração, a garrafa de café…). |
 | `/ai-chat-center:cc terminal on` / `off` | Libera o modo terminal. Ligado por padrão. |
 
 Essas configurações valem para todas as sessões, e só um comando digitado no terminal as muda. Digite os comandos com argumentos com o nome completo, `/ai-chat-center:cc`: digitado à mão, `/cc off` pode responder "Unknown command".
