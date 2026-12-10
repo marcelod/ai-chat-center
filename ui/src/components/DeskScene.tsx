@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import type { Usage } from '@shared/types';
+import { useMemo, type CSSProperties } from 'react';
 import { useLang, useT } from '../i18n';
 import { DESK_TOP, deskModel, GROUP_W, piggyModel, type Piggy } from './desk';
-import { sceneStage, seeded } from './scene';
+import { seeded, type SceneView } from './scene';
+import { AskBubble, modelScale, SceneOverlays, Sweep } from './SceneExtras';
 import { defaultNow, useDaytime, usePageHidden } from './useScene';
 import { CLOUD_COLOR, SKY } from './weather';
 
@@ -14,16 +14,6 @@ const NOTES: [number, number][] = [[150, 206], [236, 200], [176, 168], [130, 158
 const WINDOW_CLOUDS: [number, number, number, number][] = [[22, 14, 18, 8], [32, 9, 12, 8], [60, 24, 20, 8], [70, 18, 12, 7], [18, 36, 16, 7], [62, 44, 18, 7], [44, 30, 14, 6]];
 const CLOUDS_AT = [0, 3, 4, 6, 7] as const;
 const CODE = ['#7dd3fc', '#c4b5fd', '#86efac', '#fda4af', '#fde68a', '#7dd3fc'];
-
-/** The clock, checked again every minute (the piggy bank fills again when the 5-hour window restarts). */
-function useMinute(now: () => Date): number {
-  const [t, setT] = useState(() => now().getTime());
-  useEffect(() => {
-    const id = setInterval(() => setT(now().getTime()), 60_000);
-    return () => clearInterval(id);
-  }, [now]);
-  return t;
-}
 
 function Ball({ left, bottom }: { left: number | string; bottom: number }) {
   return <span style={abs({ left, bottom, width: 9, height: 9, borderRadius: '50%', background: '#eee', boxShadow: 'inset -2px -2px 0 #ccc' })} />;
@@ -102,14 +92,16 @@ function PiggyBank({ piggy, day }: { piggy: Piggy; day: boolean }) {
  * The desk scene: a desk that gets messier as the context fills up, with the weather scene's sky in the window
  * (day or night on the clock) and a piggy bank that empties with the account's 5-hour usage. The window, the
  * laptop and the piggy bank stand on the right, clear of Claude's wide replies. Still with reduced motion.
+ * Scene signals (spec 2026-12-10-scene-signals): a small robot per working subagent, the mug's size follows the
+ * model (steaming with high effort), the desk phone rings while Claude waits for you, a broom after a compaction.
  */
-export function DeskScene({ pct, usage, now = defaultNow }: { pct?: number; usage?: Usage; now?: () => Date }) {
-  const stage = sceneStage(pct);
+export function DeskScene({ view, now = defaultNow }: { view: SceneView; now?: () => Date }) {
+  const stage = view.stage;
   const day = useDaytime(now);
   const paused = usePageHidden();
-  const minute = useMinute(now);
   const m = useMemo(() => deskModel(stage, day), [stage, day]);
-  const piggy = piggyModel(usage, minute);
+  const piggy = piggyModel(view.usage);
+  const mug = modelScale(view.model);
   const time = day ? 'day' : 'night';
   const sky = SKY[time][stage];
   const frame = day ? '#ffffff' : '#4a4560';
@@ -126,6 +118,10 @@ export function DeskScene({ pct, usage, now = defaultNow }: { pct?: number; usag
       data-stage={stage}
       data-time={time}
       data-paused={paused || undefined}
+      data-agents={view.agents || undefined}
+      data-model={view.model}
+      data-waiting={view.waiting || undefined}
+      data-compacting={view.compacting || undefined}
       style={{ backgroundImage: day ? 'linear-gradient(180deg, #efe6d8, #e4d8c6)' : 'linear-gradient(180deg, #2a2738, #221f2f)' }}
     >
       {/* the desk, the whole width */}
@@ -224,11 +220,12 @@ export function DeskScene({ pct, usage, now = defaultNow }: { pct?: number; usag
             <span style={abs({ left: 78, bottom: 58, width: 18, height: 15, background: '#3a86ff', borderRadius: '2px 5px 5px 2px', transform: 'rotate(90deg)' })} />
           </>
         ) : (
-          <>
-            <span style={abs({ left: 74, bottom: 76, width: 15, height: 18, background: '#3a86ff', borderRadius: '2px 2px 5px 5px' })} />
-            <span style={abs({ left: 88, bottom: 80, width: 7, height: 9, boxSizing: 'border-box', border: '2px solid #3a86ff', borderLeft: 'none', borderRadius: '0 5px 5px 0' })} />
-            {m.steam && [0, 1].map((k) => <span key={k} data-testid="desk-steam" className="dk-steam" style={abs({ left: 77 + k * 5, bottom: 96, width: 3, height: 9, borderRadius: 2, background: 'rgb(255 255 255 / 0.7)', animationDelay: `-${k * 1.2}s` })} />)}
-          </>
+          <span data-testid="desk-mug" data-scale={mug} style={abs({ left: 74, bottom: 76, width: 22, height: 30, transform: `scale(${mug})`, transformOrigin: 'left bottom' })}>
+            <span style={abs({ left: 0, bottom: 0, width: 15, height: 18, background: '#3a86ff', borderRadius: '2px 2px 5px 5px' })} />
+            <span style={abs({ left: 14, bottom: 4, width: 7, height: 9, boxSizing: 'border-box', border: '2px solid #3a86ff', borderLeft: 'none', borderRadius: '0 5px 5px 0' })} />
+            {(m.steam || view.effortHigh) &&
+              Array.from({ length: view.effortHigh ? 3 : 2 }, (_, k) => <span key={k} data-testid="desk-steam" className="dk-steam" style={abs({ left: 2 + k * 5, bottom: 20, width: 3, height: 9, borderRadius: 2, background: 'rgb(255 255 255 / 0.7)', animationDelay: `-${k * 0.8}s` })} />)}
+          </span>
         )}
 
         {m.papers && (
@@ -274,7 +271,34 @@ export function DeskScene({ pct, usage, now = defaultNow }: { pct?: number; usag
         )}
 
         {piggy && <PiggyBank piggy={piggy} day={day} />}
+
+        {view.waiting && (
+          <>
+            <span data-testid="desk-phone" className="scx-ring" style={abs({ left: 226, bottom: 50, width: 30, height: 14 })}>
+              <span style={abs({ left: 0, bottom: 0, width: 30, height: 10, borderRadius: 4, background: '#e63946' })} />
+              <span style={abs({ left: 2, bottom: 9, width: 26, height: 6, borderRadius: '6px 6px 2px 2px', background: '#b91c1c' })} />
+            </span>
+            <AskBubble style={{ left: 254, bottom: 70 }} />
+          </>
+        )}
       </div>
+
+      {/* one small robot per working subagent, along the desk on the left of the group */}
+      {Array.from({ length: view.agents }, (_, k) => (
+        <span key={k} data-testid="scene-agent" className="scx-bob" style={abs({ left: `${4 + k * 5.2}%`, bottom: 50, width: 18, height: 26, animationDelay: `-${(seeded(k + 30) * 1.6).toFixed(2)}s` })}>
+          <svg width="18" height="26" viewBox="0 0 18 26">
+            <line x1="9" y1="0" x2="9" y2="5" stroke="#6b7280" strokeWidth="1.5" />
+            <circle cx="9" cy="1.5" r="1.5" fill="#ef4444" />
+            <rect x="2" y="5" width="14" height="10" rx="3" fill="#9ca3af" />
+            <circle cx="6.5" cy="10" r="1.6" fill="#22d3ee" />
+            <circle cx="11.5" cy="10" r="1.6" fill="#22d3ee" />
+            <rect x="4" y="16" width="10" height="8" rx="2" fill="#6b7280" />
+          </svg>
+        </span>
+      ))}
+
+      {view.compacting && <Sweep kind="broom" bottom={48} />}
+      <SceneOverlays view={view} />
     </div>
   );
 }

@@ -2,10 +2,8 @@
 // as the session's context fills up, the fish show what Claude is doing, and a jar of fish food empties with the
 // account's 5-hour usage. Pure data here; AquariumScene.tsx draws it.
 
-import type { Usage } from '@shared/types';
 import type { OverviewState } from '../overview';
-import { fiveHourUsed } from './desk';
-import { seeded, type SceneStage } from './scene';
+import { seeded, type SceneStage, type UsagePart } from './scene';
 
 /** Water from top to bottom, for each stage, by day and by night (only the tank's light). */
 export const WATER: Record<'day' | 'night', [string, string][]> = {
@@ -81,8 +79,7 @@ export function aquariumModel(stage: SceneStage, day: boolean, mood: OverviewSta
 /** The jar of fish food: how full (0–100) and, when empty, when the 5-hour window starts again. */
 export type Food = { left: number; empty: boolean; resetsAt: string };
 
-export function foodModel(usage: Usage | undefined, now: number): Food | null {
-  const five = fiveHourUsed(usage, now);
-  if (!five) return null;
-  return { left: 100 - five.used, empty: five.used >= 100, resetsAt: five.resetsAt };
+export function foodModel(usage: UsagePart | null): Food | null {
+  if (!usage) return null;
+  return { left: Math.round(usage.level * 100), empty: usage.stage === 4, resetsAt: usage.resetsAt };
 }

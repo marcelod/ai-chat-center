@@ -417,6 +417,30 @@ body {
   .aq-rise, .aq-sway, .aq-bob, .aq-wave, .aq-blink, .aq-crawl { animation: none; }
 }
 
+/* Scene parts and reactions every scene shares (SceneExtras.tsx, spec 2026-12-10-scene-signals): workers crossing,
+   the compaction clean-up crossing once, a ringing bell or phone, a waving flag, a flame. Paused while the page is
+   hidden; with reduced motion the crossers stand still where they are and the clean-up shows its end. */
+.scx-cross { position: absolute; left: -60px; animation: scx-cross 24s linear infinite; }
+.scx-sweep { position: absolute; left: -140px; animation: scx-sweep 8s ease-in-out 1 forwards; }
+.scx-ring { animation: scx-ring 0.5s ease-in-out infinite alternate; transform-origin: 50% 10%; }
+.scx-wave { transform-origin: left center; animation: scx-wave 1.2s ease-in-out infinite alternate; }
+.scx-flame { transform-origin: 50% 100%; animation: scx-flame 0.35s ease-in-out infinite alternate; }
+.scx-blink { animation: scx-blink 1s steps(2) infinite; }
+.scx-bob { animation: scx-bob 1.6s ease-in-out infinite alternate; }
+@keyframes scx-cross { from { left: -60px; } to { left: calc(100% + 60px); } }
+@keyframes scx-sweep { from { left: -140px; } to { left: calc(100% + 140px); } }
+@keyframes scx-ring { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
+@keyframes scx-wave { from { transform: skewY(-6deg) scaleX(0.92); } to { transform: skewY(6deg) scaleX(1); } }
+@keyframes scx-flame { from { transform: scaleY(0.8); } to { transform: scaleY(1.15); } }
+@keyframes scx-blink { 50% { opacity: 0.25; } }
+@keyframes scx-bob { to { transform: translateY(-5px); } }
+[data-paused] [class*='scx-'] { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .scx-cross { animation-play-state: paused; }
+  .scx-sweep { animation: none; left: auto; right: 8%; }
+  .scx-ring, .scx-wave, .scx-flame, .scx-blink, .scx-bob { animation: none; }
+}
+
 @keyframes acc-dot { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
 .typing-dot { animation: acc-dot 1.2s infinite ease-in-out; }
 @media (prefers-reduced-motion: reduce) { .typing-dot { animation: none; } }

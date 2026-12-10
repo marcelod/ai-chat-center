@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { Usage } from '@shared/types';
+import type { SessionView, Usage } from '@shared/types';
 import { LangProvider } from '../i18n';
 import type { OverviewState } from '../overview';
 import { aquariumModel, foodModel } from './aquarium';
+import { sceneStage, sceneView, usageLevel, type SceneStage, type SceneView, type UsagePart } from './scene';
 import { AquariumScene } from './AquariumScene';
 import { ChatBackground } from './ChatBackground';
 
@@ -14,6 +15,8 @@ const usage = (pct: number, resetsInMin = 90, extra: Partial<Usage> = {}): Usage
   updatedAt: new Date(NOW).toISOString(),
   ...extra,
 });
+
+const part = (stage: SceneStage): UsagePart => ({ stage, level: usageLevel(stage), resetsAt: new Date(NOW + 90 * 60_000).toISOString() });
 
 describe('aquarium model', () => {
   it('more fish and longer algae at each stage; the diver from 80%, the swamp at 90%', () => {
@@ -38,19 +41,18 @@ describe('aquarium model', () => {
     expect(aquariumModel(1, true, 'waiting').bubbles).toBeGreaterThan(stopped.bubbles);
   });
 
-  it('the food jar follows the 5-hour usage, is full again after a reset and absent without usage', () => {
-    expect(foodModel(usage(30), NOW)).toMatchObject({ left: 70, empty: false });
-    expect(foodModel(usage(100), NOW)).toMatchObject({ left: 0, empty: true });
-    expect(foodModel(usage(100, -5), NOW)).toMatchObject({ left: 100, empty: false });
-    expect(foodModel(undefined, NOW)).toBeNull();
-    expect(foodModel(usage(30, 90, { detached: true }), NOW)).toBeNull();
+  it('the food jar follows the usage stage, empty at stage 4, absent without a usage part', () => {
+    expect(foodModel(part(0))).toMatchObject({ left: 100, empty: false });
+    expect(foodModel(part(2))).toMatchObject({ left: 50, empty: false });
+    expect(foodModel(part(4))).toMatchObject({ left: 0, empty: true });
+    expect(foodModel(null)).toBeNull();
   });
 });
 
-const renderTank = (pct: number, h: number, mood: OverviewState, u?: Usage) =>
+const renderTank = (pct: number, h: number, mood: OverviewState, usageStage?: SceneStage, over: Partial<SceneView> = {}) =>
   render(
     <LangProvider lang="en">
-      <AquariumScene pct={pct} now={at(h)} mood={mood} usage={u} />
+      <AquariumScene view={sceneView({ stage: sceneStage(pct), mood, usage: usageStage === undefined ? null : part(usageStage), ...over })} now={at(h)} />
     </LangProvider>,
   );
 
@@ -69,10 +71,10 @@ describe('AquariumScene', () => {
   });
 
   it('waiting for the user: the fish come to the glass facing them', () => {
-    renderTank(50, 22, 'waiting', usage(40, 13 * 60));
+    renderTank(50, 22, 'waiting', 1);
     expect(screen.getByTestId('aquarium-scene')).toHaveAttribute('data-time', 'night');
     expect(screen.getAllByTestId('aq-fish').every((f) => f.getAttribute('data-facing') === 'front')).toBe(true);
-    expect(screen.getByTestId('aq-food')).toHaveAttribute('data-left', '60');
+    expect(screen.getByTestId('aq-food')).toHaveAttribute('data-left', '75');
   });
 
   it('a diver cleans at 80%; at 90% the kraken, the Loch Ness monster, the cracks and the diver fleeing', () => {
@@ -88,17 +90,42 @@ describe('AquariumScene', () => {
   });
 
   it('an empty jar at the limit says when the window starts again', () => {
-    renderTank(30, 10, 'stopped', usage(100));
+    renderTank(30, 10, 'stopped', 4);
     expect(screen.getByTestId('aq-food')).toHaveAttribute('data-left', '0');
     expect(screen.getByTestId('aq-food-tag')).toHaveTextContent(/^out of food · back at /);
   });
+
+  it('signals: a small fish per agent, the big fish sized by the model with a trail on high effort, "?" while waiting, the diver', () => {
+    renderTank(30, 10, 'waiting', undefined, { agents: 2, model: 'haiku', effortHigh: true, waiting: true, compacting: true });
+    expect(screen.getAllByTestId('scene-agent')).toHaveLength(2);
+    expect(screen.getByTestId('aq-big-fish')).toHaveAttribute('data-width', '46');
+    expect(screen.getAllByTestId('aq-trail')).toHaveLength(3);
+    expect(screen.getByTestId('scene-ask')).toBeInTheDocument();
+    expect(screen.getByTestId('scene-sweep')).toHaveAttribute('data-kind', 'diver');
+  });
+
+  it('a calm view: the big fish at its usual size and no signals', () => {
+    renderTank(30, 10, 'stopped');
+    expect(screen.getByTestId('aq-big-fish')).toHaveAttribute('data-width', '64');
+    for (const id of ['scene-agent', 'aq-trail', 'scene-ask', 'scene-sweep']) expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+  });
 });
+
+const session: SessionView = {
+  sessionId: 's1',
+  name: 'proj',
+  cwd: '/p',
+  state: 'waiting',
+  waitingKind: 'permission',
+  pendingAppMessageIds: [],
+  context: { used: 70_000, size: 100_000 },
+};
 
 describe('ChatBackground with the aquarium', () => {
   it('hands the scene the context, what Claude is doing and the 5-hour usage', () => {
     render(
       <LangProvider lang="en">
-        <ChatBackground background={{ kind: 'scene', value: 'aquarium' }} contextPct={70} mood="waiting" usage={usage(20, 600)} />
+        <ChatBackground background={{ kind: 'scene', value: 'aquarium' }} session={session} usage={usage(20, 600)} />
       </LangProvider>,
     );
     expect(screen.getByTestId('chat-background')).toHaveAttribute('data-background', 'scene:aquarium');

@@ -3,7 +3,7 @@
 // 5-hour usage grows. Pure data here; DeskScene.tsx draws it.
 
 import type { Usage } from '@shared/types';
-import { seeded, type SceneStage } from './scene';
+import { seeded, type SceneStage, type UsagePart } from './scene';
 
 /** Width of the group on the right that holds the window, the laptop and the piggy bank. */
 export const GROUP_W = 300;
@@ -84,16 +84,13 @@ export type Piggy = {
 };
 
 /**
- * The piggy bank for the account's 5-hour usage: full at 0%, crying with one coin left under 15% remaining,
- * broken at the limit. A window whose reset time has passed started again at 0%. No usage recorded (the status
- * line wrapper is off) or a status line that stopped updating: no piggy bank.
+ * The piggy bank for the 5-hour usage part of the scene (spec 2026-12-10-scene-signals): full at stage 0, fewer
+ * coins at each stage, crying with one coin left at stage 3 (85% by default) and broken at stage 4 (the limit).
+ * No usage part (its driver off, no usage recorded or a detached status line): no piggy bank.
  */
-export function piggyModel(usage: Usage | undefined, now: number): Piggy | null {
-  const five = fiveHourUsed(usage, now);
-  if (!five) return null;
-  const { used, resetsAt } = five;
-  if (used >= 100) return { coins: 0, mood: 'broken', resetsAt };
-  const left = 100 - used;
-  const sad = left < 15;
-  return { coins: Math.max(sad ? 1 : 0, Math.round((left / 100) * 16)), mood: sad ? 'sad' : 'happy' };
+export function piggyModel(usage: UsagePart | null): Piggy | null {
+  if (!usage) return null;
+  if (usage.stage === 4) return { coins: 0, mood: 'broken', resetsAt: usage.resetsAt };
+  const sad = usage.stage === 3;
+  return { coins: Math.max(sad ? 1 : 0, Math.round(usage.level * 16)), mood: sad ? 'sad' : 'happy' };
 }

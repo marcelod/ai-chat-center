@@ -1161,7 +1161,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
       )}
 
       <div className="relative flex min-h-0 flex-1 flex-col bg-page">
-      {session.background && <ChatBackground background={session.background} loadImage={bg.onLoadBackgroundImage} contextPct={contextPct(session.context)} usage={usage} mood={sessionState(session)} />}
+      {session.background && <ChatBackground background={session.background} loadImage={bg.onLoadBackgroundImage} session={session} usage={usage} />}
       <div
         ref={scroller}
         onScroll={onScroll}

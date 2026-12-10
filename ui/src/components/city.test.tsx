@@ -2,7 +2,11 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { cityModel, specialBlock, travelWidth } from './city';
 import { CityScene } from './CityScene';
-import { sceneStage } from './scene';
+import { sceneStage, sceneView, usageLevel, type SceneStage, type SceneView } from './scene';
+import { LangProvider } from '../i18n';
+
+const v = (pct: number, over: Partial<SceneView> = {}) => sceneView({ stage: sceneStage(pct), ...over });
+const part = (stage: SceneStage) => ({ stage, level: usageLevel(stage), resetsAt: '2026-12-07T15:00:00.000Z' });
 
 const at = (h: number) => () => new Date(2026, 11, 7, h, 30);
 
@@ -75,7 +79,7 @@ describe('the block of the one-off pieces', () => {
 
 describe('CityScene', () => {
   it('a village by day: houses and a car, no invasion', () => {
-    render(<CityScene pct={10} now={at(10)} />);
+    render(<CityScene view={v(10)} now={at(10)} />);
     const scene = screen.getByTestId('city-scene');
     expect(scene).toHaveAttribute('data-stage', '0');
     expect(scene).toHaveAttribute('data-time', 'day');
@@ -86,11 +90,32 @@ describe('CityScene', () => {
   });
 
   it('the invasion at 90%: UFO, alien, monster, screen, plane, helicopter and people running', () => {
-    render(<CityScene pct={95} now={at(22)} />);
+    render(<CityScene view={v(95)} now={at(22)} />);
     expect(screen.getByTestId('city-scene')).toHaveAttribute('data-time', 'night');
     for (const id of ['city-ufo', 'city-alien', 'city-monster', 'city-screen', 'city-plane', 'city-heli']) expect(screen.getByTestId(id)).toBeInTheDocument();
     expect(screen.getAllByTestId('city-person').length).toBeGreaterThan(0);
     expect(screen.getAllByTestId('city-moto').length).toBeGreaterThan(0);
     expect(screen.getAllByTestId('city-flick').length).toBeGreaterThan(0);
+  });
+});
+
+describe('CityScene signals', () => {
+  it('a drone per agent, the blimp sized by the model with lights on high effort, a bell while waiting, the street sweeper', () => {
+    render(<CityScene view={v(10, { agents: 2, model: 'haiku', effortHigh: true, waiting: true, compacting: true })} now={at(10)} />);
+    expect(screen.getAllByTestId('scene-agent')).toHaveLength(2);
+    expect(screen.getByTestId('city-blimp')).toHaveAttribute('data-scale', '0.72');
+    expect(screen.getAllByTestId('city-blimp-light')).toHaveLength(3);
+    expect(screen.getByTestId('city-bell')).toBeInTheDocument();
+    expect(screen.getByTestId('scene-sweep')).toHaveAttribute('data-kind', 'truck');
+  });
+
+  it('the water tower empties with the usage stage and says when the window starts again', () => {
+    render(
+      <LangProvider lang="en">
+        <CityScene view={v(10, { usage: part(4) })} now={at(10)} />
+      </LangProvider>,
+    );
+    expect(screen.getByTestId('city-water-tower')).toHaveAttribute('data-stage', '4');
+    expect(screen.getByTestId('scene-reset-tag')).toHaveTextContent(/^empty · back at /);
   });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { BLOCK, cityModel, GROUND, ROAD, travelWidth, type Person, type Vehicle } from './city';
-import { sceneStage } from './scene';
+import type { SceneView, UsagePart } from './scene';
+import { AskBubble, Crossers, modelScale, ResetTag, SceneOverlays, Sweep } from './SceneExtras';
 import { defaultNow, useDaytime, usePageHidden } from './useScene';
 
 /** How many 300 px blocks cover the scene's width (4 until it is measured, at most 8). */
@@ -68,10 +69,13 @@ function PersonView({ p }: { p: Person }) {
 
 /**
  * The city scene: a village by day or night that grows into a packed metropolis and then an alien invasion as
- * the context fills up. It stands at the bottom of the conversation; with reduced motion it stays still.
+ * the context fills up. It stands at the bottom of the conversation; with reduced motion it stays still. Scene
+ * signals (spec 2026-12-10-scene-signals): a delivery drone per working subagent, a blimp sized by the model (its
+ * lights blink with high effort), a bell rings while Claude waits for you, a water tower for the 5-hour usage, and
+ * a street sweeper after a compaction.
  */
-export function CityScene({ pct, now = defaultNow }: { pct?: number; now?: () => Date }) {
-  const stage = sceneStage(pct);
+export function CityScene({ view, now = defaultNow }: { view: SceneView; now?: () => Date }) {
+  const stage = view.stage;
   const day = useDaytime(now);
   const paused = usePageHidden();
   const [ref, blocks] = useBlocks();
@@ -89,7 +93,7 @@ export function CityScene({ pct, now = defaultNow }: { pct?: number; now?: () =>
   const style = { '--city-w': `${travelWidth(m.blocks) - 80}px`, backgroundImage: `linear-gradient(180deg, ${m.sky[0]}, ${m.sky[1]})` } as CSSProperties;
 
   return (
-    <div ref={ref} className="city absolute inset-0 overflow-hidden" data-testid="city-scene" data-stage={stage} data-time={m.time} data-paused={paused || undefined} style={style}>
+    <div ref={ref} className="city absolute inset-0 overflow-hidden" data-testid="city-scene" data-stage={stage} data-time={m.time} data-paused={paused || undefined} data-agents={view.agents || undefined} data-model={view.model} data-waiting={view.waiting || undefined} data-compacting={view.compacting || undefined} style={style}>
       {m.stars.map((s, k) => (
         <span key={k} className="absolute rounded-full bg-white" style={{ left: `${s.left}%`, top: `${s.top}%`, width: s.size, height: s.size, opacity: s.opacity }} />
       ))}
@@ -233,6 +237,64 @@ export function CityScene({ pct, now = defaultNow }: { pct?: number; now?: () =>
       {m.vehicles.map((v, k) => (
         <VehicleView key={k} v={v} />
       ))}
+      <Crossers count={view.agents} kind="drone" top={14} spread={26} />
+      <Blimp view={view} />
+      {view.waiting && <Bell />}
+      {view.usage && <WaterTower usage={view.usage} day={m.time === 'day'} />}
+      {view.compacting && <Sweep kind="truck" bottom={8} />}
+      <SceneOverlays view={view} />
     </div>
+  );
+}
+
+/** A blimp on the right: its size follows the model; its lights blink with high effort. */
+function Blimp({ view }: { view: SceneView }) {
+  const k = modelScale(view.model);
+  return (
+    <span data-testid="city-blimp" data-scale={k} className="scx-bob" style={abs({ right: '14%', top: '12%', width: 80, height: 34, transform: `scale(${k})`, transformOrigin: 'right top' })}>
+      <svg width="80" height="34" viewBox="0 0 80 34">
+        <ellipse cx="40" cy="14" rx="38" ry="13" fill="#d9dde5" stroke="#9aa3b5" />
+        <path d="M2 14 L-4 4 L8 9 Z M2 14 L-4 24 L8 19 Z" fill="#9aa3b5" />
+        <rect x="32" y="26" width="16" height="7" rx="2" fill="#6c7486" />
+        <rect x="18" y="10" width="44" height="7" rx="2" fill="#3b5bdb" />
+      </svg>
+      {view.effortHigh &&
+        [16, 40, 64].map((x, j) => (
+          <span key={x} data-testid="city-blimp-light" className="scx-blink" style={abs({ left: x, top: 4, width: 5, height: 5, borderRadius: '50%', background: '#ffe066', animationDelay: `-${j * 0.3}s` })} />
+        ))}
+    </span>
+  );
+}
+
+/** A bell ringing on a little tower on the right while Claude waits for you. */
+function Bell() {
+  return (
+    <span data-testid="city-bell" style={abs({ right: 24, bottom: GROUND, width: 34, height: 110 })}>
+      <span style={abs({ left: 13, bottom: 0, width: 8, height: 80, background: '#8a7a66' })} />
+      <span style={abs({ left: 3, bottom: 78, width: 28, height: 26, background: '#a08a70', clipPath: 'polygon(50% 0, 100% 40%, 100% 100%, 0 100%, 0 40%)' })} />
+      <svg className="scx-ring" width="18" height="18" viewBox="0 0 18 18" style={abs({ left: 8, bottom: 80 })}>
+        <path d="M9 1 C4 1 3 6 3 10 L1 14 L17 14 L15 10 C15 6 14 1 9 1 Z" fill="#eab308" stroke="#713f12" />
+        <circle cx="9" cy="16" r="2" fill="#713f12" />
+      </svg>
+      <AskBubble style={{ left: 30, bottom: 104 }} />
+    </span>
+  );
+}
+
+/** The 5-hour usage as a water tower: the water drops stage by stage; empty at the limit. */
+function WaterTower({ usage, day }: { usage: UsagePart; day: boolean }) {
+  const water = Math.round(usage.level * 30);
+  return (
+    <>
+      <span data-testid="city-water-tower" data-stage={usage.stage} style={abs({ left: 18, bottom: GROUND, width: 40, height: 90 })}>
+        <span style={abs({ left: 8, bottom: 0, width: 3, height: 50, background: '#596173', transform: 'rotate(8deg)' })} />
+        <span style={abs({ left: 29, bottom: 0, width: 3, height: 50, background: '#596173', transform: 'rotate(-8deg)' })} />
+        <span style={abs({ left: 2, bottom: 48, width: 36, height: 34, borderRadius: '4px 4px 2px 2px', background: 'rgb(255 255 255 / 0.55)', boxShadow: 'inset 0 0 0 2px #596173', overflow: 'hidden' })}>
+          <span style={abs({ left: 2, right: 2, bottom: 2, height: water, background: '#3a86ff' })} />
+        </span>
+        <span style={abs({ left: 0, bottom: 80, width: 40, height: 10, background: '#596173', clipPath: 'polygon(50% 0, 100% 100%, 0 100%)' })} />
+      </span>
+      {usage.stage === 4 && <ResetTag label="towerEmpty" resetsAt={usage.resetsAt} day={day} style={{ left: 62, bottom: GROUND + 70 }} />}
+    </>
   );
 }

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import type { ChatBackground as Background } from '@shared/background';
-import type { Usage } from '@shared/types';
+import type { BackgroundScene, ChatBackground as Background } from '@shared/background';
+import type { SessionView, Usage } from '@shared/types';
 import { COLOR_CSS, GRADIENT_CSS } from './backgrounds';
 import { CityScene } from './CityScene';
 import { DeskScene } from './DeskScene';
 import { AquariumScene } from './AquariumScene';
-import type { OverviewState } from '../overview';
 import { WeatherScene } from './WeatherScene';
+import { useSceneView } from './useSceneView';
 
 /**
  * The image of an image background as a blob: URL. The hub serves it only with the bearer token, which an
@@ -43,11 +43,22 @@ function useImageUrl(file: string | undefined, load: (() => Promise<Blob>) | und
 }
 
 /**
- * The conversation's background behind the message list, under a veil of the page colour for legibility.
- * `contextPct` (how full the session's context is) drives the scenes; `usage` (the account's 5-hour usage) the
- * desk's piggy bank and the aquarium's food jar; `mood` (what Claude is doing) the aquarium's fish.
+ * A scene background (spec 2026-12-10-scene-signals): what it draws comes from the session (context, agents,
+ * model, waiting…), the account's 5-hour usage and the scene settings.
  */
-export function ChatBackground({ background, loadImage, contextPct, usage, mood }: { background: Background; loadImage?: () => Promise<Blob>; contextPct?: number; usage?: Usage; mood?: OverviewState }) {
+function SceneBackground({ scene, session, usage }: { scene: BackgroundScene; session: SessionView; usage?: Usage }) {
+  const view = useSceneView(scene, session, usage);
+  if (scene === 'city') return <CityScene view={view} />;
+  if (scene === 'desk') return <DeskScene view={view} />;
+  if (scene === 'aquarium') return <AquariumScene view={view} />;
+  return <WeatherScene view={view} />;
+}
+
+/**
+ * The conversation's background behind the message list, under a veil of the page colour for legibility. The
+ * scenes follow the session and `usage` (the account's 5-hour usage).
+ */
+export function ChatBackground({ background, loadImage, session, usage }: { background: Background; loadImage?: () => Promise<Blob>; session: SessionView; usage?: Usage }) {
   const url = useImageUrl(background.kind === 'image' ? background.file : undefined, loadImage);
   let style: CSSProperties = {};
   let tag: string;
@@ -60,15 +71,7 @@ export function ChatBackground({ background, loadImage, contextPct, usage, mood 
   } else if (background.kind === 'scene') {
     return (
       <div aria-hidden="true" data-testid="chat-background" data-background={`scene:${background.value}`} className="pointer-events-none absolute inset-0">
-        {background.value === 'city' ? (
-          <CityScene pct={contextPct} />
-        ) : background.value === 'desk' ? (
-          <DeskScene pct={contextPct} usage={usage} />
-        ) : background.value === 'aquarium' ? (
-          <AquariumScene pct={contextPct} usage={usage} mood={mood} />
-        ) : (
-          <WeatherScene pct={contextPct} />
-        )}
+        <SceneBackground scene={background.value} session={session} usage={usage} />
         <div data-testid="chat-background-veil" className="chat-bg-veil chat-bg-veil-scene absolute inset-0" />
       </div>
     );

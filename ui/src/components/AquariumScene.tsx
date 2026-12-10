@@ -1,23 +1,12 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import type { Usage } from '@shared/types';
-import type { OverviewState } from '../overview';
+import { useMemo, type CSSProperties } from 'react';
 import { useLang, useT } from '../i18n';
 import { aquariumModel, foodModel, MURK, WATER, type Fish, type Food } from './aquarium';
-import { sceneStage, seeded } from './scene';
+import { seeded, type SceneView } from './scene';
+import { AskBubble, Crossers, modelScale, SceneOverlays, Sweep } from './SceneExtras';
 import { defaultNow, useDaytime, usePageHidden } from './useScene';
 
 const abs = (s: CSSProperties): CSSProperties => ({ position: 'absolute', ...s });
 const PLANTS: [number, number][] = [[36, 70], [38, 92], [40, 64], [66, 80], [69, 58]];
-
-/** The clock, checked again every minute (the jar fills again when the 5-hour window restarts). */
-function useMinute(now: () => Date): number {
-  const [t, setT] = useState(() => now().getTime());
-  useEffect(() => {
-    const id = setInterval(() => setT(now().getTime()), 60_000);
-    return () => clearInterval(id);
-  }, [now]);
-  return t;
-}
 
 function SideFish({ f }: { f: Fish }) {
   const h = Math.round(f.width * 0.55);
@@ -138,15 +127,18 @@ function FoodJar({ food, day }: { food: Food; day: boolean }) {
 /**
  * The aquarium scene: the water clouds over as the context fills up (a diver comes in at 80%, the kraken and the
  * Loch Ness monster at 90% while the glass cracks), the fish show what Claude is doing and a jar of fish food
- * empties with the 5-hour usage. Paused while the page is hidden; still with reduced motion.
+ * empties with the 5-hour usage. Paused while the page is hidden; still with reduced motion. Scene signals (spec
+ * 2026-12-10-scene-signals): a small orange fish per working subagent, the big fish's size follows the model (a
+ * bubble trail with high effort), a "?" at the glass while Claude waits for you, a diver vacuums after a compaction.
  */
-export function AquariumScene({ pct, mood = 'stopped', usage, now = defaultNow }: { pct?: number; mood?: OverviewState; usage?: Usage; now?: () => Date }) {
-  const stage = sceneStage(pct);
+export function AquariumScene({ view, now = defaultNow }: { view: SceneView; now?: () => Date }) {
+  const stage = view.stage;
+  const mood = view.mood;
   const day = useDaytime(now);
   const paused = usePageHidden();
-  const minute = useMinute(now);
   const m = useMemo(() => aquariumModel(stage, day, mood), [stage, day, mood]);
-  const food = foodModel(usage, minute);
+  const food = foodModel(view.usage);
+  const big = Math.round(64 * modelScale(view.model));
   const water = WATER[m.time][stage];
   const plant = m.dirtySand ? (day ? '#6b7a3a' : '#2e3a1c') : day ? '#2fb36b' : '#16523a';
   const stone = day ? '#9aa3b5' : '#4b5163';
@@ -159,6 +151,10 @@ export function AquariumScene({ pct, mood = 'stopped', usage, now = defaultNow }
       data-time={m.time}
       data-mood={mood}
       data-paused={paused || undefined}
+      data-agents={view.agents || undefined}
+      data-model={view.model}
+      data-waiting={view.waiting || undefined}
+      data-compacting={view.compacting || undefined}
       style={{ backgroundImage: `linear-gradient(180deg, ${water[0]}, ${water[1]})` }}
     >
       <div className="aq-wave" style={abs({ left: 0, right: 0, top: 0, height: 6, backgroundImage: `radial-gradient(ellipse 10px 4px at 10px 0, rgb(255 255 255 / ${day ? 0.5 : 0.2}) 98%, transparent 100%)`, backgroundSize: '20px 6px' })} />
@@ -210,7 +206,27 @@ export function AquariumScene({ pct, mood = 'stopped', usage, now = defaultNow }
       {m.diver && <Diver fleeing={m.diver === 'fleeing'} />}
       {mood === 'waiting' ? m.fish.map((f, k) => <FrontFish key={k} f={f} k={k} />) : m.fish.map((f, k) => <SideFish key={k} f={f} />)}
 
+      {/* the big fish: its size follows the model; a bubble trail with high effort */}
+      <div className="aq-swim" data-testid="aq-big-fish" data-width={big} style={{ top: '22%', animationDuration: mood === 'working' ? '16s' : '34s', animationDelay: '-7s' }}>
+        <svg width={big} height={Math.round(big * 0.6)} viewBox="0 0 64 38">
+          <path d="M0 6 L18 19 L0 32 Z" fill="#7b2cbf" />
+          <ellipse cx="38" cy="19" rx="25" ry="16" fill="#9d4edd" />
+          <path d="M30 4 Q38 -4 46 4 Z" fill="#7b2cbf" />
+          <circle cx="52" cy="15" r="3" fill="#fff" />
+          <circle cx="53" cy="15" r="1.6" fill="#14161c" />
+          <path d="M24 12 q4 7 0 14" stroke="#e0c3fc" strokeWidth="2" fill="none" />
+        </svg>
+        {view.effortHigh &&
+          [0, 1, 2].map((k) => (
+            <span key={k} data-testid="aq-trail" className="aq-rise" style={abs({ left: -8 - k * 10, top: 6 + k * 4, width: 6 - k, height: 6 - k, borderRadius: '50%', border: '1.5px solid rgb(255 255 255 / 0.8)', animationDuration: '1.6s', animationDelay: `-${k * 0.5}s` })} />
+          ))}
+      </div>
+      <Crossers count={view.agents} kind="fish" top={30} spread={45} />
+      {view.waiting && <AskBubble style={{ right: 64, top: 78 }} />}
+
       {food && <FoodJar food={food} day={day} />}
+      {view.compacting && <Sweep kind="diver" bottom={40} />}
+      <SceneOverlays view={view} />
     </div>
   );
 }
