@@ -17,6 +17,19 @@ A tarefa agendada de análise escreve aqui o que achou em cada versão nova do C
 
 Última versão analisada: 2.1.337 (ponto de partida marcado em 2026-12-06: é a versão instalada e a das amostras de teste do app; o histórico anterior foi lido uma vez no inventário em "Ideias")
 
+### "Resume in the background" não faz nada numa sessão com cache frio (visto em 2026-12-11, 0.9.15)
+
+Sessão "Fyama 3D" (`8410228d`, em `~/Documentos/3D`), encerrada, com fundo de cena (Cidade). O autor clicou em "Resume in the background" e nada mudou: nenhuma caixa de confirmação apareceu, e nenhum pedido chegou ao hub (nada no `hub.log`) nem ao Claude Code (nada no `~/.claude/daemon.log`).
+
+Conferido (só leitura):
+- A sessão pode ser retomada: o processo antigo terminou (`disconnectReason: exited`), não há cópia rodando nem retomada pendente, e ela não aparece no `claude agents --json`.
+- O hub marca `coldCache: { tokens: 176348 }`. Desde a 0.9.14, com cache frio o botão não chama o hub: abre antes o `ColdCacheDialog` (`ui/src/components/ChatView.tsx`, `resume` → `setColdAsk`). Como nem a caixa apareceu nem o pedido saiu, o problema está nesse caminho.
+- Hipóteses para o dev conferir no navegador: (a) a caixa abre e fecha na hora, porque o `ChatView` é remontado ou o efeito de limpeza (`useEffect` com `session.sessionId`) roda numa atualização da lista de sessões; (b) a caixa abre escondida (camadas, ou `fixed` preso a um ancestral), talvez só com fundo de cena; (c) o clique não chega ao botão.
+- Também visto: a sessão tinha encerrado sozinha porque o Claude Code aposenta uma sessão em segundo plano parada há cerca de uma hora (`bg retire 8410228d: settled, idle 61m` no `daemon.log`), o que é normal. Avaliar se o app avisa isso ("encerrada pelo Claude Code depois de 1 h parada").
+- Para retomar enquanto isso, pelo terminal: `cd ~/Documentos/3D && claude --resume <id> --bg "/ai-chat-center:cc"`.
+
+Correção sugerida: reproduzir com uma sessão encerrada com `coldCache` e fundo de cena, achar por que a caixa não aparece e cobrir com teste (clicar em Retomar com cache frio mostra a caixa, e "Retomar mesmo assim" chama o hub).
+
 ### CI vermelho no Windows (visto em 2026-12-04 e 2026-12-05)
 
 A main está vermelha só nos jobs `test (windows-latest, …)`. Dois motivos diferentes:
