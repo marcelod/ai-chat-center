@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.16
+
+- Resume of a conversation with a cold cache no longer does nothing on a double click: the question stays open until you answer it with its buttons or Escape
+- Dialogs opened by a double click no longer close at once, and a double click on Remove, Stop or Disconnect in the conversation menu only asks for the confirmation
+
 ## 0.9.15
 
 - Two new scene backgrounds: an office whose desks fill with people and a mine whose tunnels fill with miners, both getting more chaotic as the context fills up
