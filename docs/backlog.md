@@ -28,6 +28,8 @@ Conferido (só leitura):
 - Também visto: a sessão tinha encerrado sozinha porque o Claude Code aposenta uma sessão em segundo plano parada há cerca de uma hora (`bg retire 8410228d: settled, idle 61m` no `daemon.log`), o que é normal. Avaliar se o app avisa isso ("encerrada pelo Claude Code depois de 1 h parada").
 - Para retomar enquanto isso, pelo terminal: `cd ~/Documentos/3D && claude --resume <id> --bg "/ai-chat-center:cc"`.
 
+- **Novo dado (2026-12-11, 10:41 UTC):** o autor voltou à conversa e clicou de novo; a caixa abriu e a sessão foi retomada (`bg claimed-spare 8410228d` no `daemon.log`). Na primeira tentativa, a sessão de backlog estava trabalhando sem parar (dezenas de comandos seguidos, cada um atualizando a lista de sessões); na segunda, estava parada. Isso reforça a hipótese (a): a caixa abre e fecha quando a lista de sessões se atualiza, e o bug só aparece com outra sessão movimentando a lista. Para reproduzir: deixar uma sessão trabalhando (atualizações frequentes) e clicar em Retomar noutra com cache frio.
+
 Correção sugerida: reproduzir com uma sessão encerrada com `coldCache` e fundo de cena, achar por que a caixa não aparece e cobrir com teste (clicar em Retomar com cache frio mostra a caixa, e "Retomar mesmo assim" chama o hub).
 
 ### CI vermelho no Windows (visto em 2026-12-04 e 2026-12-05)
