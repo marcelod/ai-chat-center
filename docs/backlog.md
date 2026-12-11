@@ -29,6 +29,24 @@ De onde tirar o dado sem ler logs internos do Claude Code:
 
 Para o autor decidir: mostrar ou não; o texto; se vale também na Visão geral (estado "Encerrada"). Não precisa de dado novo do Claude Code nem muda o hub além de guardar que era uma sessão em segundo plano.
 
+### Sessão em segundo plano na pasta pessoal (`/home/marcelo`) não abre (visto em 2026-12-11, 0.9.16)
+
+O que o autor fez:
+1. No app, "+" → Nova sessão em `/home/marcelo`. O app disse que a pasta ainda não era confiável e que era preciso abrir o Claude Code nela e responder "sim". O autor fez isso e, mesmo assim, a sessão não foi criada (três tentativas no `hub.log`, 12:02 a 12:04 UTC).
+2. Abriu o Claude Code no terminal em `/home/marcelo` e rodou `/cc`: a sessão ("Acesso") veio para o app.
+3. O modo terminal não abriu, porque a sessão era de terminal: o app pediu para fechar a janela (`/exit`). Depois disso, "Retomar em segundo plano" falhou duas vezes (12:05) com: "Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory."
+
+Causa provável (conferida no `hub.log`; já tinha acontecido em 2026-12-07 e 2026-12-08 com outra sessão da pasta pessoal): o Claude Code não guarda a confiança da pasta pessoal. Ela vale só para a sessão interativa em que foi aceita, e `claude --bg` (nova sessão, Retomar) nunca é aceito ali. Então:
+- o texto do app para pasta não confiável ("abra um terminal, rode claude e aceite") não resolve no caso da pasta pessoal e manda o autor fazer algo que não adianta;
+- uma sessão da pasta pessoal nunca vira sessão em segundo plano: sem modo terminal pelo app e sem Retomar. O caminho "fechar a janela e reabrir em segundo plano" acaba numa sessão encerrada que não volta.
+
+Correção sugerida:
+- **Nova sessão:** reconhecer a pasta pessoal antes de chamar o Claude Code e dizer na hora que sessões em segundo plano não funcionam nela (é regra do Claude Code), sugerindo uma subpasta. Se o Claude Code devolver essa mensagem, mostrar esse texto em vez do "aceite a confiança".
+- **Sessão de terminal na pasta pessoal:** não oferecer "fechar e reabrir em segundo plano" no ícone do terminal, nem "Retomar em segundo plano" quando ela acabar; dizer que se continua com `claude --resume <id>` num terminal na pasta pessoal.
+- **Painel "Sessão encerrada" com esse erro:** trocar a mensagem crua em inglês por uma explicação traduzida, com o comando para retomar no terminal.
+- Conferir também em outra pasta nunca aberta, para separar o caso da pasta pessoal do caso de uma pasta que só ainda não foi aceita (o autor vai testar).
+- Ver se outras pastas especiais (raiz, `/tmp`) têm a mesma regra no Claude Code.
+
 ### CI vermelho no Windows (visto em 2026-12-04 e 2026-12-05)
 
 A main está vermelha só nos jobs `test (windows-latest, …)`. Dois motivos diferentes:
