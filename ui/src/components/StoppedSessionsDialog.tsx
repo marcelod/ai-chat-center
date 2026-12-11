@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { StoppedBackground } from '@shared/types';
 import { useT } from '../i18n';
+import { useBackdropClose } from './useBackdropClose';
 import { useDialogKeys } from './useDialogKeys';
 
 // Clean up the background sessions Claude Code still lists but that no longer run (spec
@@ -82,13 +83,12 @@ export function StoppedSessionsDialog({ load, remove, onClose }: Props) {
   useDialogKeys(box, () => {
     if (!busy) onClose();
   });
+  const backdropDown = useBackdropClose(onClose, !busy);
 
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !busy) onClose();
-      }}
+      onMouseDown={backdropDown}
     >
       <div
         role="dialog"

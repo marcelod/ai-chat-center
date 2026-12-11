@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { Usage } from '@shared/types';
 import { useLang, useT } from '../i18n';
 import { formatTokens } from './ContextMeter';
@@ -13,6 +13,9 @@ export function fiveHourPct(usage: Usage | undefined, now: number): number | nul
   if (!five || usage.detached || Date.parse(five.resetsAt) <= now) return null;
   return Math.round(five.usedPercentage);
 }
+
+/** How long after the question opens a keyboard press of Resume anyway is taken for a repeat, not a choice. */
+export const CONFIRM_GRACE_MS = 800;
 
 /**
  * Asked before Resume of an ended conversation whose prompt cache has gone cold (backlog idea 26): resuming
@@ -31,14 +34,12 @@ export function ColdCacheDialog({ tokens, usage, now = Date.now, onConfirm, onCa
   const titleId = useId();
   const bodyId = useId();
   useDialogKeys(box, onCancel);
+  const [openedAt] = useState(() => performance.now());
   const pct = fiveHourPct(usage, now());
   return (
-    <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onCancel();
-      }}
-    >
+    // No dismissal on the backdrop: Resume is pressed outside the panel, so a double click (or a second click on
+    // an app that answered slowly) landed there and cancelled the question the moment it opened.
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4">
       <div
         role="alertdialog"
         aria-modal="true"
@@ -63,7 +64,11 @@ export function ColdCacheDialog({ tokens, usage, now = Date.now, onConfirm, onCa
             type="button"
             autoFocus
             data-cold-resume
-            onClick={onConfirm}
+            onClick={(e) => {
+              // A repeated Enter from the Resume button (the focus moves here) is not a decision.
+              if (e.detail === 0 && performance.now() - openedAt < CONFIRM_GRACE_MS) return;
+              onConfirm();
+            }}
             className="min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-contrast"
           >
             {t('ui.coldCache.resumeAnyway')}

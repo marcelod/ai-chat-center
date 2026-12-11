@@ -4,6 +4,7 @@ import type { Folder, NewSessionInput } from '../api';
 import { useT } from '../i18n';
 import { readLastTemplate, saveLastTemplate } from '../prefs';
 import { FolderBrowser, folderErrorKey, type Browse } from './FolderBrowser';
+import { useBackdropClose } from './useBackdropClose';
 import { useDialogKeys } from './useDialogKeys';
 
 // A new background session from the app (spec 2026-11-25-app-batch): a recent folder or any folder inside the
@@ -139,13 +140,12 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
   useDialogKeys(box, () => {
     if (!busy) onClose();
   });
+  const backdropDown = useBackdropClose(onClose, !busy);
 
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !busy) onClose();
-      }}
+      onMouseDown={backdropDown}
     >
       <form
         role="dialog"

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatEvent, SessionView } from '@shared/types';
@@ -668,6 +668,18 @@ describe('ChatView', () => {
       expect(onRemove).toHaveBeenCalledTimes(1);
       expect(confirm).not.toHaveBeenCalled();
       confirm.mockRestore();
+    });
+
+    it('a double click on Remove from app only asks: its second press is not the confirmation', async () => {
+      const onRemove = vi.fn(async () => {});
+      setup({ onRename: vi.fn(async () => {}), onRemove });
+      await userEvent.click(menuButton());
+      const item = screen.getByRole('menuitem', { name: 'Remove from app' });
+      fireEvent.click(item, { detail: 1 });
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Remove? Confirm' }), { detail: 2 });
+      expect(onRemove).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Remove? Confirm' }));
+      expect(onRemove).toHaveBeenCalledTimes(1);
     });
 
     it('closing the menu forgets a pending confirmation', async () => {

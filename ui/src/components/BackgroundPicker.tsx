@@ -10,6 +10,7 @@ import {
 import { useT } from '../i18n';
 import { ApiError } from '../api';
 import { COLOR_CSS, GRADIENT_CSS, IMAGE_TYPES, SCENE_CSS } from './backgrounds';
+import { useBackdropClose } from './useBackdropClose';
 import { useDialogKeys } from './useDialogKeys';
 import { openSceneSettings } from './SceneSettingsDialog';
 
@@ -44,6 +45,7 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
   }, []);
 
   useDialogKeys(panel, onClose);
+  const backdropDown = useBackdropClose(onClose);
 
   const run = async (op: () => Promise<void>) => {
     if (busy) return;
@@ -76,9 +78,7 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      onMouseDown={backdropDown}
     >
       <div
         ref={panel}

@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { useT } from '../i18n';
 import { MoreIcon } from './icons';
 
@@ -115,13 +115,15 @@ export const ChatMenu = forwardRef<HTMLButtonElement, Props>(function ChatMenu(
   };
 
   // Disconnect, Remove, Stop and Remove from Claude Code ask for a second click in place; a refusal is said in the menu.
-  const confirmed = async (which: Confirmable, act: (() => Promise<void>) | undefined, failKey: string) => {
+  const confirmed = async (which: Confirmable, act: (() => Promise<void>) | undefined, failKey: string, e: ReactMouseEvent) => {
     if (!act || busy) return;
     if (confirming !== which) {
       setConfirming(which);
       setFailed(null);
       return;
     }
+    // The second press of a double click is not a confirmation: these remove or stop things.
+    if (e.detail > 1) return;
     setBusy(true);
     try {
       await act();
@@ -328,7 +330,7 @@ export const ChatMenu = forwardRef<HTMLButtonElement, Props>(function ChatMenu(
               busy={busy}
               label="ui.chatMenu.disconnect"
               confirmLabel="ui.chatMenu.confirmDisconnect"
-              onClick={() => void confirmed('disconnect', onDisconnect, 'ui.chatMenu.disconnectFailed')}
+              onClick={(e) => void confirmed('disconnect', onDisconnect, 'ui.chatMenu.disconnectFailed', e)}
             />
           )}
           {onRespawn && (
@@ -343,7 +345,7 @@ export const ChatMenu = forwardRef<HTMLButtonElement, Props>(function ChatMenu(
               busy={busy}
               label="ui.chatMenu.stop"
               confirmLabel="ui.chatMenu.confirmStop"
-              onClick={() => void confirmed('stop', onStop, 'ui.chatMenu.stopFailed')}
+              onClick={(e) => void confirmed('stop', onStop, 'ui.chatMenu.stopFailed', e)}
             />
           )}
           {onRmBackground && (
@@ -353,7 +355,7 @@ export const ChatMenu = forwardRef<HTMLButtonElement, Props>(function ChatMenu(
               busy={busy}
               label="ui.chatMenu.rm"
               confirmLabel="ui.chatMenu.confirmRm"
-              onClick={() => void confirmed('rm', onRmBackground, 'ui.chatMenu.rmFailed')}
+              onClick={(e) => void confirmed('rm', onRmBackground, 'ui.chatMenu.rmFailed', e)}
             />
           )}
           {onRemove && (
@@ -363,7 +365,7 @@ export const ChatMenu = forwardRef<HTMLButtonElement, Props>(function ChatMenu(
               busy={busy}
               label="ui.chatMenu.remove"
               confirmLabel="ui.chatMenu.confirmRemove"
-              onClick={() => void confirmed('remove', onRemove, 'ui.chatMenu.removeFailed')}
+              onClick={(e) => void confirmed('remove', onRemove, 'ui.chatMenu.removeFailed', e)}
             />
           )}
           {failed && (
@@ -377,7 +379,7 @@ export const ChatMenu = forwardRef<HTMLButtonElement, Props>(function ChatMenu(
   );
 });
 
-function ConfirmItem({ confirming, busy, className, label, confirmLabel, onClick }: { confirming: boolean; busy: boolean; className: string; label: string; confirmLabel: string; onClick: () => void }) {
+function ConfirmItem({ confirming, busy, className, label, confirmLabel, onClick }: { confirming: boolean; busy: boolean; className: string; label: string; confirmLabel: string; onClick: (e: ReactMouseEvent) => void }) {
   const t = useT();
   const self = useRef<HTMLButtonElement>(null);
   // The label changes under the user's focus: keep focus on it so a second Enter confirms.

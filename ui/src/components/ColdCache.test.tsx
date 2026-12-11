@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionView, Usage } from '@shared/types';
@@ -99,6 +99,93 @@ describe('Resume of an ended conversation with a cold cache', () => {
     chat(session({ coldCache: { tokens: 250_000 } }), { onResume: async () => {} });
     await userEvent.setup().click(panelButton());
     expect(screen.getByRole('alertdialog').textContent).not.toContain('5-hour usage');
+  });
+});
+
+// Backlog (2026-12-11, 0.9.15): Resume did nothing. The question opened and closed at once: the second press of a
+// double click (or a repeated click on an app that answered slowly) landed on the backdrop, which cancelled it.
+describe('the cold-cache question stays open', () => {
+  const backdrop = () => screen.getByTestId('cold-cache-dialog').parentElement!;
+
+  it('a double click on Resume, or a second click a moment later, leaves the question open', async () => {
+    const onResume = vi.fn(async () => {});
+    chat(session({ coldCache: { tokens: 176_348 } }), { onResume });
+    const user = userEvent.setup();
+    await user.click(panelButton());
+    fireEvent.mouseDown(backdrop(), { detail: 2 });
+    fireEvent.mouseDown(backdrop(), { detail: 1 });
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(onResume).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Resume anyway' }));
+    expect(onResume).toHaveBeenCalledTimes(1);
+  });
+
+  it('the backdrop never answers it: only Resume anyway, Cancel or Escape do', async () => {
+    const now = vi.spyOn(performance, 'now');
+    now.mockReturnValue(1_000);
+    const onResume = vi.fn(async () => {});
+    chat(session({ coldCache: { tokens: 176_348 } }), { onResume });
+    const user = userEvent.setup();
+    await user.click(panelButton());
+    now.mockReturnValue(60_000);
+    fireEvent.mouseDown(backdrop());
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onResume).not.toHaveBeenCalled();
+    now.mockRestore();
+  });
+
+  it('stays open through updates of the session list, then Resume anyway resumes once', async () => {
+    const onResume = vi.fn(async () => {});
+    const s = session({ coldCache: { tokens: 176_348 }, background: { kind: 'scene', value: 'city' } });
+    const ui = (v: SessionView) => (
+      <LangProvider lang="en">
+        <ChatView session={v} usage={usage()} events={[]} pending={[]} loading={false} onSend={async () => {}} onBack={() => {}} onResume={onResume} now={() => NOW} />
+      </LangProvider>
+    );
+    const { rerender } = render(ui(s));
+    const user = userEvent.setup();
+    await user.click(panelButton());
+    // Each refresh brings new objects for the same session (another session working keeps updating the list).
+    for (let i = 0; i < 10; i++) rerender(ui({ ...s, pendingAppMessageIds: [] }));
+    // A refresh that briefly lacks the cold cache leaves the open question alone.
+    rerender(ui({ ...s, coldCache: undefined }));
+    rerender(ui({ ...s }));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Resume anyway' }));
+    expect(onResume).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('the menu item: a double click leaves the question open, and Resume anyway resumes', async () => {
+    const onResume = vi.fn(async () => {});
+    chat(session({ coldCache: { tokens: 176_348 } }), { onResume });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Conversation actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Resume in the background' }));
+    fireEvent.mouseDown(backdrop(), { detail: 2 });
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Resume anyway' }));
+    expect(onResume).toHaveBeenCalledTimes(1);
+  });
+
+  it('a repeated Enter from the Resume button does not answer it; a later Enter does', async () => {
+    const now = vi.spyOn(performance, 'now');
+    now.mockReturnValue(1_000);
+    const onResume = vi.fn(async () => {});
+    chat(session({ coldCache: { tokens: 176_348 } }), { onResume });
+    const user = userEvent.setup();
+    panelButton().focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Resume anyway' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(onResume).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    now.mockReturnValue(3_000);
+    await user.keyboard('{Enter}');
+    expect(onResume).toHaveBeenCalledTimes(1);
+    now.mockRestore();
   });
 });
 

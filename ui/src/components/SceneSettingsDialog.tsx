@@ -16,6 +16,7 @@ import {
   type SceneDriver,
   type StageLimits,
 } from './sceneSettings';
+import { useBackdropClose } from './useBackdropClose';
 import { useDialogKeys } from './useDialogKeys';
 import { previewSceneStage, useScenePreview } from './useSceneView';
 
@@ -132,6 +133,7 @@ export function SceneSettingsDialog({ initialScene, onClose }: { initialScene: B
     panel.current?.querySelector<HTMLElement>('button')?.focus();
   }, []);
   useDialogKeys(panel, onClose);
+  const backdropDown = useBackdropClose(onClose);
 
   const save = (next: typeof tuning) => saveSceneSettings(withTuning(settings, scene, next));
   const setDriver = (d: SceneDriver, on: boolean) => {
@@ -142,9 +144,7 @@ export function SceneSettingsDialog({ initialScene, onClose }: { initialScene: B
   return (
     <div
       className={`fixed inset-0 z-30 flex items-center justify-center p-4 transition-colors ${previewing === null ? 'bg-black/40' : 'bg-black/5'}`}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      onMouseDown={backdropDown}
     >
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} className="flex max-h-full w-full max-w-md flex-col rounded-xl border border-line bg-surface text-ink shadow-lg">
         <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
