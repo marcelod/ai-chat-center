@@ -3,10 +3,12 @@
 // only. Both commands print one JSON result line with `--json` (read in Claude Code 2.1.340):
 //   {"command":"marketplace-update","outcome":"ok"|"failed","message":…,"failureCode"?:…}
 //   {"command":"update","outcome":"ok","updateOutcome":"updated"|"up_to_date","oldVersion":…,"newVersion":…}
+//   {"command":"update","outcome":"ok","updateOutcome":"skipped","skipReason":"engine_range","message":…,…}
 //   {"command":"update","outcome":"failed","message":…,"failureCode":…}
 // with exit 0 on "ok" and 1 on "failed". `claude plugin update` alone does not refresh the marketplace (it says
 // "already at the latest version" until the marketplace is updated), and after a failed refresh it would still
-// say so: the refresh must succeed first.
+// say so: the refresh must succeed first. "skipped" (read in 2.1.346) is a newer version whose `engines` range
+// leaves out this Claude Code: it stays at oldVersion, and claude's message says which version it needs.
 import os from 'node:os';
 import path from 'node:path';
 import { MARKETPLACE, PLUGIN_ID, readMarketplaceInstall, type MarketplaceInstall } from '../core/pluginInstall.js';
@@ -79,6 +81,7 @@ export async function updatePlugin(configDir: string | undefined, deps: PluginUp
   const update = await runClaudeProcess(['plugin', 'update', PLUGIN_ID, '--json'], home, configDir, deps, timeout);
   const uj = 'error' in update ? null : resultLine(update.stdout);
   if ('error' in update || update.code !== 0 || uj?.outcome === 'failed') return failure(update, uj);
+  if (uj?.updateOutcome === 'skipped') return failure(update, uj);
   const from = str(uj?.oldVersion);
   const to = str(uj?.newVersion);
   if (uj?.updateOutcome === 'updated' || (from && to && from !== to)) return { outcome: 'updated', ...(from ? { from } : {}), ...(to ? { to } : {}) };
