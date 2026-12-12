@@ -284,7 +284,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
       3. **Execução perdida:** o app pergunta se quer rodar agora ou não; nos dois casos ela fica registrada no histórico.
       4. **As sessões agendadas aparecem só em Agendamentos**, não na lista principal de conversas.
       5. **Histórico:** guarda até 32 execuções por padrão (uma por dia do mês, mais uma de folga); a pessoa pode mudar o número, até um limite máximo definido pelo app.
-      6. **Agendador do sistema já na primeira versão:** `cron` ou timer do systemd no Linux, `launchd` no macOS. Windows (Agendador de Tarefas, `schtasks`): em conversa com o autor; não há limitação de fundo (sessões em segundo plano já funcionam no Windows, e o prompt entra pela caixa de entrada, que não depende do `script`). O ponto é que o Agendador de Tarefas é um terceiro código à parte e não há como testar ao vivo no Windows (só no CI).
+      6. **Agendador do sistema já na primeira versão:** `cron` ou timer do systemd no Linux, `launchd` no macOS. **Windows (Agendador de Tarefas, `schtasks`) também, marcado como experimental na tela** até alguém testar numa máquina Windows (decidido em 2026-12-12). Não há limitação de fundo (sessões em segundo plano já funcionam no Windows, e o prompt entra pela caixa de entrada, que não depende do `script`). O ponto é que o Agendador de Tarefas é um terceiro código à parte e não há como testar ao vivo no Windows (só no CI).
 
 ### Avisos e visão geral
 16. ★ ✅ 0.6.7 **Notificação do sistema:** quando uma sessão termina o turno, pede permissão ou faz uma pergunta, mesmo com o app minimizado.
