@@ -7,6 +7,8 @@ import { redactAppSecrets } from '../../shared/redact.js';
 import type { LiveSession, PluginUpdateResponse, PluginUpdateResult, StartTemplate, StartTemplatesResponse } from '../../shared/types.js';
 import { isTemplateKind, isTemplateName, listTemplates, typeWhenReady } from '../startTemplates.js';
 import { updatePlugin } from '../pluginUpdate.js';
+import { forLog, isPlainVersion } from '../updateCheck/index.js';
+import { FOLDER_BLOCKS, type FolderInstall, type FolderUpdateResult } from '../../shared/updateCheck.js';
 import { assertSessionId } from '../../core/paths.js';
 import { getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, markRemoved, type Registration } from '../../core/registry.js';
 import { isBusy } from '../../core/busy.js';
@@ -34,6 +36,7 @@ import { openTerminal, type OpenTerminalResult, type TerminalTarget } from '../o
 import type { TerminalManager } from '../terminal.js';
 import { folderHttpError, HttpError, readJsonBody, sendJson } from '../http.js';
 import type { HubContext, Route, SessionRoute } from './context.js';
+
 
 /** `claude --bg` refused the folder: it was never trusted in Claude Code ("Workspace not trusted"). */
 export const isUntrustedError = (error: string) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
@@ -109,6 +112,71 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
     }
     return { reloaded, manual };
   };
+  const updates = opts.updates;
+  /** The marketplace update (claude plugin …) in a config dir; a failure keeps the start of claude's message. */
+  const runMarketplaceUpdate = async (configDir: string | undefined): Promise<PluginUpdateResult> => {
+    let result: PluginUpdateResult;
+    try {
+      result = await update(configDir);
+    } catch (e) {
+      result = { outcome: 'failed', error: (e as Error).message };
+    }
+    if (result.outcome === 'failed') {
+      log(`plugin update failed: ${result.error}`);
+      // Unlike stop/respawn/rm (fixed message, audit B4), the app shows the start of claude's message, as the
+      // Update button asks: what failed (network, marketplace not added) is the useful part. The secrets are
+      // masked and the home folder becomes ~.
+      result = { outcome: 'failed', error: redactAppSecrets(result.error.split(home).join('~'), [ctx.token]) };
+    }
+    return result;
+  };
+  /**
+   * The fast-forward of the plugin folder the hub runs from (spec "Folder Update"). The answer is built field by
+   * field from fixed values: never a path, a URL or git's output. git's first error line goes to the hub log only,
+   * through forLog (home → ~, URL user info removed) and the log's own masking of the app's secrets.
+   */
+  const runFolderUpdate = async (install: FolderInstall): Promise<PluginUpdateResult> => {
+    let r: FolderUpdateResult;
+    try {
+      r = await updates!.updateFolder(install, (line) => log(forLog(line, home)));
+    } catch (e) {
+      log(`plugin folder update failed: ${forLog((e as Error).message, home)}`);
+      return { outcome: 'failed', error: 'unexpected error (see the hub log)' };
+    }
+    if (r?.outcome === 'updated') {
+      log(`plugin folder updated${isPlainVersion(r.from) && isPlainVersion(r.to) ? ` from ${r.from} to ${r.to}` : ''}`);
+      return { outcome: 'updated', ...(isPlainVersion(r.from) ? { from: r.from } : {}), ...(isPlainVersion(r.to) ? { to: r.to } : {}) };
+    }
+    if (r?.outcome === 'blocked' && r.reason === 'up-to-date') {
+      updates!.refresh();
+      return { outcome: 'up-to-date', version: updates!.current() };
+    }
+    const reason = r?.outcome === 'blocked' ? FOLDER_BLOCKS.find((b) => b === r.reason) : undefined;
+    if (reason) {
+      log(`plugin folder update stopped: ${reason}`);
+      return { outcome: 'blocked', reason };
+    }
+    log('plugin folder update: unexpected answer');
+    return { outcome: 'failed', error: 'unexpected error (see the hub log)' };
+  };
+  /**
+   * After an update: reloads the sessions of `configDir` still older than the version now installed (or the hub's,
+   * when that is newer or unknown), lets the notice go if the install caught up, and builds the answer.
+   */
+  const finishUpdate = async (result: PluginUpdateResult, configDir: string | undefined, hubSwap: boolean): Promise<PluginUpdateResponse> => {
+    // Even after a failed update the sessions older than the hub are reloaded: the hub's version is already
+    // installed (it is what started it).
+    const installed = result.outcome === 'updated' ? result.to : result.outcome === 'up-to-date' ? result.version : undefined;
+    const target = installed && compareVersions(installed, VERSION) > 0 ? installed : VERSION;
+    const { reloaded, manual } = await reloadSessions(configDir, target);
+    if (reloaded.length) fanOut({ type: 'sessions' });
+    updates?.refresh();
+    return { ...result, reloaded, manual, ...(hubSwap ? { hubSwap: true as const } : {}) };
+  };
+  /** A config dir to pass to claude: undefined for the default one (never passed explicitly, see configDirFor). */
+  const claudeDirArg = (dir: string): string | undefined =>
+    sameFolder(path.resolve(dir), path.resolve(home, '.claude'), bgPlatform) ? undefined : dir;
+
   /**
    * Background short ids with a stop, respawn or rm under way: one at a time each, whichever route asked (the
    * ⋮ menu of a session and the clean-up of stopped ones may name the same session).
@@ -244,6 +312,34 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
         return sendJson(res, 201, { ok: true, bgId: r.bgId, template: 'pending' });
       }
       return sendJson(res, 201, { ok: true, bgId: r.bgId });
+    }
+    if (p === '/api/plugin-update' && method === 'POST') {
+      // The new version notice's Update button (spec 2026-12-10-new-version-notice): updates the install the hub
+      // runs from, decided by the hub alone (no body). Marketplace: claude plugin update, as the per-session
+      // button. Plugin folder: a fast-forward of its branch, then the hub asks for its own swap.
+      req.resume();
+      const install = updates?.install() ?? null;
+      if (!install) throw new HttpError(409, 'the hub does not run from an installed plugin', 'no-install');
+      if (updating) throw new HttpError(409, 'an update is under way', 'update-running');
+      updating = true;
+      let swap: FolderInstall | null = null;
+      try {
+        let body: PluginUpdateResponse;
+        if (install.kind === 'marketplace') {
+          const dir = claudeDirArg(install.configDir);
+          body = await finishUpdate(await runMarketplaceUpdate(dir), dir, false);
+        } else {
+          const result = await runFolderUpdate(install);
+          if (result.outcome === 'updated') swap = install;
+          body = await finishUpdate(result, undefined, swap !== null);
+        }
+        sendJson(res, 200, body);
+      } finally {
+        updating = false;
+      }
+      // After the answer: the helper stops this hub.
+      if (swap) updates!.swapHub(swap);
+      return;
     }
     if (p === '/api/background/stopped' && method === 'GET') {
       // Background sessions Claude Code lists that no longer run: the app offers to remove them (claude rm).
@@ -381,31 +477,21 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       if (!reg || isRemoved(reg)) throw new HttpError(404, 'no such session');
       if (updating) throw new HttpError(409, 'an update is under way', 'update-running');
       updating = true;
+      let swap: FolderInstall | null = null;
       try {
-        let result: PluginUpdateResult;
-        try {
-          result = await update(reg.configDir);
-        } catch (e) {
-          result = { outcome: 'failed', error: (e as Error).message };
+        let result = await runMarketplaceUpdate(reg.configDir);
+        // A folder install: when the hub runs from a plugin folder, that folder is fast-forwarded (spec, decision 6).
+        const install = result.outcome === 'folder' ? (updates?.install() ?? null) : null;
+        if (install?.kind === 'folder') {
+          result = await runFolderUpdate(install);
+          if (result.outcome === 'updated') swap = install;
         }
-        if (result.outcome === 'failed') {
-          log(`plugin update failed: ${result.error}`);
-          // Unlike stop/respawn/rm (fixed message, audit B4), the app shows the start of claude's message, as the
-          // Update button asks: what failed (network, marketplace not added) is the useful part. The secrets are
-          // masked and the home folder becomes ~.
-          result = { outcome: 'failed', error: redactAppSecrets(result.error.split(home).join('~'), [ctx.token]) };
-        }
-        // Even after a failed update the sessions older than the hub are reloaded: the hub's version is already
-        // installed (it is what started it).
-        const installed = result.outcome === 'updated' ? result.to : result.outcome === 'up-to-date' ? result.version : undefined;
-        // The version the sessions should run: the one installed now, or the hub's when that is newer or unknown.
-        const target = installed && compareVersions(installed, VERSION) > 0 ? installed : VERSION;
-        const { reloaded, manual } = await reloadSessions(reg.configDir, target);
-        if (reloaded.length) fanOut({ type: 'sessions' });
-        return sendJson(res, 200, { ...result, reloaded, manual } satisfies PluginUpdateResponse);
+        sendJson(res, 200, await finishUpdate(result, reg.configDir, swap !== null));
       } finally {
         updating = false;
       }
+      if (swap) updates!.swapHub(swap);
+      return;
     }
     if ((m[2] === 'stop' || m[2] === 'respawn' || m[2] === 'rm') && method === 'POST') {
       // claude stop | respawn | rm on a background session (spec 2026-11-26-stop-respawn-rm). The app asks

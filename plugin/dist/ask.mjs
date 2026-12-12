@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.16";
+var VERSION = "0.9.17";
 
 // src/hooks/delegate.ts
 var FLAG = /* @__PURE__ */ Symbol.for("ai-chat-center.delegated");
@@ -400,7 +400,7 @@ async function loadConfig() {
   const c = await readJson(paths().config);
   const language = LANGS.includes(c?.language) ? c.language : "en";
   const windowSize = normalizeWindowSize(c?.windowSize);
-  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, ...windowSize ? { windowSize } : {} };
+  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, checkUpdates: c?.checkUpdates !== false, ...windowSize ? { windowSize } : {} };
 }
 
 // src/core/turn.ts

@@ -46,6 +46,8 @@ export async function createHub(
   const { route: terminalRoutes, terminals, stopWatch: stopTerminalWatch } = createTerminalRoutes(ctx);
   const backgroundRoutes = createBackgroundRoutes(ctx, terminals);
   const messageRoutes = createMessageRoutes(ctx);
+  // A new version found (or gone): the open pages fetch the list again, which carries `newVersion`.
+  const stopUpdates = opts.updates?.onChange(() => stream.fanOut({ type: 'sessions' }));
   /** After the token check, tried in this order: the first group that takes the request answers it. */
   const routes: Route[] = [
     windowRoutes,
@@ -146,6 +148,7 @@ export async function createHub(
     close: () =>
       new Promise<void>((resolve) => {
         stream.stop();
+        stopUpdates?.();
         stopTerminalWatch();
         backgroundRoutes.stop();
         void terminals.closeAll();

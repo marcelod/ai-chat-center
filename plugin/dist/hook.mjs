@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.16";
+var VERSION = "0.9.17";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1018,7 +1018,7 @@ async function loadConfig() {
   const c = await readJson(paths().config);
   const language = LANGS.includes(c?.language) ? c.language : "en";
   const windowSize = normalizeWindowSize(c?.windowSize);
-  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, ...windowSize ? { windowSize } : {} };
+  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, checkUpdates: c?.checkUpdates !== false, ...windowSize ? { windowSize } : {} };
 }
 async function saveConfig(patch) {
   const next = { ...await loadConfig(), ...patch };
@@ -1270,11 +1270,13 @@ var en_default = {
     ready: "AI Chat Center is ready: {url}",
     hubFailed: "AI Chat Center: the hub failed to start. See {log}",
     nodeTooOld: "AI Chat Center needs Node.js 18 or newer, and Claude Code runs Node.js {version}. Install a current version from nodejs.org (or with your version manager), check that `node --version` shows it in a new terminal, then close every terminal and editor window (all VS Code windows on Windows) and start Claude Code again, so it sees the new Node.js.",
-    unknownArg: "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.",
+    unknownArg: "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.",
     answersOn: "AI Chat Center: you can now answer multiple-choice questions from the app, including confirmations. To turn off: /ai-chat-center:cc answers off",
     answersOff: "AI Chat Center: multiple-choice questions are answered only in the terminal again.",
     terminalOn: "AI Chat Center: terminal mode is on. Background sessions can now be opened as a real terminal in the app, including approvals. To turn it off: /ai-chat-center:cc terminal off",
     terminalOff: "AI Chat Center: terminal mode is off; the app shows chat mode only.",
+    updatesOn: "AI Chat Center: the app will tell you when a new version is available (the hub looks once a day). To turn it off: /ai-chat-center:cc updates off",
+    updatesOff: "AI Chat Center: the hub no longer looks for a new version. The Update button still works when a session runs an older version. To turn it back on: /ai-chat-center:cc updates on",
     windowOn: "AI Chat Center: the app will open in its own window when you connect. To turn off: /ai-chat-center:cc window off",
     windowOff: "AI Chat Center: the app will no longer open in its own window.",
     windowNoBrowser: "No Chrome, Chromium or Edge found: the link is still shown.",
@@ -1378,6 +1380,7 @@ var en_default = {
     title: "AI Chat Center",
     version: "AI Chat Center {v}",
     whatsNew: { updated: "Updated to {v}", see: "See what's new", dismiss: "Dismiss", title: "What's new", link: "What's new", empty: "No notes for these versions.", loadFailed: "Couldn't load what's new." },
+    newVersion: { available: "Version {v} available", menu: "{v} available", update: "Update", updateTitle: "Update AI Chat Center to {v}", dismiss: "Hide until the next version" },
     collapseList: "Collapse list",
     expandList: "Expand list",
     search: "Search conversations and messages",
@@ -1548,6 +1551,11 @@ var en_default = {
         othersManual: "Other sessions where /reload-plugins must be typed in the terminal: {n}.",
         alreadyRunning: "An update is already running.",
         couldNotRun: "Couldn't reach AI Chat Center to update. Try again.",
+        hubSwap: "The hub restarts on the new version in a few seconds. If the app doesn't open again on its own, run /cc.",
+        reloadedSessions: "Plugin reloaded in background sessions: {n}.",
+        manualSessions: "Sessions where /reload-plugins must be typed in the terminal: {n}.",
+        noInstall: "This AI Chat Center doesn't run from an installed plugin, so it can't update itself.",
+        blocked: { detached: "The plugin folder is not on a branch. Update it in a terminal.", "no-upstream": "The plugin folder's branch does not track a remote branch. Update it in a terminal.", "in-progress": "A merge, rebase or other git operation is in progress in the plugin folder. Finish it first.", dirty: "The plugin folder has uncommitted changes. Commit or discard them, then try again.", diverged: "Your branch has commits that are not on the remote. Update it in a terminal.", "fetch-failed": "Couldn't reach the plugin's remote repository.", refused: "git refused the update (a local file is in the way, or git is busy). Nothing was changed.", "git-missing": "git was not found on this computer, so the plugin folder can't be updated from the app. Nothing was changed.", "not-a-repo": "The plugin folder is not in a git repository. Update it in a terminal.", timeout: "git took too long to answer in the plugin folder. Nothing was changed. Try again later.", "no-version": "The plugin version in the plugin folder can't be read. Nothing was changed. Update it in a terminal.", "git-failed": "A git command failed in the plugin folder. Nothing was changed. Update it in a terminal.", "merge-timeout": "The update took too long and was stopped. Run git status in the plugin folder to see where it stands." },
         dismiss: "Close"
       },
       claudeVersion: "Claude Code version",
@@ -1727,11 +1735,13 @@ var pt_BR_default = {
     ready: "AI Chat Center pronto: {url}",
     hubFailed: "AI Chat Center: o hub n\xE3o iniciou. Veja {log}",
     nodeTooOld: "O AI Chat Center precisa do Node.js 18 ou mais novo, e o Claude Code roda o Node.js {version}. Instale uma vers\xE3o atual em nodejs.org (ou pelo seu gerenciador de vers\xF5es), confira se `node --version` mostra essa vers\xE3o num terminal novo, depois feche todos os terminais e editores (no Windows, todas as janelas do VS Code) e abra o Claude Code de novo, para ele ver o Node.js novo.",
-    unknownArg: "AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on ou /ai-chat-center:cc terminal off.",
+    unknownArg: "AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on ou /ai-chat-center:cc updates off.",
     answersOn: "AI Chat Center: agora voc\xEA pode responder pelo app as perguntas de m\xFAltipla escolha, inclusive confirma\xE7\xF5es. Para desligar: /ai-chat-center:cc answers off",
     answersOff: "AI Chat Center: perguntas de m\xFAltipla escolha voltam a ser respondidas s\xF3 no terminal.",
     terminalOn: "AI Chat Center: modo terminal ligado. As sess\xF5es em segundo plano j\xE1 podem ser abertas como terminal de verdade no app, inclusive para aprovar a\xE7\xF5es. Para desligar: /ai-chat-center:cc terminal off",
     terminalOff: "AI Chat Center: modo terminal desligado; o app mostra s\xF3 o modo chat.",
+    updatesOn: "AI Chat Center: o app vai avisar quando houver vers\xE3o nova (o hub procura uma vez por dia). Para desligar: /ai-chat-center:cc updates off",
+    updatesOff: "AI Chat Center: o hub n\xE3o procura mais vers\xE3o nova. O bot\xE3o Atualizar continua funcionando quando uma sess\xE3o roda uma vers\xE3o mais antiga. Para ligar de novo: /ai-chat-center:cc updates on",
     windowOn: "AI Chat Center: o app vai abrir em janela pr\xF3pria ao conectar. Para desligar: /ai-chat-center:cc window off",
     windowOff: "AI Chat Center: o app n\xE3o abre mais em janela pr\xF3pria.",
     windowNoBrowser: "Nenhum Chrome, Chromium ou Edge encontrado: o link continua sendo mostrado.",
@@ -1835,6 +1845,7 @@ var pt_BR_default = {
     title: "AI Chat Center",
     version: "AI Chat Center {v}",
     whatsNew: { updated: "Atualizado para {v}", see: "Ver novidades", dismiss: "Dispensar", title: "Novidades", link: "Novidades", empty: "Nenhuma nota para essas vers\xF5es.", loadFailed: "N\xE3o foi poss\xEDvel carregar as novidades." },
+    newVersion: { available: "Vers\xE3o {v} dispon\xEDvel", menu: "{v} dispon\xEDvel", update: "Atualizar", updateTitle: "Atualizar o AI Chat Center para a {v}", dismiss: "Ocultar at\xE9 a pr\xF3xima vers\xE3o" },
     collapseList: "Recolher lista",
     expandList: "Expandir lista",
     search: "Buscar conversas e mensagens",
@@ -2005,6 +2016,11 @@ var pt_BR_default = {
         othersManual: "Outras sess\xF5es em que \xE9 preciso digitar /reload-plugins no terminal: {n}.",
         alreadyRunning: "J\xE1 h\xE1 uma atualiza\xE7\xE3o em andamento.",
         couldNotRun: "N\xE3o foi poss\xEDvel falar com o AI Chat Center para atualizar. Tente de novo.",
+        hubSwap: "O hub reinicia na vers\xE3o nova em alguns segundos. Se o app n\xE3o abrir de novo sozinho, rode /cc.",
+        reloadedSessions: "Plugin recarregado em sess\xF5es em segundo plano: {n}.",
+        manualSessions: "Sess\xF5es em que \xE9 preciso digitar /reload-plugins no terminal: {n}.",
+        noInstall: "Este AI Chat Center n\xE3o roda de um plugin instalado, ent\xE3o n\xE3o pode se atualizar.",
+        blocked: { detached: "A pasta do plugin n\xE3o est\xE1 num branch. Atualize-a num terminal.", "no-upstream": "O branch da pasta do plugin n\xE3o segue um branch remoto. Atualize-a num terminal.", "in-progress": "H\xE1 um merge, rebase ou outra opera\xE7\xE3o do git em andamento na pasta do plugin. Termine-a antes.", dirty: "A pasta do plugin tem altera\xE7\xF5es n\xE3o commitadas. Fa\xE7a commit delas ou descarte-as e tente de novo.", diverged: "Seu branch tem commits que n\xE3o est\xE3o no remoto. Atualize-o num terminal.", "fetch-failed": "N\xE3o foi poss\xEDvel acessar o reposit\xF3rio remoto do plugin.", refused: "O git recusou a atualiza\xE7\xE3o (um arquivo local est\xE1 no caminho, ou o git est\xE1 ocupado). Nada foi alterado.", "git-missing": "O git n\xE3o foi encontrado neste computador, ent\xE3o a pasta do plugin n\xE3o pode ser atualizada pelo app. Nada foi alterado.", "not-a-repo": "A pasta do plugin n\xE3o est\xE1 num reposit\xF3rio git. Atualize-a num terminal.", timeout: "O git demorou demais para responder na pasta do plugin. Nada foi alterado. Tente de novo mais tarde.", "no-version": "N\xE3o foi poss\xEDvel ler a vers\xE3o do plugin na pasta do plugin. Nada foi alterado. Atualize-a num terminal.", "git-failed": "Um comando do git falhou na pasta do plugin. Nada foi alterado. Atualize-a num terminal.", "merge-timeout": "A atualiza\xE7\xE3o demorou demais e foi interrompida. Rode git status na pasta do plugin para ver em que ponto ela ficou." },
         dismiss: "Fechar"
       },
       claudeVersion: "Vers\xE3o do Claude Code",
@@ -2210,6 +2226,8 @@ function isCcCommand(prompt) {
   if (arg === "usage off") return "usage-off";
   if (arg === "terminal on") return "terminal-on";
   if (arg === "terminal off") return "terminal-off";
+  if (arg === "updates on") return "updates-on";
+  if (arg === "updates off") return "updates-off";
   return "unknown";
 }
 
@@ -2636,7 +2654,7 @@ function removeLauncher(o = {}) {
 
 // src/hooks/hook.ts
 var MAX_PREVIOUS_KEYS = 20;
-var UNKNOWN_ARG = "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.";
+var UNKNOWN_ARG = "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.";
 var WINDOW_ON = "AI Chat Center: opening the app in its own window is ON";
 var WINDOW_OFF = "AI Chat Center: opening the app in its own window is OFF";
 var USAGE_ON = "AI Chat Center: showing the 5-hour usage in the app is ON";
@@ -2646,6 +2664,8 @@ var ANSWERS_ON = "AI Chat Center: answering questions from the app is ON";
 var ANSWERS_OFF = "AI Chat Center: answering questions from the app is OFF";
 var TERMINAL_ON = "AI Chat Center: terminal mode in the app is ON";
 var TERMINAL_OFF = "AI Chat Center: terminal mode in the app is OFF";
+var UPDATES_ON = "AI Chat Center: looking for a new version once a day is ON";
+var UPDATES_OFF = "AI Chat Center: looking for a new version once a day is OFF";
 var CONNECTED = "AI Chat Center: connected";
 var NODE_TOO_OLD = "AI Chat Center: Node.js is too old";
 var MIN_NODE_MAJOR = 18;
@@ -2833,6 +2853,11 @@ ${t(language, "hook.windowLauncher")}`;
       const on = cmd === "terminal-on";
       const { language } = await saveConfig({ terminalMode: on });
       answersResult = output(on ? TERMINAL_ON : TERMINAL_OFF, t(language, on ? "hook.terminalOn" : "hook.terminalOff"));
+    }
+    if (cmd === "updates-on" || cmd === "updates-off") {
+      const on = cmd === "updates-on";
+      const { language } = await saveConfig({ checkUpdates: on });
+      answersResult = output(on ? UPDATES_ON : UPDATES_OFF, t(language, on ? "hook.updatesOn" : "hook.updatesOff"));
     }
     if (cmd === "usage-on" || cmd === "usage-off") answersResult = await usageCommand(cmd === "usage-on", ctx);
     if (cmd === "on") return connect(input, resolve, ctx);

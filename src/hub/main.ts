@@ -18,6 +18,10 @@ import { loggedLiveLookup, type LiveList } from './status.js';
 import os from 'node:os';
 import { VERSION } from '../core/version.js';
 import { claudeDirs, findClaude, withClaudeDirs } from '../core/claudePath.js';
+import { createUpdateChecker, startHubSwap, type HubUpdates, type UpdateChecker } from './updateCheck/index.js';
+import { hubInstall, installedVersion } from './updateCheck/install.js';
+import { checkMarketplace } from './updateCheck/marketplace.js';
+import { checkFolder, updateFolder } from './updateCheck/folder.js';
 
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 /** Disconnected registrations older than this are deleted (with their inbox, busy and waiting files). */
@@ -63,6 +67,22 @@ export interface StartHubOptions {
   onReplaced?: () => void;
   /** Binds the HTTP server (tests). Default: createHub. */
   createHub?: typeof createHub;
+  /**
+   * The new version check, given the hub's log. Absent: none (tests); main() passes the real one (realUpdateChecker:
+   * hubInstall, the GitHub or git checks).
+   */
+  updateChecker?: (log: (msg: string) => void) => UpdateChecker;
+}
+
+/** The real update check: the install the hub runs from, the GitHub check or the plugin folder's git fetch. */
+export function realUpdateChecker(log: (msg: string) => void): UpdateChecker {
+  return createUpdateChecker({
+    install: () => hubInstall(),
+    installedVersion: (i) => installedVersion(i),
+    checkMarketplace: (i) => checkMarketplace(i),
+    checkFolder: (i, note) => checkFolder(i, { note }),
+    log,
+  });
 }
 
 async function prune(log: (m: string) => void): Promise<void> {
@@ -188,11 +208,24 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     }
     const listLive = opts.listLive ?? loggedLiveLookup(log);
     const provider = new ClaudeCodeProvider(listLive, { log });
+    // The new version notice (spec 2026-12-10-new-version-notice): started once this hub owns hub.json.
+    const checker = opts.updateChecker ? opts.updateChecker(log) : null;
+    const updates: HubUpdates | undefined = checker
+      ? {
+          newVersion: () => checker.newVersion(),
+          current: () => checker.current(),
+          install: () => checker.install(),
+          refresh: () => checker.refresh(),
+          onChange: (fn) => checker.onChange(fn),
+          updateFolder: (i, note) => updateFolder(i, note ? { note } : {}),
+          swapHub: (i) => startHubSwap(i, log),
+        }
+      : undefined;
     const bind = opts.createHub ?? createHub;
     let lastErr: unknown;
     for (let i = 0; i < tries && !hub; i++) {
       try {
-        hub = await bind({ provider, token, port: base + i, staticDir, changelogFile, log, bg: { listLive } });
+        hub = await bind({ provider, token, port: base + i, staticDir, changelogFile, log, bg: { listLive }, ...(updates ? { updates } : {}) });
       } catch (e) {
         lastErr = e;
         // EACCES: a port inside a range Windows reserves (Hyper-V/WSL); try the next one as for a busy port.
@@ -218,6 +251,7 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     await writeJsonAtomic(paths().hubJson, { pid: process.pid, port, version: VERSION });
     log(`hub listening on ${hub.url}`);
     await prune(log);
+    void checker?.start().catch((e) => log(`update check: start failed: ${(e as Error).message}`));
     const pruneTimer = setInterval(() => void prune(log), PRUNE_EVERY_MS);
     // Exits used to be detected only while a browser polled, so a session closed without /cc off kept
     // its registration active (and the hub up) forever. Never overlapping; errors only logged.
@@ -288,6 +322,7 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
         clearInterval(exitTimer);
         clearInterval(idleTimer);
         clearInterval(ownTimer);
+        checker?.stop();
         await started.close();
         const cur = await readJson<{ pid?: number; port?: number }>(paths().hubJson);
         if (cur?.pid === process.pid && cur?.port === port) await fs.rm(paths().hubJson, { force: true });
@@ -305,7 +340,7 @@ export async function main(): Promise<void> {
   process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os.homedir(), process.platform, process.execPath), process.platform);
   let hub: Awaited<ReturnType<typeof startHub>> = null;
   const stop = () => void (hub ? hub.close() : Promise.resolve()).finally(() => process.exit(0));
-  hub = await startHub({ onIdle: stop, onReplaced: stop });
+  hub = await startHub({ onIdle: stop, onReplaced: stop, updateChecker: realUpdateChecker });
   if (!hub) process.exit(0);
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

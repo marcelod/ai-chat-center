@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.17
+
+- The app tells you when a new version of AI Chat Center is available (it looks once a day): a card at the bottom of the session list, which you can hide until the next version, and a line in the ⚙ menu, both with an Update button
+- Update works for installs from GitHub and from a plugin folder (a git clone): there it fast-forwards the folder's branch and restarts the hub on the new version, or says why it can't (uncommitted changes, local commits, no network…)
+- The Update button next to an older plugin version in a conversation now also works when AI Chat Center runs from a plugin folder
+- `/ai-chat-center:cc updates off` turns the new version check off and `updates on` turns it back on; the `AI_CHAT_CENTER_NO_UPDATE_CHECK=1` environment variable turns it off too
+
 ## 0.9.16
 
 - Resume of a conversation with a cold cache no longer does nothing on a double click: the question stays open until you answer it with its buttons or Escape

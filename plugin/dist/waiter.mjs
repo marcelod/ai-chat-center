@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.16";
+var VERSION = "0.9.17";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -951,6 +951,8 @@ function isCcCommand(prompt) {
   if (arg === "usage off") return "usage-off";
   if (arg === "terminal on") return "terminal-on";
   if (arg === "terminal off") return "terminal-off";
+  if (arg === "updates on") return "updates-on";
+  if (arg === "updates off") return "updates-off";
   return "unknown";
 }
 

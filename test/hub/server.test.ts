@@ -11,6 +11,7 @@ import type { LiveSession } from '../../src/shared/types.js';
 import { SessionDisconnectedError, SessionProtocolError, type Provider } from '../../src/hub/provider.js';
 import type { ProviderChange } from '../../src/shared/types.js';
 import { PROTOCOL, VERSION } from '../../src/core/version.js';
+import { FOLDER_BLOCKS } from '../../src/shared/updateCheck.js';
 import { tmpDir } from '../helpers/tmp.js';
 import { fakePng } from '../helpers/png.js';
 import { saveConfig, loadConfig } from '../../src/core/config.js';
@@ -54,8 +55,8 @@ function fakeProvider(over: Partial<Provider> = {}): Provider & { pollCalls: num
   return p;
 }
 
-async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string; log?: (m: string) => void } = {}) {
-  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg, changelogFile: extra.changelogFile, log: extra.log });
+async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string; log?: (m: string) => void; updates?: HubOptions['updates'] } = {}) {
+  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg, changelogFile: extra.changelogFile, log: extra.log, updates: extra.updates });
   return new URL(hub.url);
 }
 
@@ -257,10 +258,10 @@ describe('api', () => {
   });
   it('config roundtrip', async () => {
     const u = await start(fakeProvider());
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: true, terminal: process.platform !== 'win32', platform: process.platform });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true, terminal: process.platform !== 'win32', platform: process.platform });
     const put = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR' }) });
     expect(put.status).toBe(200);
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: true, terminal: process.platform !== 'win32', platform: process.platform });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true, terminal: process.platform !== 'win32', platform: process.platform });
   });
   it('invalid language returns 400', async () => {
     const u = await start(fakeProvider());
@@ -286,7 +287,7 @@ describe('api', () => {
     expect((await req(u, '/api/window-size', { method: 'PUT', headers: { ...auth, 'content-type': 'text/plain' }, body })).status).toBe(415);
     expect((await loadConfig()).windowSize).toBeUndefined();
     await req(u, '/api/window-size', { method: 'PUT', headers: json, body });
-    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, terminalMode: true, windowSize: { width: 1400, height: 900 } });
+    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, terminalMode: true, checkUpdates: true, windowSize: { width: 1400, height: 900 } });
   });
   it('PUT /api/config keeps the saved window size', async () => {
     const u = await start(fakeProvider());
@@ -441,7 +442,12 @@ describe('answers endpoint', () => {
     expect((await loadConfig()).answersFromApp).toBe(false);
     await saveConfig({ answersFromApp: true });
     await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'en', answersFromApp: false }) });
-    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: true, openWindow: true, terminalMode: true });
+    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: true, openWindow: true, terminalMode: true, checkUpdates: true });
+  });
+  it('PUT /api/config ignores checkUpdates in the body (only /cc updates on|off changes it)', async () => {
+    const u = await start(fakeProvider());
+    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'en', checkUpdates: false }) });
+    expect((await loadConfig()).checkUpdates).toBe(true);
   });
   it('PUT /api/config preserves openWindow', async () => {
     const u = await start(fakeProvider());
@@ -2421,5 +2427,186 @@ describe('plugin update endpoint (Update button, backlog idea 29)', () => {
     await markRemoved('s1');
     expect((await post(u)).status).toBe(404);
     expect(updatePlugin).not.toHaveBeenCalled();
+  });
+});
+
+describe('new version notice: GET /api/sessions and POST /api/plugin-update (spec 2026-12-10-new-version-notice)', () => {
+  const FOLDER = { kind: 'folder' as const, root: '/home/u/src/ai-chat-center/plugin' };
+  const MARKET = { kind: 'marketplace' as const, configDir: '/home/u/.claude', repo: 'marcelod/ai-chat-center', pluginPath: 'plugin' };
+  const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'background', bgId: '5e1b5e9b', sessionId: 's1', name: 'n', status: 'idle', ...over });
+  /** HubUpdates with everything injected; `fire` sends a change as the checker does. */
+  function fakeUpdates(over: Partial<NonNullable<HubOptions['updates']>> = {}) {
+    const listeners = new Set<() => void>();
+    const base = {
+      newVersion: vi.fn((): { version: string; kind: 'marketplace' | 'folder' } | undefined => undefined),
+      current: vi.fn(() => VERSION),
+      install: vi.fn((): import('../../src/shared/updateCheck.js').PluginInstall | null => FOLDER),
+      refresh: vi.fn(),
+      onChange: (fn: () => void) => {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+      updateFolder: vi.fn(async (): Promise<import('../../src/shared/updateCheck.js').FolderUpdateResult> => ({ outcome: 'updated', from: '0.0.1', to: '99.0.0' })),
+      swapHub: vi.fn(),
+    };
+    const u = { ...base, ...over } as typeof base;
+    return { u, fire: () => listeners.forEach((f) => f()) };
+  }
+  const post = (u: URL, headers: Record<string, string> = auth) => req(u, '/api/plugin-update', { method: 'POST', headers });
+
+  it('the list carries newVersion while the check finds one; a change is sent on the stream', async () => {
+    const { u: updates, fire } = fakeUpdates();
+    const u = await start(fakeProvider(), { updates });
+    expect(JSON.parse((await req(u, '/api/sessions', { headers: auth })).body).newVersion).toBeUndefined();
+    updates.newVersion.mockReturnValue({ version: '99.0.0', kind: 'folder' });
+    expect(JSON.parse((await req(u, '/api/sessions', { headers: auth })).body).newVersion).toEqual({ version: '99.0.0', kind: 'folder' });
+    const s = await openStream(u, `/api/stream?token=${TOKEN}`);
+    fire();
+    expect(await s.next(/event: sessions/)).toContain('"type":"sessions"');
+    s.req.destroy();
+  });
+
+  it('token and Origin required; no body taken; 409 no-install without an install', async () => {
+    const { u: updates } = fakeUpdates();
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [], platform: 'linux' } });
+    expect((await post(u, {})).status).toBe(401);
+    expect((await post(u, { ...auth, origin: 'http://evil.example' })).status).toBe(403);
+    expect((await req(u, '/api/plugin-update', { headers: auth })).status).toBe(404);
+    expect(updates.updateFolder).not.toHaveBeenCalled();
+    updates.install.mockReturnValue(null);
+    const r = await post(u);
+    expect(r.status).toBe(409);
+    expect(JSON.parse(r.body).code).toBe('no-install');
+    await hub!.close();
+    hub = undefined;
+    const bare = await start(fakeProvider());
+    expect(JSON.parse((await post(bare)).body).code).toBe('no-install');
+  });
+
+  it('folder: fast-forward, reload the older sessions, refresh the notice, then the hub swap after the answer', async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42, version: '0.0.1' });
+    const { u: updates } = fakeUpdates();
+    const type = vi.fn(async () => {});
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [bgLive()], type, platform: 'linux' } });
+    const r = await post(u);
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ outcome: 'updated', from: '0.0.1', to: '99.0.0', reloaded: ['s1'], manual: [], hubSwap: true });
+    expect(updates.updateFolder).toHaveBeenCalledWith(FOLDER, expect.any(Function));
+    expect(type).toHaveBeenCalledWith('5e1b5e9b', '/reload-plugins');
+    expect(updates.refresh).toHaveBeenCalled();
+    await vi.waitFor(() => expect(updates.swapHub).toHaveBeenCalledWith(FOLDER));
+  });
+
+  it('folder: every blocked reason is answered with its code only; up-to-date answers the current version; no swap', async () => {
+    const { u: updates } = fakeUpdates();
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [], platform: 'linux' } });
+    for (const reason of FOLDER_BLOCKS) {
+      updates.updateFolder.mockResolvedValueOnce({ outcome: 'blocked', reason });
+      expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'blocked', reason, reloaded: [], manual: [] });
+    }
+    updates.updateFolder.mockResolvedValueOnce({ outcome: 'blocked', reason: 'up-to-date' });
+    expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'up-to-date', version: VERSION, reloaded: [], manual: [] });
+    expect(updates.swapHub).not.toHaveBeenCalled();
+  });
+
+  it('no path, URL or git output in any answer: extra fields, a bad reason and a throw carrying them', async () => {
+    const homeDir = os.homedir();
+    const secretUrl = 'https://user:ghp_token123@github.com/marcelod/ai-chat-center.git';
+    const logs: string[] = [];
+    const { u: updates } = fakeUpdates();
+    const u = await start(fakeProvider(), { updates, log: (m) => logs.push(m), bg: { listLive: async () => [], platform: 'linux' } });
+    const answers: string[] = [];
+    const bad = [
+      { outcome: 'updated', from: `${homeDir}/x`, to: secretUrl, stderr: `fatal: ${secretUrl}`, root: FOLDER.root },
+      { outcome: 'blocked', reason: `fetch-failed: ${secretUrl}`, path: homeDir },
+      { outcome: 'blocked', reason: 'dirty', stderr: `M ${homeDir}/plugin/x`, url: secretUrl },
+      { weird: secretUrl },
+    ];
+    for (const b of bad) {
+      updates.updateFolder.mockResolvedValueOnce(b as never);
+      answers.push((await post(u)).body);
+    }
+    updates.updateFolder.mockRejectedValueOnce(new Error(`git fetch ${secretUrl} failed in ${homeDir}/src`));
+    answers.push((await post(u)).body);
+    for (const a of answers) {
+      expect(a).not.toContain(homeDir);
+      expect(a).not.toContain('ghp_token123');
+      expect(a).not.toContain('github.com');
+      expect(a).not.toContain('fatal');
+    }
+    expect(JSON.parse(answers[0])).toEqual({ outcome: 'updated', reloaded: [], manual: [], hubSwap: true });
+    expect(JSON.parse(answers[2])).toEqual({ outcome: 'blocked', reason: 'dirty', reloaded: [], manual: [] });
+    expect(JSON.parse(answers[4]).outcome).toBe('failed');
+    const logged = logs.join('\n');
+    expect(logged).toContain('plugin folder update failed: git fetch https://github.com/marcelod/ai-chat-center.git failed in ~/src');
+    expect(logged).not.toContain('ghp_token123');
+  });
+
+  it("folder: git's error line (the note) goes to the hub log only: home as ~, no URL user info, no app token", async () => {
+    const homeDir = os.homedir();
+    const logs: string[] = [];
+    const { u: updates } = fakeUpdates({
+      updateFolder: vi.fn(async (_i: unknown, note?: (line: string) => void) => {
+        note?.(`folder update: merge-refused (git merge (exit 1): error: https://me:ghp_tok3n@github.com/o/r.git in ${homeDir}/src/acc/plugin/new.txt ${TOKEN})`);
+        return { outcome: 'blocked' as const, reason: 'refused' as const };
+      }),
+    });
+    const u = await start(fakeProvider(), { updates, log: (m) => logs.push(m), bg: { listLive: async () => [], platform: 'linux' } });
+    const r = await post(u);
+    expect(JSON.parse(r.body)).toEqual({ outcome: 'blocked', reason: 'refused', reloaded: [], manual: [] });
+    expect(r.body).not.toContain('merge-refused');
+    const line = logs.find((l) => l.startsWith('folder update: merge-refused'));
+    expect(line).toContain('error: https://github.com/o/r.git in ~/src/acc/plugin/new.txt');
+    const logged = logs.join('\n');
+    expect(logged).not.toContain('ghp_tok3n');
+    expect(logged).not.toContain(homeDir);
+    expect(logged).not.toContain(TOKEN);
+  });
+
+  it('marketplace: claude plugin update in the install config dir (undefined for the default one), no swap', async () => {
+    const homeDir = path.join(home, 'h');
+    const updatePlugin = vi.fn(async () => ({ outcome: 'updated' as const, from: '0.0.1', to: '99.0.0' }));
+    const { u: updates } = fakeUpdates({ install: vi.fn(() => ({ ...MARKET, configDir: path.join(homeDir, '.claude') })) });
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [], updatePlugin, home: homeDir, platform: 'linux' } });
+    expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'updated', from: '0.0.1', to: '99.0.0', reloaded: [], manual: [] });
+    expect(updatePlugin).toHaveBeenCalledWith(undefined);
+    updates.install.mockReturnValue({ ...MARKET, configDir: '/work/.claude' });
+    await post(u);
+    expect(updatePlugin).toHaveBeenLastCalledWith('/work/.claude');
+    expect(updates.updateFolder).not.toHaveBeenCalled();
+    expect(updates.swapHub).not.toHaveBeenCalled();
+    expect(updates.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('one update at a time, shared with the per-session button (409 update-running)', async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42, version: '0.0.1' });
+    let release!: () => void;
+    const { u: updates } = fakeUpdates({
+      updateFolder: vi.fn(() => new Promise<import('../../src/shared/updateCheck.js').FolderUpdateResult>((r) => (release = () => r({ outcome: 'blocked', reason: 'dirty' })))),
+    });
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [], updatePlugin: async () => ({ outcome: 'folder' as const }), platform: 'linux' } });
+    const first = post(u);
+    await vi.waitFor(() => expect(updates.updateFolder).toHaveBeenCalledTimes(1));
+    const second = await post(u);
+    expect(second.status).toBe(409);
+    expect(JSON.parse(second.body).code).toBe('update-running');
+    const perSession = await req(u, '/api/sessions/s1/plugin-update', { method: 'POST', headers: auth });
+    expect(perSession.status).toBe(409);
+    release();
+    expect(JSON.parse((await first).body).reason).toBe('dirty');
+  });
+
+  it('the per-session button on a folder install fast-forwards the hub plugin folder', async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42, version: '0.0.1' });
+    const { u: updates } = fakeUpdates();
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [], updatePlugin: async () => ({ outcome: 'folder' as const }), platform: 'linux' } });
+    const r = await req(u, '/api/sessions/s1/plugin-update', { method: 'POST', headers: auth });
+    expect(JSON.parse(r.body)).toEqual({ outcome: 'updated', from: '0.0.1', to: '99.0.0', reloaded: [], manual: ['s1'], hubSwap: true });
+    await vi.waitFor(() => expect(updates.swapHub).toHaveBeenCalledWith(FOLDER));
+    // The hub not on a plugin folder (a marketplace install): the per-session answer stays `folder`.
+    updates.install.mockReturnValue(MARKET);
+    const again = await req(u, '/api/sessions/s1/plugin-update', { method: 'POST', headers: auth });
+    expect(JSON.parse(again.body).outcome).toBe('folder');
+    expect(updates.updateFolder).toHaveBeenCalledTimes(1);
   });
 });
