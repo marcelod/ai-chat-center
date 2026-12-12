@@ -6930,10 +6930,10 @@ ${r3.join("\n")}
 });
 
 // src/hub/main.ts
-import fs35 from "node:fs/promises";
+import fs39 from "node:fs/promises";
 import fsSync from "node:fs";
-import path36 from "node:path";
-import crypto11 from "node:crypto";
+import path40 from "node:path";
+import crypto12 from "node:crypto";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/core/paths.ts
@@ -8050,7 +8050,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.9.17";
+var VERSION = "0.10.0";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -9059,8 +9059,8 @@ var TranscriptReader = class _TranscriptReader {
    * a point where the result is the full read's, see findTailStart) and `readAll` reads the rest when the
    * conversation is opened. Without it the whole file is read.
    */
-  constructor(path37, keys, opts = {}) {
-    this.path = path37;
+  constructor(path41, keys, opts = {}) {
+    this.path = path41;
     this.keys = keys;
     this.opts = opts;
     this.parser = new TranscriptParser(keys, opts);
@@ -9483,7 +9483,7 @@ async function runClaude(argv, cwd, configDir, deps, timeoutMs) {
 function runClaudeProcess(argv, cwd, configDir, deps, timeoutMs) {
   const platform = deps.platform ?? process.platform;
   const win = platform === "win32";
-  const spawn2 = deps.spawn ?? nodeSpawn;
+  const spawn3 = deps.spawn ?? nodeSpawn;
   const cmd = win ? ["claude", ...argv.map(winQuote)].join(" ") : "claude";
   const args = win ? [] : argv;
   const label = `claude ${argv[0] ?? ""}`.trim();
@@ -9501,7 +9501,7 @@ function runClaudeProcess(argv, cwd, configDir, deps, timeoutMs) {
     const env = cleanEnv(deps.env ?? process.env, configDirFor(configDir, deps.home, platform));
     if (win) env.NoDefaultCurrentDirectoryInExePath = "1";
     try {
-      child = spawn2(cmd, args, {
+      child = spawn3(cmd, args, {
         cwd,
         env,
         shell: win,
@@ -9560,6 +9560,8 @@ var isSessionName = (v) => typeof v === "string" && v.length <= MAX_NAME && /^[\
 var MAX_WORKTREE = 64;
 var isWorktreeName = (v) => typeof v === "string" && v.length <= MAX_WORKTREE && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v) && !v.includes("..") && !v.endsWith(".") && !v.endsWith(".lock");
 var isAgentName = (v) => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9_:-]{0,63}$/.test(v);
+var PERMISSION_MODES = ["manual", "auto"];
+var isPermissionMode = (v) => typeof v === "string" && PERMISSION_MODES.includes(v);
 function bgIdFromOutput(out) {
   const all = out.match(/\b[0-9a-f]{8}\b/g);
   return all?.[all.length - 1];
@@ -9570,6 +9572,7 @@ async function startInBackground(s, deps = {}) {
   if (s.effort !== void 0 && !isEffort(s.effort)) throw new Error("invalid effort");
   if (s.worktree !== void 0 && !isWorktreeName(s.worktree)) throw new Error("invalid worktree name");
   if (s.agent !== void 0 && !isAgentName(s.agent)) throw new Error("invalid agent");
+  if (s.permissionMode !== void 0 && !isPermissionMode(s.permissionMode)) throw new Error("invalid permission mode");
   const args = [
     ...s.name ? ["-n", s.name] : [],
     // One argument with `=`: `--worktree` takes an optional value, so a separate one could be read otherwise.
@@ -9577,6 +9580,7 @@ async function startInBackground(s, deps = {}) {
     ...s.model ? ["--model", s.model] : [],
     ...s.effort ? ["--effort", s.effort] : [],
     ...s.agent ? ["--agent", s.agent] : [],
+    ...s.permissionMode ? ["--permission-mode", s.permissionMode] : [],
     RESUME_PROMPT
   ];
   const r = await runBg(args, s.cwd, s.configDir, deps);
@@ -9600,8 +9604,8 @@ async function typeCommand(id, text, deps = {}) {
   if (platform === "win32") throw new CommandUnsupportedError();
   if (!isValidCommand(text)) throw new Error("invalid command");
   const args = scriptArgs(id, platform);
-  const spawn2 = deps.spawn ?? nodeSpawn;
-  const child = spawn2("script", args, {
+  const spawn3 = deps.spawn ?? nodeSpawn;
+  const child = spawn3("script", args, {
     cwd: os4.homedir(),
     env: { ...cleanEnv(deps.env ?? process.env), TERM: "xterm-256color", COLUMNS: "120", LINES: "40" },
     stdio: ["pipe", "pipe", "pipe"]
@@ -10240,7 +10244,8 @@ function sessionsSignature({ connected, others, usage }) {
       s.continuedFrom ?? null,
       s.agentsWorking ?? 0,
       s.suggestion ?? null,
-      s.coldCache?.tokens ?? null
+      s.coldCache?.tokens ?? null,
+      s.scheduleId ?? null
     ])
   });
 }
@@ -10836,6 +10841,7 @@ var ClaudeCodeProvider = class {
   now;
   alive;
   log;
+  scheduled;
   constructor(listLive = queryLiveSessions, opts = {}) {
     this.now = opts.now ?? Date.now;
     this.alive = opts.isAlive ?? createClaudeProcessCheck();
@@ -10844,6 +10850,7 @@ var ClaudeCodeProvider = class {
     this.locator = new TranscriptLocator(this.now);
     const log = opts.log;
     this.log = log;
+    this.scheduled = opts.scheduled;
     this.files = new FileCache(Date.now, void 0, (file) => log?.(`state file changed without a new file time (${path16.basename(file)}): file cache off`));
     this.agents = new WorkingAgents(this.now);
     this.markers = new TurnMarkers(this.files, this.now);
@@ -10938,6 +10945,8 @@ var ClaudeCodeProvider = class {
     const liveById = new Map(live.list.map((l) => [l.sessionId, l]));
     const parkedIds = new Set(live.parked.map((p) => p.sessionId));
     const connected = [];
+    const sched = this.scheduled?.();
+    const scheduleOf = (sid, bgId) => sched?.bySession.get(sid) ?? (bgId ? sched?.byBg.get(bgId) : void 0);
     const activeIds = /* @__PURE__ */ new Set();
     const listed = new Set(regs.filter((r) => !isRemoved(r)).map((r) => r.sessionId));
     const continuedFrom = /* @__PURE__ */ new Map();
@@ -11063,6 +11072,8 @@ var ClaudeCodeProvider = class {
       if (disconnected && reg.continuedAs && continuedFrom.get(reg.continuedAs) === sid) view.continuedAs = reg.continuedAs;
       const from = continuedFrom.get(sid);
       if (from) view.continuedFrom = from;
+      const scheduleId = scheduleOf(sid, l?.bgId);
+      if (scheduleId) view.scheduleId = scheduleId;
       connected.push(view);
     }
     connected.sort((a, b) => {
@@ -11078,7 +11089,10 @@ var ClaudeCodeProvider = class {
     const shown = new Set(connected.map((s) => s.sessionId));
     const others = await Promise.all(
       [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))].map(
-        async (o) => ({ ...o, ...await this.projectFields(o.cwd) })
+        async (o) => {
+          const scheduleId = scheduleOf(o.sessionId, o.bgId);
+          return { ...o, ...await this.projectFields(o.cwd), ...scheduleId ? { scheduleId } : {} };
+        }
       )
     );
     const recorded = await readUsage(this.files);
@@ -13289,11 +13303,11 @@ function gitConfigArgs(hooksDir) {
 function subcommand(args) {
   return args.find((a) => !a.startsWith("-"));
 }
-function defaultKillGroup(platform, spawn2) {
+function defaultKillGroup(platform, spawn3) {
   return (pid) => {
     try {
       if (platform === "win32") {
-        const k = spawn2("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, shell: false });
+        const k = spawn3("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, shell: false });
         k.on("error", () => {
         });
       } else {
@@ -13314,7 +13328,7 @@ async function defaultPrepare(platform) {
   }
   return dir;
 }
-function spawnGit(args, opts, spawn2, killGroup) {
+function spawnGit(args, opts, spawn3, killGroup) {
   return new Promise((resolve2) => {
     let settled = false;
     let timer;
@@ -13326,7 +13340,7 @@ function spawnGit(args, opts, spawn2, killGroup) {
     };
     let child;
     try {
-      child = spawn2("git", args, {
+      child = spawn3("git", args, {
         cwd: opts.cwd,
         env: opts.env,
         shell: false,
@@ -13356,8 +13370,8 @@ function spawnGit(args, opts, spawn2, killGroup) {
 }
 function makeRunGit(deps = {}) {
   const platform = deps.platform ?? process.platform;
-  const spawn2 = deps.spawn ?? nodeSpawn3;
-  const killGroup = deps.killGroup ?? defaultKillGroup(platform, spawn2);
+  const spawn3 = deps.spawn ?? nodeSpawn3;
+  const killGroup = deps.killGroup ?? defaultKillGroup(platform, spawn3);
   const prepare = deps.prepare ?? (() => defaultPrepare(platform));
   return async (args, opts) => {
     let hooksDir;
@@ -13372,13 +13386,13 @@ function makeRunGit(deps = {}) {
       const r = await spawnGit(
         [...gitConfigArgs(hooksDir), "config", "--get", "core.sshCommand"],
         { cwd: opts.cwd, timeoutMs: CONFIG_TIMEOUT_MS, env: gitEnv(base, platform, false) },
-        spawn2,
+        spawn3,
         killGroup
       );
       if ("error" in r && r.error === "missing") return r;
       batchSsh = !("code" in r && r.code === 0 && r.stdout.trim() !== "");
     }
-    return spawnGit([...gitConfigArgs(hooksDir), ...args], { cwd: opts.cwd, timeoutMs: opts.timeoutMs, env: gitEnv(base, platform, batchSsh) }, spawn2, killGroup);
+    return spawnGit([...gitConfigArgs(hooksDir), ...args], { cwd: opts.cwd, timeoutMs: opts.timeoutMs, env: gitEnv(base, platform, batchSsh) }, spawn3, killGroup);
   };
 }
 var runGit = makeRunGit();
@@ -13719,7 +13733,7 @@ async function openTerminal(t, deps = {}) {
   if (!isBgId(t.bgId)) throw new Error("invalid background session id");
   const platform = deps.platform ?? process.platform;
   const env = deps.env ?? process.env;
-  const spawn2 = deps.spawn ?? nodeSpawn4;
+  const spawn3 = deps.spawn ?? nodeSpawn4;
   const configDir = configDirFor(t.configDir, deps.home, platform);
   const isAbs = platform === "win32" ? path29.win32.isAbsolute : path29.posix.isAbsolute;
   if (!isAbs(t.cwd)) return { ok: false, code: "spawn-failed", error: "the session folder is not an absolute path" };
@@ -13769,7 +13783,7 @@ async function openTerminal(t, deps = {}) {
   return new Promise((resolve2) => {
     let child;
     try {
-      child = spawn2(cmd, args, {
+      child = spawn3(cmd, args, {
         cwd: t.cwd,
         env: procEnv,
         detached: true,
@@ -14637,7 +14651,7 @@ function readScreen(bgId, deps = {}) {
   if (!isBgId(bgId)) return Promise.reject(new Error("invalid background session id"));
   const platform = deps.platform ?? process.platform;
   if (platform === "win32") return Promise.reject(new Error("the session screen is not available on Windows yet"));
-  const spawn2 = deps.spawn ?? nodeSpawn5;
+  const spawn3 = deps.spawn ?? nodeSpawn5;
   const max = deps.maxBytes ?? MAX_BYTES;
   return new Promise((resolve2, reject) => {
     let chunks = [];
@@ -14652,7 +14666,7 @@ function readScreen(bgId, deps = {}) {
       else resolve2(out ?? "");
     };
     try {
-      child = spawn2("claude", ["logs", bgId], {
+      child = spawn3("claude", ["logs", bgId], {
         cwd: os11.homedir(),
         env: { ...cleanEnv(deps.env ?? process.env, configDirFor(deps.configDir, void 0, platform)), COLUMNS: "200" },
         shell: false,
@@ -15068,6 +15082,1399 @@ function createSessionRoutes(ctx, more) {
 }
 
 // src/hub/server.ts
+import os15 from "node:os";
+
+// src/shared/schedules.ts
+var SCHEDULE_MODES = ["auto", "manual"];
+var FINAL_STATUSES = ["done", "failed", "timed-out", "stopped", "skipped", "missed"];
+var isFinal = (s) => FINAL_STATUSES.includes(s);
+var MAX_NAME2 = 80;
+var MAX_PROMPT = MAX_MESSAGE_TEXT;
+var MIN_MINUTES = 5;
+var MAX_MINUTES = 720;
+var MAX_KEEP = 200;
+var TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+var CONTROL_RE = /[\x00-\x1f\x7f]/;
+var isScheduleId = (v) => typeof v === "string" && /^[a-z0-9]{12}$/.test(v);
+var isRunId = (v) => typeof v === "string" && /^[a-z0-9]{12}$/.test(v);
+var validTime = (v) => typeof v === "string" && TIME_RE.test(v);
+var validScheduleName = (v) => typeof v === "string" && v.trim() === v && v.length >= 1 && v.length <= MAX_NAME2 && !CONTROL_RE.test(v);
+var validPrompt = (v) => typeof v === "string" && v.trim().length > 0 && v.length <= MAX_PROMPT;
+var validModel = (v) => v === void 0 || typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(\[1m\])?$/.test(v);
+var validEffort = (v) => v === void 0 || typeof v === "string" && ["low", "medium", "high", "xhigh", "max"].includes(v);
+function validFrequency(f) {
+  if (!f || typeof f !== "object") return false;
+  const x = f;
+  if (x.kind === "daily") return Object.keys(x).length === 1;
+  if (x.kind === "weekdays") {
+    const d = x.days;
+    return Array.isArray(d) && d.length >= 1 && d.length <= 7 && d.every((n) => Number.isInteger(n) && n >= 0 && n <= 6) && new Set(d).size === d.length;
+  }
+  if (x.kind === "monthly") return Number.isInteger(x.day) && x.day >= 1 && x.day <= 28;
+  return false;
+}
+var intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+function draftProblems(d) {
+  const bad = [];
+  if (!validScheduleName(d.name)) bad.push("name");
+  if (!validPrompt(d.prompt)) bad.push("prompt");
+  if (typeof d.cwd !== "string" || d.cwd === "") bad.push("cwd");
+  if (!validFrequency(d.frequency)) bad.push("frequency");
+  if (!validTime(d.time)) bad.push("time");
+  if (!validModel(d.model)) bad.push("model");
+  if (!validEffort(d.effort)) bad.push("effort");
+  if (!SCHEDULE_MODES.includes(d.mode)) bad.push("mode");
+  if (!intIn(d.maxMinutes, MIN_MINUTES, MAX_MINUTES)) bad.push("maxMinutes");
+  if (!intIn(d.keepRuns, 1, MAX_KEEP)) bad.push("keepRuns");
+  if (typeof d.askMissed !== "boolean") bad.push("askMissed");
+  if (typeof d.notify !== "boolean") bad.push("notify");
+  return bad;
+}
+function cleanDraft(d) {
+  const frequency = d.frequency.kind === "weekdays" ? { kind: "weekdays", days: [...d.frequency.days].sort((a, b) => a - b) } : d.frequency.kind === "monthly" ? { kind: "monthly", day: d.frequency.day } : { kind: "daily" };
+  return {
+    name: d.name,
+    prompt: d.prompt,
+    cwd: d.cwd,
+    frequency,
+    time: d.time,
+    ...d.model ? { model: d.model } : {},
+    ...d.effort ? { effort: d.effort } : {},
+    mode: d.mode,
+    maxMinutes: d.maxMinutes,
+    keepRuns: d.keepRuns,
+    askMissed: d.askMissed,
+    notify: d.notify
+  };
+}
+var isTimeZone = (tz) => {
+  if (typeof tz !== "string" || !tz || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+var formatters = /* @__PURE__ */ new Map();
+function partsIn(instant, tz) {
+  let f = formatters.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+    formatters.set(tz, f);
+  }
+  const p = {};
+  for (const x of f.formatToParts(new Date(instant))) if (x.type !== "literal") p[x.type] = Number(x.value);
+  return { y: p.year, m: p.month, d: p.day, h: p.hour === 24 ? 0 : p.hour, mi: p.minute, s: p.second };
+}
+function offsetAt(instant, tz) {
+  const p = partsIn(instant, tz);
+  return Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - Math.floor(instant / 1e3) * 1e3;
+}
+function zonedInstant(date, h, mi, tz) {
+  const wall = Date.UTC(date.y, date.m - 1, date.d, h, mi);
+  const first = wall - offsetAt(wall, tz);
+  const second = wall - offsetAt(first, tz);
+  if (second === first) return first;
+  const options = [first, second].filter((t) => {
+    const p = partsIn(t, tz);
+    return p.y === date.y && p.m === date.m && p.d === date.d && p.h === h && p.mi === mi;
+  });
+  return options.length ? Math.min(...options) : Math.max(first, second);
+}
+function localDateOf(instant, tz) {
+  const p = partsIn(instant, tz);
+  return { y: p.y, m: p.m, d: p.d };
+}
+function addDays(date, n) {
+  const t = new Date(Date.UTC(date.y, date.m - 1, date.d + n));
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
+}
+var weekday = (date) => new Date(Date.UTC(date.y, date.m - 1, date.d)).getUTCDay();
+function runsOn(f, date) {
+  if (f.kind === "daily") return true;
+  if (f.kind === "weekdays") return f.days.includes(weekday(date));
+  return date.d === f.day;
+}
+function slotOn(rule, date) {
+  const [h, mi] = rule.time.split(":").map(Number);
+  return zonedInstant(date, h, mi, rule.timezone);
+}
+function latestSlot(rule, now) {
+  const today = localDateOf(now, rule.timezone);
+  for (let i = 0; i <= 62; i++) {
+    const date = addDays(today, -i);
+    if (!runsOn(rule.frequency, date)) continue;
+    const t = slotOn(rule, date);
+    if (t <= now) return t;
+  }
+  return null;
+}
+function nextSlot(rule, now) {
+  const today = localDateOf(now, rule.timezone);
+  for (let i = -1; i <= 62; i++) {
+    const date = addDays(today, i);
+    if (!runsOn(rule.frequency, date)) continue;
+    const t = slotOn(rule, date);
+    if (t > now) return t;
+  }
+  return null;
+}
+function slotsBetween(rule, after, upTo, cap = 400) {
+  let n = 0;
+  let t = after;
+  while (n < cap) {
+    const s = nextSlot(rule, t);
+    if (s === null || s > upTo) break;
+    n++;
+    t = s;
+  }
+  return n;
+}
+
+// src/core/schedules.ts
+import crypto11 from "node:crypto";
+import fs32 from "node:fs/promises";
+import path33 from "node:path";
+var scheduleDir = () => path33.join(paths().home, "schedules");
+var schedulesFile = () => path33.join(scheduleDir(), "schedules.json");
+var runsFile = (id) => {
+  if (!isScheduleId(id)) throw new Error("invalid schedule id");
+  return path33.join(scheduleDir(), "runs", `${id}.json`);
+};
+var lockFile = () => path33.join(scheduleDir(), "schedules.lock");
+var LOCK_WAIT_MS = 5e3;
+var newId = () => {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = crypto11.randomBytes(12);
+  let s = "";
+  for (const b of bytes) s += alphabet[b % alphabet.length];
+  return s;
+};
+function canonicalSchedule(s) {
+  const d = cleanDraft(s);
+  return `sched1|${JSON.stringify([s.id, s.timezone, s.paused, s.createdAt, s.updatedAt, d.name, d.prompt, d.cwd, d.frequency, d.time, d.model ?? null, d.effort ?? null, d.mode, d.maxMinutes, d.keepRuns, d.askMissed, d.notify])}`;
+}
+var mac2 = (secret, s) => crypto11.createHmac("sha256", secret).update(canonicalSchedule(s)).digest("hex");
+async function signSchedule(s) {
+  const plain = plainSchedule(s);
+  return { ...plain, sig: mac2(await installSecret(), plain) };
+}
+function verifySchedule(s, secret) {
+  if (!wellFormed(s) || typeof s.sig !== "string") return false;
+  const want = Buffer.from(mac2(secret, plainSchedule(s)));
+  const got = Buffer.from(s.sig);
+  return want.length === got.length && crypto11.timingSafeEqual(want, got);
+}
+function plainSchedule(s) {
+  return { id: s.id, timezone: s.timezone, paused: s.paused, createdAt: s.createdAt, updatedAt: s.updatedAt, ...cleanDraft(s) };
+}
+function wellFormed(s) {
+  if (!s || typeof s !== "object") return false;
+  const x = s;
+  return isScheduleId(x.id) && isTimeZone(x.timezone) && typeof x.paused === "boolean" && typeof x.createdAt === "string" && typeof x.updatedAt === "string" && draftProblems(x).length === 0;
+}
+async function readSchedules() {
+  const j = await readJson(schedulesFile());
+  const list = Array.isArray(j?.schedules) ? j.schedules : [];
+  return list.filter((s) => !!s && typeof s === "object" && isScheduleId(s.id));
+}
+async function writeSchedules(list) {
+  await ensureDir(scheduleDir());
+  await writeJsonAtomic(schedulesFile(), { schedules: list });
+}
+var goodRun = (r) => !!r && typeof r === "object" && isRunId(r.id) && typeof r.status === "string" && typeof r.firedAt === "string";
+async function readRuns(id) {
+  const j = await readJson(runsFile(id));
+  return {
+    lastSlot: typeof j?.lastSlot === "string" ? j.lastSlot : null,
+    runs: Array.isArray(j?.runs) ? j.runs.filter(goodRun) : []
+  };
+}
+async function writeRuns(id, f) {
+  await ensureDir(path33.dirname(runsFile(id)));
+  await writeJsonAtomic(runsFile(id), f);
+}
+async function removeRuns(id) {
+  await fs32.rm(runsFile(id), { force: true });
+}
+async function withSchedulesLock(fn) {
+  await ensureDir(scheduleDir());
+  return withLock(lockFile(), LOCK_WAIT_MS, fn);
+}
+
+// src/hub/scheduler/osScheduler.ts
+import { spawn as spawn2 } from "node:child_process";
+import fs33 from "node:fs/promises";
+import os13 from "node:os";
+import path34 from "node:path";
+var WAKE_LEAD_MIN = 2;
+function wakeRule(frequency, time) {
+  const [h, m] = time.split(":").map(Number);
+  const at = Math.max(0, h * 60 + m - WAKE_LEAD_MIN);
+  return { frequency, hour: Math.floor(at / 60), minute: at % 60 };
+}
+var realRun = (cmd, args, opts = {}) => new Promise((resolve2) => {
+  let stdout = "";
+  let stderr = "";
+  let child;
+  try {
+    child = spawn2(cmd, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: false });
+  } catch (e) {
+    return resolve2({ code: null, stdout: "", stderr: e.message });
+  }
+  const timer = setTimeout(() => child.kill(), 3e4);
+  child.stdout?.on("data", (d) => stdout = (stdout + String(d)).slice(0, 256 * 1024));
+  child.stderr?.on("data", (d) => stderr = (stderr + String(d)).slice(0, 8192));
+  child.on("error", (e) => {
+    clearTimeout(timer);
+    resolve2({ code: null, stdout, stderr: e.message });
+  });
+  child.on("close", (code2) => {
+    clearTimeout(timer);
+    resolve2({ code: code2, stdout, stderr });
+  });
+  child.stdin?.end(opts.input ?? "");
+});
+var pad = (n) => String(n).padStart(2, "0");
+var DAY3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+var fail = (what, r) => new Error(`${what} failed (${r.code ?? "no exit code"}): ${(r.stderr || r.stdout).trim().split("\n")[0]?.slice(0, 200) ?? ""}`);
+var UNIT = (id) => `ai-chat-center-schedule-${id}`;
+var unitQuote = (s) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%")}"`;
+function systemdCalendar(r) {
+  const t = `${pad(r.hour)}:${pad(r.minute)}:00`;
+  if (r.frequency.kind === "daily") return `*-*-* ${t}`;
+  if (r.frequency.kind === "weekdays") return `${r.frequency.days.map((d) => DAY3[d]).join(",")} *-*-* ${t}`;
+  return `*-*-${pad(r.frequency.day)} ${t}`;
+}
+function systemdUnits(id, script, r, shell = "/bin/sh") {
+  const desc = `AI Chat Center: wake the app before scheduled task ${id}`;
+  return {
+    service: `[Unit]
+Description=${desc}
+
+[Service]
+Type=oneshot
+ExecStart=${unitQuote(shell)} ${unitQuote(script)} ${id}
+`,
+    timer: `[Unit]
+Description=${desc}
+
+[Timer]
+OnCalendar=${systemdCalendar(r)}
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+`
+  };
+}
+function systemdScheduler(o) {
+  const dir = path34.join(o.home, ".config", "systemd", "user");
+  const ctl = (...a) => o.run("systemctl", ["--user", ...a]);
+  return {
+    kind: "systemd",
+    async install(id, rule) {
+      if (!isScheduleId(id)) throw new Error("invalid schedule id");
+      const u = systemdUnits(id, o.script, rule);
+      await fs33.mkdir(dir, { recursive: true });
+      await fs33.writeFile(path34.join(dir, `${UNIT(id)}.service`), u.service, { mode: 420 });
+      await fs33.writeFile(path34.join(dir, `${UNIT(id)}.timer`), u.timer, { mode: 420 });
+      let r = await ctl("daemon-reload");
+      if (r.code !== 0) throw fail("systemctl --user daemon-reload", r);
+      r = await ctl("enable", "--now", `${UNIT(id)}.timer`);
+      if (r.code !== 0) throw fail("systemctl --user enable", r);
+      await ctl("restart", `${UNIT(id)}.timer`);
+    },
+    async remove(id) {
+      if (!isScheduleId(id)) throw new Error("invalid schedule id");
+      const files = [`${UNIT(id)}.timer`, `${UNIT(id)}.service`].map((f) => path34.join(dir, f));
+      const present = (await Promise.all(files.map((f) => fs33.stat(f).then(() => true, () => false)))).some(Boolean);
+      if (!present) return;
+      await ctl("disable", "--now", `${UNIT(id)}.timer`);
+      for (const f of files) await fs33.rm(f, { force: true });
+      await ctl("daemon-reload");
+    },
+    async list() {
+      let names;
+      try {
+        names = await fs33.readdir(dir);
+      } catch {
+        return [];
+      }
+      return names.map((n) => /^ai-chat-center-schedule-([a-z0-9]{12})\.timer$/.exec(n)?.[1]).filter((x) => !!x);
+    }
+  };
+}
+var CRON_MARK = "# ai-chat-center-schedule ";
+var cronQuote = (s) => `'${s.replace(/'/g, `'\\''`)}'`.replace(/%/g, "\\%");
+function cronLine(id, script, r, shell = "/bin/sh") {
+  const days = r.frequency.kind === "weekdays" ? r.frequency.days.join(",") : "*";
+  const dom = r.frequency.kind === "monthly" ? String(r.frequency.day) : "*";
+  return `${r.minute} ${r.hour} ${dom} * ${days} ${shell} ${cronQuote(script)} ${id}`;
+}
+function cronWithout(tab, id) {
+  const lines2 = tab.split("\n");
+  const out = [];
+  for (let i = 0; i < lines2.length; i++) {
+    if (lines2[i] === `${CRON_MARK}${id}`) {
+      i++;
+      continue;
+    }
+    out.push(lines2[i]);
+  }
+  return out.join("\n");
+}
+function cronScheduler(o) {
+  const read = async () => {
+    const r = await o.run("crontab", ["-l"]);
+    if (r.code === 0) return r.stdout;
+    if (/no crontab/i.test(r.stderr + r.stdout)) return "";
+    throw fail("crontab -l", r);
+  };
+  const write = async (tab) => {
+    const body2 = tab.replace(/\n*$/, "\n");
+    const r = await o.run("crontab", ["-"], { input: body2 === "\n" ? "" : body2 });
+    if (r.code !== 0) throw fail("crontab -", r);
+  };
+  return {
+    kind: "cron",
+    async install(id, rule) {
+      if (!isScheduleId(id)) throw new Error("invalid schedule id");
+      const tab = cronWithout(await read(), id).replace(/\n*$/, "");
+      await write(`${tab ? `${tab}
+` : ""}${CRON_MARK}${id}
+${cronLine(id, o.script, rule)}
+`);
+    },
+    async remove(id) {
+      if (!isScheduleId(id)) throw new Error("invalid schedule id");
+      const tab = await read();
+      if (!tab.split("\n").includes(`${CRON_MARK}${id}`)) return;
+      await write(cronWithout(tab, id));
+    },
+    async list() {
+      return (await read()).split("\n").map((l) => l.startsWith(CRON_MARK) ? l.slice(CRON_MARK.length) : "").filter((x) => isScheduleId(x));
+    }
+  };
+}
+var LABEL = (id) => `com.ai-chat-center.schedule.${id}`;
+var xml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function launchdPlist(id, script, r) {
+  const at = (extra) => `    <dict>${extra}<key>Hour</key><integer>${r.hour}</integer><key>Minute</key><integer>${r.minute}</integer></dict>
+`;
+  const intervals = r.frequency.kind === "daily" ? at("") : r.frequency.kind === "weekdays" ? r.frequency.days.map((d) => at(`<key>Weekday</key><integer>${d}</integer>`)).join("") : at(`<key>Day</key><integer>${r.frequency.day}</integer>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${LABEL(id)}</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/sh</string><string>${xml(script)}</string><string>${id}</string></array>
+  <key>StartCalendarInterval</key>
+  <array>
+${intervals}  </array>
+</dict>
+</plist>
+`;
+}
+function launchdScheduler(o) {
+  const dir = path34.join(o.home, "Library", "LaunchAgents");
+  const file = (id) => path34.join(dir, `${LABEL(id)}.plist`);
+  const domain = `gui/${o.uid}`;
+  return {
+    kind: "launchd",
+    async install(id, rule) {
+      if (!isScheduleId(id)) throw new Error("invalid schedule id");
+      await fs33.mkdir(dir, { recursive: true });
+      await o.run("launchctl", ["bootout", `${domain}/${LABEL(id)}`]);
+      await fs33.writeFile(file(id), launchdPlist(id, o.script, rule), { mode: 420 });
+      const r = await o.run("launchctl", ["bootstrap", domain, file(id)]);
+      if (r.code !== 0) throw fail("launchctl bootstrap", r);
+    },
+    async remove(id) {
+      if (!isScheduleId(id)) throw new Error("invalid schedule id");
+      if (!await fs33.stat(file(id)).then(() => true, () => false)) return;
+      await o.run("launchctl", ["bootout", `${domain}/${LABEL(id)}`]);
+      await fs33.rm(file(id), { force: true });
+    },
+    async list() {
+      let names;
+      try {
+        names = await fs33.readdir(dir);
+      } catch {
+        return [];
+      }
+      return names.map((n) => /^com\.ai-chat-center\.schedule\.([a-z0-9]{12})\.plist$/.exec(n)?.[1]).filter((x) => !!x);
+    }
+  };
+}
+var TASK = (id) => `AI Chat Center\\schedule-${id}`;
+var WIN_DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+function schtasksArgs(id, script, r) {
+  const when = r.frequency.kind === "daily" ? ["/SC", "DAILY"] : r.frequency.kind === "weekdays" ? ["/SC", "WEEKLY", "/D", r.frequency.days.map((d) => WIN_DAYS[d]).join(",")] : ["/SC", "MONTHLY", "/D", String(r.frequency.day)];
+  return ["/Create", "/F", "/TN", TASK(id), "/TR", `"${script}" ${id}`, ...when, "/ST", `${pad(r.hour)}:${pad(r.minute)}`];
+}
+function schtasksScheduler(o) {
+  return {
+    kind: "schtasks",
+    async install(id, rule) {
+      if (!isScheduleId(id)) throw new Error("invalid schedule id");
+      const r = await o.run("schtasks", schtasksArgs(id, o.script, rule));
+      if (r.code !== 0) throw fail("schtasks /Create", r);
+    },
+    async remove(id) {
+      if (!isScheduleId(id)) throw new Error("invalid schedule id");
+      await o.run("schtasks", ["/Delete", "/F", "/TN", TASK(id)]);
+    },
+    async list() {
+      const r = await o.run("schtasks", ["/Query", "/FO", "CSV", "/NH"]);
+      if (r.code !== 0) return [];
+      const ids = /* @__PURE__ */ new Set();
+      for (const m of r.stdout.matchAll(/AI Chat Center\\schedule-([a-z0-9]{12})/g)) ids.add(m[1]);
+      return [...ids];
+    }
+  };
+}
+async function detectOsScheduler(o) {
+  const platform = o.platform ?? process.platform;
+  const run2 = o.run ?? realRun;
+  const home = o.home ?? os13.homedir();
+  if (platform === "win32") return schtasksScheduler({ run: run2, script: o.script });
+  if (platform === "darwin") return launchdScheduler({ run: run2, home, script: o.script, uid: o.uid ?? process.getuid?.() ?? 501 });
+  const sd = await run2("systemctl", ["--user", "show-environment"]);
+  if (sd.code === 0) return systemdScheduler({ run: run2, home, script: o.script });
+  const cr = await run2("crontab", ["-l"]);
+  if (cr.code === 0 || /no crontab/i.test(cr.stderr + cr.stdout)) return cronScheduler({ run: run2, script: o.script });
+  return null;
+}
+var WAKE_ENV = ["AI_CHAT_CENTER_HOME", "AI_CHAT_CENTER_PORT", "AI_CHAT_CENTER_NO_UPDATE_CHECK", "PATH"];
+var shQuote2 = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
+function wakeScriptText(o) {
+  const vars = WAKE_ENV.flatMap((k) => typeof o.env[k] === "string" && o.env[k] !== "" && !/[\r\n\0]/.test(o.env[k]) ? [[k, o.env[k]]] : []);
+  if (o.platform === "win32") {
+    const lines3 = ["@echo off", "rem AI Chat Center: wakes the app before a scheduled task (written by the app; changes are replaced)."];
+    for (const [k, v] of vars) if (!v.includes('"')) lines3.push(`set "${k}=${v.replace(/%/g, "%%")}"`);
+    lines3.push(`"${o.node}" "${o.wake}" %1`);
+    return `${lines3.join("\r\n")}\r
+`;
+  }
+  const lines2 = ["#!/bin/sh", "# AI Chat Center: wakes the app before a scheduled task (written by the app; changes are replaced)."];
+  for (const [k, v] of vars) lines2.push(`${k}=${shQuote2(v)}; export ${k}`);
+  lines2.push(`exec ${shQuote2(o.node)} ${shQuote2(o.wake)} "$1"`);
+  return `${lines2.join("\n")}
+`;
+}
+var wakeScriptPath = (stateHome, platform) => path34.join(stateHome, "bin", platform === "win32" ? "wake.cmd" : "wake.sh");
+async function writeWakeScript(file, text) {
+  try {
+    if (await fs33.readFile(file, "utf8") === text) return false;
+  } catch {
+  }
+  await fs33.mkdir(path34.dirname(file), { recursive: true, mode: 448 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  await fs33.writeFile(tmp, text, { mode: 448 });
+  await fs33.rename(tmp, file);
+  await fs33.chmod(file, 448).catch(() => {
+  });
+  return true;
+}
+
+// src/hub/scheduler/scheduler.ts
+var TICK_MS = 3e4;
+var RUN_POLL_MS = 5e3;
+var LATE_GRACE_MS = 15 * 6e4;
+var HOLD_BEFORE_MS = 15 * 6e4;
+var CONNECT_TIMEOUT_MS = 3 * 6e4;
+var START_STALE_MS = 2 * 6e4;
+var MAX_SCHEDULES = 50;
+var MAX_SUMMARY = 160;
+var ScheduleError = class extends Error {
+  constructor(code2, fields = []) {
+    super(code2);
+    this.code = code2;
+    this.fields = fields;
+    this.name = "ScheduleError";
+  }
+  code;
+  fields;
+};
+function runSessionName(name) {
+  let n = name.replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().replace(/^[^\p{L}\p{N}]+/u, "").slice(0, 60).trim();
+  if (!isSessionName(n)) n = "Scheduled task";
+  return n;
+}
+var firstLine = (text) => {
+  const line = text.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
+  const plain = line.replace(/^[#>*\-\s]+/, "").replace(/\*\*/g, "");
+  return plain.length > MAX_SUMMARY ? `${plain.slice(0, MAX_SUMMARY - 1)}\u2026` : plain;
+};
+function trimRuns(f, keep) {
+  const gone = [];
+  while (f.runs.length > keep) {
+    let i = -1;
+    for (let j = f.runs.length - 1; j >= 0; j--) if (isFinal(f.runs[j].status)) {
+      i = j;
+      break;
+    }
+    if (i < 0) break;
+    gone.push(...f.runs.splice(i, 1));
+  }
+  return gone;
+}
+var Scheduler = class {
+  constructor(d) {
+    this.d = d;
+  }
+  d;
+  timers = [];
+  /** Runs this hub is starting right now (the `claude --bg` call). */
+  inFlight = /* @__PURE__ */ new Set();
+  /** The starts under way, for settled(). */
+  launches = /* @__PURE__ */ new Set();
+  stepping = false;
+  ticking = false;
+  os = null;
+  wakeFailed = /* @__PURE__ */ new Set();
+  /** Sessions of runs, for the session list (bySession) and the not-yet-connected ones (byBg). */
+  sessions = { bySession: /* @__PURE__ */ new Map(), byBg: /* @__PURE__ */ new Map() };
+  stopped = false;
+  /** Starts the checks and makes the OS entries match the schedules. */
+  start() {
+    this.timers.push(setInterval(() => void this.tick(), TICK_MS));
+    this.timers.push(setInterval(() => void this.pollRuns(), RUN_POLL_MS));
+    for (const t of this.timers) t.unref?.();
+    void this.tick().then(() => this.pollRuns());
+    void this.syncOs();
+  }
+  stop() {
+    this.stopped = true;
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+  }
+  /** The scheduled run sessions, for the session list. */
+  scheduled() {
+    return this.sessions;
+  }
+  osScheduler() {
+    this.os ??= this.d.osScheduler().catch((e) => {
+      this.d.log(`schedules: no system scheduler: ${e.message}`);
+      return null;
+    });
+    return this.os;
+  }
+  async verified() {
+    const secret = await this.d.secret();
+    return (await readSchedules()).map((stored) => ({ stored, schedule: verifySchedule(stored, secret) ? plainSchedule(stored) : null }));
+  }
+  async validOne(id) {
+    const v = (await this.verified()).find((x) => x.stored.id === id);
+    if (!v) throw new ScheduleError("not-found");
+    if (!v.schedule) throw new ScheduleError("invalid-signature");
+    return v.schedule;
+  }
+  refreshSessions(all) {
+    const bySession = /* @__PURE__ */ new Map();
+    const byBg = /* @__PURE__ */ new Map();
+    for (const s of all)
+      for (const r of s.runs) {
+        if (r.sessionId) bySession.set(r.sessionId, s.id);
+        if (r.bgId) byBg.set(r.bgId, s.id);
+      }
+    this.sessions = { bySession, byBg };
+  }
+  // ---- What the app sees --------------------------------------------------------------------------------------
+  async list() {
+    const now = this.d.now();
+    const os18 = await this.osScheduler();
+    const out = [];
+    const all = [];
+    for (const { stored, schedule } of await this.verified()) {
+      const runs = (await readRuns(stored.id)).runs;
+      all.push({ id: stored.id, runs });
+      if (schedule) {
+        const next = schedule.paused ? null : nextSlot(schedule, now);
+        out.push({ ...schedule, runs, ...next !== null ? { nextRunAt: new Date(next).toISOString() } : {} });
+      } else out.push({ ...looseSchedule(stored), invalid: true, runs });
+    }
+    this.refreshSessions(all);
+    return {
+      schedules: out,
+      osScheduler: os18?.kind ?? null,
+      ...os18?.kind === "schtasks" ? { experimental: true } : {},
+      ...this.wakeFailed.size ? { wakeFailed: [...this.wakeFailed] } : {},
+      maxKeepRuns: MAX_KEEP
+    };
+  }
+  // ---- Changes from the app -----------------------------------------------------------------------------------
+  async validate(draft) {
+    const bad = draftProblems(draft ?? {});
+    if (bad.length) throw new ScheduleError("invalid", bad);
+    const d = cleanDraft(draft);
+    return { ...d, cwd: await this.d.checkFolder(d.cwd) };
+  }
+  async create(draft) {
+    const d = await this.validate(draft);
+    const now = this.d.now();
+    const iso = new Date(now).toISOString();
+    const s = { ...d, id: newId(), timezone: this.d.timezone(), paused: false, createdAt: iso, updatedAt: iso };
+    const signed = await signSchedule(s);
+    await withSchedulesLock(async () => {
+      const list = await readSchedules();
+      if (list.length >= MAX_SCHEDULES) throw new ScheduleError("too-many");
+      const latest = latestSlot(s, now);
+      await writeRuns(s.id, { lastSlot: latest === null ? null : new Date(latest).toISOString(), runs: [] });
+      await writeSchedules([...list, signed]);
+    });
+    this.d.log(`schedules: created ${s.id}`);
+    await this.installOs(s);
+    this.d.onChange();
+    return s;
+  }
+  async update(id, draft) {
+    const d = await this.validate(draft);
+    const old = await this.validOne(id);
+    const now = this.d.now();
+    const s = { ...d, id, timezone: old.timezone, paused: old.paused, createdAt: old.createdAt, updatedAt: new Date(now).toISOString() };
+    const signed = await signSchedule(s);
+    const timeChanged = old.time !== s.time || JSON.stringify(old.frequency) !== JSON.stringify(s.frequency);
+    const gone = await withSchedulesLock(async () => {
+      const list = await readSchedules();
+      const i = list.findIndex((x) => x.id === id);
+      if (i < 0) throw new ScheduleError("not-found");
+      list[i] = signed;
+      await writeSchedules(list);
+      const f = await readRuns(id);
+      if (timeChanged) {
+        const latest = latestSlot(s, now);
+        f.lastSlot = latest === null ? null : new Date(latest).toISOString();
+      }
+      const removed = trimRuns(f, s.keepRuns);
+      await writeRuns(id, f);
+      return removed;
+    });
+    await this.cleanup(s, gone);
+    if (!s.paused) await this.installOs(s);
+    this.d.log(`schedules: changed ${id}`);
+    this.d.onChange();
+    return s;
+  }
+  async remove(id) {
+    if (!isScheduleId(id)) throw new ScheduleError("not-found");
+    const { runs, stored } = await withSchedulesLock(async () => {
+      const list = await readSchedules();
+      const found = list.find((x) => x.id === id);
+      if (!found) throw new ScheduleError("not-found");
+      const f = await readRuns(id);
+      await writeSchedules(list.filter((x) => x.id !== id));
+      await removeRuns(id);
+      return { runs: f.runs, stored: found };
+    });
+    const os18 = await this.osScheduler();
+    await os18?.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
+    this.wakeFailed.delete(id);
+    await this.cleanup(typeof stored.cwd === "string" ? looseSchedule(stored) : null, runs);
+    this.d.log(`schedules: deleted ${id}`);
+    this.d.onChange();
+  }
+  async setPaused(id, paused) {
+    const old = await this.validOne(id);
+    const now = this.d.now();
+    const s = { ...old, paused, updatedAt: new Date(now).toISOString() };
+    const signed = await signSchedule(s);
+    await withSchedulesLock(async () => {
+      const list = await readSchedules();
+      const i = list.findIndex((x) => x.id === id);
+      if (i < 0) throw new ScheduleError("not-found");
+      list[i] = signed;
+      await writeSchedules(list);
+      if (!paused) {
+        const f = await readRuns(id);
+        const latest = latestSlot(s, now);
+        f.lastSlot = latest === null ? null : new Date(latest).toISOString();
+        await writeRuns(id, f);
+      }
+    });
+    if (paused) {
+      const os18 = await this.osScheduler();
+      await os18?.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
+      this.wakeFailed.delete(id);
+    } else await this.installOs(s);
+    this.d.onChange();
+    return s;
+  }
+  async runNow(id) {
+    const s = await this.validOne(id);
+    const run2 = await this.addRun(s, { trigger: "manual" });
+    void this.launch(s, run2);
+    return run2;
+  }
+  async decideMissed(id, runId, action) {
+    if (!isRunId(runId)) throw new ScheduleError("not-missed");
+    const s = await this.validOne(id);
+    let fire = null;
+    const gone = await withSchedulesLock(async () => {
+      const f = await readRuns(id);
+      const m = f.runs.find((r) => r.id === runId);
+      if (!m || m.status !== "missed" || m.decision !== "pending") throw new ScheduleError("not-missed");
+      if (action === "skip") m.decision = "skipped";
+      else {
+        if (f.runs.some((r) => !isFinal(r.status))) throw new ScheduleError("busy");
+        m.decision = "ran";
+        fire = { id: newId(), ...m.slot ? { slot: m.slot } : {}, trigger: "missed", firedAt: new Date(this.d.now()).toISOString(), status: "starting" };
+        f.runs.unshift(fire);
+      }
+      const removed = trimRuns(f, s.keepRuns);
+      await writeRuns(id, f);
+      return removed;
+    });
+    await this.cleanup(s, gone);
+    if (fire) void this.launch(s, fire);
+    this.d.onChange();
+  }
+  /** Adds a `starting` run now (Run now, a missed run run late), refused while another runs. */
+  async addRun(s, o) {
+    const run2 = { id: newId(), ...o.slot ? { slot: o.slot } : {}, trigger: o.trigger, firedAt: new Date(this.d.now()).toISOString(), status: "starting" };
+    const gone = await withSchedulesLock(async () => {
+      const f = await readRuns(s.id);
+      if (f.runs.some((r) => !isFinal(r.status))) throw new ScheduleError("busy");
+      f.runs.unshift(run2);
+      const removed = trimRuns(f, s.keepRuns);
+      await writeRuns(s.id, f);
+      return removed;
+    });
+    await this.cleanup(s, gone);
+    this.d.onChange();
+    return run2;
+  }
+  // ---- The OS entries -----------------------------------------------------------------------------------------
+  async installOs(s) {
+    const os18 = await this.osScheduler();
+    if (!os18) return;
+    try {
+      await this.d.writeWake();
+      await os18.install(s.id, wakeRule(s.frequency, s.time));
+      this.wakeFailed.delete(s.id);
+    } catch (e) {
+      this.wakeFailed.add(s.id);
+      this.d.log(`schedules: the system entry of ${s.id} could not be written: ${e.message}`);
+    }
+  }
+  /** Every active, valid schedule has its OS entry; entries of this app with no such schedule go. */
+  async syncOs() {
+    const os18 = await this.osScheduler();
+    if (!os18) return;
+    try {
+      await this.d.writeWake();
+      const want = (await this.verified()).flatMap((v) => v.schedule && !v.schedule.paused ? [v.schedule] : []);
+      const have = new Set(await os18.list());
+      for (const s of want) if (!have.has(s.id)) await this.installOs(s);
+      for (const id of have) if (!want.some((s) => s.id === id)) await os18.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
+    } catch (e) {
+      this.d.log(`schedules: system scheduler sync failed: ${e.message}`);
+    }
+  }
+  // ---- Firing ------------------------------------------------------------------------------------------------
+  /** Checks every schedule's slots once. Never throws. */
+  async tick() {
+    if (this.ticking || this.stopped) return;
+    this.ticking = true;
+    const fires = [];
+    let changed = false;
+    try {
+      const now = this.d.now();
+      const nowIso = new Date(now).toISOString();
+      const valid = (await this.verified()).flatMap((v) => v.schedule ? [v.schedule] : []);
+      for (const s of valid) {
+        if (s.paused) continue;
+        const gone = await withSchedulesLock(async () => {
+          const f = await readRuns(s.id);
+          const latest = latestSlot(s, now);
+          const last = f.lastSlot ? Date.parse(f.lastSlot) : Date.parse(s.createdAt);
+          if (latest === null || !(latest > last)) return null;
+          const slot = new Date(latest).toISOString();
+          const active = f.runs.some((r) => !isFinal(r.status));
+          f.lastSlot = slot;
+          if (now - latest > LATE_GRACE_MS) {
+            const count = slotsBetween(s, last, now);
+            const pending = f.runs.find((r) => r.status === "missed" && r.decision === "pending");
+            if (pending) {
+              pending.slot = slot;
+              pending.missedCount = (pending.missedCount ?? 1) + count;
+            } else if (s.askMissed || active) {
+              f.runs.unshift({ id: newId(), slot, trigger: "schedule", firedAt: nowIso, status: "missed", missedCount: count, decision: "pending" });
+            } else {
+              const run2 = { id: newId(), slot, trigger: "late", firedAt: nowIso, status: "starting" };
+              f.runs.unshift(run2);
+              fires.push({ s, run: run2 });
+            }
+          } else if (active) {
+            f.runs.unshift({ id: newId(), slot, trigger: "schedule", firedAt: nowIso, status: "skipped", error: "already-running", endedAt: nowIso });
+          } else {
+            const run2 = { id: newId(), slot, trigger: "schedule", firedAt: nowIso, status: "starting" };
+            f.runs.unshift(run2);
+            fires.push({ s, run: run2 });
+          }
+          const removed = trimRuns(f, s.keepRuns);
+          await writeRuns(s.id, f);
+          return removed;
+        });
+        if (gone) {
+          changed = true;
+          await this.cleanup(s, gone);
+        }
+      }
+    } catch (e) {
+      this.d.log(`schedules: check failed: ${e.message}`);
+    } finally {
+      this.ticking = false;
+    }
+    for (const { s, run: run2 } of fires) {
+      this.d.log(`schedules: ${s.id} fires (${run2.trigger})`);
+      void this.launch(s, run2);
+    }
+    if (changed) this.d.onChange();
+  }
+  /** Starts the run's session (see start). Never throws. */
+  launch(s, run2) {
+    const p = this.startRun(s, run2).finally(() => this.launches.delete(p));
+    this.launches.add(p);
+    return p;
+  }
+  /** Resolves once every start under way has ended (tests, and a hub that stops). */
+  async settled() {
+    while (this.launches.size) await Promise.all([...this.launches]);
+  }
+  async startRun(s, run2) {
+    this.inFlight.add(run2.id);
+    try {
+      let cwd;
+      try {
+        cwd = await this.d.checkFolder(s.cwd);
+      } catch (e) {
+        const code2 = e instanceof ScheduleError && e.code === "home-folder" ? "home-folder" : "folder-missing";
+        await this.finish(s.id, run2.id, "failed", { error: code2 });
+        return;
+      }
+      const configDir = await this.d.configDirOf(cwd).catch(() => void 0);
+      let r;
+      try {
+        r = await this.d.start({
+          cwd,
+          name: runSessionName(s.name),
+          ...s.model ? { model: s.model } : {},
+          ...s.effort ? { effort: s.effort } : {},
+          permissionMode: s.mode,
+          configDir
+        });
+      } catch (e) {
+        r = { ok: false, error: e.message };
+      }
+      if (!r.ok) {
+        this.d.log(`schedules: ${s.id} run ${run2.id} could not start: ${r.error}`);
+        const error = /not trusted|trust (this|the) folder|trust dialog/i.test(r.error) ? /home directory/i.test(r.error) ? "home-folder" : "untrusted" : /not found on the PATH/i.test(r.error) ? "claude-missing" : "start-failed";
+        await this.finish(s.id, run2.id, "failed", { error });
+        return;
+      }
+      if (!r.bgId) {
+        this.d.log(`schedules: ${s.id} run ${run2.id}: claude --bg showed no session id`);
+        await this.finish(s.id, run2.id, "failed", { error: "start-failed" });
+        return;
+      }
+      await this.patchRun(s.id, run2.id, (x) => {
+        x.status = "running";
+        x.bgId = r.ok ? r.bgId : void 0;
+      });
+      this.sessions.byBg.set(r.bgId, s.id);
+    } catch (e) {
+      this.d.log(`schedules: ${s.id} run ${run2.id} failed: ${e.message}`);
+    } finally {
+      this.inFlight.delete(run2.id);
+      this.d.onChange();
+    }
+  }
+  async patchRun(id, runId, fn) {
+    return withSchedulesLock(async () => {
+      const f = await readRuns(id);
+      const r = f.runs.find((x) => x.id === runId);
+      if (!r) return null;
+      fn(r);
+      await writeRuns(id, f);
+      return r;
+    });
+  }
+  finish(id, runId, status, extra = {}) {
+    return this.patchRun(id, runId, (r) => {
+      Object.assign(r, extra);
+      r.status = status;
+      r.endedAt = new Date(this.d.now()).toISOString();
+    });
+  }
+  /** Removes the sessions of runs dropped from a history. Never throws. */
+  async cleanup(s, gone) {
+    for (const r of gone) {
+      if (r.bgId) {
+        const configDir = s ? await this.d.configDirOf(s.cwd).catch(() => void 0) : void 0;
+        const res = await this.d.manage("rm", r.bgId, configDir).catch((e) => ({ ok: false, error: e.message }));
+        if (!res.ok) this.d.log(`schedules: claude rm ${r.bgId} failed: ${res.error}`);
+      }
+      if (r.sessionId) await this.d.markRemoved(r.sessionId).catch(() => {
+      });
+    }
+  }
+  // ---- Following runs ------------------------------------------------------------------------------------------
+  /** Moves every run under way one step. Never throws. */
+  async pollRuns() {
+    if (this.stepping || this.stopped) return;
+    this.stepping = true;
+    let changed = false;
+    try {
+      const all = [];
+      for (const { stored, schedule } of await this.verified()) all.push({ id: stored.id, runs: (await readRuns(stored.id)).runs, schedule });
+      this.refreshSessions(all);
+      for (const { runs, schedule } of all) {
+        if (!schedule) continue;
+        for (const run2 of runs) if (!isFinal(run2.status) && await this.step(schedule, run2)) changed = true;
+      }
+    } catch (e) {
+      this.d.log(`schedules: following runs failed: ${e.message}`);
+    } finally {
+      this.stepping = false;
+    }
+    if (changed) this.d.onChange();
+  }
+  /** One step of a run under way; true when its record changed. */
+  async step(s, run2) {
+    const now = this.d.now();
+    const age = now - Date.parse(run2.firedAt);
+    if (run2.status === "starting") {
+      if (this.inFlight.has(run2.id) || age < START_STALE_MS) return false;
+      await this.finish(s.id, run2.id, "failed", { error: "interrupted" });
+      return true;
+    }
+    if (!run2.bgId) {
+      await this.finish(s.id, run2.id, "failed", { error: "start-failed" });
+      return true;
+    }
+    let sid = run2.sessionId;
+    if (!sid) {
+      const live = await this.d.listLive().catch(() => null);
+      sid = live?.find((l) => l.bgId === run2.bgId)?.sessionId;
+      if (sid) {
+        const found = sid;
+        await this.patchRun(s.id, run2.id, (r) => r.sessionId = found);
+        this.sessions.bySession.set(found, s.id);
+      } else {
+        if (age > CONNECT_TIMEOUT_MS) {
+          await this.finish(s.id, run2.id, "failed", { error: "not-connected" });
+          return true;
+        }
+        return false;
+      }
+    }
+    if (!run2.deliveredAt) {
+      if (!await this.d.isConnected(sid).catch(() => false)) {
+        if (age > CONNECT_TIMEOUT_MS) {
+          await this.finish(s.id, run2.id, "failed", { error: "not-connected" });
+          return true;
+        }
+        return Boolean(!run2.sessionId);
+      }
+      const target = sid;
+      let failed = false;
+      await withSchedulesLock(async () => {
+        const f = await readRuns(s.id);
+        const r = f.runs.find((x) => x.id === run2.id);
+        if (!r || r.deliveredAt || isFinal(r.status)) return;
+        try {
+          const m = await this.d.send(target, s.prompt);
+          r.messageId = m.id;
+          r.deliveredAt = new Date(this.d.now()).toISOString();
+          await writeRuns(s.id, f);
+        } catch (e) {
+          this.d.log(`schedules: ${s.id} run ${run2.id}: the task could not be queued: ${e.message}`);
+          failed = true;
+        }
+      });
+      if (failed && age > CONNECT_TIMEOUT_MS) {
+        await this.finish(s.id, run2.id, "failed", { error: "send-failed" });
+      }
+      return true;
+    }
+    const view = await this.d.sessionView(sid).catch(() => void 0);
+    if (!view || view.state === "disconnected") {
+      await this.finish(s.id, run2.id, "stopped");
+      return true;
+    }
+    if (view.state === "busy" && age > s.maxMinutes * 6e4) {
+      const configDir = await this.d.configDirOf(s.cwd).catch(() => void 0);
+      const r = await this.d.manage("stop", run2.bgId, configDir).catch((e) => ({ ok: false, error: e.message }));
+      if (!r.ok) this.d.log(`schedules: claude stop ${run2.bgId} failed: ${r.error}`);
+      await this.finish(s.id, run2.id, "timed-out");
+      return true;
+    }
+    if (view.state === "waiting" || view.needsInput) {
+      if (run2.status === "waiting") return false;
+      const q = view.pendingQuestion?.questions[0]?.question;
+      await this.patchRun(s.id, run2.id, (r) => {
+        r.status = "waiting";
+        if (q) r.summary = firstLine(q);
+      });
+      return true;
+    }
+    if (view.state === "idle" && run2.messageId && !view.pendingAppMessageIds.includes(run2.messageId)) {
+      const events = await this.d.events(sid).catch(() => []);
+      const at = events.findIndex((e) => e.kind === "user" && e.appMessageId === run2.messageId);
+      const reply = at >= 0 ? events.slice(at + 1).filter((e) => e.kind === "assistant").at(-1) : void 0;
+      if (reply) {
+        await this.finish(s.id, run2.id, "done", { summary: firstLine(reply.text) });
+        return true;
+      }
+    }
+    if (run2.status === "waiting" && view.state === "busy") {
+      await this.patchRun(s.id, run2.id, (r) => r.status = "running");
+      return true;
+    }
+    return false;
+  }
+  /** The hub must stay up: a run is starting or working, or a slot is near. */
+  async holdsHub() {
+    const now = this.d.now();
+    for (const { schedule } of await this.verified()) {
+      if (!schedule) continue;
+      const runs = (await readRuns(schedule.id)).runs;
+      if (runs.some((r) => r.status === "starting" || r.status === "running")) return true;
+      if (schedule.paused) continue;
+      const next = nextSlot(schedule, now);
+      if (next !== null && next - now <= HOLD_BEFORE_MS) return true;
+    }
+    return false;
+  }
+};
+function looseSchedule(s) {
+  const str3 = (v, max) => typeof v === "string" ? v.slice(0, max) : "";
+  return {
+    id: s.id,
+    name: str3(s.name, 80) || s.id,
+    prompt: str3(s.prompt, 2e3),
+    cwd: str3(s.cwd, 4096),
+    frequency: { kind: "daily" },
+    time: typeof s.time === "string" && /^\d\d:\d\d$/.test(s.time) ? s.time : "00:00",
+    mode: s.mode === "manual" ? "manual" : "auto",
+    maxMinutes: 30,
+    keepRuns: 32,
+    askMissed: true,
+    notify: false,
+    timezone: typeof s.timezone === "string" ? s.timezone.slice(0, 64) : "UTC",
+    paused: true,
+    createdAt: str3(s.createdAt, 40),
+    updatedAt: str3(s.updatedAt, 40)
+  };
+}
+
+// src/hub/scheduler/folderCheck.ts
+import fs34 from "node:fs/promises";
+import os14 from "node:os";
+import path35 from "node:path";
+async function scheduleFolder(cwd, home = os14.homedir()) {
+  let real;
+  try {
+    real = await resolveHomeFolder(cwd, home);
+  } catch (e) {
+    if (e instanceof FolderError) throw new ScheduleError(e.code === "outside" || e.code === "invalid" ? "folder-outside" : "folder-missing");
+    throw e;
+  }
+  let homeReal = path35.resolve(home);
+  try {
+    homeReal = await fs34.realpath(home);
+  } catch {
+  }
+  if (real === homeReal) throw new ScheduleError("home-folder");
+  return real;
+}
+var MAX_CONFIG_BYTES = 32 * 1024 * 1024;
+async function folderTrusted(dir, configDir, home = os14.homedir()) {
+  const file = configDir ? path35.join(configDir, ".claude.json") : path35.join(home, ".claude.json");
+  let projects;
+  try {
+    const st = await fs34.stat(file);
+    if (st.size > MAX_CONFIG_BYTES) return false;
+    projects = JSON.parse(await fs34.readFile(file, "utf8")).projects;
+  } catch {
+    return false;
+  }
+  if (!projects || typeof projects !== "object") return false;
+  const top = path35.resolve(home);
+  for (let d = path35.resolve(dir); ; d = path35.dirname(d)) {
+    if (d === top) return false;
+    if (projects[d]?.hasTrustDialogAccepted === true) return true;
+    if (path35.dirname(d) === d) return false;
+  }
+}
+
+// src/hub/scheduler/draftChat.ts
+import { spawn as nodeSpawn6 } from "node:child_process";
+import fs35 from "node:fs/promises";
+import path36 from "node:path";
+var MAX_DRAFT_MESSAGES = 20;
+var MAX_DRAFT_TEXT = 4e3;
+var DRAFT_TIMEOUT_MS = 12e4;
+var DraftError = class extends Error {
+  constructor(code2) {
+    super(code2);
+    this.code = code2;
+    this.name = "DraftError";
+  }
+  code;
+};
+var DRAFT_ARGS = ["-p", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--output-format", "json", "--model", "sonnet"];
+function claudeDraftModel(o) {
+  return async (prompt) => {
+    const platform = o.platform ?? process.platform;
+    const win = platform === "win32";
+    const spawn3 = o.spawn ?? nodeSpawn6;
+    const cwd = await o.cwd();
+    const cmd = win ? ["claude", ...DRAFT_ARGS.map((a) => a === "" ? '""' : a)].join(" ") : "claude";
+    const env = cleanEnv(o.env ?? process.env);
+    if (win) env.NoDefaultCurrentDirectoryInExePath = "1";
+    return new Promise((resolve2) => {
+      let out = "";
+      let err = "";
+      let done = false;
+      const finish = (r) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve2(r);
+      };
+      let child;
+      try {
+        child = spawn3(cmd, win ? [] : DRAFT_ARGS, { cwd, env, shell: win, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+      } catch (e) {
+        return resolve2({ ok: false, error: e.message });
+      }
+      const timer = setTimeout(() => {
+        child.kill();
+        finish({ ok: false, error: "claude -p did not answer in time" });
+      }, o.timeoutMs ?? DRAFT_TIMEOUT_MS);
+      child.stdout?.on("data", (d) => {
+        if (out.length < 512 * 1024) out += String(d);
+      });
+      child.stderr?.on("data", (d) => {
+        if (err.length < 2e3) err += String(d);
+      });
+      child.on("error", (e) => finish({ ok: false, error: e.code === "ENOENT" ? "claude not found on the PATH" : e.message }));
+      child.on("close", (code2) => {
+        if (code2 !== 0) return finish({ ok: false, error: `claude -p exited with ${code2}: ${(err || out).trim().split("\n")[0]?.slice(0, 200) ?? ""}` });
+        try {
+          const j = JSON.parse(out);
+          if (j.is_error === true || typeof j.result !== "string") return finish({ ok: false, error: "claude -p answered with an error" });
+          finish({ ok: true, text: j.result });
+        } catch {
+          finish({ ok: false, error: "claude -p answered something that is not JSON" });
+        }
+      });
+      child.stdin?.end(prompt);
+    });
+  };
+}
+async function draftFolder() {
+  const dir = path36.join(paths().home, "drafts");
+  await fs35.mkdir(dir, { recursive: true, mode: 448 });
+  return dir;
+}
+function parseAnswer(text) {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)?.[1];
+  const candidates = [fenced, text, text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)].filter((x) => !!x && x.includes("{"));
+  for (const c of candidates) {
+    try {
+      const j = JSON.parse(c.trim());
+      if (j && typeof j === "object" && !Array.isArray(j)) return j;
+    } catch {
+    }
+  }
+  return null;
+}
+var intIn2 = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+async function keepValid(raw, folder) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const d = raw;
+  const out = {};
+  if (typeof d.name === "string" && validScheduleName(d.name.trim().slice(0, 80))) out.name = d.name.trim().slice(0, 80);
+  if (validPrompt(d.prompt)) out.prompt = d.prompt;
+  if (typeof d.cwd === "string" && d.cwd) {
+    const real = await folder(d.cwd).catch(() => null);
+    if (real) out.cwd = real;
+  }
+  if (validFrequency(d.frequency)) {
+    const f = d.frequency;
+    out.frequency = f.kind === "weekdays" ? { kind: "weekdays", days: [...f.days].sort((a, b) => a - b) } : f;
+  }
+  if (validTime(d.time)) out.time = d.time;
+  if (typeof d.model === "string" && d.model && validModel(d.model)) out.model = d.model;
+  if (typeof d.effort === "string" && d.effort && validEffort(d.effort)) out.effort = d.effort;
+  if (SCHEDULE_MODES.includes(d.mode)) out.mode = d.mode;
+  if (intIn2(d.maxMinutes, MIN_MINUTES, MAX_MINUTES)) out.maxMinutes = d.maxMinutes;
+  if (intIn2(d.keepRuns, 1, MAX_KEEP)) out.keepRuns = d.keepRuns;
+  if (typeof d.askMissed === "boolean") out.askMissed = d.askMissed;
+  if (typeof d.notify === "boolean") out.notify = d.notify;
+  return out;
+}
+function draftPrompt(o) {
+  const talk = o.messages.map((m) => `${m.role === "user" ? "PERSON" : "YOU"}: ${m.text}`).join("\n\n");
+  return [
+    "You help a person set up a scheduled task in AI Chat Center, an app that starts Claude Code on their own computer at set times and gives it the task as its first message.",
+    "You have no tools and cannot run, read or change anything. You only fill a draft; the person reviews it in a form and confirms before anything is activated. Never claim that something was scheduled.",
+    "",
+    "The draft fields:",
+    "- name: a short title, at most 80 characters.",
+    "- prompt: the instructions Claude Code gets on every run, complete and self-contained, written in the person's language.",
+    `- cwd: the absolute path of the folder it runs in. It must be inside ${o.home} and must not be ${o.home} itself. Folders the person used before: ${o.folders.length ? o.folders.join(", ") : "(none)"}. Never invent a folder: ask when unsure.`,
+    '- frequency: {"kind":"daily"}, or {"kind":"weekdays","days":[...]} with 0=Sunday to 6=Saturday, or {"kind":"monthly","day":1..28}.',
+    `- time: "HH:MM", 24-hour, in the time zone ${o.timezone}.`,
+    '- model: "opus", "sonnet", "haiku" or "fable"; leave it out for the default.',
+    '- effort: "low", "medium", "high", "xhigh" or "max"; leave it out for the default.',
+    '- mode: "auto" (Claude Code approves safe actions by itself and stops on risky ones: right for tasks that edit files or commit) or "manual" (it asks before every action that needs a permission).',
+    "- maxMinutes: 5 to 720 (default 30). keepRuns: 1 to 200 (default 32). askMissed: true to ask before running a missed run. notify: true for a notification when done.",
+    "",
+    `Ask for what is missing, one or two short questions at a time, in the person's language (the app is in ${o.language}). When the draft is complete, say so and tell them to review it and activate it.`,
+    "",
+    `The draft so far: ${JSON.stringify(o.draft)}`,
+    "",
+    "The conversation:",
+    talk,
+    "",
+    'Answer with only one JSON object and nothing else: {"reply": "<your message to the person>", "draft": {<every field known so far>}}'
+  ].join("\n");
+}
+var DraftChat = class {
+  constructor(d) {
+    this.d = d;
+  }
+  d;
+  busy = false;
+  async reply(body2) {
+    const b = body2 && typeof body2 === "object" ? body2 : {};
+    const messages = Array.isArray(b.messages) ? b.messages : null;
+    if (!messages || messages.length === 0 || messages.length > MAX_DRAFT_MESSAGES || !messages.every((m) => m && typeof m === "object" && (m.role === "user" || m.role === "assistant") && typeof m.text === "string" && m.text.trim() !== "" && m.text.length <= MAX_DRAFT_TEXT) || messages.at(-1).role !== "user") {
+      throw new DraftError("invalid");
+    }
+    if (this.busy) throw new DraftError("busy");
+    this.busy = true;
+    try {
+      const current = await keepValid(b.draft, this.d.folder);
+      const prompt = draftPrompt({
+        messages,
+        draft: current,
+        home: this.d.home,
+        folders: await this.d.folders().catch(() => []),
+        timezone: this.d.timezone(),
+        language: await this.d.language().catch(() => "en")
+      });
+      const r = await this.d.model(prompt);
+      if (!r.ok) {
+        this.d.log(`schedules: configure with Claude failed: ${r.error}`);
+        throw new DraftError("failed");
+      }
+      const parsed = parseAnswer(r.text);
+      if (!parsed || typeof parsed.reply !== "string" || !parsed.reply.trim()) throw new DraftError("unreadable");
+      const draft = { ...current, ...await keepValid(parsed.draft, this.d.folder) };
+      return { reply: parsed.reply.trim().slice(0, MAX_DRAFT_TEXT), draft };
+    } finally {
+      this.busy = false;
+    }
+  }
+};
+
+// src/hub/routes/schedules.ts
+var STATUS = {
+  invalid: 400,
+  "not-found": 404,
+  "home-folder": 400,
+  "folder-missing": 400,
+  "folder-outside": 400,
+  busy: 409,
+  "invalid-signature": 409,
+  "not-missed": 409,
+  "too-many": 409
+};
+var httpError = (e) => Object.assign(new HttpError(STATUS[e.code], e.code, e.code), e.fields.length ? { fields: e.fields } : {});
+function createScheduleRoutes(ctx, scheduler, opts) {
+  const wrap = async (fn) => {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof ScheduleError) throw httpError(e);
+      throw e;
+    }
+  };
+  return async (req, res, url) => {
+    const p = url.pathname;
+    if (p !== "/api/schedules" && !p.startsWith("/api/schedules/")) return false;
+    const method = req.method ?? "GET";
+    if (p === "/api/schedules" && method === "GET") return sendJson(res, 200, await scheduler.list());
+    if (p === "/api/schedules" && method === "POST") {
+      const body2 = await readJsonBody(req, MAX_MESSAGE_BODY);
+      const s = await wrap(() => scheduler.create(body2));
+      return sendJson(res, 201, { schedule: s });
+    }
+    if (p === "/api/schedules/folder" && method === "GET") {
+      const cwd = url.searchParams.get("cwd") ?? "";
+      return sendJson(res, 200, await wrap(() => opts.checkFolder(cwd)));
+    }
+    if (p === "/api/schedules/draft" && method === "POST") {
+      if (!opts.draftChat) throw new HttpError(404, "not found");
+      const body2 = await readJsonBody(req, MAX_MESSAGE_BODY);
+      try {
+        return sendJson(res, 200, await opts.draftChat.reply(body2));
+      } catch (e) {
+        if (!(e instanceof DraftError)) throw e;
+        throw new HttpError(e.code === "invalid" ? 400 : e.code === "busy" ? 409 : 502, `draft-${e.code}`, `draft-${e.code}`);
+      }
+    }
+    const m = /^\/api\/schedules\/([^/]+)(?:\/(pause|resume|run|missed\/([^/]+)))?$/.exec(p);
+    if (!m || !isScheduleId(m[1])) {
+      req.resume();
+      throw new HttpError(404, "not found");
+    }
+    const id = m[1];
+    const action = m[2];
+    if (action === void 0 && method === "PUT") {
+      const body2 = await readJsonBody(req, MAX_MESSAGE_BODY);
+      return sendJson(res, 200, { schedule: await wrap(() => scheduler.update(id, body2)) });
+    }
+    if (action === void 0 && method === "DELETE") {
+      req.resume();
+      await wrap(() => scheduler.remove(id));
+      return sendJson(res, 200, { ok: true });
+    }
+    if ((action === "pause" || action === "resume") && method === "POST") {
+      req.resume();
+      return sendJson(res, 200, { schedule: await wrap(() => scheduler.setPaused(id, action === "pause")) });
+    }
+    if (action === "run" && method === "POST") {
+      req.resume();
+      return sendJson(res, 202, { run: await wrap(() => scheduler.runNow(id)) });
+    }
+    if (m[3] !== void 0 && method === "POST") {
+      if (!isRunId(m[3])) {
+        req.resume();
+        throw new HttpError(404, "not found");
+      }
+      const body2 = await readJsonBody(req);
+      const a = body2 && typeof body2 === "object" ? body2.action : void 0;
+      if (a !== "run" && a !== "skip") throw new HttpError(400, "invalid action");
+      await wrap(() => scheduler.decideMissed(id, m[3], a));
+      return sendJson(res, 200, { ok: true });
+    }
+    req.resume();
+    void ctx;
+    throw new HttpError(404, "not found");
+  };
+}
+
+// src/hub/server.ts
 async function createHub(opts) {
   const { provider, token, staticDir } = opts;
   const pollMs = opts.pollMs ?? 500;
@@ -15084,7 +16491,9 @@ async function createHub(opts) {
   const backgroundRoutes = createBackgroundRoutes(ctx, terminals);
   const messageRoutes = createMessageRoutes(ctx);
   const stopUpdates = opts.updates?.onChange(() => stream.fanOut({ type: "sessions" }));
+  const scheduler = opts.schedules ? createScheduler(ctx, opts.schedules, stream.fanOut) : void 0;
   const routes = [
+    ...scheduler && opts.schedules ? [createScheduleRoutes(ctx, scheduler, { checkFolder: scheduleFolderCheck(ctx), draftChat: createDraftChat(ctx, opts.schedules) })] : [],
     windowRoutes,
     createFolderRoutes(ctx),
     createConfigRoutes(ctx),
@@ -15136,7 +16545,10 @@ async function createHub(opts) {
       } else await serveStatic(req, res, url.pathname);
     } catch (e) {
       if (res.headersSent) return void res.end();
-      if (e instanceof HttpError) return sendJson(res, e.status, e.code ? { error: e.message, code: e.code } : { error: e.message });
+      if (e instanceof HttpError) {
+        const fields = e.fields;
+        return sendJson(res, e.status, { error: e.message, ...e.code ? { code: e.code } : {}, ...fields ? { fields } : {} });
+      }
       if (e instanceof SessionDisconnectedError) return sendJson(res, 409, { error: "session disconnected", code: "session-disconnected" });
       if (e instanceof SessionProtocolError) {
         return sendJson(res, 409, { error: `session runs ${e.direction === "older" ? "an older" : "a newer"} version`, code: `session-${e.direction}-version` });
@@ -15164,8 +16576,10 @@ async function createHub(opts) {
     clients: () => stream.size(),
     windows: () => liveWindows(),
     server,
+    ...scheduler ? { scheduler } : {},
     close: () => new Promise((resolve2) => {
       stream.stop();
+      scheduler?.stop();
       stopUpdates?.();
       stopTerminalWatch();
       backgroundRoutes.stop();
@@ -15184,30 +16598,77 @@ function closeAllConnections(server, sockets) {
   if (typeof native === "function") native.call(server);
   else for (const s of sockets) s.destroy();
 }
+function createScheduler(ctx, o, fanOut) {
+  const { opts, provider, log, listLive, bgPlatform } = ctx;
+  const home = opts.bg?.home ?? os15.homedir();
+  return new Scheduler({
+    now: ctx.now,
+    log,
+    timezone: o.timezone ?? (() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"),
+    secret: () => installSecret(),
+    checkFolder: (cwd) => scheduleFolder(cwd, home),
+    configDirOf: async (cwd) => configDirOf(await listRegistrations(), cwd, bgPlatform),
+    start: opts.bg?.start ?? ((s) => startInBackground(s)),
+    listLive,
+    isConnected: async (sid) => {
+      const r = await getRegistration(sid);
+      return !!r && isActive(r);
+    },
+    send: (sid, text) => provider.send(sid, text),
+    sessionView: async (sid) => (await (provider.currentSessions?.() ?? provider.listSessions())).connected.find((s) => s.sessionId === sid),
+    events: (sid) => provider.events(sid),
+    manage: opts.bg?.manage ?? ((a, id, dir) => manageBackground(a, id, dir)),
+    markRemoved: (sid) => markRemoved(sid),
+    osScheduler: o.osScheduler,
+    writeWake: o.writeWake,
+    onChange: () => fanOut({ type: "sessions" }),
+    platform: bgPlatform
+  });
+}
+function scheduleFolderCheck(ctx) {
+  const home = ctx.opts.bg?.home ?? os15.homedir();
+  return async (cwd) => {
+    const real = await scheduleFolder(cwd, home);
+    const configDir = configDirOf(await listRegistrations(), real, ctx.bgPlatform);
+    return { cwd: real, trusted: await folderTrusted(real, configDir, home) };
+  };
+}
+function createDraftChat(ctx, o) {
+  const home = ctx.opts.bg?.home ?? os15.homedir();
+  return new DraftChat({
+    model: o.draftModel ?? claudeDraftModel({ cwd: draftFolder, platform: ctx.bgPlatform }),
+    folder: (cwd) => scheduleFolder(cwd, home).catch(() => null),
+    folders: async () => (await ctx.folders()).map((f) => f.cwd),
+    home,
+    timezone: o.timezone ?? (() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"),
+    language: async () => (await loadConfig()).language,
+    log: ctx.log
+  });
+}
 
 // src/hub/main.ts
-import os14 from "node:os";
+import os17 from "node:os";
 
 // src/core/claudePath.ts
-import fs32 from "node:fs";
-import path33 from "node:path";
+import fs36 from "node:fs";
+import path37 from "node:path";
 function claudeDirs(home, platform, execPath, env = process.env) {
   const dirs = [];
   if (platform === "win32") {
-    dirs.push(path33.win32.join(home, ".local", "bin"));
-    if (env.APPDATA) dirs.push(path33.win32.join(env.APPDATA, "npm"));
+    dirs.push(path37.win32.join(home, ".local", "bin"));
+    if (env.APPDATA) dirs.push(path37.win32.join(env.APPDATA, "npm"));
   } else {
-    dirs.push(path33.join(home, ".local", "bin"), path33.join(home, ".claude", "local"), path33.join(home, ".npm-global", "bin"));
-    dirs.push(path33.join(home, ".bun", "bin"), path33.join(home, ".volta", "bin"), path33.join(home, "bin"));
-    dirs.push(path33.dirname(execPath));
-    const nvm = path33.join(home, ".nvm", "versions", "node");
+    dirs.push(path37.join(home, ".local", "bin"), path37.join(home, ".claude", "local"), path37.join(home, ".npm-global", "bin"));
+    dirs.push(path37.join(home, ".bun", "bin"), path37.join(home, ".volta", "bin"), path37.join(home, "bin"));
+    dirs.push(path37.dirname(execPath));
+    const nvm = path37.join(home, ".nvm", "versions", "node");
     try {
-      const versions = fs32.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
+      const versions = fs36.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
         const pa = a.slice(1).split(".").map(Number);
         const pb = b.slice(1).split(".").map(Number);
         return pb[0] - pa[0] || pb[1] - pa[1] || pb[2] - pa[2];
       });
-      for (const v of versions) dirs.push(path33.join(nvm, v, "bin"));
+      for (const v of versions) dirs.push(path37.join(nvm, v, "bin"));
     } catch {
     }
     if (platform === "darwin") dirs.push("/opt/homebrew/bin");
@@ -15217,7 +16678,7 @@ function claudeDirs(home, platform, execPath, env = process.env) {
 }
 var isDir2 = (d) => {
   try {
-    return fs32.statSync(d).isDirectory();
+    return fs36.statSync(d).isDirectory();
   } catch {
     return false;
   }
@@ -15228,7 +16689,7 @@ function withClaudeDirs(PATH, dirs, platform) {
   const norm2 = (d) => platform === "win32" ? d.toLowerCase() : d;
   const seen = new Set(have.map(norm2));
   for (const d of dirs) {
-    if (!path33.isAbsolute(d) || seen.has(norm2(d)) || !isDir2(d)) continue;
+    if (!path37.isAbsolute(d) || seen.has(norm2(d)) || !isDir2(d)) continue;
     have.push(d);
     seen.add(norm2(d));
   }
@@ -15238,13 +16699,13 @@ function findClaude(PATH, platform) {
   const sep = platform === "win32" ? ";" : ":";
   const names = platform === "win32" ? ["claude.exe", "claude.cmd", "claude.bat"] : ["claude"];
   for (const dir of (PATH ?? "").split(sep)) {
-    if (!dir || !path33.isAbsolute(dir)) continue;
+    if (!dir || !path37.isAbsolute(dir)) continue;
     for (const n of names) {
-      const f = path33.join(dir, n);
+      const f = path37.join(dir, n);
       try {
-        const st = fs32.statSync(f);
+        const st = fs36.statSync(f);
         if (!st.isFile()) continue;
-        if (platform !== "win32") fs32.accessSync(f, fs32.constants.X_OK);
+        if (platform !== "win32") fs36.accessSync(f, fs36.constants.X_OK);
         return f;
       } catch {
       }
@@ -15254,22 +16715,22 @@ function findClaude(PATH, platform) {
 }
 
 // src/hub/updateCheck/install.ts
-import fs33 from "node:fs";
-import os13 from "node:os";
-import path34 from "node:path";
+import fs37 from "node:fs";
+import os16 from "node:os";
+import path38 from "node:path";
 import { fileURLToPath } from "node:url";
 var MAX_FILE2 = 1024 * 1024;
 var VERSION_RE2 = /^\d+\.\d+\.\d+$/;
 function readSmallFile(p) {
   try {
-    const st = fs33.statSync(p);
+    const st = fs37.statSync(p);
     if (!st.isFile() || st.size > MAX_FILE2) return void 0;
-    return fs33.readFileSync(p, "utf8");
+    return fs37.readFileSync(p, "utf8");
   } catch {
     return void 0;
   }
 }
-var defaultPluginRoot = () => path34.resolve(path34.dirname(fileURLToPath(import.meta.url)), "..");
+var defaultPluginRoot = () => path38.resolve(path38.dirname(fileURLToPath(import.meta.url)), "..");
 var asObj = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : void 0;
 var field = (o, k) => o && Object.hasOwn(o, k) ? o[k] : void 0;
 var nonEmpty2 = (v) => typeof v === "string" && v ? v : void 0;
@@ -15282,33 +16743,33 @@ function readJson2(file, readFile) {
     return void 0;
   }
 }
-var norm = (p) => process.platform === "win32" ? path34.resolve(p).toLowerCase() : path34.resolve(p);
+var norm = (p) => process.platform === "win32" ? path38.resolve(p).toLowerCase() : path38.resolve(p);
 function isInside2(outer, inner) {
-  const rel = path34.relative(norm(outer), norm(inner));
-  return rel === "" || rel !== ".." && !rel.startsWith(`..${path34.sep}`) && !path34.isAbsolute(rel);
+  const rel = path38.relative(norm(outer), norm(inner));
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${path38.sep}`) && !path38.isAbsolute(rel);
 }
 function cacheLocation(root) {
-  const version = path34.resolve(root);
-  const pluginDir = path34.dirname(version);
-  const mktDir = path34.dirname(pluginDir);
-  const cacheDir = path34.dirname(mktDir);
-  const pluginsDir = path34.dirname(cacheDir);
-  const configDir = path34.dirname(pluginsDir);
+  const version = path38.resolve(root);
+  const pluginDir = path38.dirname(version);
+  const mktDir = path38.dirname(pluginDir);
+  const cacheDir = path38.dirname(mktDir);
+  const pluginsDir = path38.dirname(cacheDir);
+  const configDir = path38.dirname(pluginsDir);
   const same2 = (a, b) => process.platform === "win32" ? a.toLowerCase() === b : a === b;
-  if (!same2(path34.basename(cacheDir), "cache") || !same2(path34.basename(pluginsDir), "plugins")) return null;
-  const marketplace = path34.basename(mktDir);
-  const plugin = path34.basename(pluginDir);
-  if (!marketplace || !plugin || !path34.basename(version) || configDir === pluginsDir) return null;
+  if (!same2(path38.basename(cacheDir), "cache") || !same2(path38.basename(pluginsDir), "plugins")) return null;
+  const marketplace = path38.basename(mktDir);
+  const plugin = path38.basename(pluginDir);
+  if (!marketplace || !plugin || !path38.basename(version) || configDir === pluginsDir) return null;
   return { configDir, marketplace, plugin };
 }
 function pluginPathFrom(source) {
-  const s = path34.posix.normalize(source.replace(/\\/g, "/")).replace(/\/+$/, "");
+  const s = path38.posix.normalize(source.replace(/\\/g, "/")).replace(/\/+$/, "");
   if (s === "." || s === "") return "";
   if (s === ".." || s.startsWith("../") || s.startsWith("/") || /^[A-Za-z]:/.test(s)) return null;
   return s;
 }
 function marketplacePluginPath(clone, plugin, readFile) {
-  const manifest = asObj(readJson2(path34.join(clone, ".claude-plugin", "marketplace.json"), readFile));
+  const manifest = asObj(readJson2(path38.join(clone, ".claude-plugin", "marketplace.json"), readFile));
   const list = field(manifest, "plugins");
   if (!Array.isArray(list)) return "plugin";
   const entry = list.map(asObj).find((p) => field(p, "name") === plugin);
@@ -15319,18 +16780,18 @@ function marketplacePluginPath(clone, plugin, readFile) {
 function folderSourceRoot(source) {
   const kind = field(source, "source");
   const p = nonEmpty2(field(source, "path"));
-  if (!p || !path34.isAbsolute(p)) return void 0;
+  if (!p || !path38.isAbsolute(p)) return void 0;
   if (kind === "directory") return p;
   if (kind !== "file") return void 0;
-  const dir = path34.dirname(p);
-  return path34.basename(dir) === ".claude-plugin" ? path34.dirname(dir) : dir;
+  const dir = path38.dirname(p);
+  return path38.basename(dir) === ".claude-plugin" ? path38.dirname(dir) : dir;
 }
 function hubInstall(opts = {}) {
   const readFile = opts.readFile ?? readSmallFile;
-  const root = path34.resolve(opts.pluginRoot ?? defaultPluginRoot());
+  const root = path38.resolve(opts.pluginRoot ?? defaultPluginRoot());
   const cache2 = cacheLocation(root);
   if (cache2) {
-    const known2 = asObj(readJson2(path34.join(cache2.configDir, "plugins", "known_marketplaces.json"), readFile));
+    const known2 = asObj(readJson2(path38.join(cache2.configDir, "plugins", "known_marketplaces.json"), readFile));
     const entry = asObj(field(known2, cache2.marketplace));
     const source = asObj(field(entry, "source"));
     if (field(source, "source") !== "github") return null;
@@ -15338,14 +16799,14 @@ function hubInstall(opts = {}) {
     if (!repo) return null;
     const ref = nonEmpty2(field(source, "ref"));
     const location = nonEmpty2(field(entry, "installLocation"));
-    const clone = location && path34.isAbsolute(location) ? location : path34.join(cache2.configDir, "plugins", "marketplaces", cache2.marketplace);
+    const clone = location && path38.isAbsolute(location) ? location : path38.join(cache2.configDir, "plugins", "marketplaces", cache2.marketplace);
     const pluginPath = marketplacePluginPath(clone, cache2.plugin, readFile);
     if (pluginPath === null) return null;
     return { kind: "marketplace", configDir: cache2.configDir, repo, ...ref ? { ref } : {}, pluginPath };
   }
-  if (!asObj(readJson2(path34.join(root, ".claude-plugin", "plugin.json"), readFile))) return null;
-  const configDir = opts.configDir ?? path34.join(os13.homedir(), ".claude");
-  const known = asObj(readJson2(path34.join(configDir, "plugins", "known_marketplaces.json"), readFile));
+  if (!asObj(readJson2(path38.join(root, ".claude-plugin", "plugin.json"), readFile))) return null;
+  const configDir = opts.configDir ?? path38.join(os16.homedir(), ".claude");
+  const known = asObj(readJson2(path38.join(configDir, "plugins", "known_marketplaces.json"), readFile));
   for (const key of Object.keys(known ?? {})) {
     const source = asObj(field(asObj(field(known, key)), "source"));
     const base = source && folderSourceRoot(source);
@@ -15356,12 +16817,12 @@ function hubInstall(opts = {}) {
 function installedVersion(install, opts = {}) {
   const readFile = opts.readFile ?? readSmallFile;
   if (install.kind === "folder") {
-    const v = field(asObj(readJson2(path34.join(install.root, ".claude-plugin", "plugin.json"), readFile)), "version");
+    const v = field(asObj(readJson2(path38.join(install.root, ".claude-plugin", "plugin.json"), readFile)), "version");
     return typeof v === "string" && VERSION_RE2.test(v) ? v : void 0;
   }
   const cache2 = cacheLocation(opts.pluginRoot ?? defaultPluginRoot());
   const id = opts.pluginId ?? (cache2 && norm(cache2.configDir) === norm(install.configDir) ? `${cache2.plugin}@${cache2.marketplace}` : PLUGIN_ID);
-  const record = asObj(readJson2(path34.join(install.configDir, "plugins", "installed_plugins.json"), readFile));
+  const record = asObj(readJson2(path38.join(install.configDir, "plugins", "installed_plugins.json"), readFile));
   const entries2 = field(asObj(field(record, "plugins")), id);
   if (!Array.isArray(entries2)) return void 0;
   let best;
@@ -15459,8 +16920,8 @@ async function checkMarketplace(install, deps = {}) {
 }
 
 // src/hub/updateCheck/folder.ts
-import fs34 from "node:fs/promises";
-import path35 from "node:path";
+import fs38 from "node:fs/promises";
+import path39 from "node:path";
 var CHECK_FETCH_TIMEOUT_MS = 3e4;
 var UPDATE_FETCH_TIMEOUT_MS = 12e4;
 var LOCAL_TIMEOUT_MS = 3e4;
@@ -15483,7 +16944,7 @@ function gitIn(cwd, run2) {
     return r;
   };
 }
-function firstLine(text) {
+function firstLine2(text) {
   const line = stripUserInfo(text).split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
   return line.length > 200 ? `${line.slice(0, 199)}\u2026` : line;
 }
@@ -15498,15 +16959,15 @@ function fetchReason(stderr) {
 async function locate(root, git) {
   let real;
   try {
-    real = await fs34.realpath(root);
+    real = await fs38.realpath(root);
   } catch {
     throw new Stop("not-a-repo", "plugin folder not found");
   }
   const top = await git(["rev-parse", "--show-toplevel"]);
-  if (top.code !== 0 || !top.stdout.trim()) throw new Stop("not-a-repo", firstLine(top.stderr));
+  if (top.code !== 0 || !top.stdout.trim()) throw new Stop("not-a-repo", firstLine2(top.stderr));
   let topReal;
   try {
-    topReal = await fs34.realpath(top.stdout.trim());
+    topReal = await fs38.realpath(top.stdout.trim());
   } catch {
     throw new Stop("not-a-repo", "repository folder not found");
   }
@@ -15534,7 +16995,7 @@ async function fetchUpstream(loc, git, timeoutMs) {
     if (e instanceof Stop && e.code === "timeout") throw new Stop("fetch-failed:timeout", "git fetch: timeout");
     throw e;
   }
-  if (r.code !== 0) throw new Stop(`fetch-failed:${fetchReason(r.stderr)}`, `git fetch (exit ${r.code}): ${firstLine(r.stderr)}`);
+  if (r.code !== 0) throw new Stop(`fetch-failed:${fetchReason(r.stderr)}`, `git fetch (exit ${r.code}): ${firstLine2(r.stderr)}`);
 }
 async function upstreamCommit(git) {
   const r = await git(["rev-parse", "--verify", "-q", "@{upstream}^{commit}"]);
@@ -15554,7 +17015,7 @@ async function versionAt(git, rev, pluginPath) {
   }
 }
 function report(what, e, note) {
-  const stop = e instanceof Stop ? e : new Stop("error", e instanceof Error ? firstLine(e.message) : void 0);
+  const stop = e instanceof Stop ? e : new Stop("error", e instanceof Error ? firstLine2(e.message) : void 0);
   if (note) {
     try {
       note(`${what}: ${stop.code}${stop.detail ? ` (${stop.detail})` : ""}`);
@@ -15596,10 +17057,10 @@ function blockFor(code2) {
 async function inProgress(git) {
   const r = await git(["rev-parse", "--absolute-git-dir"]);
   const dir = r.stdout.trim();
-  if (r.code !== 0 || !dir) throw new Stop("not-a-repo", firstLine(r.stderr));
+  if (r.code !== 0 || !dir) throw new Stop("not-a-repo", firstLine2(r.stderr));
   for (const name of IN_PROGRESS) {
     try {
-      await fs34.lstat(path35.join(dir, name));
+      await fs38.lstat(path39.join(dir, name));
       return true;
     } catch {
     }
@@ -15613,13 +17074,13 @@ async function updateFolder(install, deps = {}) {
     const loc = await locate(install.root, git);
     if (await inProgress(git)) return blocked("in-progress");
     const status = await git(["--no-optional-locks", "status", "--porcelain=v2", "--untracked-files=no"]);
-    if (status.code !== 0) throw new Stop("status-failed", firstLine(status.stderr));
+    if (status.code !== 0) throw new Stop("status-failed", firstLine2(status.stderr));
     if (status.stdout.trim() !== "") return blocked("dirty");
     await fetchUpstream(loc, git, UPDATE_FETCH_TIMEOUT_MS);
     const sha = await upstreamCommit(git);
     const counts = await git(["rev-list", "--left-right", "--count", "--end-of-options", `HEAD...${sha}`]);
     const m = /^(\d+)\s+(\d+)\s*$/.exec(counts.stdout.trim());
-    if (counts.code !== 0 || !m) throw new Stop("rev-list-failed", firstLine(counts.stderr));
+    if (counts.code !== 0 || !m) throw new Stop("rev-list-failed", firstLine2(counts.stderr));
     const ahead = Number(m[1]);
     const behind = Number(m[2]);
     if (ahead > 0) return blocked("diverged");
@@ -15636,7 +17097,7 @@ async function updateFolder(install, deps = {}) {
       if (e instanceof Stop && e.code === "timeout") throw new Stop("merge-timeout", "git merge: timeout");
       throw e;
     }
-    if (merge.code !== 0) throw new Stop("merge-refused", `git merge (exit ${merge.code}): ${firstLine(merge.stderr)}`);
+    if (merge.code !== 0) throw new Stop("merge-refused", `git merge (exit ${merge.code}): ${firstLine2(merge.stderr)}`);
     return { outcome: "updated", from, to };
   } catch (e) {
     return blocked(blockFor(report("folder update", e, deps.note)));
@@ -15655,10 +17116,19 @@ async function holdsHub(r, now = Date.now()) {
   if (r.pid !== null) return isAlive(r.pid);
   let last = Date.parse(r.connectedAt) || 0;
   try {
-    last = Math.max(last, (await fs35.stat(r.transcriptPath)).mtimeMs);
+    last = Math.max(last, (await fs39.stat(r.transcriptPath)).mtimeMs);
   } catch {
   }
   return now - last < UNKNOWN_PID_HOLD_MS;
+}
+function realSchedules(distDir) {
+  const script = wakeScriptPath(paths().home, process.platform);
+  return {
+    osScheduler: () => detectOsScheduler({ script }),
+    writeWake: async () => {
+      await writeWakeScript(script, wakeScriptText({ platform: process.platform, node: process.execPath, wake: path40.join(distDir, "wake.mjs"), env: process.env }));
+    }
+  };
 }
 function realUpdateChecker(log) {
   return createUpdateChecker({
@@ -15679,20 +17149,20 @@ async function prune(log) {
 }
 async function rotateToken() {
   const file = paths().token;
-  await ensureDir(path36.dirname(file));
-  const t = crypto11.randomBytes(32).toString("hex");
+  await ensureDir(path40.dirname(file));
+  const t = crypto12.randomBytes(32).toString("hex");
   await writeFileAtomic600(file, t);
-  await fs35.chmod(file, 384).catch(() => {
+  await fs39.chmod(file, 384).catch(() => {
   });
   return t;
 }
 async function writeFileAtomic600(file, data) {
-  const tmp = `${file}.${process.pid}.${crypto11.randomUUID()}.tmp`;
+  const tmp = `${file}.${process.pid}.${crypto12.randomUUID()}.tmp`;
   try {
-    await fs35.writeFile(tmp, data, { mode: 384 });
-    await withFsRetry(() => fs35.rename(tmp, file));
+    await fs39.writeFile(tmp, data, { mode: 384 });
+    await withFsRetry(() => fs39.rename(tmp, file));
   } catch (e) {
-    await fs35.rm(tmp, { force: true });
+    await fs39.rm(tmp, { force: true });
     throw e;
   }
 }
@@ -15702,7 +17172,7 @@ async function liveHubExists(self) {
   if (self && info2.port === self.port) return false;
   let token;
   try {
-    token = (await fs35.readFile(paths().token, "utf8")).trim();
+    token = (await fs39.readFile(paths().token, "utf8")).trim();
   } catch {
     return false;
   }
@@ -15735,7 +17205,7 @@ async function acquireHubLock(lock) {
 async function startHub(opts = {}) {
   const logDir = paths().logDir;
   await ensureDir(logDir);
-  const writeLog = createLogWriter(path36.join(logDir, "hub.log"));
+  const writeLog = createLogWriter(path40.join(logDir, "hub.log"));
   const known = [];
   const log = (msg) => writeLog(redactAppSecrets(msg, known));
   const deferred = (when) => {
@@ -15743,7 +17213,7 @@ async function startHub(opts = {}) {
     return null;
   };
   if (await liveHubExists()) return deferred("before the lock");
-  const lock = path36.join(paths().home, "hub.lock");
+  const lock = path40.join(paths().home, "hub.lock");
   const locked2 = await acquireHubLock(lock);
   let hub;
   try {
@@ -15753,14 +17223,15 @@ async function startHub(opts = {}) {
     known.push(token);
     const base = pickPort();
     const tries = base === 0 ? 1 : 11;
-    const here = path36.dirname(fileURLToPath2(import.meta.url));
-    const staticDir = path36.join(here, "ui");
-    const changelogFile = path36.join(here, "CHANGELOG.md");
+    const here = path40.dirname(fileURLToPath2(import.meta.url));
+    const staticDir = path40.join(here, "ui");
+    const changelogFile = path40.join(here, "CHANGELOG.md");
     if (!opts.listLive && findClaude(process.env.PATH, process.platform) === null) {
       log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ""})`);
     }
     const listLive = opts.listLive ?? loggedLiveLookup(log);
-    const provider = new ClaudeCodeProvider(listLive, { log });
+    let scheduler;
+    const provider = new ClaudeCodeProvider(listLive, { log, scheduled: () => scheduler?.scheduled() ?? { bySession: /* @__PURE__ */ new Map(), byBg: /* @__PURE__ */ new Map() } });
     const checker = opts.updateChecker ? opts.updateChecker(log) : null;
     const updates = checker ? {
       newVersion: () => checker.newVersion(),
@@ -15775,7 +17246,17 @@ async function startHub(opts = {}) {
     let lastErr;
     for (let i = 0; i < tries && !hub; i++) {
       try {
-        hub = await bind({ provider, token, port: base + i, staticDir, changelogFile, log, bg: { listLive }, ...updates ? { updates } : {} });
+        hub = await bind({
+          provider,
+          token,
+          port: base + i,
+          staticDir,
+          changelogFile,
+          log,
+          bg: { listLive },
+          ...updates ? { updates } : {},
+          ...opts.schedules ? { schedules: opts.schedules(here) } : {}
+        });
       } catch (e) {
         lastErr = e;
         const code2 = e.code;
@@ -15784,6 +17265,7 @@ async function startHub(opts = {}) {
     }
     if (!hub) throw lastErr;
     const port = Number(new URL(hub.url).port);
+    scheduler = hub.scheduler;
     if (await liveHubExists({ port })) {
       await hub.close();
       return deferred(`after binding port ${port}`);
@@ -15795,6 +17277,7 @@ async function startHub(opts = {}) {
     }
     await writeJsonAtomic(paths().hubJson, { pid: process.pid, port, version: VERSION });
     log(`hub listening on ${hub.url}`);
+    hub.scheduler?.start();
     await prune(log);
     void checker?.start().catch((e) => log(`update check: start failed: ${e.message}`));
     const pruneTimer = setInterval(() => void prune(log), PRUNE_EVERY_MS);
@@ -15819,6 +17302,7 @@ async function startHub(opts = {}) {
       try {
         let held = started.clients() > 0 || (started.windows?.() ?? 0) > 0;
         for (const r of held ? [] : await listRegistrations()) if (held = await holdsHub(r)) break;
+        if (!held && started.scheduler) held = await started.scheduler.holdsHub();
         if (held) {
           lastUsed = Date.now();
           return;
@@ -15864,7 +17348,7 @@ async function startHub(opts = {}) {
         checker?.stop();
         await started.close();
         const cur = await readJson(paths().hubJson);
-        if (cur?.pid === process.pid && cur?.port === port) await fs35.rm(paths().hubJson, { force: true });
+        if (cur?.pid === process.pid && cur?.port === port) await fs39.rm(paths().hubJson, { force: true });
         log("hub stopped");
       }
     };
@@ -15873,10 +17357,10 @@ async function startHub(opts = {}) {
   }
 }
 async function main() {
-  process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os14.homedir(), process.platform, process.execPath), process.platform);
+  process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os17.homedir(), process.platform, process.execPath), process.platform);
   let hub = null;
   const stop = () => void (hub ? hub.close() : Promise.resolve()).finally(() => process.exit(0));
-  hub = await startHub({ onIdle: stop, onReplaced: stop, updateChecker: realUpdateChecker });
+  hub = await startHub({ onIdle: stop, onReplaced: stop, updateChecker: realUpdateChecker, schedules: realSchedules });
   if (!hub) process.exit(0);
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);

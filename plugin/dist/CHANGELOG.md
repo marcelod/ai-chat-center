@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0
+
+- Schedules: a new alarm clock button next to the overview opens a page where you set tasks for Claude to run on this computer every day, on chosen weekdays or once a month, in a folder, with a model, an effort and either Automatic or Ask everything permissions
+- Each run starts a background session with the task as its first message; its conversation shows only under Schedules, in the schedule's run history, with Run now, Pause, Edit, Duplicate and Delete
+- The computer's scheduler (systemd or cron on Linux, launchd on macOS, Task Scheduler on Windows, experimental) opens AI Chat Center a couple of minutes before each run, so a schedule runs even with the app closed
+- A run missed while the computer was off is asked about when the app opens (run it or skip it), and is recorded either way
+- Runs stop after a maximum time, keep the last 32 runs by default (up to 200), and can show a system notification when they end, fail or wait for you
+- "Configure with Claude instead" lets you describe a task in a chat: Claude asks what is missing and fills the form, and nothing is activated until you confirm it
+- Saving a schedule asks for confirmation, and a schedule changed outside the app never runs; the home folder is refused, since Claude Code does not allow background sessions there
+
 ## 0.9.17
 
 - The app tells you when a new version of AI Chat Center is available (it looks once a day): a card at the bottom of the session list, which you can hide until the next version, and a line in the ⚙ menu, both with an Update button
