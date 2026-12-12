@@ -48,6 +48,21 @@ describe('provider: versions', () => {
   });
 });
 
+describe('provider: scheduled runs (spec 2026-12-12-scheduled-tasks)', () => {
+  it('marks a run session with its schedule, by session id or (before /cc) by short id', async () => {
+    await reg();
+    const scheduled = () => ({ bySession: new Map([['s1', 'sched0000001']]), byBg: new Map([['bbbb0002', 'sched0000002']]) });
+    const p = new ClaudeCodeProvider(async () => [live(), live({ sessionId: 's2', kind: 'background', bgId: 'bbbb0002' }), live({ sessionId: 's3', kind: 'background', bgId: 'cccc0003' })], { scheduled });
+    const r = await p.listSessions();
+    expect(r.connected[0].scheduleId).toBe('sched0000001');
+    expect(r.others.map((o) => [o.sessionId, o.scheduleId ?? null])).toEqual([
+      ['s2', 'sched0000002'],
+      ['s3', null],
+    ]);
+    expect((await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0].scheduleId).toBeUndefined();
+  });
+});
+
 describe('provider: busy needs the turn marker', () => {
   it('claude agents busy + turn marker -> busy', async () => {
     await reg();

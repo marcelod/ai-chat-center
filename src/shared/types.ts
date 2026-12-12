@@ -86,6 +86,8 @@ export type LiveSession = {
   projectRoot?: string;
   /** As SessionView.worktreeRoot. */
   worktreeRoot?: string;
+  /** As SessionView.scheduleId. */
+  scheduleId?: string;
 };
 
 /**
@@ -219,6 +221,11 @@ export type SessionView = {
    * this many tokens of context to the cache again. Only above 100k tokens (see shared/promptCache.ts).
    */
   coldCache?: { tokens: number };
+  /**
+   * The session is a run of this scheduled task (spec 2026-12-12-scheduled-tasks): the app shows it only under
+   * Schedules, never in the conversation list.
+   */
+  scheduleId?: string;
 };
 
 /** A session's context use (spec 2026-11-26-context-quick-replies). */

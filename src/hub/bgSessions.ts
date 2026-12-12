@@ -263,7 +263,14 @@ export interface NewSession {
   agent?: string;
   /** The Claude config dir to run with (undefined: the default). */
   configDir?: string;
+  /** `--permission-mode`: only the two a scheduled task may use (spec 2026-12-12-scheduled-tasks). */
+  permissionMode?: PermissionMode;
 }
+
+/** The permission modes the app may start a session in: ask everything, or Claude Code's automatic mode. */
+export const PERMISSION_MODES = ['manual', 'auto'] as const;
+export type PermissionMode = (typeof PERMISSION_MODES)[number];
+export const isPermissionMode = (v: unknown): v is PermissionMode => typeof v === 'string' && (PERMISSION_MODES as readonly string[]).includes(v);
 
 /** The short id in the output of `claude --bg` (the last 8-hex word), when it shows one. */
 export function bgIdFromOutput(out: string): string | undefined {
@@ -273,7 +280,7 @@ export function bgIdFromOutput(out: string): string | undefined {
 
 /**
  * Starts a new background session in `cwd` that connects to the app at once: `claude --bg [-n name]
- * [--worktree=w] [--model m] [--effort e] [--agent a] "/ai-chat-center:cc"` (spec 2026-11-25-app-batch). Every value is
+ * [--worktree=w] [--model m] [--effort e] [--agent a] [--permission-mode m] "/ai-chat-center:cc"` (spec 2026-11-25-app-batch). Every value is
  * validated.
  */
 export async function startInBackground(s: NewSession, deps: BgDeps = {}): Promise<StartResult> {
@@ -282,6 +289,7 @@ export async function startInBackground(s: NewSession, deps: BgDeps = {}): Promi
   if (s.effort !== undefined && !isEffort(s.effort)) throw new Error('invalid effort');
   if (s.worktree !== undefined && !isWorktreeName(s.worktree)) throw new Error('invalid worktree name');
   if (s.agent !== undefined && !isAgentName(s.agent)) throw new Error('invalid agent');
+  if (s.permissionMode !== undefined && !isPermissionMode(s.permissionMode)) throw new Error('invalid permission mode');
   const args = [
     ...(s.name ? ['-n', s.name] : []),
     // One argument with `=`: `--worktree` takes an optional value, so a separate one could be read otherwise.
@@ -289,6 +297,7 @@ export async function startInBackground(s: NewSession, deps: BgDeps = {}): Promi
     ...(s.model ? ['--model', s.model] : []),
     ...(s.effort ? ['--effort', s.effort] : []),
     ...(s.agent ? ['--agent', s.agent] : []),
+    ...(s.permissionMode ? ['--permission-mode', s.permissionMode] : []),
     RESUME_PROMPT,
   ];
   const r = await runBg(args, s.cwd, s.configDir, deps);

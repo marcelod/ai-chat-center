@@ -49,6 +49,11 @@ export type ProviderOptions = {
   isAlive?: (pid: number) => boolean;
   /** The hub log (one line when the state file cache turns itself off, see FileCache). */
   log?: (msg: string) => void;
+  /**
+   * The sessions of scheduled runs (spec 2026-12-12-scheduled-tasks), by session id and by background short id
+   * (before /cc connects): marked `scheduleId` so the app keeps them out of the conversation list.
+   */
+  scheduled?: () => { bySession: ReadonlyMap<string, string>; byBg: ReadonlyMap<string, string> };
 };
 
 
@@ -80,6 +85,7 @@ export class ClaudeCodeProvider implements Provider {
   private readonly now: () => number;
   private readonly alive: (pid: number) => boolean;
   private readonly log?: (msg: string) => void;
+  private readonly scheduled?: ProviderOptions['scheduled'];
 
   constructor(listLive: () => Promise<LiveList | null> = queryLiveSessions, opts: ProviderOptions = {}) {
     this.now = opts.now ?? Date.now;
@@ -89,6 +95,7 @@ export class ClaudeCodeProvider implements Provider {
     this.locator = new TranscriptLocator(this.now);
     const log = opts.log;
     this.log = log;
+    this.scheduled = opts.scheduled;
     this.files = new FileCache(Date.now, undefined, (file) => log?.(`state file changed without a new file time (${path.basename(file)}): file cache off`));
     this.agents = new WorkingAgents(this.now);
     this.markers = new TurnMarkers(this.files, this.now);
@@ -198,6 +205,8 @@ export class ClaudeCodeProvider implements Provider {
     const liveById = new Map(live.list.map((l) => [l.sessionId, l]));
     const parkedIds = new Set(live.parked.map((p) => p.sessionId));
     const connected: (SessionView & { _sort: number })[] = [];
+    const sched = this.scheduled?.();
+    const scheduleOf = (sid: string, bgId?: string) => sched?.bySession.get(sid) ?? (bgId ? sched?.byBg.get(bgId) : undefined);
     const activeIds = new Set<string>();
     // Resumes that continued in a copy (continuations.ts): shown only while the app lists both ends.
     const listed = new Set(regs.filter((r) => !isRemoved(r)).map((r) => r.sessionId));
@@ -339,6 +348,8 @@ export class ClaudeCodeProvider implements Provider {
       if (disconnected && reg.continuedAs && continuedFrom.get(reg.continuedAs) === sid) view.continuedAs = reg.continuedAs;
       const from = continuedFrom.get(sid);
       if (from) view.continuedFrom = from;
+      const scheduleId = scheduleOf(sid, l?.bgId);
+      if (scheduleId) view.scheduleId = scheduleId;
       connected.push(view);
     }
 
@@ -360,7 +371,10 @@ export class ClaudeCodeProvider implements Provider {
     // Copies: the objects of the `claude agents` cache are not touched.
     const others: OtherSession[] = await Promise.all(
       [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))].map(
-        async (o): Promise<OtherSession> => ({ ...o, ...(await this.projectFields(o.cwd)) }),
+        async (o): Promise<OtherSession> => {
+          const scheduleId = scheduleOf(o.sessionId, o.bgId);
+          return { ...o, ...(await this.projectFields(o.cwd)), ...(scheduleId ? { scheduleId } : {}) };
+        },
       ),
     );
     const recorded = await readUsage(this.files);

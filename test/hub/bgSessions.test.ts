@@ -294,6 +294,18 @@ describe('startInBackground', () => {
     expect(w.calls[0].cmd).toBe(`claude --bg -n "meu nome" ${RESUME_PROMPT}`);
   });
 
+  it('a scheduled run passes --permission-mode manual|auto only (spec 2026-12-12-scheduled-tasks)', async () => {
+    const r = recorder((c) => c.emit('close', 0));
+    await startInBackground({ cwd: '/p', name: 'task', permissionMode: 'auto' }, { spawn: r.spawn, platform: 'linux', env: {} });
+    expect(r.calls[0].args).toEqual(['--bg', '-n', 'task', '--permission-mode', 'auto', RESUME_PROMPT]);
+    await startInBackground({ cwd: '/p', permissionMode: 'manual' }, { spawn: r.spawn, platform: 'linux', env: {} });
+    expect(r.calls[1].args).toEqual(['--bg', '--permission-mode', 'manual', RESUME_PROMPT]);
+    for (const mode of ['bypassPermissions', 'acceptEdits', 'plan', 'auto; x']) {
+      await expect(startInBackground({ cwd: '/p', permissionMode: mode as never }, { spawn: r.spawn, platform: 'linux', env: {} })).rejects.toThrow('invalid permission mode');
+    }
+    expect(r.calls).toHaveLength(2);
+  });
+
   it('an isolated session runs claude --bg --worktree=<name> (idea 8), quoted on Windows', async () => {
     const r = recorder((c) => c.emit('close', 0));
     await startInBackground({ cwd: '/p', name: 'fix', worktree: 'billing-fix' }, { spawn: r.spawn, platform: 'linux', env: {} });

@@ -18,6 +18,14 @@ import { createSidePanelRoutes } from './routes/sidePanel.js';
 import { createMessageRoutes } from './routes/messages.js';
 import { createSessionRoutes } from './routes/sessions.js';
 import { redactAppSecrets } from '../shared/redact.js';
+import os from 'node:os';
+import { Scheduler } from './scheduler/scheduler.js';
+import { folderTrusted, scheduleFolder } from './scheduler/folderCheck.js';
+import { createScheduleRoutes } from './routes/schedules.js';
+import { installSecret } from '../core/secret.js';
+import { getRegistration, isActive, listRegistrations, markRemoved } from '../core/registry.js';
+import { configDirOf } from './folders.js';
+import { manageBackground, startInBackground } from './bgSessions.js';
 
 export type { HubOptions } from './hubOptions.js';
 export { WINDOW_FRESH_MS } from './routes/windows.js';
@@ -29,7 +37,7 @@ export { CONNECT_COOLDOWN_MS, isUntrustedError } from './routes/background.js';
  */
 export async function createHub(
   opts: HubOptions,
-): Promise<{ url: string; clients(): number; windows(): number; close(): Promise<void>; server: http.Server }> {
+): Promise<{ url: string; clients(): number; windows(): number; close(): Promise<void>; server: http.Server; scheduler?: Scheduler }> {
   const { provider, token, staticDir } = opts;
   const pollMs = opts.pollMs ?? 500;
   // Every hub log line (routes, terminals, event stream) passes here: the token by value and the other secrets by
@@ -48,8 +56,10 @@ export async function createHub(
   const messageRoutes = createMessageRoutes(ctx);
   // A new version found (or gone): the open pages fetch the list again, which carries `newVersion`.
   const stopUpdates = opts.updates?.onChange(() => stream.fanOut({ type: 'sessions' }));
+  const scheduler = opts.schedules ? createScheduler(ctx, opts.schedules, stream.fanOut) : undefined;
   /** After the token check, tried in this order: the first group that takes the request answers it. */
   const routes: Route[] = [
+    ...(scheduler ? [createScheduleRoutes(ctx, scheduler, { checkFolder: scheduleFolderCheck(ctx) })] : []),
     windowRoutes,
     createFolderRoutes(ctx),
     createConfigRoutes(ctx),
@@ -110,7 +120,10 @@ export async function createHub(
       } else await serveStatic(req, res, url.pathname);
     } catch (e) {
       if (res.headersSent) return void res.end();
-      if (e instanceof HttpError) return sendJson(res, e.status, e.code ? { error: e.message, code: e.code } : { error: e.message });
+      if (e instanceof HttpError) {
+        const fields = (e as HttpError & { fields?: string[] }).fields;
+        return sendJson(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}), ...(fields ? { fields } : {}) });
+      }
       if (e instanceof SessionDisconnectedError) return sendJson(res, 409, { error: 'session disconnected', code: 'session-disconnected' });
       if (e instanceof SessionProtocolError) {
         return sendJson(res, 409, { error: `session runs ${e.direction === 'older' ? 'an older' : 'a newer'} version`, code: `session-${e.direction}-version` });
@@ -145,9 +158,11 @@ export async function createHub(
     clients: () => stream.size(),
     windows: () => liveWindows(),
     server,
+    ...(scheduler ? { scheduler } : {}),
     close: () =>
       new Promise<void>((resolve) => {
         stream.stop();
+        scheduler?.stop();
         stopUpdates?.();
         stopTerminalWatch();
         backgroundRoutes.stop();
@@ -168,4 +183,43 @@ export function closeAllConnections(server: http.Server, sockets: Iterable<{ des
   const native = (server as Partial<Pick<http.Server, 'closeAllConnections'>>).closeAllConnections;
   if (typeof native === 'function') native.call(server);
   else for (const s of sockets) s.destroy();
+}
+
+/** The scheduler of scheduled tasks (spec 2026-12-12-scheduled-tasks), on the hub's own commands and state. */
+function createScheduler(ctx: ReturnType<typeof createHubContext>, o: NonNullable<HubOptions['schedules']>, fanOut: (c: { type: 'sessions' }) => void): Scheduler {
+  const { opts, provider, log, listLive, bgPlatform } = ctx;
+  const home = opts.bg?.home ?? os.homedir();
+  return new Scheduler({
+    now: ctx.now,
+    log,
+    timezone: o.timezone ?? (() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
+    secret: () => installSecret(),
+    checkFolder: (cwd) => scheduleFolder(cwd, home),
+    configDirOf: async (cwd) => configDirOf(await listRegistrations(), cwd, bgPlatform),
+    start: opts.bg?.start ?? ((s) => startInBackground(s)),
+    listLive,
+    isConnected: async (sid) => {
+      const r = await getRegistration(sid);
+      return !!r && isActive(r);
+    },
+    send: (sid, text) => provider.send(sid, text),
+    sessionView: async (sid) => (await (provider.currentSessions?.() ?? provider.listSessions())).connected.find((s) => s.sessionId === sid),
+    events: (sid) => provider.events(sid),
+    manage: opts.bg?.manage ?? ((a, id, dir) => manageBackground(a, id, dir)),
+    markRemoved: (sid) => markRemoved(sid),
+    osScheduler: o.osScheduler,
+    writeWake: o.writeWake,
+    onChange: () => fanOut({ type: 'sessions' }),
+    platform: bgPlatform,
+  });
+}
+
+/** GET /api/schedules/folder: the folder's real path and whether Claude Code trusts it (a hint, never a refusal). */
+function scheduleFolderCheck(ctx: ReturnType<typeof createHubContext>) {
+  const home = ctx.opts.bg?.home ?? os.homedir();
+  return async (cwd: string) => {
+    const real = await scheduleFolder(cwd, home);
+    const configDir = configDirOf(await listRegistrations(), real, ctx.bgPlatform);
+    return { cwd: real, trusted: await folderTrusted(real, configDir, home) };
+  };
 }

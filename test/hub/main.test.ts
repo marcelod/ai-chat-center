@@ -246,6 +246,32 @@ describe('main', () => {
       await h!.close();
     }
   });
+  // Spec 2026-12-12-scheduled-tasks: a run under way (or one due soon) keeps the hub up; the scheduler starts only
+  // once this hub owns hub.json, and stops with it.
+  it('a scheduled run keeps the hub up; the scheduler starts after hub.json and stops with the hub', async () => {
+    const { Scheduler } = await import('../../src/hub/scheduler/scheduler.js');
+    let hold = true;
+    const hold$ = vi.spyOn(Scheduler.prototype, 'holdsHub').mockImplementation(async () => hold);
+    const start$ = vi.spyOn(Scheduler.prototype, 'start').mockImplementation(() => {
+      expect(fs.existsSync(path.join(home, 'hub.json'))).toBe(true);
+    });
+    const stop$ = vi.spyOn(Scheduler.prototype, 'stop');
+    let idle = 0;
+    const h = await startHub({ idleMs: 60, idleCheckMs: 10, onIdle: () => void idle++, schedules: () => ({ osScheduler: async () => null, writeWake: async () => {} }) });
+    try {
+      expect(start$).toHaveBeenCalledTimes(1);
+      await new Promise((r) => setTimeout(r, 150));
+      expect(idle).toBe(0);
+      hold = false;
+      await vi.waitFor(() => expect(idle).toBe(1), { timeout: 5000, interval: 10 });
+    } finally {
+      await h!.close();
+      expect(stop$).toHaveBeenCalled();
+      hold$.mockRestore();
+      start$.mockRestore();
+      stop$.mockRestore();
+    }
+  });
   // Audit S2-N3 / R2-N1: claude quit without /cc off and no browser is open. The registration must not
   // keep the hub up forever: a dead stored pid does not count as active.
   it('a registration whose stored pid is dead does not keep the hub up', async () => {

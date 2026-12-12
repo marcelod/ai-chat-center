@@ -6,6 +6,7 @@ import type { BgAction, NewSession, ResumeResult, StartResult } from './bgSessio
 import type { OpenTerminalResult, TerminalTarget } from './openTerminal.js';
 import type { TerminalManager } from './terminal.js';
 import type { HubUpdates } from './updateCheck/index.js';
+import type { OsScheduler } from './scheduler/osScheduler.js';
 
 export interface HubOptions {
   provider: Provider;
@@ -29,6 +30,19 @@ export interface HubOptions {
    * answers 409 `no-install`.
    */
   updates?: HubUpdates;
+  /**
+   * Scheduled tasks (spec 2026-12-12-scheduled-tasks). Absent: no scheduler and no schedule routes (tests that do not
+   * ask for them never touch a system scheduler). main() passes the real system scheduler and wake script. The
+   * scheduler's checks start only once the hub owns hub.json (startHub): a hub that defers to another never fires.
+   */
+  schedules?: {
+    /** The system scheduler that wakes the hub (null: none). */
+    osScheduler: () => Promise<OsScheduler | null>;
+    /** Writes the wake script the system entries run. */
+    writeWake: () => Promise<void>;
+    /** The hub's IANA time zone (default: Intl's). */
+    timezone?: () => string;
+  };
   /** For tests: background sessions (spec 2026-11-24-background-sessions). Defaults: the real commands. */
   bg?: {
     listLive?: () => Promise<LiveList | null>;

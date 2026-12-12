@@ -22,6 +22,9 @@ import { createUpdateChecker, startHubSwap, type HubUpdates, type UpdateChecker 
 import { hubInstall, installedVersion } from './updateCheck/install.js';
 import { checkMarketplace } from './updateCheck/marketplace.js';
 import { checkFolder, updateFolder } from './updateCheck/folder.js';
+import type { HubOptions } from './hubOptions.js';
+import type { Scheduler } from './scheduler/scheduler.js';
+import { detectOsScheduler, wakeScriptPath, wakeScriptText, writeWakeScript } from './scheduler/osScheduler.js';
 
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 /** Disconnected registrations older than this are deleted (with their inbox, busy and waiting files). */
@@ -72,6 +75,22 @@ export interface StartHubOptions {
    * hubInstall, the GitHub or git checks).
    */
   updateChecker?: (log: (msg: string) => void) => UpdateChecker;
+  /**
+   * Scheduled tasks (spec 2026-12-12-scheduled-tasks), given the folder of the hub bundle. Absent: none (tests);
+   * main() passes realSchedules (the system scheduler and the wake script).
+   */
+  schedules?: (distDir: string) => NonNullable<HubOptions['schedules']>;
+}
+
+/** The real scheduled tasks: this system's scheduler, waking the hub through <state>/bin/wake.sh (or wake.cmd). */
+export function realSchedules(distDir: string): NonNullable<HubOptions['schedules']> {
+  const script = wakeScriptPath(paths().home, process.platform);
+  return {
+    osScheduler: () => detectOsScheduler({ script }),
+    writeWake: async () => {
+      await writeWakeScript(script, wakeScriptText({ platform: process.platform, node: process.execPath, wake: path.join(distDir, 'wake.mjs'), env: process.env }));
+    },
+  };
 }
 
 /** The real update check: the install the hub runs from, the GitHub check or the plugin folder's git fetch. */
@@ -207,7 +226,9 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
       log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ''})`);
     }
     const listLive = opts.listLive ?? loggedLiveLookup(log);
-    const provider = new ClaudeCodeProvider(listLive, { log });
+    // The scheduler is made with the HTTP server (it uses its routes' helpers); the provider asks it through this.
+    let scheduler: Scheduler | undefined;
+    const provider = new ClaudeCodeProvider(listLive, { log, scheduled: () => scheduler?.scheduled() ?? { bySession: new Map(), byBg: new Map() } });
     // The new version notice (spec 2026-12-10-new-version-notice): started once this hub owns hub.json.
     const checker = opts.updateChecker ? opts.updateChecker(log) : null;
     const updates: HubUpdates | undefined = checker
@@ -225,7 +246,17 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     let lastErr: unknown;
     for (let i = 0; i < tries && !hub; i++) {
       try {
-        hub = await bind({ provider, token, port: base + i, staticDir, changelogFile, log, bg: { listLive }, ...(updates ? { updates } : {}) });
+        hub = await bind({
+          provider,
+          token,
+          port: base + i,
+          staticDir,
+          changelogFile,
+          log,
+          bg: { listLive },
+          ...(updates ? { updates } : {}),
+          ...(opts.schedules ? { schedules: opts.schedules(here) } : {}),
+        });
       } catch (e) {
         lastErr = e;
         // EACCES: a port inside a range Windows reserves (Hyper-V/WSL); try the next one as for a busy port.
@@ -235,6 +266,7 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     }
     if (!hub) throw lastErr;
     const port = Number(new URL(hub.url).port);
+    scheduler = hub.scheduler;
     if (await liveHubExists({ port })) {
       await hub.close();
       return deferred(`after binding port ${port}`);
@@ -250,6 +282,8 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     // The version lets every hook tell, with one file read, whether this hub is older than its plugin (hubUpgrade.ts).
     await writeJsonAtomic(paths().hubJson, { pid: process.pid, port, version: VERSION });
     log(`hub listening on ${hub.url}`);
+    // Only now that this hub owns hub.json: a hub that deferred to another never fired a scheduled run.
+    hub.scheduler?.start();
     await prune(log);
     void checker?.start().catch((e) => log(`update check: start failed: ${(e as Error).message}`));
     const pruneTimer = setInterval(() => void prune(log), PRUNE_EVERY_MS);
@@ -278,6 +312,8 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
         // An open app page holds the hub even while hidden (a hidden page keeps no stream open).
         let held = started.clients() > 0 || (started.windows?.() ?? 0) > 0;
         for (const r of held ? [] : await listRegistrations()) if ((held = await holdsHub(r))) break;
+        // A scheduled run under way, or one due soon (the system scheduler woke this hub for it).
+        if (!held && started.scheduler) held = await started.scheduler.holdsHub();
         if (held) {
           lastUsed = Date.now();
           return;
@@ -340,7 +376,7 @@ export async function main(): Promise<void> {
   process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os.homedir(), process.platform, process.execPath), process.platform);
   let hub: Awaited<ReturnType<typeof startHub>> = null;
   const stop = () => void (hub ? hub.close() : Promise.resolve()).finally(() => process.exit(0));
-  hub = await startHub({ onIdle: stop, onReplaced: stop, updateChecker: realUpdateChecker });
+  hub = await startHub({ onIdle: stop, onReplaced: stop, updateChecker: realUpdateChecker, schedules: realSchedules });
   if (!hub) process.exit(0);
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
