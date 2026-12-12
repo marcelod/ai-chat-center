@@ -86,7 +86,8 @@ describe('plugin bundle', () => {
   it('hub.mjs serves health and the UI', async () => {
     const home = tmpHome();
     const child = spawn(process.execPath, [path.join(dist, 'hub.mjs')], {
-      env: { ...process.env, AI_CHAT_CENTER_HOME: home, AI_CHAT_CENTER_PORT: '0' },
+      // The new version check off: a hub built from this repository may find its folder install and run git fetch.
+      env: { ...process.env, AI_CHAT_CENTER_HOME: home, AI_CHAT_CENTER_PORT: '0', AI_CHAT_CENTER_NO_UPDATE_CHECK: '1' },
       stdio: 'ignore',
     });
     try {
@@ -115,5 +116,47 @@ describe('plugin bundle', () => {
     } finally {
       child.kill();
     }
+  });
+
+  // The new version notice: the built hub infers its plugin root from its own location (<root>/dist/hub.mjs). Run
+  // from plugin/dist with a fake home whose ~/.claude names this repository as a directory marketplace, it must find
+  // plugin/ as a folder install; without that record, no install. The check itself stays off (no git, no network):
+  // only the hub log's line about the install is read.
+  async function installLine(withMarketplace: boolean): Promise<string> {
+    const fakeHome = tmpHome();
+    const state = path.join(fakeHome, 'acc');
+    if (withMarketplace) {
+      const plugins = path.join(fakeHome, '.claude', 'plugins');
+      fs.mkdirSync(plugins, { recursive: true });
+      const known = { 'ai-chat-center': { source: { source: 'directory', path: root }, installLocation: root, lastUpdated: '2026-12-11T00:00:00.000Z' } };
+      fs.writeFileSync(path.join(plugins, 'known_marketplaces.json'), JSON.stringify(known));
+    }
+    const child = spawn(process.execPath, [path.join(dist, 'hub.mjs')], {
+      env: {
+        HOME: fakeHome,
+        USERPROFILE: fakeHome,
+        PATH: path.dirname(process.execPath),
+        AI_CHAT_CENTER_HOME: state,
+        AI_CHAT_CENTER_PORT: '0',
+        AI_CHAT_CENTER_NO_UPDATE_CHECK: '1',
+      },
+      stdio: 'ignore',
+    });
+    try {
+      const log = path.join(state, 'logs', 'hub.log');
+      for (let i = 0; i < 150; i++) {
+        const line = (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '').split('\n').find((l) => l.includes('update check: the hub '));
+        if (line) return line;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return '';
+    } finally {
+      child.kill();
+    }
+  }
+
+  it('hub.mjs run from plugin/dist finds plugin/ as a folder install when a directory marketplace points at the repository', async () => {
+    expect(await installLine(true)).toContain('update check: the hub runs from a plugin folder (git)');
+    expect(await installLine(false)).toContain('update check: the hub does not run from an installed plugin');
   });
 });
