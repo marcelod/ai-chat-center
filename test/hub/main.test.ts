@@ -383,6 +383,39 @@ describe('main', () => {
       await h?.close();
     }
   });
+  it('the update checker gets the hub log, reaches the hub options, starts, and stops with the hub; none by default', async () => {
+    const { createHub } = await import('../../src/hub/server.js');
+    const checker = {
+      start: vi.fn(async () => {}),
+      stop: vi.fn(),
+      newVersion: vi.fn(() => ({ version: '99.0.0', kind: 'folder' as const })),
+      current: vi.fn(() => '1.0.0'),
+      install: vi.fn(() => null),
+      refresh: vi.fn(),
+      onChange: vi.fn(() => () => {}),
+      tick: vi.fn(async () => {}),
+    };
+    let given: Parameters<typeof createHub>[0] | undefined;
+    let logFn: ((m: string) => void) | undefined;
+    const h = await startHub({
+      listLive: async () => [],
+      updateChecker: (log) => ((logFn = log), checker),
+      createHub: async (o) => ((given = o), createHub(o)),
+    });
+    try {
+      expect(typeof logFn).toBe('function');
+      expect(given!.updates!.newVersion()).toEqual({ version: '99.0.0', kind: 'folder' });
+      expect(checker.onChange).toHaveBeenCalled();
+      await vi.waitFor(() => expect(checker.start).toHaveBeenCalledTimes(1));
+    } finally {
+      await h!.close();
+    }
+    expect(checker.stop).toHaveBeenCalledTimes(1);
+    let bare: Parameters<typeof createHub>[0] | undefined;
+    const h2 = await startHub({ listLive: async () => [], createHub: async (o) => ((bare = o), createHub(o)) });
+    await h2!.close();
+    expect(bare!.updates).toBeUndefined();
+  });
   it('hub.log masks the token and the install secret by value, and keeps a bare hash and an address', async () => {
     // The temp home holds a fresh token and install secret made for this test.
     const { createHub } = await import('../../src/hub/server.js');

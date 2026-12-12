@@ -68,13 +68,14 @@ export interface StartHubOptions {
   /** Binds the HTTP server (tests). Default: createHub. */
   createHub?: typeof createHub;
   /**
-   * The new version check (tests). Default: the real one (hubInstall, the GitHub or git checks); null: none.
+   * The new version check, given the hub's log. Absent: none (tests); main() passes the real one (realUpdateChecker:
+   * hubInstall, the GitHub or git checks).
    */
-  updateChecker?: ((log: (msg: string) => void) => UpdateChecker) | null;
+  updateChecker?: (log: (msg: string) => void) => UpdateChecker;
 }
 
 /** The real update check: the install the hub runs from, the GitHub check or the plugin folder's git fetch. */
-function realUpdateChecker(log: (msg: string) => void): UpdateChecker {
+export function realUpdateChecker(log: (msg: string) => void): UpdateChecker {
   return createUpdateChecker({
     install: () => hubInstall(),
     installedVersion: (i) => installedVersion(i),
@@ -208,7 +209,7 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     const listLive = opts.listLive ?? loggedLiveLookup(log);
     const provider = new ClaudeCodeProvider(listLive, { log });
     // The new version notice (spec 2026-12-10-new-version-notice): started once this hub owns hub.json.
-    const checker = opts.updateChecker === null ? null : (opts.updateChecker ?? realUpdateChecker)(log);
+    const checker = opts.updateChecker ? opts.updateChecker(log) : null;
     const updates: HubUpdates | undefined = checker
       ? {
           newVersion: () => checker.newVersion(),
@@ -339,7 +340,7 @@ export async function main(): Promise<void> {
   process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os.homedir(), process.platform, process.execPath), process.platform);
   let hub: Awaited<ReturnType<typeof startHub>> = null;
   const stop = () => void (hub ? hub.close() : Promise.resolve()).finally(() => process.exit(0));
-  hub = await startHub({ onIdle: stop, onReplaced: stop });
+  hub = await startHub({ onIdle: stop, onReplaced: stop, updateChecker: realUpdateChecker });
   if (!hub) process.exit(0);
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

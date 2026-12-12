@@ -284,7 +284,7 @@
         "othersManual": "Outras sessões em que é preciso digitar /reload-plugins no terminal: {n}.",
         "alreadyRunning": "Já há uma atualização em andamento.",
         "couldNotRun": "Não foi possível falar com o AI Chat Center para atualizar. Tente de novo.",
-        "hubSwap": "O app passa para a versão nova em alguns segundos.",
+        "hubSwap": "O hub reinicia na versão nova em alguns segundos. Se o app não abrir de novo sozinho, rode /cc.",
         "reloadedSessions": "Plugin recarregado em sessões em segundo plano: {n}.",
         "manualSessions": "Sessões em que é preciso digitar /reload-plugins no terminal: {n}.",
         "noInstall": "Este AI Chat Center não roda de um plugin instalado, então não pode se atualizar.",

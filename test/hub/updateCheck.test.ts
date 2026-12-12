@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import fsp from 'node:fs/promises';
+import { saveConfig } from '../../src/core/config.js';
+import { tmpDir } from '../helpers/tmp.js';
 import {
   BACKOFF_AFTER,
   CHECK_INTERVAL_MS,
@@ -6,6 +9,7 @@ import {
   MAX_BACKOFF_MS,
   MAX_TICK_MS,
   createUpdateChecker,
+  defaultEnabled,
   forLog,
   intervalAfter,
   startHubSwap,
@@ -308,5 +312,30 @@ describe('hub swap after a folder update', () => {
     expect(child.unref).toHaveBeenCalled();
     handlers.error(new Error('ENOENT'));
     expect(logs[0]).toContain('could not start: ENOENT');
+  });
+});
+
+describe('update check: the real setting', () => {
+  it('/cc updates off (config checkUpdates false) turns it off; the environment variable wins over on', async () => {
+    const home = tmpDir('acc-upd-');
+    const prev = process.env.AI_CHAT_CENTER_HOME;
+    const prevEnv = process.env.AI_CHAT_CENTER_NO_UPDATE_CHECK;
+    process.env.AI_CHAT_CENTER_HOME = home;
+    delete process.env.AI_CHAT_CENTER_NO_UPDATE_CHECK;
+    try {
+      expect(await defaultEnabled()).toBe(true);
+      await saveConfig({ checkUpdates: false });
+      expect(await defaultEnabled()).toBe(false);
+      await saveConfig({ checkUpdates: true });
+      expect(await defaultEnabled()).toBe(true);
+      process.env.AI_CHAT_CENTER_NO_UPDATE_CHECK = '1';
+      expect(await defaultEnabled()).toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env.AI_CHAT_CENTER_HOME;
+      else process.env.AI_CHAT_CENTER_HOME = prev;
+      if (prevEnv === undefined) delete process.env.AI_CHAT_CENTER_NO_UPDATE_CHECK;
+      else process.env.AI_CHAT_CENTER_NO_UPDATE_CHECK = prevEnv;
+      await fsp.rm(home, { recursive: true, force: true });
+    }
   });
 });

@@ -78,7 +78,7 @@ describe('new version card in the list footer', () => {
     const status = await screen.findByText((_, el) => el?.getAttribute('data-testid') === 'new-version-status' && !el.textContent?.includes('Updating'));
     expect(status).toHaveAttribute('role', 'status');
     expect(status.textContent).toContain('AI Chat Center updated to 1.1.0.');
-    expect(status.textContent).toContain('The app switches to the new version in a few seconds.');
+    expect(status.textContent).toContain("The hub restarts on the new version in a few seconds. If the app doesn't open again on its own, run /cc.");
     expect(status.textContent).toContain('Plugin reloaded in background sessions: 2.');
     expect(status.textContent).toContain('Sessions where /reload-plugins must be typed in the terminal: 1.');
     await user.click(within(status).getByRole('button', { name: 'Close' }));
