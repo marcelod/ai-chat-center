@@ -7,7 +7,7 @@ import { useLang, useT, type T } from '../i18n';
 import { Logo } from './Logo';
 import { avatarStyle } from './backgrounds';
 import { ChevronIcon, GridIcon, PanelIcon, PinIcon, SearchIcon } from './icons';
-import { SettingsMenu } from './SettingsMenu';
+import { SettingsMenu, type HubUpdate } from './SettingsMenu';
 import { UsageMeter } from './UsageMeter';
 import type { Language } from '../api';
 import { groupActivity, groupByProject, placeLabel, type SessionGroup } from '../groups';
@@ -48,6 +48,8 @@ type Props = {
   whatsNew?: ReactNode;
   /** Opens the whole changelog (the link in the settings menu). */
   onWhatsNew?: () => void;
+  /** A newer version than the one installed, for the settings menu line (spec 2026-12-10-new-version-notice). */
+  hubUpdate?: HubUpdate;
 };
 
 /** Pause after the last key before searching the messages. */
@@ -154,7 +156,7 @@ function OverviewButton({ open, count, collapsed, onClick }: { open: boolean; co
   );
 }
 
-export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, terminalAvailable = false, whatsNew, onWhatsNew }: Props) {
+export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, terminalAvailable = false, whatsNew, onWhatsNew, hubUpdate }: Props) {
   const t = useT();
   const terminalIds = useTerminalModeIds();
   // The hub also lists background sessions not connected (for the overview panel); this section keeps the
@@ -215,7 +217,7 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                 <span aria-hidden="true">+</span>
               </button>
             )}
-            <SettingsMenu onLanguage={onLanguage} usageHint={!usage?.fiveHour} version={hubVersion} onCleanup={onCleanup} onWhatsNew={onWhatsNew} />
+            <SettingsMenu onLanguage={onLanguage} usageHint={!usage?.fiveHour} version={hubVersion} onCleanup={onCleanup} onWhatsNew={onWhatsNew} update={hubUpdate} />
           </>
         )}
         {onToggleCollapsed && (

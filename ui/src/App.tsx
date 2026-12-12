@@ -19,6 +19,7 @@ import { waitingCount } from './overview';
 import { SidePanel, type PanelApi, type PanelItem } from './components/SidePanel';
 import { ChangelogView, WhatsNewCard } from './components/WhatsNew';
 import { useWhatsNew } from './whatsNew';
+import { useNewVersionNotice } from './components/PluginUpdate';
 
 /** The side panel opened from the list ("What's new") loads no session file. */
 const NO_FILES: PanelApi = { file: () => Promise.reject(Object.assign(new Error('not found'), { status: 404 })) };
@@ -115,6 +116,15 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
     whatsNew.dismiss();
     if (data.hubVersion) setChangelog({ kind: 'changelog', from: null, to: data.hubVersion });
   };
+  // The new version notice (spec 2026-12-10-new-version-notice): the footer card (hidden per version, and behind
+  // "Updated to X") and the ⚙ line share one update.
+  const refreshList = live.refresh;
+  const updateHub = useCallback(async () => {
+    const r = await api.updateHubPlugin();
+    await refreshList();
+    return r;
+  }, [refreshList]);
+  const newVersion = useNewVersionNotice(data.newVersion, updateHub);
   const waiting = useMemo(() => waitingCount(data.connected, data.others), [data.connected, data.others]);
   const panel = useMemo(() => {
     const p = selectedId ? api.panelApi(selectedId) : undefined;
@@ -248,7 +258,8 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
           onOverview={() => (overview ? closeOverview() : openOverview())}
           overviewOpen={overview !== null}
           waitingCount={waiting}
-          whatsNew={whatsNew.card && <WhatsNewCard version={whatsNew.card.version} onOpen={openWhatsNew} onDismiss={whatsNew.dismiss} />}
+          whatsNew={newVersion.footer(whatsNew.card && <WhatsNewCard version={whatsNew.card.version} onOpen={openWhatsNew} onDismiss={whatsNew.dismiss} />)}
+          hubUpdate={newVersion.menu}
           onWhatsNew={data.hubVersion ? openHistory : undefined}
         />
       </aside>

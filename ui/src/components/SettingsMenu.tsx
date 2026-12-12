@@ -6,6 +6,10 @@ import { saveGroupByProject, saveShowDiffs, useGroupByProject, useShowDiffs, use
 import { notificationStatus, setNotificationsEnabled, type NotificationStatus } from '../notify';
 import { readTheme, saveTheme, THEMES, type Theme } from '../theme';
 import { openSceneSettings } from './SceneSettingsDialog';
+import { UpdateStatusPanel, type UpdateState } from './PluginUpdate';
+
+/** The new version notice in the menu (spec 2026-12-10-new-version-notice): never hidden, unlike the footer card. */
+export type HubUpdate = { version: string; state: UpdateState; running: boolean; run: () => void; dismiss: () => void };
 
 /** The name key of each theme, and the colours of its swatch: page, surface and accent (from index.css). */
 const THEME_INFO: Record<Theme, { key: string; page: string; surface: string; accent: string }> = {
@@ -91,8 +95,11 @@ export function SettingsMenu({
   version,
   onCleanup,
   onWhatsNew,
+  update,
 }: {
   onLanguage: (l: Language) => void;
+  /** A newer version than the one installed: the line under the version, with its Update button. */
+  update?: HubUpdate;
   /** Opens the cleanup of stopped background sessions (absent: no button). */
   onCleanup?: () => void;
   /** No usage recorded: say how to turn it on. */
@@ -336,6 +343,24 @@ export function SettingsMenu({
                   )}
                 </div>
               )}
+              {update && (
+                <div data-testid="menu-new-version" className="px-2 pt-1 text-xs">
+                  <p className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-waiting-text">{t('ui.newVersion.menu', { v: update.version })}</span>
+                    <button
+                      type="button"
+                      data-testid="menu-new-version-update"
+                      onClick={update.run}
+                      disabled={update.running}
+                      title={t('ui.newVersion.updateTitle', { v: update.version })}
+                      className="font-semibold text-accent underline disabled:opacity-60"
+                    >
+                      {t('ui.newVersion.update')}
+                    </button>
+                  </p>
+                </div>
+              )}
+              {update?.state && <UpdateStatusPanel state={update.state} onDismiss={update.dismiss} placement="inline" testId="menu-update-status" />}
               {usageHint && <p className="mt-2 rounded-[10px] bg-field p-2 text-xs text-muted">{t('ui.usage.hint')}</p>}
             </>
           )}

@@ -471,6 +471,21 @@ export async function updatePlugin(sid: string): Promise<PluginUpdateResponse> {
   if (check === 'unreachable') throw new ApiError(0);
   return request<PluginUpdateResponse>(`/api/sessions/${encodeURIComponent(sid)}/plugin-update`, { method: 'POST' });
 }
+/**
+ * The new version notice's Update button (spec 2026-12-10-new-version-notice): the hub updates the plugin it runs
+ * from (claude plugin update, or a fast-forward of the plugin folder), then reloads the sessions on an older plugin.
+ * Rejects with ApiError: 409 (code `update-running` or `no-install`). Never POSTs to a server that cannot prove it
+ * is the hub.
+ */
+export async function updateHubPlugin(): Promise<PluginUpdateResponse> {
+  const check = await verifyHub();
+  if (check === 'mismatch') {
+    dropToken();
+    throw new ApiError(401);
+  }
+  if (check === 'unreachable') throw new ApiError(0);
+  return request<PluginUpdateResponse>('/api/plugin-update', { method: 'POST' });
+}
 /** Pins or unpins the conversation at the top of the list, for every window. */
 export async function pinSession(sid: string, pinned: boolean): Promise<void> {
   await request<unknown>(`/api/sessions/${encodeURIComponent(sid)}/pin`, { method: 'PUT', body: JSON.stringify({ pinned }) });
