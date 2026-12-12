@@ -61,7 +61,7 @@ export function repoRelativePath(top: string, target: string): string | null {
 
 /** Removes the user info (`user:password@`, `token@`) from any URL in `text`. */
 export function stripUserInfo(text: string): string {
-  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s@]*@/gi, '$1');
+  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s]*@/gi, '$1');
 }
 
 // --- environment ---------------------------------------------------------------------------------------------

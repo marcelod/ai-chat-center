@@ -57,6 +57,7 @@ describe('argument validation', () => {
   it('removes user info from URLs', () => {
     expect(stripUserInfo("fatal: unable to access 'https://user:tok3n@github.com/a/b.git/': 403")).toBe("fatal: unable to access 'https://github.com/a/b.git/': 403");
     expect(stripUserInfo('ssh://git@host/x and http://t@h/y')).toBe('ssh://host/x and http://h/y');
+    expect(stripUserInfo('https://user:p@ss@host/x')).toBe('https://host/x');
   });
 });
 
