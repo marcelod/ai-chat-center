@@ -140,8 +140,16 @@ describe.skipIf(!hasGit)('folder check and update with real git', () => {
     const plain = path.join(tmp, `plain-${++n}`, 'plugin');
     fs.mkdirSync(path.join(plain, '.claude-plugin'), { recursive: true });
     fs.writeFileSync(path.join(plain, '.claude-plugin', 'plugin.json'), '{"version":"0.9.16"}\n');
-    expect(await updateFolder({ kind: 'folder', root: plain })).toEqual({ outcome: 'blocked', reason: 'not-a-repo' });
-    expect(await checkFolder({ kind: 'folder', root: plain })).toEqual({ ok: false, error: 'not-a-repo' });
+    // git looks upward for a repository: never above the temp folder, even if it sat inside a real checkout.
+    const ceiling = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = tmp;
+    try {
+      expect(await updateFolder({ kind: 'folder', root: plain })).toEqual({ outcome: 'blocked', reason: 'not-a-repo' });
+      expect(await checkFolder({ kind: 'folder', root: plain })).toEqual({ ok: false, error: 'not-a-repo' });
+    } finally {
+      if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = ceiling;
+    }
   });
 
   it('tracked changes: dirty, before any fetch', async () => {

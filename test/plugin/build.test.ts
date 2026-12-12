@@ -131,17 +131,19 @@ describe('plugin bundle', () => {
       const known = { 'ai-chat-center': { source: { source: 'directory', path: root }, installLocation: root, lastUpdated: '2026-12-11T00:00:00.000Z' } };
       fs.writeFileSync(path.join(plugins, 'known_marketplaces.json'), JSON.stringify(known));
     }
-    const child = spawn(process.execPath, [path.join(dist, 'hub.mjs')], {
-      env: {
-        HOME: fakeHome,
-        USERPROFILE: fakeHome,
-        PATH: path.dirname(process.execPath),
-        AI_CHAT_CENTER_HOME: state,
-        AI_CHAT_CENTER_PORT: '0',
-        AI_CHAT_CENTER_NO_UPDATE_CHECK: '1',
-      },
-      stdio: 'ignore',
+    // The system variables stay (Windows needs SystemRoot); the home is the fake one and PATH holds only node, so
+    // no `claude` is found.
+    const env: NodeJS.ProcessEnv = {};
+    for (const [k, v] of Object.entries(process.env)) if (!/^(path|home|userprofile|homedrive|homepath|claude_config_dir|ai_chat_center_.*)$/i.test(k)) env[k] = v;
+    Object.assign(env, {
+      HOME: fakeHome,
+      USERPROFILE: fakeHome,
+      PATH: path.dirname(process.execPath),
+      AI_CHAT_CENTER_HOME: state,
+      AI_CHAT_CENTER_PORT: '0',
+      AI_CHAT_CENTER_NO_UPDATE_CHECK: '1',
     });
+    const child = spawn(process.execPath, [path.join(dist, 'hub.mjs')], { env, stdio: 'ignore' });
     try {
       const log = path.join(state, 'logs', 'hub.log');
       for (let i = 0; i < 150; i++) {
