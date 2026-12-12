@@ -46,7 +46,10 @@ class TooLarge extends Error {}
 /** The body as text, at most `max` bytes read (content-length may be absent or wrong). */
 async function readCapped(res: Response, max: number): Promise<string> {
   const declared = Number(res.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > max) throw new TooLarge();
+  if (Number.isFinite(declared) && declared > max) {
+    await res.body?.cancel().catch(() => {});
+    throw new TooLarge();
+  }
   if (!res.body) return '';
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];

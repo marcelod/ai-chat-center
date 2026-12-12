@@ -6,17 +6,20 @@ import { cacheLocation, defaultPluginRoot, hubInstall, installedVersion, isInsid
 
 // Shapes as Claude Code 2.1.345 writes them (spec "Findings → Marketplace install"). Every test injects the files:
 // none reads the real ~/.claude (the author's has a directory marketplace pointing at this repository).
-const CFG = '/home/u/.claude';
-const CACHE_ROOT = `${CFG}/plugins/cache/ai-chat-center/ai-chat-center/0.9.14`;
+// Paths go through path.resolve (fixtures and lookups alike) so the tests also run on Windows.
+const R = (p: string) => path.resolve(p);
+const CFG = R('/home/u/.claude');
+const CACHE_ROOT = R(`${CFG}/plugins/cache/ai-chat-center/ai-chat-center/0.9.14`);
 const KNOWN = `${CFG}/plugins/known_marketplaces.json`;
-const CLONE = `${CFG}/plugins/marketplaces/ai-chat-center`;
+const CLONE = R(`${CFG}/plugins/marketplaces/ai-chat-center`);
 const MKT_JSON = `${CLONE}/.claude-plugin/marketplace.json`;
 const INSTALLED = `${CFG}/plugins/installed_plugins.json`;
-const REPO = '/home/u/src/ai-chat-center';
-const FOLDER_ROOT = `${REPO}/plugin`;
+const REPO = R('/home/u/src/ai-chat-center');
+const FOLDER_ROOT = R(`${REPO}/plugin`);
 
 const files = (m: Record<string, unknown>) => (p: string) => {
-  const v = m[p];
+  const byPath = new Map(Object.entries(m).map(([k, v]) => [R(k), v]));
+  const v = byPath.get(R(p));
   return v === undefined ? undefined : typeof v === 'string' ? v : JSON.stringify(v);
 };
 
@@ -42,7 +45,7 @@ describe('hubInstall: marketplace (plugin root in the cache)', () => {
   });
 
   it('a custom config dir (CLAUDE_CONFIG_DIR) is read from the plugin root path', () => {
-    const cfg = '/data/claude-work';
+    const cfg = R('/data/claude-work');
     const readFile = files({
       [`${cfg}/plugins/known_marketplaces.json`]: { 'ai-chat-center': { source: { source: 'github', repo: 'a/b' } } },
     });
@@ -200,7 +203,7 @@ describe('installedVersion', () => {
 describe('helpers', () => {
   it('cacheLocation reads <config>/plugins/cache/<marketplace>/<plugin>/<version> only', () => {
     expect(cacheLocation(CACHE_ROOT)).toEqual({ configDir: CFG, marketplace: 'ai-chat-center', plugin: 'ai-chat-center' });
-    expect(cacheLocation(`${CACHE_ROOT}/`)).toEqual({ configDir: CFG, marketplace: 'ai-chat-center', plugin: 'ai-chat-center' });
+    expect(cacheLocation(`${CACHE_ROOT}${path.sep}`)).toEqual({ configDir: CFG, marketplace: 'ai-chat-center', plugin: 'ai-chat-center' });
     expect(cacheLocation(`${CFG}/plugins/cache/ai-chat-center/0.9.14`)).toBeNull();
     expect(cacheLocation(`${CFG}/plugins/other/ai-chat-center/ai-chat-center/0.9.14`)).toBeNull();
     expect(cacheLocation(FOLDER_ROOT)).toBeNull();
@@ -219,11 +222,12 @@ describe('helpers', () => {
   });
 
   it('isInside compares by path', () => {
-    expect(isInside('/a/repo', '/a/repo')).toBe(true);
-    expect(isInside('/a/repo', '/a/repo/plugin')).toBe(true);
-    expect(isInside('/a/repo', '/a/repo2/plugin')).toBe(false);
-    expect(isInside('/a/repo', '/a')).toBe(false);
-    expect(isInside('/a/repo', '/a/repo/..foo')).toBe(true);
+    const repo = R('/a/repo');
+    expect(isInside(repo, repo)).toBe(true);
+    expect(isInside(repo, R('/a/repo/plugin'))).toBe(true);
+    expect(isInside(repo, R('/a/repo2/plugin'))).toBe(false);
+    expect(isInside(repo, R('/a'))).toBe(false);
+    expect(isInside(repo, R('/a/repo/..foo'))).toBe(true);
   });
 
   it('readSmallFile reads a file, and nothing for a folder, a missing or an oversized file', () => {
