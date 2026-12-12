@@ -398,6 +398,36 @@ describe('main', () => {
       await h?.close();
     }
   });
+  // Backlog idea 33: the hub's provider hides the token and the install secret by value in action outputs.
+  it("a failed action's output leaves the hub's provider without the token or the install secret", async () => {
+    const { createHub } = await import('../../src/hub/server.js');
+    const { register } = await import('../../src/core/registry.js');
+    const { installSecret } = await import('../../src/core/secret.js');
+    const { PROTOCOL } = await import('../../src/core/version.js');
+    let provider: import('../../src/hub/providerApi.js').Provider | undefined;
+    let token = '';
+    const h = await startHub({ listLive: async () => [], createHub: async (o) => ((provider = o.provider), (token = o.token), createHub(o)) });
+    try {
+      const secret = await installSecret();
+      const transcript = path.join(home, 't.jsonl');
+      const at = '2026-01-01T00:00:00Z';
+      fs.writeFileSync(
+        transcript,
+        [
+          { type: 'assistant', uuid: 'a1', timestamp: at, message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'cat x' } }] } },
+          { type: 'user', uuid: 'r1', timestamp: at, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: `tok ${token}\nsec ${secret}\nfailed` }] } },
+        ].map((l) => JSON.stringify(l)).join('\n') + '\n',
+      );
+      await register({ sessionId: 's1', transcriptPath: transcript, cwd: home, pid: 1, version: VERSION, protocol: PROTOCOL });
+      const evs = await provider!.events('s1');
+      const out = evs.find((e) => e.kind === 'actions')?.kind === 'actions' ? JSON.stringify(evs) : '';
+      expect(out).toContain('failed');
+      expect(token).toMatch(/^[0-9a-f]{64}$/);
+      for (const bad of [token, secret]) expect(out).not.toContain(bad);
+    } finally {
+      await h?.close();
+    }
+  });
   it('the routes use the same live lookup as the provider', async () => {
     const { createHub } = await import('../../src/hub/server.js');
     const listLive = async () => [];
