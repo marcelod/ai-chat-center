@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { DiffLine, ToolAction, ToolDiff } from '@shared/types';
+import { redactAppSecrets } from '@shared/redact';
+import { redactToken } from '../api';
 import { useT } from '../i18n';
 import { useShowDiffs } from '../prefs';
 import { useFileLinksContext } from '../fileLinks';
@@ -84,6 +86,75 @@ export function DiffView({ diff, title }: { diff: ToolDiff; title?: string }) {
   );
 }
 
+/** An action's output as shown: the hub already hides the app's secrets; masked again here (the token of this tab too). */
+const shownOutput = (s: string) => redactToken(redactAppSecrets(s));
+
+const OUTPUT = 'mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-field p-2 font-mono text-xs';
+
+/** The output of an action, with a note above it when the hub kept only its last lines. */
+function Output({ item, id }: { item: ToolAction; id?: string }) {
+  const t = useT();
+  return (
+    <div id={id} data-action-output>
+      {item.resultTruncated && <p className="mt-2 text-xs text-muted">{t('ui.chat.outputCut')}</p>}
+      <pre className={OUTPUT}>{shownOutput(item.result ?? '')}</pre>
+    </div>
+  );
+}
+
+/**
+ * One action. A failed one with an output opens it below (backlog idea 33: was the error serious or a stumble?),
+ * closed by default; the `!` shell output always shows, as before. Others show their name, summary and state.
+ */
+function ActionRow({ item: i, showDiffs }: { item: ToolAction; showDiffs: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const outputId = useId();
+  const shell = i.name === 'Shell';
+  const opens = !shell && i.isError === true && !!i.result;
+  const head = (
+    <>
+      <span className="text-[13px] font-semibold">{i.name}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted" title={i.summary}>
+        {i.summary}
+      </span>
+      <Status item={i} />
+    </>
+  );
+  return (
+    // A row that opens is a button as wide and tall as the row (the padding moves into it): an easy target on a phone.
+    <li className={opens ? '' : 'px-3 py-2.5'}>
+      {opens ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? outputId : undefined}
+          onClick={() => setOpen((o) => !o)}
+          className="flex w-full items-center gap-3 px-3 py-2.5 text-left"
+        >
+          {head}
+          <span className="sr-only">{t('ui.chat.output')}</span>
+          <ChevronDownIcon aria-hidden="true" width={14} height={14} className={`shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      ) : (
+        <div className="flex items-center gap-3">{head}</div>
+      )}
+      {showDiffs && i.diff ? (
+        <div className={opens ? 'px-3 pb-2.5' : undefined}>
+          <DiffView diff={i.diff} title={i.summary} />
+        </div>
+      ) : null}
+      {/* `!` shell mode: the output is the point, so show it (other tools keep only their status). */}
+      {shell && i.result ? <Output item={i} /> : null}
+      {opens && open ? (
+        <div className="px-3 pb-2.5">
+          <Output item={i} id={outputId} />
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
 export function ActionsGroup({ items }: { items: ToolAction[] }) {
   const t = useT();
   const showDiffs = useShowDiffs();
@@ -107,22 +178,7 @@ export function ActionsGroup({ items }: { items: ToolAction[] }) {
       {open && (
         <ul className="mt-2 w-[600px] max-w-full divide-y divide-line rounded-xl border border-line bg-surface">
           {items.map((i) => (
-            <li key={i.toolUseId} className="px-3 py-2.5">
-              <div className="flex items-center gap-3">
-                <span className="text-[13px] font-semibold">{i.name}</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted" title={i.summary}>
-                  {i.summary}
-                </span>
-                <Status item={i} />
-              </div>
-              {showDiffs && i.diff ? <DiffView diff={i.diff} title={i.summary} /> : null}
-              {/* `!` shell mode: the output is the point, so show it (other tools keep only their status). */}
-              {i.name === 'Shell' && i.result ? (
-                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-field p-2 font-mono text-xs">
-                  {i.result}
-                </pre>
-              ) : null}
-            </li>
+            <ActionRow key={i.toolUseId} item={i} showDiffs={showDiffs} />
           ))}
         </ul>
       )}

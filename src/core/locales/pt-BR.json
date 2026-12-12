@@ -247,6 +247,8 @@
       "diffShow": "Ver alterações (+{added} -{removed})",
       "diffHide": "Ocultar alterações",
       "diffMore": "Ver mais ({n} linhas)",
+      "output": "saída",
+      "outputCut": "Mostrando só as últimas linhas da saída.",
       "diffCut": "Diff cortado por tamanho",
       "diffOpenPanel": "Abrir no painel",
       "showLess": "Ver menos",
