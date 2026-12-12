@@ -42,6 +42,8 @@ With automatic updates on, a new version is downloaded when Claude Code starts. 
 
 Open sessions keep the old version until they reload it: the app shows their plugin version in yellow, with an **Update** button. It updates the plugin and types `/reload-plugins` in the idle background sessions; in a terminal session, type `/reload-plugins` yourself. The hub is replaced on the next message of a connected session. With `window off`, run `/cc` to get a new link for your tab.
 
+The app also tells you when a newer version is available, with an **Update** button.
+
 ## Usage
 
 `/cc` connects the session and opens the app. The link to the app appears in the terminal; Claude never repeats it.
@@ -54,6 +56,7 @@ Open sessions keep the old version until they reload it: the app shows their plu
 | `/ai-chat-center:cc window on` / `off` | Opens the app in its own window on every `/cc`. On by default. |
 | `/ai-chat-center:cc usage on` / `off` | Shows your 5-hour usage in the app (wraps your status line); the context percentage then uses the exact compaction point Claude Code reports, the cold-cache warning its prompt cache state, and the scene backgrounds show their 5-hour resource (the piggy bank, the food jar, the coffee pot…). |
 | `/ai-chat-center:cc terminal on` / `off` | Allows terminal mode. On by default. |
+| `/ai-chat-center:cc updates on` / `off` | Looks for a new version once a day and shows it in the app. On by default. |
 
 These settings apply to every session, and only a command typed in the terminal changes them. Type commands with arguments with the full name, `/ai-chat-center:cc`: typed by hand, `/cc off` may answer "Unknown command".
 
@@ -79,7 +82,7 @@ The plugin's hooks are in `src/hooks/`, the hub in `src/hub/` and the React app 
 
 ## Privacy and trust
 
-Everything stays on your computer: the hub listens only on 127.0.0.1, and the plugin reads no credentials and sends nothing over the network. The **Update** button runs `claude plugin marketplace update` and `claude plugin update`, so Claude Code fetches the plugin from GitHub, as `/plugin` does.
+Everything stays on your computer: the hub listens only on 127.0.0.1 and the plugin reads no credentials. It goes to the network only to look for a new version, once a day: installed from GitHub, the hub downloads the plugin's small `plugin.json` from GitHub (raw.githubusercontent.com), with no credentials and nothing about your sessions; installed from a plugin folder, it runs a `git fetch` of the branch that folder tracks, which uses your git credentials only if the remote asks for them. `/ai-chat-center:cc updates off` (or `AI_CHAT_CENTER_NO_UPDATE_CHECK=1`) turns it off. The **Update** button runs `claude plugin marketplace update` and `claude plugin update`, so Claude Code fetches the plugin from GitHub, as `/plugin` does; for a plugin folder, it runs `git fetch` and a fast-forward of its branch, only with no uncommitted changes and no local commits.
 
 - **App messages have the same authority as typing in the terminal**, under the same permission rules, except that they never answer something Claude asked in the terminal (a permission prompt, "should I proceed?"). This relies on the model's behavior: if a future version refuses app messages, type the request in the terminal.
 - **The app link carries a token.** It changes every time the hub starts and is removed from the address bar when the app loads. Claude Code saves it in the session transcript, so an exported transcript carries it until the hub restarts.
