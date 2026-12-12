@@ -1,7 +1,7 @@
 import { open, stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import type { ChatEvent } from '../../shared/types.js';
-import { cacheOf, TranscriptParser } from './parse.js';
+import { cacheOf, TranscriptParser, type ParserOptions } from './parse.js';
 import { findTailStart } from './tail.js';
 import type { TranscriptCache } from '../../shared/promptCache.js';
 
@@ -36,7 +36,7 @@ export class TranscriptReader {
   constructor(
     readonly path: string,
     readonly keys?: string[],
-    private readonly opts: { diffs?: boolean; sidechain?: boolean; tail?: number } = {},
+    private readonly opts: ParserOptions & { tail?: number } = {},
   ) {
     this.parser = new TranscriptParser(keys, opts);
   }
@@ -71,7 +71,7 @@ export class TranscriptReader {
     if (this.headEnd === 0) return;
     // Parsed on the side and swapped in one step: a list built meanwhile still sees the tail's state, never a
     // half-read one.
-    const fresh = new TranscriptReader(this.path, this.keys, { diffs: this.opts.diffs, sidechain: this.opts.sidechain });
+    const fresh = new TranscriptReader(this.path, this.keys, { diffs: this.opts.diffs, sidechain: this.opts.sidechain, secrets: this.opts.secrets });
     await fresh.doRead(this.offset);
     if (fresh.offset !== this.offset) return; // the file shrank meanwhile: the next readNew starts over
     this.partial = fresh.partial;

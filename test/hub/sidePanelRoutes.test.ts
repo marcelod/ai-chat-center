@@ -221,6 +221,27 @@ describe('GET /api/sessions/:sid/subagents', () => {
     expect((await req(u, '/api/sessions/s1/subagents')).status).toBe(401);
     expect((await req(u, '/api/sessions/zz/subagents', { headers: auth })).status).toBe(404);
   });
+  it("an agent's failed action keeps the end of its output, without the token, the session key or the install secret (idea 33)", async () => {
+    const KEY = '1234567890abcdef'.repeat(2);
+    await register({ sessionId: 's1', transcriptPath: path.join(path.dirname(subDir), '..', 's1.jsonl'), cwd, pid: 42, key: KEY });
+    const secret = await installSecret();
+    const line = (o: Record<string, unknown>) => JSON.stringify({ isSidechain: true, timestamp: new Date().toISOString(), ...o });
+    const out = [...Array.from({ length: 100 }, (_, i) => `step ${i} ${'.'.repeat(40)}`), `token ${TOKEN} key ${KEY} secret ${secret}`, "ls: cannot access 'x'"].join('\n');
+    fs.writeFileSync(
+      path.join(subDir, 'agent-a1.jsonl'),
+      [
+        line({ type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls x' } }] } }),
+        line({ type: 'user', uuid: 'r1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: out, is_error: true }] } }),
+      ].join('\n') + '\n',
+    );
+    const u = await start();
+    const r = await req(u, '/api/sessions/s1/subagents/a1/events', { headers: auth });
+    expect(r.status).toBe(200);
+    const [ev] = parse(r.body);
+    expect(ev.items[0]).toMatchObject({ isError: true, resultTruncated: true });
+    expect(ev.items[0].result.endsWith("ls: cannot access 'x'")).toBe(true);
+    for (const bad of [TOKEN, KEY, secret]) expect(r.body.toString()).not.toContain(bad);
+  });
 });
 
 describe('GET /api/sessions/:sid/screen', () => {

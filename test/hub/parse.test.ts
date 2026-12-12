@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { TranscriptParser } from '../../src/hub/transcript/parse.js';
+import { actionResult, TranscriptParser } from '../../src/hub/transcript/parse.js';
 import type { ChatEvent } from '../../src/shared/types.js';
 
 const lines = readFileSync(new URL('../fixtures/transcript-spike.jsonl', import.meta.url), 'utf8')
@@ -112,6 +112,7 @@ describe('TranscriptParser', () => {
     const it0 = res[0]!.kind === 'actions' ? res[0]!.items[0]! : undefined;
     expect(it0?.result).toHaveLength(2000);
     expect(it0?.isError).toBe(true);
+    expect(it0?.resultTruncated).toBe(true);
   });
 
   const asst = (uuid: string, content: unknown[]) => ({
@@ -605,5 +606,89 @@ describe('TranscriptParser: prompt taken from the suggestion', () => {
     const [b] = p.push(entry('u2', 'typed', { promptSource: 'typed' }));
     expect(b).toMatchObject({ kind: 'user', text: 'typed' });
     expect((b as { fromSuggestion?: true }).fromSuggestion).toBeUndefined();
+  });
+});
+
+// Backlog idea 33: a failed action's output (its end) can be opened in the app; no action output leaves the hub
+// with a secret of the app in it.
+describe('action output: the end of a failed one, secrets hidden', () => {
+  const TOKEN = 'ab'.repeat(32);
+  const SECRET = 'cd'.repeat(32);
+  const KEY = '1234567890abcdef'.repeat(2);
+  const use = (id: string, name = 'Bash') => ({
+    type: 'assistant', uuid: `a-${id}`, timestamp: 't', message: { content: [{ type: 'tool_use', id, name, input: { command: 'ls x; make' } }] },
+  });
+  const res = (id: string, content: unknown, isError: boolean) => ({
+    type: 'user', uuid: `r-${id}`, timestamp: 't',
+    message: { content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] },
+  });
+  const item = (evs: ChatEvent[]) => (evs[0]!.kind === 'actions' ? evs[0]!.items[0]! : undefined);
+  const lines = (n: number, last: string) => [...Array.from({ length: n }, (_, i) => `line ${i} ${'.'.repeat(40)}`), last].join('\n');
+
+  it('a failed action keeps the end of a long output, from a whole line, and says it was cut', () => {
+    const p = new TranscriptParser();
+    p.push(use('t1'));
+    const full = lines(200, "ls: cannot access 'x': No such file or directory");
+    const it1 = item(p.push(res('t1', full, true)))!;
+    expect(it1.isError).toBe(true);
+    expect(it1.resultTruncated).toBe(true);
+    expect(it1.result!.length).toBeLessThanOrEqual(2000);
+    expect(it1.result).toMatch(/^line \d+ /); // starts at a whole line
+    expect(it1.result!.endsWith("ls: cannot access 'x': No such file or directory")).toBe(true);
+    expect(full.endsWith(it1.result!)).toBe(true);
+    expect(it1.result).not.toContain('line 0 ');
+  });
+
+  it('a short failed output is whole and not marked as cut', () => {
+    const p = new TranscriptParser();
+    p.push(use('t1'));
+    const it1 = item(p.push(res('t1', [{ type: 'text', text: 'Exit code 2\nls: x: not found' }], true)))!;
+    expect(it1).toMatchObject({ result: 'Exit code 2\nls: x: not found', isError: true });
+    expect(it1.resultTruncated).toBeUndefined();
+  });
+
+  it('an action that worked keeps the start, as before, with no cut flag', () => {
+    const p = new TranscriptParser();
+    p.push(use('t1'));
+    const full = lines(200, 'the end');
+    const it1 = item(p.push(res('t1', full, false)))!;
+    expect(it1.result).toBe(full.slice(0, 2000));
+    expect(it1.isError).toBeUndefined();
+    expect(it1.resultTruncated).toBeUndefined();
+  });
+
+  it('a single long failed line is cut where it falls (its end kept)', () => {
+    expect(actionResult('y'.repeat(3000) + 'END', true)).toEqual({ result: 'y'.repeat(1997) + 'END', resultTruncated: true });
+  });
+
+  it('hides the token, the session key and the install secret by value and in their shapes, in any action', () => {
+    const p = new TranscriptParser([KEY], { secrets: () => [TOKEN, SECRET] });
+    p.push(use('t1', 'Read'));
+    const text = `tok ${TOKEN}\nsecret=${SECRET}\nkey ${KEY}\nhttp://127.0.0.1:7777/#token=${'ef'.repeat(32)}\nAI Chat Center key: zz-other-key\n[AI Chat Center message id=m1 key=k-raw]\nfine`;
+    const it1 = item(p.push(res('t1', text, false)))!;
+    for (const bad of [TOKEN, SECRET, KEY, 'ef'.repeat(32), 'zz-other-key', 'k-raw']) expect(it1.result).not.toContain(bad);
+    expect(it1.result).toContain('#token=••••');
+    expect(it1.result).toContain('AI Chat Center key: [redacted]');
+    expect(it1.result).toContain('fine');
+  });
+
+  it('hides a secret before cutting, so no piece of one is left at the cut', () => {
+    // The token sits across the 2000-character boundary from the end: hidden whole first, then the end is kept.
+    const full = `x${TOKEN}${'z'.repeat(1990)}`;
+    const r = actionResult(full, true, [TOKEN]);
+    expect(r.result).not.toMatch(/ab(ab)+/);
+    // Without the value known, its shape in a link is still hidden before the cut.
+    const linked = `see #token=${TOKEN} ${'z'.repeat(1990)}`;
+    expect(actionResult(linked, true).result).not.toMatch(/abab/);
+  });
+
+  it('! shell mode: a failed command keeps its end too and hides secrets', () => {
+    const p = new TranscriptParser(undefined, { secrets: () => [TOKEN] });
+    p.push({ type: 'user', uuid: 's1', timestamp: 't', message: { content: '<bash-input>cat t</bash-input>' } });
+    const out = lines(200, `boom ${TOKEN}`);
+    const [ev] = p.push({ type: 'user', uuid: 's2', timestamp: 't', message: { content: `<bash-stdout></bash-stdout><bash-stderr>${out}</bash-stderr>` } });
+    const it1 = item([ev!])!;
+    expect(it1).toMatchObject({ name: 'Shell', isError: true, resultTruncated: true });
+    expect(it1.result!.endsWith('boom [redacted]')).toBe(true);
   });
 });

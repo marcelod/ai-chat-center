@@ -4,7 +4,7 @@ import { parseQuestions } from '../../core/questions.js';
 import type { ChatEvent, ToolAction } from '../../shared/types.js';
 import { attachmentPaths, splitAttachments } from '../../shared/attachments.js';
 import { toolDiff } from '../../shared/diff.js';
-import { stripAppBlocks } from '../../shared/redact.js';
+import { redactAppSecrets, stripAppBlocks } from '../../shared/redact.js';
 import type { CacheTtl, TranscriptCache } from '../../shared/promptCache.js';
 
 type ActionsEvent = Extract<ChatEvent, { kind: 'actions' }>;
@@ -33,6 +33,26 @@ const tag = (content: string, name: string): string | undefined =>
 const SUMMARY_MAX = 120;
 
 const truncate = (s: string, max: number) => (s.length > max ? s.slice(0, max) : s);
+
+/** Parser options. `secrets`: the values to hide in action outputs (the app token, the install secret), read lazily. */
+export type ParserOptions = { diffs?: boolean; sidechain?: boolean; secrets?: () => readonly string[] };
+
+/**
+ * The output of an action as it leaves the hub (backlog idea 33). The secrets go
+ * first, on the whole text, so a cut never leaves part of one: the token, keys and install secret by value and
+ * every secret in its known shape (redactAppSecrets). Then the cut: an action that worked keeps the start, as
+ * before; a failed one keeps its end, where the error usually is, from the first whole line inside the last
+ * RESULT_MAX characters, with `resultTruncated` set.
+ */
+export function actionResult(full: string, isError: boolean, secrets: readonly string[] = []): Pick<ToolAction, 'result' | 'resultTruncated'> {
+  const clean = redactAppSecrets(full, [...secrets]);
+  if (!isError || clean.length <= RESULT_MAX) return { result: truncate(clean, RESULT_MAX) };
+  let end = clean.slice(clean.length - RESULT_MAX);
+  const nl = end.indexOf('\n');
+  // Start at a whole line when the kept part has one after the cut; a single long line is cut where it falls.
+  if (nl !== -1 && nl < end.length - 1) end = end.slice(nl + 1);
+  return { result: end, resultTruncated: true };
+}
 
 /**
  * Wrapper tags Claude Code puts around parts of a prompt; the bubble shows the inner text only.
@@ -316,8 +336,13 @@ export class TranscriptParser {
   /** @param keys trusted marker keys of the session; when given, other app-message blocks are ignored. */
   constructor(
     private readonly keys?: string[],
-    private readonly opts: { diffs?: boolean; sidechain?: boolean } = {},
+    private readonly opts: ParserOptions = {},
   ) {}
+
+  /** The values hidden in action outputs: the session's trusted keys and the hub's secrets (opts.secrets). */
+  private secrets(): string[] {
+    return [...(this.keys ?? []), ...(this.opts.secrets?.() ?? [])];
+  }
 
   /** Returns new or updated events (same id = replace). */
   push(entry: unknown): ChatEvent[] {
@@ -521,7 +546,7 @@ export class TranscriptParser {
     if (stdout !== undefined || stderr !== undefined) {
       const err = (stderr ?? '').trim();
       const result = [stdout ?? '', stderr ?? ''].filter((x) => x.trim()).join('\n');
-      const item: ToolAction = { toolUseId: uuid, name: 'Shell', summary: truncate(this.lastShell ?? '', SUMMARY_MAX), result: truncate(result, RESULT_MAX) };
+      const item: ToolAction = { toolUseId: uuid, name: 'Shell', summary: truncate(this.lastShell ?? '', SUMMARY_MAX), ...actionResult(result, !!err, this.secrets()) };
       if (err) item.isError = true;
       this.lastShell = null;
       this.open = null;
@@ -633,8 +658,9 @@ export class TranscriptParser {
         const id = /agentId:\s*([\w-]+)/.exec(full)?.[1];
         if (id && item.summary) this.agentNames.set(id, item.summary);
       }
-      item.result = truncate(full, RESULT_MAX);
-      if (block.is_error === true) item.isError = true;
+      const failed = block.is_error === true;
+      Object.assign(item, actionResult(full, failed, this.secrets()));
+      if (failed) item.isError = true;
       this.byToolUse.delete(block.tool_use_id);
       out.set(ev.id, snapshot(ev));
     }
