@@ -14,6 +14,7 @@ Um plugin do Claude Code com um pequeno app web local, no estilo do WhatsApp. Fi
 - **Estado de cada sessão** (trabalhando, parada, esperando você), um painel geral e notificações do navegador opcionais.
 - **Sessões em segundo plano:** inicie, retome, pare e remova, rode comandos `/`, troque modelo e esforço.
 - **Modo terminal:** a tela de verdade do Claude Code de uma sessão em segundo plano dentro do app (veja abaixo).
+- **Agendamentos:** tarefas que o Claude roda neste computador todo dia, em dias da semana escolhidos ou uma vez por mês, cada execução guardada como uma conversa (veja abaixo).
 - **Painel lateral:** os arquivos que o Claude cita, a pasta da sessão, os subagentes dela e a tela do terminal.
 - **Responda às perguntas de múltipla escolha** pelo app (opcional), anexe arquivos e imagens, use respostas rápidas.
 - **Busque, exporte** (Markdown ou PDF), renomeie, fixe, agrupe por projeto, escolha um tema e dê um fundo a cada conversa (cor, degradê, imagem ou uma cena que muda conforme o contexto enche: um clima que vira tempestade, uma cidade que termina numa invasão alienígena, uma mesa que vira bagunça, um aquário cujos peixes mostram o que o Claude está fazendo, um escritório ou uma mina). As cenas também põem um trabalhador para cada subagente trabalhando, esvaziam um recurso com o seu uso de 5 horas e reagem à compactação, ao modelo, a uma pergunta esperando, ao cache frio e às mensagens na fila; **Configurações → Cenas** escolhe o que move cada cena, os limites dos estágios e as reações (guardado no navegador).
@@ -66,6 +67,14 @@ As sessões iniciadas pelo botão **+** do app, ou retomadas por ele, rodam como
 
 Novas sessões podem começar em qualquer pasta dentro da sua pasta pessoal; uma pasta que você nunca abriu no Claude Code precisa ser confiável antes (rode `claude` nela uma vez). Numa pasta git, uma sessão nova pode rodar isolada num worktree próprio; remover essa sessão também apaga o worktree dela. Uma sessão nova também pode começar de um modelo: um dos seus agentes do Claude Code (`~/.claude/agents` ou o `.claude/agents` da pasta) ou uma skill (`~/.claude/skills` ou o `.claude/skills` da pasta), que o app digita como `/<nome>` assim que a sessão conecta (ainda não no Windows).
 
+### Agendamentos
+
+O despertador ao lado do botão do painel geral abre **Agendamentos**. Um agendamento é uma tarefa (o que o Claude deve fazer), uma pasta, quando roda (todo dia, em dias da semana escolhidos ou num dia do mês, num horário), o modelo e o esforço, e um de dois modos de permissão: **Automático** (o Claude Code aprova sozinho o que for seguro e para no que for arriscado) ou **Pergunta tudo**. "Configurar com o Claude em vez disso" deixa você descrever a tarefa numa conversa; o Claude só preenche um rascunho, e você confirma como no formulário.
+
+- Cada execução é uma nova sessão em segundo plano que recebe a tarefa como primeira mensagem. A conversa dela aparece só em Agendamentos, com uma notificação quando termina, falha ou espera você (com as notificações do app ligadas). Uma execução para no tempo máximo (30 minutos por padrão); as últimas 32 execuções ficam guardadas (até 200), e as mais antigas são removidas com as sessões delas.
+- O agendador do computador (timer do systemd do usuário ou cron no Linux, launchd no macOS, Agendador de Tarefas no Windows) abre o AI Chat Center uns minutos antes de cada execução; nada mais roda por ele. Uma execução perdida com o computador desligado é perguntada quando o app abre, e fica registrada de qualquer jeito.
+- Agendamentos não podem usar a pasta pessoal (o Claude Code não aceita sessões em segundo plano nela), e a pasta precisa ser confiável no Claude Code antes.
+
 ### Modo terminal
 
 A conversa de uma sessão em segundo plano tem dois ícones no cabeçalho: chat e terminal (`/ai-chat-center:cc terminal off` os tira). No modo terminal, o meio do app é a tela de verdade do Claude Code daquela sessão, e cada tecla vai direto para ela: aprovações, Esc, Tab e todos os comandos `/` funcionam como num terminal.
@@ -87,6 +96,7 @@ Tudo fica no seu computador: o hub só escuta em 127.0.0.1 e o plugin não lê c
 - **Mensagens do app têm a mesma autoridade que digitar no terminal**, com as mesmas regras de permissão, exceto que nunca respondem a algo que o Claude perguntou no terminal (um pedido de permissão, "posso continuar?"). Isso depende do comportamento do modelo: se uma versão futura recusar mensagens do app, digite o pedido no terminal.
 - **O link do app leva um token.** Ele muda a cada início do hub e sai da barra de endereço quando o app carrega. O Claude Code o grava na transcrição da sessão, então uma transcrição exportada o leva até o hub reiniciar.
 - **As mensagens são assinadas** com um segredo criado uma vez por instalação, e o waiter só entrega as válidas. Uma chave por conexão permite ao Claude distinguir uma mensagem real do app de um texto que só se parece com uma.
+- **Um agendamento roda código depois, sozinho.** Salvar um pede confirmação; os agendamentos são assinados com o segredo da instalação e guardados em `~/.ai-chat-center/schedules`, e um que foi alterado fora do app nunca roda. O registro no agendador do sistema só guarda o caminho de um pequeno script que acorda o app e o id do agendamento. "Configurar com o Claude" roda o Claude Code no modo de impressão sem ferramentas, então ele só consegue escrever o rascunho.
 - **O modo terminal é o teclado:** nele, o app consegue aprovar permissões e rodar tudo o que a sessão roda. Ele vem ligado; só `/ai-chat-center:cc terminal off` ou `on`, digitado num terminal, muda isso, nunca o app.
 - **Recomendado:** acrescente `"Read(~/.ai-chat-center/**)"` e `"Edit(~/.ai-chat-center/**)"` em `permissions.deny` no `~/.claude/settings.json`.
 
@@ -97,6 +107,7 @@ Tudo fica no seu computador: o hub só escuta em 127.0.0.1 e o plugin não lê c
 - As mensagens do app esperam o fim do turno (a não ser com "Enviar agora"). Depois de mais de 24 horas com a sessão parada, elas esperam o próximo turno dela.
 - Depois de um `/compact`, o Claude pode esquecer a conexão: rode `/cc` de novo.
 - Comandos `/`, a tela da sessão e o modo terminal ainda não funcionam no Windows, e lá uma sessão não pode começar numa pasta de rede.
+- Agendamentos no Windows (Agendador de Tarefas) são experimentais: ainda não foram testados numa máquina de verdade. As execuções precisam do computador ligado e acordado; no Linux, o timer do systemd do usuário só funciona com a sua sessão de usuário aberta (ou com lingering ligado).
 - O app só é acessível deste computador. Por enquanto, só para o Claude Code.
 
 ## Solução de problemas
@@ -109,7 +120,7 @@ Tudo fica no seu computador: o hub só escuta em 127.0.0.1 e o plugin não lê c
 
 ## Desinstalação
 
-1. Se você usou `usage on`, rode `/ai-chat-center:cc usage off`.
+1. Se você usou `usage on`, rode `/ai-chat-center:cc usage off`. Apague os seus agendamentos no app (isso remove os registros deles no agendador do sistema).
 2. `/plugin uninstall ai-chat-center@ai-chat-center` e depois `/plugin marketplace remove ai-chat-center`.
 3. Apague `~/.ai-chat-center` (no Windows: `Remove-Item -Recurse -Force "$HOME\.ai-chat-center"`).
 4. No Linux, depois de `window on`, apague também `~/.local/share/applications/ai-chat-center.desktop`.

@@ -14,6 +14,7 @@ A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep 
 - **Session state** (working, idle, waiting for you), an overview panel and optional browser notifications.
 - **Background sessions:** start, resume, stop and remove them, run slash commands, switch model and effort.
 - **Terminal mode:** a background session's real Claude Code screen inside the app (see below).
+- **Schedules:** tasks Claude runs on this computer every day, on chosen weekdays or once a month, each run kept as a conversation (see below).
 - **Side panel:** the files Claude mentions, the session's folder, its subagents and its terminal screen.
 - **Answer multiple-choice questions** from the app (opt-in), attach files and images, use quick replies.
 - **Search, export** (Markdown or PDF), rename, pin, group by project, pick a theme and give each conversation a background (a color, a gradient, an image, or a scene that changes as the context fills up: weather that turns stormy, a city that ends in an alien invasion, a desk that gets messy, an aquarium whose fish show what Claude is doing, an office or a mine). Scenes also add a worker for each working subagent, empty a resource with your 5-hour usage and react to compaction, the model, a question waiting, a cold cache and queued messages; **Settings → Scenes** picks what moves each scene, its stage limits and the reactions (kept in the browser).
@@ -66,6 +67,14 @@ Sessions started with the app's **+** button, or resumed from the app, run as Cl
 
 New sessions can start in any folder under your home folder; a folder you never opened in Claude Code must be trusted first (run `claude` there once). In a git folder, a new session can run isolated in its own worktree; removing that session also deletes its worktree. A new session can also start from a template: one of your Claude Code agents (`~/.claude/agents` or the folder's `.claude/agents`), or a skill (`~/.claude/skills` or the folder's `.claude/skills`), which the app types as `/<name>` once the session has connected (not on Windows yet).
 
+### Schedules
+
+The alarm clock next to the overview button opens **Schedules**. A schedule is a task (what Claude should do), a folder, when it runs (every day, chosen weekdays or one day of the month, at a time), the model and effort, and one of two permission modes: **Automatic** (Claude Code approves what is safe by itself and stops on anything risky) or **Ask everything**. "Configure with Claude instead" lets you describe the task in a chat; Claude only fills a draft, and you confirm it as with the form.
+
+- Each run is a new background session that gets the task as its first message. Its conversation shows only under Schedules, with a notification when it ends, fails or waits for you (with the app's notifications on). A run is stopped after its maximum time (30 minutes by default); the last 32 runs are kept (up to 200), and older ones are removed with their sessions.
+- The computer's scheduler (a systemd user timer or cron on Linux, launchd on macOS, Task Scheduler on Windows) starts AI Chat Center a couple of minutes before each run; nothing else runs from it. A run missed while the computer was off is asked about when the app opens, and recorded either way.
+- Schedules cannot use your home folder (Claude Code does not allow background sessions there), and a folder must be trusted in Claude Code first.
+
 ### Terminal mode
 
 A background session's conversation has two icons in its header: chat and terminal (`/ai-chat-center:cc terminal off` removes them). In terminal mode the middle of the app is that session's real Claude Code screen, and every key goes straight to it: approvals, Esc, Tab and every slash command work as in a terminal.
@@ -87,6 +96,7 @@ Everything stays on your computer: the hub listens only on 127.0.0.1 and the plu
 - **App messages have the same authority as typing in the terminal**, under the same permission rules, except that they never answer something Claude asked in the terminal (a permission prompt, "should I proceed?"). This relies on the model's behavior: if a future version refuses app messages, type the request in the terminal.
 - **The app link carries a token.** It changes every time the hub starts and is removed from the address bar when the app loads. Claude Code saves it in the session transcript, so an exported transcript carries it until the hub restarts.
 - **Messages are signed** with a secret made once per install, and the waiter delivers only valid ones. A per-connection key lets Claude tell real app messages from text that only looks like one.
+- **A schedule runs code later, on its own.** Saving one asks for confirmation; schedules are signed with the install secret and kept in `~/.ai-chat-center/schedules`, and one that was changed outside the app never runs. The system scheduler entry only holds the path of a small wake script and the schedule's id. "Configure with Claude" runs Claude Code in print mode with no tools, so it can only write the draft.
 - **Terminal mode is the keyboard:** in it, the app can approve permissions and run anything the session can. It is on by default; only `/ai-chat-center:cc terminal off` or `on`, typed in a terminal, changes that, never the app.
 - **Recommended:** add `"Read(~/.ai-chat-center/**)"` and `"Edit(~/.ai-chat-center/**)"` to `permissions.deny` in `~/.claude/settings.json`.
 
@@ -97,6 +107,7 @@ Everything stays on your computer: the hub listens only on 127.0.0.1 and the plu
 - App messages wait for the turn to end (unless sent with "Send now"). After a session sits idle for more than 24 hours, they wait for its next turn.
 - After `/compact`, Claude may forget the connection: run `/cc` again.
 - Slash commands, the session screen and terminal mode don't work on Windows yet, and sessions can't start in a network folder there.
+- Schedules on Windows (Task Scheduler) are experimental: not yet tested on a real machine. Runs need the computer on and awake; on Linux the systemd user timer works only while your user session runs (or with lingering on).
 - The app is reachable only from this computer. Claude Code only, for now.
 
 ## Troubleshooting
@@ -109,7 +120,7 @@ Everything stays on your computer: the hub listens only on 127.0.0.1 and the plu
 
 ## Uninstall
 
-1. If you used `usage on`, run `/ai-chat-center:cc usage off`.
+1. If you used `usage on`, run `/ai-chat-center:cc usage off`. Delete your schedules in the app (that removes their system scheduler entries).
 2. `/plugin uninstall ai-chat-center@ai-chat-center`, then `/plugin marketplace remove ai-chat-center`.
 3. Delete `~/.ai-chat-center` (on Windows: `Remove-Item -Recurse -Force "$HOME\.ai-chat-center"`).
 4. On Linux, after `window on`, also delete `~/.local/share/applications/ai-chat-center.desktop`.
