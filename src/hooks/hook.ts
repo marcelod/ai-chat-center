@@ -98,7 +98,7 @@ export interface HookResult {
 
 const MAX_PREVIOUS_KEYS = 20;
 
-export const UNKNOWN_ARG = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.';
+export const UNKNOWN_ARG = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.';
 export const WINDOW_ON = 'AI Chat Center: opening the app in its own window is ON';
 export const WINDOW_OFF = 'AI Chat Center: opening the app in its own window is OFF';
 export const USAGE_ON = 'AI Chat Center: showing the 5-hour usage in the app is ON';
@@ -108,6 +108,8 @@ export const ANSWERS_ON = 'AI Chat Center: answering questions from the app is O
 export const ANSWERS_OFF = 'AI Chat Center: answering questions from the app is OFF';
 export const TERMINAL_ON = 'AI Chat Center: terminal mode in the app is ON';
 export const TERMINAL_OFF = 'AI Chat Center: terminal mode in the app is OFF';
+export const UPDATES_ON = 'AI Chat Center: looking for a new version once a day is ON';
+export const UPDATES_OFF = 'AI Chat Center: looking for a new version once a day is OFF';
 export const CONNECTED = 'AI Chat Center: connected';
 export const NODE_TOO_OLD = 'AI Chat Center: Node.js is too old';
 /** The oldest Node.js major the plugin supports (the bundles are built for node18). */
@@ -326,6 +328,12 @@ export async function handleHook(event: HookEvent, input: HookInput, ctx: HookCo
       const on = cmd === 'terminal-on';
       const { language } = await saveConfig({ terminalMode: on });
       answersResult = output(on ? TERMINAL_ON : TERMINAL_OFF, t(language, on ? 'hook.terminalOn' : 'hook.terminalOff'));
+    }
+    if (cmd === 'updates-on' || cmd === 'updates-off') {
+      // Read by the hub at its next tick: off stops the requests to GitHub or the plugin folder's remote.
+      const on = cmd === 'updates-on';
+      const { language } = await saveConfig({ checkUpdates: on });
+      answersResult = output(on ? UPDATES_ON : UPDATES_OFF, t(language, on ? 'hook.updatesOn' : 'hook.updatesOff'));
     }
     if (cmd === 'usage-on' || cmd === 'usage-off') answersResult = await usageCommand(cmd === 'usage-on', ctx);
     if (cmd === 'on') return connect(input, resolve, ctx);
