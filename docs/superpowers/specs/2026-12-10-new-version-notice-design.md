@@ -435,3 +435,15 @@ notice and the `diverged` text; `updates off` stops the requests (no new lines i
    terminal) plus `AI_CHAT_CENTER_NO_UPDATE_CHECK=1`. Alternative: a switch in the ⚙ menu too.
 10. **Hub swap right after a folder update.** Recommended: the hub asks for its own replacement at once (shorter
     window with a new `plugin/dist` under an old hub). Alternative: wait for the next message, as today.
+
+## Author's decisions (2026-12-11)
+
+These override the recommendations above where they differ.
+
+1. **Marketplace: read the raw `plugin.json` from GitHub** (one small HTTPS GET), not git. Lighter and faster; the repository is public, so GitHub-public-only is accepted. Behind a proxy the check simply fails quietly (log line only).
+2. Folder: as recommended (real `git fetch` of the tracked branch in the plugin's repository, no prompts, time limit).
+3. **Interval: every 24 hours** (and on hub start when the last result is older than that), result saved on disk, one check at a time, longer interval after repeated failures. May be shortened later.
+4. Notice: as recommended (footer card, dismissable per version, plus a line in ⚙).
+5. Credentials: as recommended; the repository is public, so in practice no credentials are needed.
+6–8, 10: as recommended.
+9. **Turning it off: `/ai-chat-center:cc updates off` (and the environment variable) for now.** A switch in the app's settings comes later, when the settings screen is reworked.
