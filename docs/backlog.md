@@ -47,11 +47,18 @@ Correção sugerida:
 - Conferir também em outra pasta nunca aberta, para separar o caso da pasta pessoal do caso de uma pasta que só ainda não foi aceita (o autor vai testar).
 - Ver se outras pastas especiais (raiz, `/tmp`) têm a mesma regra no Claude Code.
 
-### CI vermelho no Windows (visto em 2026-12-04 e 2026-12-05)
+### CI vermelho no Windows (visto em 2026-12-04 e 2026-12-05; atualizado em 2026-12-12)
 
-A main está vermelha só nos jobs `test (windows-latest, …)`. Dois motivos diferentes:
-- **`test/hub/claudeCodeFixtures.test.ts` (Node 22 e 24, em toda execução, desde a 0.9.x):** o caminho da pasta das amostras sai `D:\D:\a\…\test\fixtures\claude-code\` (ENOENT). Provável causa: caminho montado com `new URL(...).pathname` em vez de `fileURLToPath`. Correção só no teste, sem troca de versão.
-- **`test/hub/fileCache.test.ts` "dir lists a folder…" (Node 22, às vezes):** no CI de 2026-12-04 (run 47397780312), mesmo esperando 5 s, o `stat` da pasta não mudou depois de criar um arquivo nela. Não é atraso: no Windows com Node 22 a data da pasta pode não mudar. Efeito real no Windows: uma mensagem nova da fila pode levar até ~10 s para aparecer no app; aí a conferência periódica (VERIFY_MS) percebe e desliga o cache daquele hub. A entrega ao Claude não é afetada (o waiter lê a pasta direto). Correção proposta: no Windows, o `FileCache` não confia no `stat` de pastas e relê a lista a cada montagem (no máximo a cada 200 ms); Linux e macOS iguais. O teste passa a cobrir os dois modos, sem esperar o `stat`. Muda o `plugin/dist`: precisa de versão nova.
+A main está vermelha só nos jobs `test (windows-latest, 22 e 24)`; Linux, macOS e os `runtime-smoke` (inclusive Windows) passam.
+
+**Juntado à main em 2026-12-12 (branch `worktree-check-github-info`, só testes, sem troca de versão):**
+- `test/hub/claudeCodeFixtures.test.ts`: o caminho das amostras saía `D:\D:\a\…` (ENOENT); agora usa `fileURLToPath`.
+- `test/hub/fileCache.test.ts` "dir lists a folder…": em vez de esperar a data da pasta mudar (no NTFS pode não mudar), o teste ajusta a data com `utimes`. Isso só deixa o teste estável. O efeito real no Windows continua: uma mensagem nova da fila pode levar até ~10 s para aparecer no app, até a conferência periódica (VERIFY_MS) perceber e desligar o cache daquele hub (a entrega ao Claude não é afetada). Correção ainda proposta: no Windows, o `FileCache` não confia no `stat` de pastas e relê a lista a cada montagem (no máximo a cada 200 ms); muda o `plugin/dist` e precisa de versão nova.
+
+**Falhas novas no Windows (run 48914548008, main em `eb78aea`, 0.9.17; ainda não conferidas uma a uma):**
+- `test/hub/server.test.ts`, "start templates (backlog idea 32)", 4 testes: espera `/home/u/.claude` e recebe `\home\u\.claude`; a lista de modelos vem com 1 item em vez de 3; a criação devolve 400 em vez de 201. Provável: caminhos POSIX montados no teste, e as skills, que o app não oferece no Windows de propósito (0.9.13); conferir se o teste deve pular ou esperar outra coisa no Windows.
+- `test/hub/pluginUpdate.test.ts` "a folder install runs nothing…" e `test/hub/updateCheck.test.ts` "hub swap after a folder update… starts the new hook.mjs hub-upgrade, detached" (0.9.17): o mock não é chamado com os argumentos esperados. Provável: caminho ou forma de iniciar o processo diferente no Windows (`windowsHide`, `.cmd`, barras).
+- Para cada uma, decidir se é só o teste (ajustar a expectativa por plataforma) ou um defeito real no Windows (corrigir o código, com versão nova). Depois, conferir que o CI do Windows fica verde.
 
 ### Retomar e troca de conversa: pontos em aberto (conversar com calma antes de desenvolver)
 Combinado com o autor (2026-12-08): é um dos pontos em aberto do app. Antes de mandar qualquer parte para o dev, revisar o conjunto com ele. Os itens:
