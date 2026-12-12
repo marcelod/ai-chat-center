@@ -4,6 +4,7 @@ import { setDisplayName, validDisplayName } from '../../core/names.js';
 import { setPinned } from '../../core/pins.js';
 import { readBackgroundImage, saveBackgroundImage, setBackground, validBackgroundPreset } from '../../core/background.js';
 import { BACKGROUND_IMAGE_MAX } from '../../shared/background.js';
+import type { SessionsResponse } from '../../shared/types.js';
 import { getRegistration, isActive, isRemoved, markDisconnected, markRemoved, updateRegistration, type Registration } from '../../core/registry.js';
 import { resumeInBackground } from '../bgSessions.js';
 import { failResume, isResuming, noteResumeCopy, startResume } from '../resumeState.js';
@@ -38,7 +39,12 @@ export function createSessionRoutes(ctx: HubContext, more: SessionRoute[]): Rout
     const p = url.pathname;
     const method = req.method ?? 'GET';
     // Usually the list the last poll built: the app asks for it right after a poll said it changed.
-    if (p === '/api/sessions' && method === 'GET') return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
+    if (p === '/api/sessions' && method === 'GET') {
+      const list = (await (provider.currentSessions ?? provider.listSessions).call(provider)) as SessionsResponse;
+      // The new version notice rides the list (read live: the provider's snapshot may predate a check).
+      const newVersion = opts.updates?.newVersion();
+      return sendJson(res, 200, newVersion ? { ...list, newVersion } : list);
+    }
     const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|plugin-update|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
     if (m) {
       let sid: string;

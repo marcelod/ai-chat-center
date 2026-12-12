@@ -5,6 +5,7 @@ import type { Registration } from '../core/registry.js';
 import type { BgAction, NewSession, ResumeResult, StartResult } from './bgSessions.js';
 import type { OpenTerminalResult, TerminalTarget } from './openTerminal.js';
 import type { TerminalManager } from './terminal.js';
+import type { HubUpdates } from './updateCheck/index.js';
 
 export interface HubOptions {
   provider: Provider;
@@ -22,6 +23,12 @@ export interface HubOptions {
   log?: (msg: string) => void;
   /** For tests: the clock of the window pings. */
   now?: () => number;
+  /**
+   * The new version notice (spec 2026-12-10-new-version-notice): the answer of the update check, the hub's install,
+   * and the folder update. Given by main; absent (tests, a hub run by hand): no notice, and `POST /api/plugin-update`
+   * answers 409 `no-install`.
+   */
+  updates?: HubUpdates;
   /** For tests: background sessions (spec 2026-11-24-background-sessions). Defaults: the real commands. */
   bg?: {
     listLive?: () => Promise<LiveList | null>;

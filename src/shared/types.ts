@@ -2,6 +2,7 @@
 // Copied verbatim from the implementation plan (Tasks 5 and 7); change only together with both sides.
 
 import type { ChatBackground } from './background.js';
+import type { FolderBlock } from './updateCheck.js';
 
 /** One line of a diff: unchanged, removed, added, or `~` (a gap between two edits of one file). */
 export type DiffLine = { op: ' ' | '-' | '+' | '~'; text: string };
@@ -272,7 +273,15 @@ export type SessionsResponse = {
   hubVersion?: string;
   /** The hub could not find the `claude` command: no session status, no background sessions. */
   claudeMissing?: true;
+  /**
+   * A newer AI Chat Center than the one installed, found by the hub's update check (spec
+   * 2026-12-10-new-version-notice), with how the hub's plugin is installed. Absent: none, unknown, or the check off.
+   */
+  newVersion?: NewVersion;
 };
+
+/** A newer version of the plugin the hub runs from: a GitHub (marketplace) install or a plugin folder. */
+export type NewVersion = { version: string; kind: 'marketplace' | 'folder' };
 
 /** A subagent of a session, for the side panel (spec 2026-11-26-side-panel). */
 export type SubagentInfo = {
@@ -298,21 +307,25 @@ export type SubagentInfo = {
 
 /**
  * What the app's Update button got (backlog idea 29): `updated` from one version to another, `up-to-date`, `folder`
- * (the plugin is read from a folder on this computer: update that folder), or `failed` with the first lines of
- * claude's message.
+ * (the plugin is read from a folder on this computer: update that folder), `failed` with the first lines of
+ * claude's message, or `blocked`: a plugin folder the hub would not fast-forward, with a fixed reason (never git's
+ * output, a path or a URL).
  */
 export type PluginUpdateResult =
   | { outcome: 'updated'; from?: string; to?: string }
   | { outcome: 'up-to-date'; version?: string }
   | { outcome: 'folder' }
-  | { outcome: 'failed'; error: string };
+  | { outcome: 'failed'; error: string }
+  | { outcome: 'blocked'; reason: Exclude<FolderBlock, 'up-to-date'> };
 
 /**
- * The answer of `POST /api/sessions/<id>/plugin-update`: the update, then the sessions on an older plugin version
- * in the same Claude config dir. `reloaded`: background sessions the hub typed /reload-plugins into; `manual`:
- * sessions where it must be typed by hand (a terminal window, a busy session, a terminal open in the app, Windows).
+ * The answer of `POST /api/sessions/<id>/plugin-update` and `POST /api/plugin-update`: the update, then the
+ * sessions on an older plugin version in the same Claude config dir. `reloaded`: background sessions the hub typed
+ * /reload-plugins into; `manual`: sessions where it must be typed by hand (a terminal window, a busy session, a
+ * terminal open in the app, Windows). `hubSwap`: a plugin folder was fast-forwarded and the hub is being replaced
+ * by the new version (the page reconnects in a few seconds).
  */
-export type PluginUpdateResponse = PluginUpdateResult & { reloaded: string[]; manual: string[] };
+export type PluginUpdateResponse = PluginUpdateResult & { reloaded: string[]; manual: string[]; hubSwap?: true };
 
 /** What a new session can start as (backlog idea 32): a Claude Code skill, typed after /cc, or an agent (`--agent`). */
 export type StartTemplateKind = 'skill' | 'agent';
