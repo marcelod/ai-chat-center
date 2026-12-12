@@ -203,6 +203,25 @@ Combinado com o autor (2026-12-10): fazer os dois casos.
 - Depois de atualizar, o caminho que já existe segue igual: sessões recarregam o plugin, o hub troca na próxima mensagem e o app mostra "Atualizado para X".
 - A decidir no desenho: de quanto em quanto tempo checar (ex.: ao iniciar o hub e a cada poucas horas), onde o aviso aparece (rodapé da lista, junto da versão) e o que fazer sem rede ou com o `git fetch` pedindo senha (não travar, não pedir nada, só não avisar).
 
+### Revisão de todas as cenas de fundo (pedido em 2026-12-11)
+
+Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escritório e Mina, com os sinais da sessão da 0.9.15). Conferir nos temas claro e escuro, no celular, em conversa longa e com a lista de sessões aberta e fechada: legibilidade das mensagens por cima, desempenho (CPU com o app parado), consistência de estilo entre as cenas e se os sinais (contexto, agentes, uso de 5 h, cache frio, fila) são entendidos sem explicação. Detalhar com o autor o que mais o incomoda antes de mandar para o dev.
+
+### Revisão das Configurações (pedido em 2026-12-11)
+
+Pedido do autor: revisar a parte de configurações (o ⚙ e o diálogo de Cenas). Ver o que está em cada lugar, agrupar por assunto, nomes claros nos dois idiomas, o que vale mais como comando `/cc …` e o que vale no app, e o que falta ou sobra. Detalhar com o autor antes de mandar para o dev; uma maquete ajuda.
+
+### Rever o layout da parte superior (pedido em 2026-12-11)
+
+Pedido do autor: rever o topo do app (cabeçalho da conversa com nome, estado, chips de modelo, esforço, modo e contexto, e os botões; e o topo da lista). Ver o que cabe, o que some no celular, a ordem e o que pode ir para um menu. Pedir ao autor um print do que o incomoda e fazer uma maquete antes do dev.
+
+### Trocar o modo de permissão pelo app (pedido em 2026-12-11)
+
+Hoje o app só mostra o modo (ex.: "auto mode"), lido do `permission_mode` que o Claude Code manda nos hooks (`src/hooks/hook.ts` grava em `meta/<sid>.json`). O autor quer trocar pelo app: planejador (plan), aceitar edições, padrão, auto etc., como o Shift+Tab faz no terminal.
+- Sugestão: um menu no chip do modo. Em sessão em segundo plano e no modo terminal, o hub manda o atalho (Shift+Tab) ou o comando equivalente pela tela da sessão, como já faz com `/model` e `/effort`, e confere o modo novo no próximo hook. No "+" (nova sessão), um campo de modo inicial (`--permission-mode`).
+- Investigar antes: se existe comando de barra para cada modo (ex.: `/plan`) ou só o ciclo do Shift+Tab; se o ciclo depende das configurações (modos liberados, `bypassPermissions` desligado); o que dá para fazer numa sessão de janela (provavelmente só mostrar "troque no terminal").
+- Segurança: trocar o modo muda o que o Claude faz sem perguntar. Decidir com o autor se fica só no modo terminal (como responder permissões) e se `bypassPermissions` fica de fora do app.
+
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
 Itens 1 a 4 feitos na 0.6.19 (ver "Feito" e "A testar no uso"; specs `docs/superpowers/specs/2026-12-01-perf-{search,long-chat,hub}-design.md`). Sobrou:
