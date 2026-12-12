@@ -42,6 +42,8 @@ type Props = {
 
 const field = 'min-h-10 w-full rounded-[10px] border border-field-border bg-surface px-3 text-sm text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/30 aria-[invalid=true]:border-danger';
 const label = 'text-[13px] font-semibold';
+/** A short number field (minutes, runs, day): the same look without the full width. */
+const numField = field.replace('w-full', 'w-20');
 
 /** The fields of a draft, from a schedule, a seed or the defaults. */
 export function initialDraft(from?: Partial<ScheduleDraft>): ScheduleDraft {
@@ -317,7 +319,7 @@ export function ScheduleForm({ editing, seed, review, osName, actions, onCancel,
                     value={freq.day}
                     onChange={(e) => set('frequency', { kind: 'monthly', day: Number(e.target.value) })}
                     aria-invalid={invalid('frequency')}
-                    className={`${field} w-20`}
+                    className={numField}
                   />
                   <span className="text-xs text-muted">{t('ui.schedules.form.dayHint')}</span>
                 </label>
@@ -386,14 +388,14 @@ export function ScheduleForm({ editing, seed, review, osName, actions, onCancel,
                 {t('ui.schedules.form.maxTime')}
               </label>
               <div className="flex flex-wrap items-center gap-2">
-                <input id={`${ids}-max`} type="number" min={MIN_MINUTES} max={MAX_MINUTES} value={d.maxMinutes} onChange={(e) => set('maxMinutes', Number(e.target.value))} aria-invalid={invalid('maxMinutes')} className={`${field} w-20`} />
+                <input id={`${ids}-max`} type="number" min={MIN_MINUTES} max={MAX_MINUTES} value={d.maxMinutes} onChange={(e) => set('maxMinutes', Number(e.target.value))} aria-invalid={invalid('maxMinutes')} className={numField} />
                 <span>{t('ui.schedules.form.maxTimeUnit', { min: MIN_MINUTES, max: MAX_MINUTES })}</span>
               </div>
               <label htmlFor={`${ids}-keep`} className="text-muted">
                 {t('ui.schedules.form.keep')}
               </label>
               <div className="flex flex-wrap items-center gap-2">
-                <input id={`${ids}-keep`} type="number" min={1} max={MAX_KEEP} value={d.keepRuns} onChange={(e) => set('keepRuns', Number(e.target.value))} aria-invalid={invalid('keepRuns')} className={`${field} w-20`} />
+                <input id={`${ids}-keep`} type="number" min={1} max={MAX_KEEP} value={d.keepRuns} onChange={(e) => set('keepRuns', Number(e.target.value))} aria-invalid={invalid('keepRuns')} className={numField} />
                 <span className="text-muted">{t('ui.schedules.form.keepHint', { max: MAX_KEEP })}</span>
               </div>
             </div>
