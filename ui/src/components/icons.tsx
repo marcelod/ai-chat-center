@@ -78,6 +78,14 @@ export const ClockIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M12 7v5l3 2" />
   </svg>
 );
+/** The Schedules button (spec 2026-12-12-scheduled-tasks): an alarm clock. */
+export const AlarmIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <circle cx="12" cy="13" r="8" />
+    <path d="M12 9v4l3 2" />
+    <path d="M5 3 2 6M19 3l3 3" />
+  </svg>
+);
 export const SendIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base} {...p}>
     <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" />

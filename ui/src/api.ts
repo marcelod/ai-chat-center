@@ -5,6 +5,7 @@ import type { SuggestedReply } from '@shared/quickReplies';
 import type { WindowSize } from '@shared/windowSize';
 import type { ChangelogEntry } from '@shared/changelog';
 import type { FolderEntries } from '@shared/fileTypes';
+import type { Run, Schedule, ScheduleDraft, SchedulesResponse } from '@shared/schedules';
 
 export type Language = 'en' | 'pt-BR';
 /** `platform`: the hub's (`win32`, `linux`, `darwin`…); absent from an older hub. */
@@ -193,15 +194,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 401) dropToken();
   if (!res.ok) {
     const body = await errorBody(res);
-    throw Object.assign(new ApiError(res.status, body.code), body.detail ? { detail: body.detail } : {});
+    throw Object.assign(new ApiError(res.status, body.code), body.detail ? { detail: body.detail } : {}, body.fields ? { fields: body.fields } : {});
   }
   return (await res.json()) as T;
 }
 
-async function errorBody(res: Response): Promise<{ code?: string; detail?: string }> {
+async function errorBody(res: Response): Promise<{ code?: string; detail?: string; fields?: string[] }> {
   try {
-    const j = (await res.json()) as { code?: unknown; error?: unknown };
-    return { code: typeof j?.code === 'string' ? j.code : undefined, detail: typeof j?.error === 'string' ? j.error : undefined };
+    const j = (await res.json()) as { code?: unknown; error?: unknown; fields?: unknown };
+    const fields = Array.isArray(j?.fields) ? j.fields.filter((f): f is string => typeof f === 'string') : undefined;
+    return { code: typeof j?.code === 'string' ? j.code : undefined, detail: typeof j?.error === 'string' ? j.error : undefined, ...(fields ? { fields } : {}) };
   } catch {
     return {};
   }
@@ -546,6 +548,21 @@ export function panelApi(sid: string) {
     listFolder: (path: string) => request<FolderEntries>(`/api/sessions/${encodeURIComponent(sid)}/files/list?path=${encodeURIComponent(path)}`),
   };
 }
+// Scheduled tasks (spec 2026-12-12-scheduled-tasks). Errors carry the hub's `code` (invalid with `fields`,
+// home-folder, folder-missing, folder-outside, busy, invalid-signature, not-missed, too-many).
+export const listSchedules = () => request<SchedulesResponse>('/api/schedules');
+export const createSchedule = async (d: ScheduleDraft) => (await request<{ schedule: Schedule }>('/api/schedules', { method: 'POST', body: JSON.stringify(d) })).schedule;
+export const updateSchedule = async (id: string, d: ScheduleDraft) =>
+  (await request<{ schedule: Schedule }>(`/api/schedules/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(d) })).schedule;
+export const deleteSchedule = async (id: string) => void (await request<unknown>(`/api/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+export const pauseSchedule = async (id: string, paused: boolean) =>
+  (await request<{ schedule: Schedule }>(`/api/schedules/${encodeURIComponent(id)}/${paused ? 'pause' : 'resume'}`, { method: 'POST' })).schedule;
+export const runSchedule = async (id: string) => (await request<{ run: Run }>(`/api/schedules/${encodeURIComponent(id)}/run`, { method: 'POST' })).run;
+export const decideMissed = async (id: string, runId: string, action: 'run' | 'skip') =>
+  void (await request<unknown>(`/api/schedules/${encodeURIComponent(id)}/missed/${encodeURIComponent(runId)}`, { method: 'POST', body: JSON.stringify({ action }) }));
+/** The folder's real path and whether Claude Code trusts it (a hint). */
+export const checkScheduleFolder = (cwd: string) => request<{ cwd: string; trusted: boolean }>(`/api/schedules/folder?cwd=${encodeURIComponent(cwd)}`);
+
 /** The changelog the hub ships with ("What's new"), in file order. */
 export const getChangelog = () => request<ChangelogEntry[]>('/api/changelog');
 export const getConfig = () => request<UiConfig>('/api/config');

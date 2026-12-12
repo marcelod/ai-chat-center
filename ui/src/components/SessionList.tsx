@@ -6,7 +6,7 @@ import { formatTime, initials, previewText } from '../format';
 import { useLang, useT, type T } from '../i18n';
 import { Logo } from './Logo';
 import { avatarStyle } from './backgrounds';
-import { ChevronIcon, GridIcon, PanelIcon, PinIcon, SearchIcon } from './icons';
+import { AlarmIcon, ChevronIcon, GridIcon, PanelIcon, PinIcon, SearchIcon } from './icons';
 import { SettingsMenu, type HubUpdate } from './SettingsMenu';
 import { UsageMeter } from './UsageMeter';
 import type { Language } from '../api';
@@ -44,6 +44,11 @@ type Props = {
   overviewOpen?: boolean;
   /** Sessions waiting for the author (the panel's "Waiting for you" count), shown on the button. */
   waitingCount?: number;
+  /** Opens or closes the Schedules page (spec 2026-12-12-scheduled-tasks); absent: no button. */
+  onSchedules?: () => void;
+  schedulesOpen?: boolean;
+  /** Schedules that need the author (failed, waiting, a missed run to decide), shown on the button. */
+  schedulesCount?: number;
   /** The "What's new" card, above the footer (hidden in the collapsed list). */
   whatsNew?: ReactNode;
   /** Opens the whole changelog (the link in the settings menu). */
@@ -156,7 +161,37 @@ function OverviewButton({ open, count, collapsed, onClick }: { open: boolean; co
   );
 }
 
-export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, terminalAvailable = false, whatsNew, onWhatsNew, hubUpdate }: Props) {
+/** The footer's alarm clock: opens the Schedules page; the red count is how many schedules need the author. */
+function SchedulesButton({ open, count, collapsed, onClick }: { open: boolean; count: number; collapsed: boolean; onClick: () => void }) {
+  const t = useT();
+  const label = count > 0 ? t('ui.schedules.openAttention', { n: count }) : t('ui.schedules.open');
+  return (
+    <button
+      type="button"
+      data-testid="schedules-button"
+      aria-label={label}
+      aria-pressed={open}
+      title={t('ui.schedules.open')}
+      onClick={onClick}
+      className={`relative my-2 flex h-10 w-11 shrink-0 items-center justify-center rounded-[10px] ${collapsed ? '' : 'ml-1'} ${
+        open ? 'bg-selected text-accent ring-2 ring-inset ring-accent' : 'text-muted hover:bg-field'
+      }`}
+    >
+      <AlarmIcon width={18} height={18} />
+      {count > 0 && (
+        <span
+          aria-hidden="true"
+          data-testid="schedules-count"
+          className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[10.5px] font-bold text-white ring-2 ring-surface"
+        >
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, onSchedules, schedulesOpen = false, schedulesCount = 0, terminalAvailable = false, whatsNew, onWhatsNew, hubUpdate }: Props) {
   const t = useT();
   const terminalIds = useTerminalModeIds();
   // The hub also lists background sessions not connected (for the overview panel); this section keeps the
@@ -422,9 +457,10 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
       )}
 
       {!collapsed && whatsNew}
-      {onOverview ? (
+      {onOverview || onSchedules ? (
         <div className={`flex border-t border-line ${collapsed ? 'flex-col items-center' : 'items-center gap-1'}`}>
-          <OverviewButton open={overviewOpen} count={waitingCount} collapsed={collapsed} onClick={onOverview} />
+          {onOverview && <OverviewButton open={overviewOpen} count={waitingCount} collapsed={collapsed} onClick={onOverview} />}
+          {onSchedules && <SchedulesButton open={schedulesOpen} count={schedulesCount} collapsed={collapsed} onClick={onSchedules} />}
           <UsageMeter usage={usage} collapsed={collapsed} embedded />
         </div>
       ) : (

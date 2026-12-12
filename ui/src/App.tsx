@@ -20,6 +20,22 @@ import { SidePanel, type PanelApi, type PanelItem } from './components/SidePanel
 import { ChangelogView, WhatsNewCard } from './components/WhatsNew';
 import { useWhatsNew } from './whatsNew';
 import { useNewVersionNotice } from './components/PluginUpdate';
+import { INITIAL_SCHEDULES_VIEW, SchedulesPanel, type ScheduleActions, type SchedulesView } from './components/SchedulesPanel';
+import { MissedDialog, WindowsNotice } from './components/ScheduleDialogs';
+import { attentionCount, missedRuns, saveWindowsNoticeSeen, useScheduleNotifications, useSchedules, windowsNoticeSeen } from './schedules';
+
+/** What the schedule pages call (spec 2026-12-12-scheduled-tasks). */
+const SCHEDULE_ACTIONS: ScheduleActions = {
+  create: (d) => api.createSchedule(d),
+  update: (id, d) => api.updateSchedule(id, d),
+  remove: (id) => api.deleteSchedule(id),
+  pause: (id, paused) => api.pauseSchedule(id, paused),
+  run: (id) => api.runSchedule(id),
+  decide: (id, runId, action) => api.decideMissed(id, runId, action),
+  checkFolder: (cwd) => api.checkScheduleFolder(cwd),
+  loadFolders: () => api.listFolders(),
+  browse: (path, hidden) => api.browseFolders(path, hidden),
+};
 
 /** The side panel opened from the list ("What's new") loads no session file. */
 const NO_FILES: PanelApi = { file: () => Promise.reject(Object.assign(new Error('not found'), { status: 404 })) };
@@ -75,19 +91,50 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   /** Focus for the conversation opened from the panel (a row: the conversation; "Reply": the reply control). */
   const [focusRequest, setFocusRequest] = useState<{ sid: string; kind: 'reply' | 'view'; n: number } | null>(null);
   const overviewButton = useRef<HTMLElement | null>(null);
+  /**
+   * The Schedules page (spec 2026-12-12-scheduled-tasks), in place of the conversation like the overview panel, and
+   * the page a run's conversation goes back to.
+   */
+  const [schedules, setSchedules] = useState<{ returnTo: string | null } | null>(null);
+  const [schedulesView, setSchedulesView] = useState<SchedulesView>(INITIAL_SCHEDULES_VIEW);
+  const runBack = useRef<SchedulesView | null>(null);
   /** Any selection (list, search hit, notification, /cc, a new session) shows a conversation: the panel closes. */
   const select = useCallback(
     (id: string | null) => {
       setOverview(null);
+      setSchedules(null);
       setFocusRequest(null);
+      runBack.current = null;
       selectSession(id);
     },
     [selectSession],
   );
   const openOverview = () => {
     overviewButton.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSchedules(null);
     setOverview({ returnTo: selectedId });
     selectSession(null);
+  };
+  const openSchedules = (view: SchedulesView = INITIAL_SCHEDULES_VIEW) => {
+    setOverview(null);
+    setSchedulesView(view);
+    setSchedules({ returnTo: schedules?.returnTo ?? overview?.returnTo ?? selectedId });
+    selectSession(null);
+  };
+  const closeSchedules = () => {
+    const back = schedules?.returnTo;
+    setSchedules(null);
+    selectSession(back && data.connected.some((s) => s.sessionId === back && !s.scheduleId) ? back : null);
+    setTimeout(() => document.querySelector<HTMLElement>('[data-testid="schedules-button"]')?.focus(), 0);
+  };
+  /** A run's conversation, from the Schedules page: its Back returns to the page it was opened from. */
+  const openRun = (sid: string) => {
+    const view = schedulesView;
+    setSchedules(null);
+    setOverview(null);
+    setFocusRequest(null);
+    selectSession(sid);
+    runBack.current = view;
   };
   const closeOverview = () => {
     const back = overview?.returnTo;
@@ -125,7 +172,20 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
     return r;
   }, [refreshList]);
   const newVersion = useNewVersionNotice(data.newVersion, updateHub);
-  const waiting = useMemo(() => waitingCount(data.connected, data.others), [data.connected, data.others]);
+  // Run sessions of scheduled tasks show only under Schedules (spec 2026-12-12-scheduled-tasks).
+  const listed = useMemo(() => data.connected.filter((s) => !s.scheduleId), [data.connected]);
+  const listedOthers = useMemo(() => data.others.filter((o) => !o.scheduleId), [data.others]);
+  const waiting = useMemo(() => waitingCount(listed, listedOthers), [listed, listedOthers]);
+  const sched = useSchedules(schedules !== null);
+  const scheduleAttention = attentionCount(sched.data);
+  useScheduleNotifications(sched.data, t, (s, r) => (r.sessionId ? openRun(r.sessionId) : openSchedules({ kind: 'detail', id: s.id })));
+  // B: the missed runs, asked once per page load when the first list shows some ("Decide later" keeps the banner).
+  const [missedAsked, setMissedAsked] = useState(false);
+  const missed = useMemo(() => missedRuns(sched.data), [sched.data]);
+  useEffect(() => {
+    if (sched.data && !missedAsked && missed.length === 0) setMissedAsked(true);
+  }, [sched.data, missed.length, missedAsked]);
+  const [windowsNotice, setWindowsNotice] = useState(false);
   const panel = useMemo(() => {
     const p = selectedId ? api.panelApi(selectedId) : undefined;
     if (!p || !windowsHub) return p;
@@ -167,7 +227,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
     }
   }, [data.connected, selectedId, select]);
   useAppWindow(select);
-  useSystemNotifications(data.connected, select);
+  useSystemNotifications(listed, select);
   useWindowSize();
   const [newOpen, setNewOpen] = useState(false);
   const [cleanupOpen, setCleanupOpen] = useState(false);
@@ -204,6 +264,24 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   return (
     <div className="flex h-full">
       <SceneSettingsHost />
+      {!missedAsked && missed.length > 0 && (
+        <MissedDialog
+          items={missed}
+          onDecide={async (item, action) => {
+            await api.decideMissed(item.schedule.id, item.run.id, action);
+            await sched.refresh();
+          }}
+          onLater={() => setMissedAsked(true)}
+        />
+      )}
+      {windowsNotice && (
+        <WindowsNotice
+          onClose={(dontShow) => {
+            if (dontShow) saveWindowsNoticeSeen();
+            setWindowsNotice(false);
+          }}
+        />
+      )}
       {cleanupOpen && (
         <StoppedSessionsDialog
           load={api.listStoppedBackground}
@@ -231,13 +309,13 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
         className={`h-full w-full shrink-0 border-r border-line md:block ${
           collapsed ? 'md:w-[72px]' : 'md:w-[360px]'
         } ${
-          selectedId || overview ? 'hidden' : 'block'
+          selectedId || overview || schedules ? 'hidden' : 'block'
         }`}
       >
         <SessionList
-          connected={data.connected}
+          connected={listed}
           terminalAvailable={terminalAvailable}
-          others={data.others}
+          others={listedOthers}
           usage={data.usage}
           hubVersion={data.hubVersion}
           unread={unread.counts}
@@ -258,16 +336,34 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
           onOverview={() => (overview ? closeOverview() : openOverview())}
           overviewOpen={overview !== null}
           waitingCount={waiting}
+          onSchedules={() => {
+            if (schedules) return closeSchedules();
+            if (sched.data?.experimental && !windowsNoticeSeen()) setWindowsNotice(true);
+            openSchedules();
+          }}
+          schedulesOpen={schedules !== null}
+          schedulesCount={scheduleAttention}
           whatsNew={newVersion.footer(whatsNew.card && <WhatsNewCard version={whatsNew.card.version} onOpen={openWhatsNew} onDismiss={whatsNew.dismiss} />)}
           hubUpdate={newVersion.menu}
           onWhatsNew={data.hubVersion ? openHistory : undefined}
         />
       </aside>
-      <main className={`min-w-0 flex-1 flex-col ${selectedId || overview ? 'flex' : 'hidden md:flex'}`}>
-        {overview ? (
+      <main className={`min-w-0 flex-1 flex-col ${selectedId || overview || schedules ? 'flex' : 'hidden md:flex'}`}>
+        {schedules ? (
+          <SchedulesPanel
+            data={sched.data}
+            failed={sched.failed}
+            view={schedulesView}
+            onView={setSchedulesView}
+            onClose={closeSchedules}
+            onOpenRun={openRun}
+            actions={SCHEDULE_ACTIONS}
+            refresh={sched.refresh}
+          />
+        ) : overview ? (
           <OverviewPanel
-            connected={data.connected}
-            others={data.others}
+            connected={listed}
+            others={listedOthers}
             unread={unread.counts}
             view={overviewView}
             onView={setOverviewView}
@@ -356,7 +452,11 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             }}
             panel={panel}
             focusRequest={focusRequest?.sid === selected.sessionId ? focusRequest : undefined}
-            onBack={() => select(null)}
+            onBack={() => {
+              const back = selected.scheduleId ? runBack.current : null;
+              if (back) openSchedules(back);
+              else select(null);
+            }}
           />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-1 p-6 text-center">
