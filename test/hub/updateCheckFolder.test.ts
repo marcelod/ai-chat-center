@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { GitRun, RunGit } from '../../src/hub/updateCheck/git.js';
-import { CHECK_FETCH_TIMEOUT_MS, UPDATE_FETCH_TIMEOUT_MS, checkFolder, fetchReason, updateFolder } from '../../src/hub/updateCheck/folder.js';
+import { CHECK_FETCH_TIMEOUT_MS, MERGE_TIMEOUT_MS, UPDATE_FETCH_TIMEOUT_MS, checkFolder, fetchReason, updateFolder } from '../../src/hub/updateCheck/folder.js';
 
 // Folder check and update with an injected git: every command is scripted in order, and a test fails on any
 // command it did not script (so "nothing ran after the stopping step" is checked by the exact list of calls).
@@ -268,13 +268,46 @@ describe('updateFolder', () => {
     expect(notes[0]).toContain('untracked working tree files');
   });
 
-  it('git missing or a broken repository: refused, nothing run after', async () => {
+  it('git missing: git-missing, nothing run after', async () => {
     const g = fakeGit([[['rev-parse', '--show-toplevel'], { error: 'missing' }]]);
-    expect(await updateFolder(install(), { runGit: g.run })).toEqual({ outcome: 'blocked', reason: 'refused' });
+    expect(await updateFolder(install(), { runGit: g.run })).toEqual({ outcome: 'blocked', reason: 'git-missing' });
     expect(g.calls.length).toBe(1);
-    const noLocal = fakeGit(upTo([[COUNT, ok('0\t5\n')], showAt(SHA, ok(pj('0.9.17'))), showAt('HEAD', ok('{'))]));
-    expect(await updateFolder(install(), { runGit: noLocal.run })).toEqual({ outcome: 'blocked', reason: 'refused' });
-    expect(noLocal.argv().some((a) => a[0] === 'merge')).toBe(false);
+  });
+
+  it('not a repository (or a folder that is gone): not-a-repo', async () => {
+    const g = fakeGit([[['rev-parse', '--show-toplevel'], fail(128, 'fatal: not a git repository (or any of the parent directories): .git')]]);
+    expect(await updateFolder(install(), { runGit: g.run })).toEqual({ outcome: 'blocked', reason: 'not-a-repo' });
+    const none = fakeGit([]);
+    expect(await updateFolder({ kind: 'folder', root: path.join(tmp, 'missing') }, { runGit: none.run })).toEqual({ outcome: 'blocked', reason: 'not-a-repo' });
+    expect(none.calls.length).toBe(0);
+  });
+
+  it('a local command that times out before the merge: timeout, no merge', async () => {
+    const g = fakeGit([...locate(), GITDIR(), [STATUS, { error: 'timeout' }]]);
+    expect(await updateFolder(install(), { runGit: g.run })).toEqual({ outcome: 'blocked', reason: 'timeout' });
+    expect(g.argv().some((a) => a[0] === 'fetch' || a[0] === 'merge')).toBe(false);
+  });
+
+  it('the local plugin version is unreadable: no-version, no merge', async () => {
+    const g = fakeGit(upTo([[COUNT, ok('0\t5\n')], showAt(SHA, ok(pj('0.9.17'))), showAt('HEAD', ok('{'))]));
+    expect(await updateFolder(install(), { runGit: g.run })).toEqual({ outcome: 'blocked', reason: 'no-version' });
+    expect(g.argv().some((a) => a[0] === 'merge')).toBe(false);
+  });
+
+  it('a failed status or rev-list: git-failed, no merge', async () => {
+    const st = fakeGit([...locate(), GITDIR(), [STATUS, fail(128, 'fatal: index file corrupt')]]);
+    expect(await updateFolder(install(), { runGit: st.run })).toEqual({ outcome: 'blocked', reason: 'git-failed' });
+    const rl = fakeGit(upTo([[COUNT, fail(128, 'fatal: bad revision')]]));
+    expect(await updateFolder(install(), { runGit: rl.run })).toEqual({ outcome: 'blocked', reason: 'git-failed' });
+    expect(rl.argv().some((a) => a[0] === 'merge')).toBe(false);
+  });
+
+  it('a merge killed at its time limit: merge-timeout (never "nothing was changed"), with a note', async () => {
+    const notes: string[] = [];
+    const g = fakeGit(upTo([[COUNT, ok('0\t5\n')], showAt(SHA, ok(pj('0.9.17'))), showAt('HEAD', ok(pj('0.9.16'))), [MERGE, { error: 'timeout' }]]));
+    expect(await updateFolder(install(), { runGit: g.run, note: (l) => notes.push(l) })).toEqual({ outcome: 'blocked', reason: 'merge-timeout' });
+    expect(g.calls.find((c) => c.args[0] === 'merge')?.timeoutMs).toBe(MERGE_TIMEOUT_MS);
+    expect(notes).toEqual(['folder update: merge-timeout (git merge: timeout)']);
   });
 
   it('a note never breaks the update', async () => {

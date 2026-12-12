@@ -80,7 +80,7 @@ export function realUpdateChecker(log: (msg: string) => void): UpdateChecker {
     install: () => hubInstall(),
     installedVersion: (i) => installedVersion(i),
     checkMarketplace: (i) => checkMarketplace(i),
-    checkFolder: (i) => checkFolder(i),
+    checkFolder: (i, note) => checkFolder(i, { note }),
     log,
   });
 }
@@ -217,7 +217,7 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
           install: () => checker.install(),
           refresh: () => checker.refresh(),
           onChange: (fn) => checker.onChange(fn),
-          updateFolder: (i) => updateFolder(i),
+          updateFolder: (i, note) => updateFolder(i, note ? { note } : {}),
           swapHub: (i) => startHubSwap(i, log),
         }
       : undefined;

@@ -166,12 +166,24 @@ export async function checkFolder(install: FolderInstall, deps: FolderDeps = {})
   }
 }
 
-/** Codes from `locate` and the runner mapped to the reasons the app knows. */
+/** The internal stop codes mapped to the reasons the app knows (each with its own fixed text). */
 function blockFor(code: string): FolderBlock {
-  if (code === 'detached' || code === 'no-upstream') return code;
+  switch (code) {
+    case 'detached':
+    case 'no-upstream':
+    case 'git-missing':
+    case 'not-a-repo':
+    case 'timeout':
+    case 'merge-timeout':
+      return code;
+    case 'no-local-version':
+      return 'no-version';
+    case 'merge-refused':
+      return 'refused';
+  }
   if (code.startsWith('fetch-failed')) return 'fetch-failed';
-  // git missing, not a repository, a local command that timed out: nothing was changed.
-  return 'refused';
+  // status or rev-list failed, or anything unexpected: all before the merge, so nothing was changed.
+  return 'git-failed';
 }
 
 async function inProgress(git: Git): Promise<boolean> {
@@ -224,7 +236,14 @@ export async function updateFolder(install: FolderInstall, deps: FolderDeps = {}
     if (!from) throw new Stop('no-local-version', 'plugin.json missing or without a valid version in HEAD');
     if (!(compareVersions(to, from) > 0)) return blocked('up-to-date');
     // 6. The fast-forward, to the commit read above (never a ref that may have moved since).
-    const merge = await git(['merge', '--ff-only', '--quiet', '--end-of-options', sha], MERGE_TIMEOUT_MS);
+    let merge: GitRun;
+    try {
+      merge = await git(['merge', '--ff-only', '--quiet', '--end-of-options', sha], MERGE_TIMEOUT_MS);
+    } catch (e) {
+      // Killed at its time limit, the merge may have moved some files already: never "nothing was changed".
+      if (e instanceof Stop && e.code === 'timeout') throw new Stop('merge-timeout', 'git merge: timeout');
+      throw e;
+    }
     if (merge.code !== 0) throw new Stop('merge-refused', `git merge (exit ${merge.code}): ${firstLine(merge.stderr)}`);
     return { outcome: 'updated', from, to };
   } catch (e) {

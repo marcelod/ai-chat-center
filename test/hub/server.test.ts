@@ -11,6 +11,7 @@ import type { LiveSession } from '../../src/shared/types.js';
 import { SessionDisconnectedError, SessionProtocolError, type Provider } from '../../src/hub/provider.js';
 import type { ProviderChange } from '../../src/shared/types.js';
 import { PROTOCOL, VERSION } from '../../src/core/version.js';
+import { FOLDER_BLOCKS } from '../../src/shared/updateCheck.js';
 import { tmpDir } from '../helpers/tmp.js';
 import { fakePng } from '../helpers/png.js';
 import { saveConfig, loadConfig } from '../../src/core/config.js';
@@ -2490,7 +2491,7 @@ describe('new version notice: GET /api/sessions and POST /api/plugin-update (spe
     const r = await post(u);
     expect(r.status).toBe(200);
     expect(JSON.parse(r.body)).toEqual({ outcome: 'updated', from: '0.0.1', to: '99.0.0', reloaded: ['s1'], manual: [], hubSwap: true });
-    expect(updates.updateFolder).toHaveBeenCalledWith(FOLDER);
+    expect(updates.updateFolder).toHaveBeenCalledWith(FOLDER, expect.any(Function));
     expect(type).toHaveBeenCalledWith('5e1b5e9b', '/reload-plugins');
     expect(updates.refresh).toHaveBeenCalled();
     await vi.waitFor(() => expect(updates.swapHub).toHaveBeenCalledWith(FOLDER));
@@ -2499,7 +2500,7 @@ describe('new version notice: GET /api/sessions and POST /api/plugin-update (spe
   it('folder: every blocked reason is answered with its code only; up-to-date answers the current version; no swap', async () => {
     const { u: updates } = fakeUpdates();
     const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [], platform: 'linux' } });
-    for (const reason of ['detached', 'no-upstream', 'in-progress', 'dirty', 'diverged', 'fetch-failed', 'refused'] as const) {
+    for (const reason of FOLDER_BLOCKS) {
       updates.updateFolder.mockResolvedValueOnce({ outcome: 'blocked', reason });
       expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'blocked', reason, reloaded: [], manual: [] });
     }
@@ -2539,6 +2540,27 @@ describe('new version notice: GET /api/sessions and POST /api/plugin-update (spe
     const logged = logs.join('\n');
     expect(logged).toContain('plugin folder update failed: git fetch https://github.com/marcelod/ai-chat-center.git failed in ~/src');
     expect(logged).not.toContain('ghp_token123');
+  });
+
+  it("folder: git's error line (the note) goes to the hub log only: home as ~, no URL user info, no app token", async () => {
+    const homeDir = os.homedir();
+    const logs: string[] = [];
+    const { u: updates } = fakeUpdates({
+      updateFolder: vi.fn(async (_i: unknown, note?: (line: string) => void) => {
+        note?.(`folder update: merge-refused (git merge (exit 1): error: https://me:ghp_tok3n@github.com/o/r.git in ${homeDir}/src/acc/plugin/new.txt ${TOKEN})`);
+        return { outcome: 'blocked' as const, reason: 'refused' as const };
+      }),
+    });
+    const u = await start(fakeProvider(), { updates, log: (m) => logs.push(m), bg: { listLive: async () => [], platform: 'linux' } });
+    const r = await post(u);
+    expect(JSON.parse(r.body)).toEqual({ outcome: 'blocked', reason: 'refused', reloaded: [], manual: [] });
+    expect(r.body).not.toContain('merge-refused');
+    const line = logs.find((l) => l.startsWith('folder update: merge-refused'));
+    expect(line).toContain('error: https://github.com/o/r.git in ~/src/acc/plugin/new.txt');
+    const logged = logs.join('\n');
+    expect(logged).not.toContain('ghp_tok3n');
+    expect(logged).not.toContain(homeDir);
+    expect(logged).not.toContain(TOKEN);
   });
 
   it('marketplace: claude plugin update in the install config dir (undefined for the default one), no swap', async () => {

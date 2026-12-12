@@ -99,6 +99,8 @@ describe('update check: interval and backoff', () => {
     const s = forLog('fetch https://user:ghp_secret@github.com/x.git failed in /home/u/src/repo\nfatal: ssh://git@host/r', '/home/u');
     expect(s).toBe('fetch https://github.com/x.git failed in ~/src/repo fatal: ssh://host/r');
     expect(s).not.toContain('ghp_secret');
+    // A password that holds an @ loses all of it, not only the part before the first @.
+    expect(forLog('fatal: https://me:p@ss@github.com/x.git', '/home/u')).toBe('fatal: https://github.com/x.git');
   });
 });
 
@@ -244,9 +246,25 @@ describe('update check: scheduler', () => {
     const s = setup({ install: () => FOLDER });
     await s.c.start();
     await s.c.tick();
-    expect(s.checkFolder).toHaveBeenCalledWith(FOLDER);
+    expect(s.checkFolder).toHaveBeenCalledWith(FOLDER, expect.any(Function));
     expect(s.checkMarketplace).not.toHaveBeenCalled();
     expect(s.c.newVersion()).toEqual({ version: '1.1.0', kind: 'folder' });
+    expect(s.logs).toContain('update check: the hub runs from a plugin folder (git)');
+  });
+
+  it("the folder check's note (git's error line) reaches the hub log without the home folder or URL credentials", async () => {
+    const s = setup({
+      install: () => FOLDER,
+      checkFolder: vi.fn(async (_i: unknown, note: (line: string) => void) => {
+        note('folder check: fetch-failed:auth (git fetch (exit 128): fatal: could not read from https://me:tok3n@github.com/o/r.git in /home/u/src/repo)');
+        return { ok: false as const, error: 'fetch-failed:auth' };
+      }),
+    });
+    await s.c.start();
+    await s.c.tick();
+    const line = s.logs.find((l) => l.includes('fetch-failed:auth ('));
+    expect(line).toBe('update check: folder check: fetch-failed:auth (git fetch (exit 128): fatal: could not read from https://github.com/o/r.git in ~/src/repo)');
+    expect(s.logs.join('\n')).not.toMatch(/tok3n|me:|\/home\/u/);
   });
 
   it('off by config: the tick reads only the setting (no check, no write) and the notice goes; on again checks', async () => {

@@ -136,6 +136,14 @@ describe.skipIf(!hasGit)('folder check and update with real git', () => {
     expect(localVersion(f.inst)).toBe('0.9.16');
   });
 
+  it('a plugin folder outside any git repository: not-a-repo', async () => {
+    const plain = path.join(tmp, `plain-${++n}`, 'plugin');
+    fs.mkdirSync(path.join(plain, '.claude-plugin'), { recursive: true });
+    fs.writeFileSync(path.join(plain, '.claude-plugin', 'plugin.json'), '{"version":"0.9.16"}\n');
+    expect(await updateFolder({ kind: 'folder', root: plain })).toEqual({ outcome: 'blocked', reason: 'not-a-repo' });
+    expect(await checkFolder({ kind: 'folder', root: plain })).toEqual({ ok: false, error: 'not-a-repo' });
+  });
+
   it('tracked changes: dirty, before any fetch', async () => {
     const f = fixture();
     fs.writeFileSync(path.join(f.inst, 'README.md'), 'local edit\n');

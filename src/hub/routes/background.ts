@@ -8,7 +8,7 @@ import type { LiveSession, PluginUpdateResponse, PluginUpdateResult, StartTempla
 import { isTemplateKind, isTemplateName, listTemplates, typeWhenReady } from '../startTemplates.js';
 import { updatePlugin } from '../pluginUpdate.js';
 import { forLog, isPlainVersion } from '../updateCheck/index.js';
-import type { FolderBlock, FolderInstall, FolderUpdateResult } from '../../shared/updateCheck.js';
+import { FOLDER_BLOCKS, type FolderInstall, type FolderUpdateResult } from '../../shared/updateCheck.js';
 import { assertSessionId } from '../../core/paths.js';
 import { getRegistration, isActive, isRemoved, listRegistrations, markDisconnected, markRemoved, type Registration } from '../../core/registry.js';
 import { isBusy } from '../../core/busy.js';
@@ -37,8 +37,6 @@ import type { TerminalManager } from '../terminal.js';
 import { folderHttpError, HttpError, readJsonBody, sendJson } from '../http.js';
 import type { HubContext, Route, SessionRoute } from './context.js';
 
-/** The reasons a plugin folder is not fast-forwarded that the app shows (up-to-date is answered as such). */
-const FOLDER_BLOCKS: readonly Exclude<FolderBlock, 'up-to-date'>[] = ['detached', 'no-upstream', 'in-progress', 'dirty', 'diverged', 'fetch-failed', 'refused'];
 
 /** `claude --bg` refused the folder: it was never trusted in Claude Code ("Workspace not trusted"). */
 export const isUntrustedError = (error: string) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
@@ -134,12 +132,13 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
   };
   /**
    * The fast-forward of the plugin folder the hub runs from (spec "Folder Update"). The answer is built field by
-   * field from fixed values: never a path, a URL or git's output (those go to the hub log only).
+   * field from fixed values: never a path, a URL or git's output. git's first error line goes to the hub log only,
+   * through forLog (home → ~, URL user info removed) and the log's own masking of the app's secrets.
    */
   const runFolderUpdate = async (install: FolderInstall): Promise<PluginUpdateResult> => {
     let r: FolderUpdateResult;
     try {
-      r = await updates!.updateFolder(install);
+      r = await updates!.updateFolder(install, (line) => log(forLog(line, home)));
     } catch (e) {
       log(`plugin folder update failed: ${forLog((e as Error).message, home)}`);
       return { outcome: 'failed', error: 'unexpected error (see the hub log)' };

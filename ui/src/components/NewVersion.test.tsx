@@ -93,11 +93,23 @@ describe('new version card in the list footer', () => {
     ['diverged', 'Your branch has commits that are not on the remote. Update it in a terminal.'],
     ['fetch-failed', "Couldn't reach the plugin's remote repository."],
     ['refused', 'git refused the update (a local file is in the way, or git is busy). Nothing was changed.'],
+    ['git-missing', "git was not found on this computer, so the plugin folder can't be updated from the app. Nothing was changed."],
+    ['not-a-repo', 'The plugin folder is not in a git repository. Update it in a terminal.'],
+    ['timeout', 'git took too long to answer in the plugin folder. Nothing was changed. Try again later.'],
+    ['no-version', "The plugin version in the plugin folder can't be read. Nothing was changed. Update it in a terminal."],
+    ['git-failed', 'A git command failed in the plugin folder. Nothing was changed. Update it in a terminal.'],
+    ['merge-timeout', 'The update took too long and was stopped. Run git status in the plugin folder to see where it stands.'],
   ] as const)('blocked %s: its fixed text, as an alert', async (reason, text) => {
     render(<Notice newVersion={NV} onUpdate={vi.fn(async () => ({ outcome: 'blocked', reason, reloaded: [], manual: [] }) as PluginUpdateResponse)} />);
     await userEvent.setup().click(screen.getByTestId('new-version-update'));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(text);
+  });
+
+  it('a merge stopped at its time limit never says nothing was changed', async () => {
+    render(<Notice newVersion={NV} onUpdate={vi.fn(async () => ({ outcome: 'blocked', reason: 'merge-timeout', reloaded: [], manual: [] }) as PluginUpdateResponse)} />);
+    await userEvent.setup().click(screen.getByTestId('new-version-update'));
+    expect((await screen.findByRole('alert')).textContent).not.toContain('Nothing was changed');
   });
 
   it('up to date, failed, another update running, no install', async () => {

@@ -12,6 +12,7 @@ import { loadConfig } from '../../core/config.js';
 import { VERSION } from '../../core/version.js';
 import { compareVersions } from '../../shared/version.js';
 import type { NewVersion } from '../../shared/types.js';
+import { stripUserInfo } from './git.js';
 import type { CheckResult, FolderInstall, FolderUpdateResult, MarketplaceInstall, PluginInstall } from '../../shared/updateCheck.js';
 
 const HOUR = 3600_000;
@@ -52,7 +53,7 @@ export function updateCheckOffByEnv(env: Record<string, string | undefined> = pr
  * log wrapper masks the app's own secrets on top of this.
  */
 export function forLog(msg: string, home: string = os.homedir()): string {
-  let s = msg.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/\s@]*@/gi, '$1');
+  let s = stripUserInfo(msg);
   if (home && home !== '/') s = s.split(home).join('~');
   s = s.replace(/\s+/g, ' ').trim();
   return s.length > 500 ? `${s.slice(0, 499)}…` : s;
@@ -80,7 +81,8 @@ export interface UpdateCheckDeps {
   /** The version on disk for that install (installedVersion). */
   installedVersion: (install: PluginInstall) => string | undefined;
   checkMarketplace: (install: MarketplaceInstall) => Promise<CheckResult>;
-  checkFolder: (install: FolderInstall) => Promise<CheckResult>;
+  /** `note` takes git's first error line for the hub log (the scheduler passes its redacting log). */
+  checkFolder: (install: FolderInstall, note: (line: string) => void) => Promise<CheckResult>;
   /** Whether the check is on: the `checkUpdates` config and the environment variable. Read at every tick. */
   enabled?: () => Promise<boolean>;
   readCache?: () => Promise<unknown>;
@@ -195,7 +197,7 @@ export function createUpdateChecker(deps: UpdateCheckDeps): UpdateChecker {
   const check = async (i: PluginInstall) => {
     let r: CheckResult;
     try {
-      r = i.kind === 'marketplace' ? await deps.checkMarketplace(i) : await deps.checkFolder(i);
+      r = i.kind === 'marketplace' ? await deps.checkMarketplace(i) : await deps.checkFolder(i, (line) => log(line));
     } catch (e) {
       r = { ok: false, error: (e as Error).message };
     }
@@ -264,6 +266,8 @@ export function createUpdateChecker(deps: UpdateCheckDeps): UpdateChecker {
         log('the hub does not run from an installed plugin: nothing is checked');
         return;
       }
+      // Which install was found (no path, no repository): the hub log says what the check would look at.
+      log(i.kind === 'folder' ? 'the hub runs from a plugin folder (git)' : 'the hub runs from a GitHub install');
       try {
         cache = validCache(await readCache());
       } catch {
@@ -319,7 +323,8 @@ export interface HubUpdates {
   install(): PluginInstall | null;
   refresh(): void;
   onChange(fn: () => void): () => void;
-  updateFolder(install: FolderInstall): Promise<FolderUpdateResult>;
+  /** `note` takes git's first error line (it may hold paths or a URL): the caller redacts it for the hub log. */
+  updateFolder(install: FolderInstall, note?: (line: string) => void): Promise<FolderUpdateResult>;
   /** Starts the hub's own swap after a folder update (startHubSwap). */
   swapHub(install: FolderInstall): void;
 }
