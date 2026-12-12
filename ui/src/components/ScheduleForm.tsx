@@ -30,6 +30,8 @@ type Props = {
   editing?: ScheduleView;
   /** A draft to start from (Duplicate, or the draft Claude filled in). */
   seed?: Partial<ScheduleDraft>;
+  /** Straight to the confirmation once the folders are known and the draft is complete (Claude's "Review and activate"). */
+  review?: boolean;
   osName: string | null;
   experimental: boolean;
   actions: ScheduleActions;
@@ -87,7 +89,7 @@ function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
-export function ScheduleForm({ editing, seed, osName, actions, onCancel, onSaved, onWithClaude }: Props) {
+export function ScheduleForm({ editing, seed, review, osName, actions, onCancel, onSaved, onWithClaude }: Props) {
   const t = useT();
   const lang = useLang();
   const ids = useId();
@@ -99,6 +101,8 @@ export function ScheduleForm({ editing, seed, osName, actions, onCancel, onSaved
   const [bad, setBad] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<ScheduleDraft | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const reviewed = useRef(false);
   const set = <K extends keyof ScheduleDraft>(k: K, v: ScheduleDraft[K]) => setD((x) => ({ ...x, [k]: v }));
 
   useEffect(() => heading.current?.focus(), []);
@@ -110,8 +114,9 @@ export function ScheduleForm({ editing, seed, osName, actions, onCancel, onSaved
         if (!live) return;
         setFolders(f);
         setD((x) => (x.cwd ? x : { ...x, cwd: f[0]?.cwd ?? '' }));
+        setLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => live && setLoaded(true));
     return () => {
       live = false;
     };
@@ -135,6 +140,18 @@ export function ScheduleForm({ editing, seed, osName, actions, onCancel, onSaved
       clearTimeout(timer);
     };
   }, [d.cwd, actions, t]);
+
+  // Claude's "Review and activate": the confirmation opens at once when the draft is complete; otherwise the form
+  // marks what is missing.
+  useEffect(() => {
+    if (!review || !loaded || reviewed.current) return;
+    reviewed.current = true;
+    const out = toSend({ ...d, name: d.name.trim() });
+    const problems = draftProblems(out);
+    setBad(problems);
+    if (problems.length) setError(t('ui.schedules.errors.invalid'));
+    else setConfirming(out);
+  }, [review, loaded, d, t]);
 
   const freq = d.frequency;
   const setKind = (kind: Frequency['kind']) =>

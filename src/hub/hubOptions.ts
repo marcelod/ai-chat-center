@@ -7,6 +7,7 @@ import type { OpenTerminalResult, TerminalTarget } from './openTerminal.js';
 import type { TerminalManager } from './terminal.js';
 import type { HubUpdates } from './updateCheck/index.js';
 import type { OsScheduler } from './scheduler/osScheduler.js';
+import type { DraftModel } from './scheduler/draftChat.js';
 
 export interface HubOptions {
   provider: Provider;
@@ -42,6 +43,8 @@ export interface HubOptions {
     writeWake: () => Promise<void>;
     /** The hub's IANA time zone (default: Intl's). */
     timezone?: () => string;
+    /** "Configure with Claude": one model call per message (default: `claude -p` with no tools, see draftChat.ts). */
+    draftModel?: DraftModel;
   };
   /** For tests: background sessions (spec 2026-11-24-background-sessions). Defaults: the real commands. */
   bg?: {

@@ -560,6 +560,9 @@ export const pauseSchedule = async (id: string, paused: boolean) =>
 export const runSchedule = async (id: string) => (await request<{ run: Run }>(`/api/schedules/${encodeURIComponent(id)}/run`, { method: 'POST' })).run;
 export const decideMissed = async (id: string, runId: string, action: 'run' | 'skip') =>
   void (await request<unknown>(`/api/schedules/${encodeURIComponent(id)}/missed/${encodeURIComponent(runId)}`, { method: 'POST', body: JSON.stringify({ action }) }));
+/** "Configure with Claude": one turn of the conversation; Claude's reply and the checked draft (codes draft-*). */
+export const draftSchedule = (messages: { role: 'user' | 'assistant'; text: string }[], draft: Partial<ScheduleDraft>) =>
+  request<{ reply: string; draft: Partial<ScheduleDraft> }>('/api/schedules/draft', { method: 'POST', body: JSON.stringify({ messages, draft }) });
 /** The folder's real path and whether Claude Code trusts it (a hint). */
 export const checkScheduleFolder = (cwd: string) => request<{ cwd: string; trusted: boolean }>(`/api/schedules/folder?cwd=${encodeURIComponent(cwd)}`);
 

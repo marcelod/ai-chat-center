@@ -22,6 +22,8 @@ import os from 'node:os';
 import { Scheduler } from './scheduler/scheduler.js';
 import { folderTrusted, scheduleFolder } from './scheduler/folderCheck.js';
 import { createScheduleRoutes } from './routes/schedules.js';
+import { claudeDraftModel, DraftChat, draftFolder } from './scheduler/draftChat.js';
+import { loadConfig } from '../core/config.js';
 import { installSecret } from '../core/secret.js';
 import { getRegistration, isActive, listRegistrations, markRemoved } from '../core/registry.js';
 import { configDirOf } from './folders.js';
@@ -59,7 +61,7 @@ export async function createHub(
   const scheduler = opts.schedules ? createScheduler(ctx, opts.schedules, stream.fanOut) : undefined;
   /** After the token check, tried in this order: the first group that takes the request answers it. */
   const routes: Route[] = [
-    ...(scheduler ? [createScheduleRoutes(ctx, scheduler, { checkFolder: scheduleFolderCheck(ctx) })] : []),
+    ...(scheduler && opts.schedules ? [createScheduleRoutes(ctx, scheduler, { checkFolder: scheduleFolderCheck(ctx), draftChat: createDraftChat(ctx, opts.schedules) })] : []),
     windowRoutes,
     createFolderRoutes(ctx),
     createConfigRoutes(ctx),
@@ -222,4 +224,18 @@ function scheduleFolderCheck(ctx: ReturnType<typeof createHubContext>) {
     const configDir = configDirOf(await listRegistrations(), real, ctx.bgPlatform);
     return { cwd: real, trusted: await folderTrusted(real, configDir, home) };
   };
+}
+
+/** "Configure with Claude" (screen 10): `claude -p` with no tools, its draft checked by the form's rules. */
+function createDraftChat(ctx: ReturnType<typeof createHubContext>, o: NonNullable<HubOptions['schedules']>): DraftChat {
+  const home = ctx.opts.bg?.home ?? os.homedir();
+  return new DraftChat({
+    model: o.draftModel ?? claudeDraftModel({ cwd: draftFolder, platform: ctx.bgPlatform }),
+    folder: (cwd) => scheduleFolder(cwd, home).catch(() => null),
+    folders: async () => (await ctx.folders()).map((f) => f.cwd),
+    home,
+    timezone: o.timezone ?? (() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
+    language: async () => (await loadConfig()).language,
+    log: ctx.log,
+  });
 }

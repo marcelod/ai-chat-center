@@ -3,6 +3,7 @@ import { MAX_MESSAGE_BODY } from '../../shared/limits.js';
 import { HttpError, readJsonBody, sendJson } from '../http.js';
 import { ScheduleError, type Scheduler } from '../scheduler/scheduler.js';
 import type { HubContext, Route } from './context.js';
+import { DraftError } from '../scheduler/draftChat.js';
 
 const STATUS: Record<ScheduleError['code'], number> = {
   invalid: 400,
@@ -50,7 +51,12 @@ export function createScheduleRoutes(ctx: HubContext, scheduler: Scheduler, opts
     if (p === '/api/schedules/draft' && method === 'POST') {
       if (!opts.draftChat) throw new HttpError(404, 'not found');
       const body = await readJsonBody(req, MAX_MESSAGE_BODY);
-      return sendJson(res, 200, await opts.draftChat.reply(body));
+      try {
+        return sendJson(res, 200, await opts.draftChat.reply(body));
+      } catch (e) {
+        if (!(e instanceof DraftError)) throw e;
+        throw new HttpError(e.code === 'invalid' ? 400 : e.code === 'busy' ? 409 : 502, `draft-${e.code}`, `draft-${e.code}`);
+      }
     }
     const m = /^\/api\/schedules\/([^/]+)(?:\/(pause|resume|run|missed\/([^/]+)))?$/.exec(p);
     if (!m || !isScheduleId(m[1])) {

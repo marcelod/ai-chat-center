@@ -142,6 +142,28 @@ describe('schedule routes', () => {
     expect((await req(u, '/api/schedules/../x', { headers: json })).status).toBe(404);
   });
 
+  it('configure with Claude: the draft route answers with the checked draft; errors have codes', async () => {
+    const prompts: string[] = [];
+    let answer: { ok: true; text: string } | { ok: false; error: string } = { ok: true, text: JSON.stringify({ reply: 'At what time?', draft: { name: 'Changelog', cwd: proj, mode: 'bypassPermissions' } }) };
+    hub = await createHub({
+      provider,
+      token: TOKEN,
+      port: 0,
+      staticDir: path.join(home, 'nope'),
+      bg: { home: userHome, listLive: async () => [] },
+      schedules: { osScheduler: async () => os, writeWake: async () => {}, timezone: () => 'UTC', draftModel: async (p) => (prompts.push(p), answer) },
+    });
+    const u = new URL(hub.url);
+    const r = await req(u, '/api/schedules/draft', { method: 'POST', headers: json, body: JSON.stringify({ messages: [{ role: 'user', text: 'read the changelog every morning' }] }) });
+    expect(r).toMatchObject({ status: 200, body: { reply: 'At what time?', draft: { name: 'Changelog', cwd: proj } } });
+    expect(r.body.draft.mode).toBeUndefined();
+    expect(prompts[0]).toContain('read the changelog every morning');
+    expect((await req(u, '/api/schedules/draft', { method: 'POST', headers: json, body: JSON.stringify({ messages: [] }) })).body.code).toBe('draft-invalid');
+    answer = { ok: false, error: 'boom' };
+    expect((await req(u, '/api/schedules/draft', { method: 'POST', headers: json, body: JSON.stringify({ messages: [{ role: 'user', text: 'x' }] }) })).body).toMatchObject({ code: 'draft-failed' });
+    expect(await readSchedules()).toEqual([]); // a draft never creates a schedule
+  });
+
   it('a hub without schedules has no schedule routes', async () => {
     hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: path.join(home, 'nope'), pollMs: 20 });
     expect(hub.scheduler).toBeUndefined();

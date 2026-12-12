@@ -359,6 +359,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             onOpenRun={openRun}
             actions={SCHEDULE_ACTIONS}
             refresh={sched.refresh}
+            askDraft={(messages, draft) => api.draftSchedule(messages, draft)}
           />
         ) : overview ? (
           <OverviewPanel

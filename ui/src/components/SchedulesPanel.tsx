@@ -8,11 +8,12 @@ import { cardState, frequencyText, isActiveRun, lastRun, missedRuns, modelText, 
 import { BackIcon, CloseIcon } from './icons';
 import { ScheduleDetail } from './ScheduleDetail';
 import { ScheduleForm } from './ScheduleForm';
+import { ScheduleChat, type AskDraft } from './ScheduleChat';
 
 // The Schedules page (spec 2026-12-12-scheduled-tasks, screen 6): one card per schedule, the missed-run banner, and
 // the schedule, form and "configure with Claude" views in the same place (full screen on a phone, like the overview).
 
-export type SchedulesView = { kind: 'list' } | { kind: 'detail'; id: string } | { kind: 'form'; id?: string; seed?: Partial<ScheduleDraft> } | { kind: 'chat' };
+export type SchedulesView = { kind: 'list' } | { kind: 'detail'; id: string } | { kind: 'form'; id?: string; seed?: Partial<ScheduleDraft>; review?: boolean } | { kind: 'chat' };
 export const INITIAL_SCHEDULES_VIEW: SchedulesView = { kind: 'list' };
 
 export type ScheduleActions = {
@@ -38,8 +39,8 @@ type Props = {
   actions: ScheduleActions;
   /** Reloads the list after a change. */
   refresh: () => Promise<void>;
-  /** The "configure with Claude" page, when available. */
-  renderChat?: (back: () => void, useDraft: (d: Partial<ScheduleDraft>) => void) => React.ReactNode;
+  /** "Configure with Claude" (screen 10): one conversation turn; absent, no link. */
+  askDraft?: AskDraft;
   now?: () => number;
 };
 
@@ -143,7 +144,7 @@ function summary(d: SchedulesResponse, t: ReturnType<typeof useT>, lang: ReturnT
   return parts.length ? parts.join(' · ') : t('ui.schedules.summary.empty');
 }
 
-export function SchedulesPanel({ data, failed, view, onView, onClose, onOpenRun, actions, refresh, renderChat, now = Date.now }: Props) {
+export function SchedulesPanel({ data, failed, view, onView, onClose, onOpenRun, actions, refresh, askDraft, now = Date.now }: Props) {
   const t = useT();
   const lang = useLang();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -201,6 +202,7 @@ export function SchedulesPanel({ data, failed, view, onView, onClose, onOpenRun,
         key={view.id ?? 'new'}
         editing={editing}
         seed={view.seed}
+        review={view.review === true}
         osName={osName}
         experimental={data?.experimental === true}
         actions={actions}
@@ -209,12 +211,12 @@ export function SchedulesPanel({ data, failed, view, onView, onClose, onOpenRun,
           await refresh();
           onView({ kind: 'detail', id });
         }}
-        onWithClaude={renderChat && !view.id ? () => onView({ kind: 'chat' }) : undefined}
+        onWithClaude={askDraft && !view.id ? () => onView({ kind: 'chat' }) : undefined}
       />
     );
   }
-  if (view.kind === 'chat' && renderChat) {
-    return <>{renderChat(() => onView({ kind: 'form' }), (d) => onView({ kind: 'form', seed: d }))}</>;
+  if (view.kind === 'chat' && askDraft) {
+    return <ScheduleChat ask={askDraft} onBack={() => onView({ kind: 'form' })} onUse={(seed, review) => onView({ kind: 'form', seed, review })} />;
   }
 
   const missed = missedRuns(data);
