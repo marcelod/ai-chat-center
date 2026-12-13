@@ -1,8 +1,8 @@
 # Phone access on the local network (backlog ideas 21, 22 and 31)
 
-Date: 2026-12-13. Version at the time: 0.10.2. Claude Code checked: 2.1.346. Status: investigation and design
-only, nothing built. Decided by the author so far: traffic protection by option (a), HTTPS with the hub's own
-certificate. Everything else here is a proposal with open questions (end of the document).
+Date: 2026-12-13. Version at the time: 0.10.2. Claude Code checked: 2.1.346. Status: rounds 1 to 3 built in 0.11.0
+(section 7). The author answered the open questions on 2026-12-13 (section 6, "Author decisions"); where those answers
+differ from the proposals below (idle exit, round 0), the decisions win.
 
 ## Goal
 
@@ -480,3 +480,102 @@ Core: 3 rounds (1–3), plus the optional half round 0 and round 4 later.
 - Remote Control: does "Enable Remote Control for all sessions" reach `claude --bg` sessions; a message sent through
   Remote Control while the app's queue holds one.
 - Windows answering mDNS for its own name; macOS 15 Local Network prompt for an incoming listener.
+
+## Author decisions (2026-12-13)
+
+Combined with the author on 2026-12-13, answering the questions of section 6:
+
+1. **The CA must be installed on the phone** (the recommended path). There is no "accept the browser warning" mode:
+   the onboarding page shows the install steps until the service worker registers, and only then the pairing form.
+2. **The hub does not stay alive just because phone access is on**: the idle exit stays as it is (2 hours with no
+   stream client, no app window, no active session and no schedule near). A phone with the app open holds a stream,
+   so it counts as a client like a computer page. To be tested live; "keep the hub alive while phone access is on" is a
+   possible later switch. When the hub is down, the phone shows: with the service worker installed, a short page in
+   the person's language ("AI Chat Center is not answering… type /cc in a Claude session on the computer, then
+   reload"), handed to the worker by the app; before that, the browser's own "site can't be reached".
+3. **Blocked on the phone by default, as in section 3.7**: terminal mode, permission prompts, "+", Resume, Connect,
+   Restart, Remove, Disconnect, Schedules, Files, the session screen, `/model` and `/effort` (the phone may type only
+   `/compact` and `/rename`). May be revisited later.
+4. **Pairing is confirmed on the computer only the first time a device pairs.** A device already paired and still
+   valid (same hub, its access not expired nor revoked) that pairs again (a new code with its cookie) gets a new
+   credential and a new 180 days without asking.
+5. **Validity**: 30 days without use, 180 days in all.
+6. **Web Push accepted** (through Google, Apple or Mozilla). The notification shows the session name cut to 40
+   characters and a fixed phrase ("Finished its turn", "Needs your permission", "Asked a question"); no message text.
+7. **Port**: 7800 (implementer's choice, kept from the proposal): outside the 7777–7787 range the loopback tries, easy
+   to type, and its IANA entry (Apple Software Restore) is nothing a desktop runs. `AI_CHAT_CENTER_PHONE_PORT`
+   overrides it (tests use 0).
+8. **Pause on another network**: yes, for now.
+9. **Round 0 is not part of this work.** Pairing and device management live in ⚙ → Phone, not in "+". The Remote
+   Control checkbox and the presence file stay an idea in the backlog.
+10. **The author's phone is Android** (Chrome first; iPhone best effort, documented).
+11. **Windows included, marked "Experimental".**
+
+## 7. What was built (0.11.0)
+
+**Hub (`src/hub/phone/`, `src/core/lan.ts`, `src/hub/routes/phone.ts`)**
+- `der.ts` and `x509.ts`: a DER writer and the two certificates on `node:crypto` (no new runtime dependency). The CA
+  is `CN=AI Chat Center local CA (<host> <date>)`, `O=AI Chat Center`, 5 years, `basicConstraints` CA pathLen 0,
+  `keyUsage` keyCertSign+cRLSign, SKI, and critical `nameConstraints` permitting `dNSName <host>.local` and the three
+  RFC 1918 ranges. The server certificate: `CN=<host>.local`, SANs `<host>.local` and the current addresses, 397 days
+  (never past the CA), serverAuth, AKI/SKI. Tests check them with `X509Certificate`, a real TLS handshake (a
+  certificate for 8.8.8.8 signed by the same CA fails with "permitted subtree violation") and `openssl verify`.
+- `tlsStore.ts`: `<state>/tls/` (0700; files 0600, atomic): `ca.crt`, `ca.key`, `server.crt`, `server.key`,
+  `state.json`, and `vapid.key` (round 3). The server certificate is reissued on an address change or 30 days before
+  its end; a damaged or ended CA is replaced (phones install it again). A changed host name keeps the CA's name (the
+  `.local` origin of a renamed computer needs "Reset phone access").
+- `devices.ts`: `<state>/devices.json` (0600), at most 20 devices; credential `<32 hex id>.<43 base64url secret>`,
+  only SHA-256 of the secret stored, compared in constant time; `lastSeenAt` written at most once a minute; revoking
+  deletes the record.
+- `phonePairing.ts`: codes in memory, 3 minutes, at most 3 pending, long (64 hex, in the QR as
+  `https://<ip>:7800/#phone-pair=<code>`) and short (8 characters without 0/O/1/I/L, typed as `ABCD-EFGH`), spent
+  together on first use. A request waits up to 3 minutes for the computer; the phone polls it with a secret of its
+  own and collects the cookie once.
+- `access.ts`: the phone listener. `https.createServer` (TLS 1.2+) on `0.0.0.0:7800`, opened and closed by a watch
+  every 3 s (the setting, the network, the certificates). `/cc phone on` saves the network the computer is in
+  (`phoneNetwork`, CIDR of the first real private interface); on another network the listener closes ("paused").
+  Connections are dropped unless the local address is one of the computer's addresses in that network and the remote
+  one is inside it. Host must be `<address>:<port>` or `<host>.local:<port>`, Origin the same with `https://`. Public:
+  the app's static files (no secret in them), `/ca.crt` (certificate type, for iPhone) and `/ca-download.crt`
+  (attachment, for Android), `/api/phone/hello`, `/api/phone/pair`, `/api/phone/pair/status`. Everything else needs
+  the cookie `__Host-acc_device` (HttpOnly, Secure, SameSite=Strict, Path=/, 180 days); every non-GET also needs
+  `X-ACC-Device: 1`. A 401 clears the cookie. 10 wrong codes or credentials from one address in 10 minutes lock it out
+  for 10 minutes (shown in ⚙). After the device check: `/api/phone/me`, `/api/phone/forget`, `/api/phone/push`, then
+  the allow-list (`allowList.ts`) in front of the same route groups as the loopback. The hub token is never read
+  there. Revoking a device destroys its sockets (its event stream closes at once); phone access off or paused closes
+  everything.
+- The loopback listener is unchanged (Host/Origin, token, routes); ⚙ → Phone uses `GET /api/phone`,
+  `POST /api/phone/pair-code`, `POST /api/phone/requests/<id>`, `DELETE /api/phone/devices/<id>`,
+  `POST /api/phone/devices/revoke-all`, `POST /api/phone/off`, `POST /api/phone/reset`. A `phone` event on the stream
+  (computer pages only) tells the app a request came.
+- `/cc phone on|off` in the hook (`phone-on`/`phone-off` in `ccCommand.ts`), messages in both languages, never a code,
+  QR or link. On a computer with no private network, it is not turned on.
+- The command route refuses everything but `/compact` and `/rename` from a phone (403 `phone-blocked`); `/api/config`
+  answers a phone with `terminal: false, phone: true` only.
+- Logs mask `#phone-pair=` codes and `__Host-acc_device=` credentials (`redactAppSecrets`).
+
+**App (`ui/src/phone.ts`, `phoneMode.ts`, `components/PhoneAccess.tsx`, `PhoneOnboarding.tsx`, `PhoneSettings.tsx`)**
+- The phone mode is `location.protocol === 'https:'` (the computer is always `http://127.0.0.1`): no token, requests
+  with `X-ACC-Device`, the stream without `?token=`, `verifyHub` trusts TLS.
+- Computer: ⚙ → Phone (state, QR made in the browser with `uqr` 0.1.3, MIT, short code with a countdown, CA
+  fingerprint, paired phones with Revoke and Revoke all, Turn off, Reset with a confirmation, firewall help with the
+  network and port) and the "Allow a phone?" dialog (Deny focused).
+- Phone: onboarding (service worker as the trust test; download and steps for Android first, iPhone second; move to
+  `<host>.local` when the phone reaches it over trusted TLS, then pair; short code form; waiting for the computer),
+  then the app with "+", Schedules, cleanup, Resume, Connect, Restart, Remove, Disconnect, the terminal, Files, the
+  session screen, the plugin update and the model/effort chip hidden; `/model` and other commands say they run only
+  on the computer. ⚙ on the phone: notifications with the app closed and "Forget this computer".
+
+**Round 3: PWA and Web Push**
+- `ui/public/sw.js`: shows pushes, opens the session on a tap (`?open=<id>` or a message to an open page), and serves
+  the offline page for navigations that fail. It caches nothing else.
+- `webpush.ts`: RFC 8291 `aes128gcm` (reproduces the RFC's test vector byte for byte) and RFC 8292 VAPID (ES256 JWT,
+  `sub` the project's GitHub page), posted only to the push services' hosts (FCM, Apple, Mozilla, Windows): a device
+  cannot make the hub post anywhere else. 404/410 drop the subscription.
+- `pushWatch.ts`: every 5 s while phone access is on and a device has push on, the session list is compared with the
+  last one (`sessionAlert`, now shared with the app's notifications in `src/shared/sessionAlert.ts`). No push while a
+  computer page holds the stream, nor to a phone whose own app holds it; schedule runs are left out.
+
+**Not done (later, if asked)**: device rename, opt-in scopes per device (round 4), hub start at login, keeping the hub
+alive while phone access is on (decision 2), round 0, IPv6, a reminder 60 days before the CA ends. Live checks still
+open are in the backlog ("A testar no uso").

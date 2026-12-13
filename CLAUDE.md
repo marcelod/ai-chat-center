@@ -11,7 +11,7 @@ A Claude Code plugin plus a local web app (WhatsApp-style) to follow and reply t
 ## Layout
 
 - `src/hooks/`: the hooks that Claude Code runs (`hook.ts`: `/cc` and the prompt hook; `waiter.ts`: delivers app messages, started by `asyncRewake` hooks; `ask.ts`: AskUserQuestion; window, launcher and status line helpers). Entry points are in `src/bin/`.
-- `src/hub/`: the local HTTP server on 127.0.0.1 (`server.ts` wires the route groups in `routes/` behind the Host/Origin and token checks, `provider.ts` session state from registrations, transcripts and `claude agents` with its helpers next to it, `bgSessions.ts` background sessions, `search.ts`, `transcript/` parsing).
+- `src/hub/`: the local HTTP server on 127.0.0.1 (`server.ts` wires the route groups in `routes/` behind the Host/Origin and token checks, `provider.ts` session state from registrations, transcripts and `claude agents` with its helpers next to it, `bgSessions.ts` background sessions, `search.ts`, `transcript/` parsing, `phone/` phone access on the LAN: own CA and certificates, the HTTPS phone listener and its allow-list, paired devices, Web Push).
 - `src/core/`: state under `~/.ai-chat-center` (registry, inbox, busy and waiting markers, config, signatures), paths, i18n, version.
 - `src/shared/`: types and helpers used by both the hub and the UI (imported in the UI as `@shared/…`).
 - `ui/`: the React + Vite + Tailwind 4 app (`ui/src/components/`, hooks such as `useLiveSessions.ts`). Its tests sit next to the code (`*.test.tsx`).
@@ -53,3 +53,4 @@ npm run test:build  # slow build + bundle smoke tests
 - `claude logs <id>` and the session screen show the `/cc` link with the app token: do not paste them into chat or files.
 - `claude --bg --help` creates a real session; use `claude --help`. Remove test sessions you create (`claude rm`).
 - For an isolated run, set `AI_CHAT_CENTER_HOME` and `AI_CHAT_CENTER_PORT` (see `docs/testing/release-checklist.md`).
+- Phone access (`/ai-chat-center:cc phone on`) opens port 7800 on every interface of the LAN: never turn it on in the author's real hub for a test. Tests bind the phone listener to 127.0.0.1 with injected addresses (`createHub({ phone: { bindHost, lan, readConfig } })`); `AI_CHAT_CENTER_PHONE_PORT` changes the port.
