@@ -287,7 +287,7 @@ describe('api', () => {
     expect((await req(u, '/api/window-size', { method: 'PUT', headers: { ...auth, 'content-type': 'text/plain' }, body })).status).toBe(415);
     expect((await loadConfig()).windowSize).toBeUndefined();
     await req(u, '/api/window-size', { method: 'PUT', headers: json, body });
-    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, terminalMode: true, checkUpdates: true, windowSize: { width: 1400, height: 900 } });
+    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, terminalMode: true, checkUpdates: true, phoneAccess: false, windowSize: { width: 1400, height: 900 } });
   });
   it('PUT /api/config keeps the saved window size', async () => {
     const u = await start(fakeProvider());
@@ -442,7 +442,7 @@ describe('answers endpoint', () => {
     expect((await loadConfig()).answersFromApp).toBe(false);
     await saveConfig({ answersFromApp: true });
     await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'en', answersFromApp: false }) });
-    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: true, openWindow: true, terminalMode: true, checkUpdates: true });
+    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: true, openWindow: true, terminalMode: true, checkUpdates: true, phoneAccess: false });
   });
   it('PUT /api/config ignores checkUpdates in the body (only /cc updates on|off changes it)', async () => {
     const u = await start(fakeProvider());

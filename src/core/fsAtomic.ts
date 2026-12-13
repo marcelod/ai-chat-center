@@ -44,6 +44,19 @@ export async function writeJsonAtomic(file: string, data: unknown): Promise<void
   }
 }
 
+/** Writes text (or bytes) to `file` atomically, owner-only (0600), in a folder made owner-only. */
+export async function writeFileAtomic(file: string, data: string | Buffer): Promise<void> {
+  await ensureDir(path.dirname(file));
+  const tmp = `${file}.${crypto.randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(tmp, data, { mode: FILE_MODE });
+    await withFsRetry(() => fs.rename(tmp, file));
+  } catch (e) {
+    await fs.rm(tmp, { force: true });
+    throw e;
+  }
+}
+
 export async function readJson<T>(file: string): Promise<T | null> {
   try {
     return JSON.parse(await fs.readFile(file, 'utf8')) as T;

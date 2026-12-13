@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { sendJson } from './http.js';
 
-const CSP =
+export const CSP =
   "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src blob:; object-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 const MIME: Record<string, string> = {
@@ -31,7 +31,8 @@ const FALLBACK_PAGE =
 
 /** Serves the built web app from `staticDir` (GET and HEAD only, never outside it; the SPA routes get index.html). */
 export function createStaticHandler(staticDir: string) {
-  return async (req: http.IncomingMessage, res: http.ServerResponse, pathname: string) => {
+  // `csp`: the phone listener's own policy (it may also reach the computer's `.local` name, spec 2026-12-13-phone-access).
+  return async (req: http.IncomingMessage, res: http.ServerResponse, pathname: string, csp: string = CSP) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 404, { error: 'not found' });
     let rel: string;
     try {
@@ -52,7 +53,7 @@ export function createStaticHandler(staticDir: string) {
         const ext = path.extname(file).toLowerCase();
         const type = MIME[ext] ?? 'application/octet-stream';
         const headers: Record<string, string | number> = { 'Content-Type': type, 'Content-Length': data.length };
-        if (ext === '.html') headers['Content-Security-Policy'] = CSP;
+        if (ext === '.html') headers['Content-Security-Policy'] = csp;
         res.writeHead(200, headers);
         res.end(req.method === 'HEAD' ? undefined : data);
         return true;
@@ -72,7 +73,7 @@ export function createStaticHandler(staticDir: string) {
     const isRoot = pathname === '/';
     if (!rootExists) {
       if (isRoot || spaEligible) {
-        res.writeHead(200, { 'Content-Type': MIME['.html'], 'Content-Security-Policy': CSP });
+        res.writeHead(200, { 'Content-Type': MIME['.html'], 'Content-Security-Policy': csp });
         return void res.end(FALLBACK_PAGE);
       }
       return sendJson(res, 404, { error: 'not found' });

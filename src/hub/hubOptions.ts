@@ -8,6 +8,9 @@ import type { TerminalManager } from './terminal.js';
 import type { HubUpdates } from './updateCheck/index.js';
 import type { OsScheduler } from './scheduler/osScheduler.js';
 import type { DraftModel } from './scheduler/draftChat.js';
+import type { LanAddress } from '../core/lan.js';
+import type { Config } from '../core/config.js';
+import type { PushSender } from './phone/webpush.js';
 
 export interface HubOptions {
   provider: Provider;
@@ -45,6 +48,23 @@ export interface HubOptions {
     timezone?: () => string;
     /** "Configure with Claude": one model call per message (default: `claude -p` with no tools, see draftChat.ts). */
     draftModel?: DraftModel;
+  };
+  /**
+   * Phone access on the local network (spec 2026-12-13-phone-access). Absent: none (tests that do not ask for it).
+   * main() passes the fixed port; the listener opens only while `/cc phone on` is set. The rest is for tests.
+   */
+  phone?: {
+    port: number;
+    tlsDir?: string;
+    devicesFile?: string;
+    bindHost?: string;
+    lan?: () => LanAddress[];
+    hostname?: () => string;
+    readConfig?: () => Promise<Pick<Config, 'phoneAccess' | 'phoneNetwork'>>;
+    saveConfig?: (patch: Partial<Pick<Config, 'phoneAccess' | 'phoneNetwork'>>) => Promise<unknown>;
+    watchMs?: number;
+    /** Web Push (round 3): how pushes are posted (default: HTTPS to the push service) and how often to look. */
+    push?: { send?: PushSender; everyMs?: number };
   };
   /** For tests: background sessions (spec 2026-11-24-background-sessions). Defaults: the real commands. */
   bg?: {

@@ -1,4 +1,3 @@
-import type { SessionView } from '@shared/types';
 import { readSystemNotifications, saveSystemNotifications } from './prefs';
 
 export type NotificationStatus = NotificationPermission | 'unsupported';
@@ -42,24 +41,7 @@ export async function setNotificationsEnabled(on: boolean): Promise<boolean> {
 /** The user is looking at the app: the page is visible and its window has the focus. */
 export const pageAttentive = (): boolean => document.visibilityState === 'visible' && document.hasFocus();
 
-export type SessionAlert = 'turnEnded' | 'permission' | 'question';
-type StateOf = Pick<SessionView, 'state' | 'waitingKind'>;
-
-const waitingFor = (s: StateOf): 'permission' | 'question' | 'input' | null =>
-  s.state !== 'waiting' ? null : s.waitingKind === 'question' ? 'question' : s.waitingKind === 'input' ? 'input' : 'permission';
-
-/**
- * What a change of state between two session lists calls the user for: the turn ended (busy -> idle), or a
- * permission or a question started waiting. Claude Code's "waiting for your input" reminder calls for nothing:
- * the turn end already did.
- */
-export function sessionAlert(prev: StateOf, next: StateOf): SessionAlert | null {
-  const was = waitingFor(prev);
-  const now = waitingFor(next);
-  if ((now === 'permission' || now === 'question') && now !== was) return now;
-  if (prev.state === 'busy' && next.state === 'idle') return 'turnEnded';
-  return null;
-}
+export { sessionAlert, type SessionAlert } from '@shared/sessionAlert';
 
 /**
  * Shows one notification for a session; its tag makes a newer one replace the older instead of piling up.

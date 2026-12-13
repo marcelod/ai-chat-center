@@ -25,8 +25,10 @@ const CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
  * hub has already masked).
  */
 export const SECRET_SHAPES: readonly RegExp[] = [
-  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
+  /([#?&](?:token|pair|phone-pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
   /(AI Chat Center key: *)(\S+)/g,
+  // A paired phone's credential (spec 2026-12-13-phone-access), as its cookie carries it.
+  /(__Host-acc_device=)([0-9a-f]{32}\.[\w-]{43})/g,
   /(\[AI Chat Center message id=[^\]\s]+ key=)(?!\[redacted\])([^\]\s]+)/g,
 ];
 /** The token and the pairing codes are 64 hex characters. */

@@ -3,6 +3,7 @@ import type { Pairing } from '../pairing.js';
 import type { EventStream } from '../eventStream.js';
 import { HttpError, readJsonBody, sendJson } from '../http.js';
 import type { HubContext, Route } from './context.js';
+import { phoneDeviceOf } from '../phone/allowList.js';
 
 /**
  * An app page pings `/api/window` every WINDOW_PING_MS, hidden or not (a hidden page closes its stream).
@@ -32,7 +33,7 @@ export function createWindowRoutes(ctx: HubContext, stream: EventStream, pairing
     const p = url.pathname;
     const method = req.method ?? 'GET';
     if (p === '/api/stream' && method === 'GET') {
-      stream.open(res);
+      stream.open(res, { remote: phoneDeviceOf(req) !== undefined });
       return;
     }
     if (p === '/api/pair-code' && method === 'POST') {
@@ -48,7 +49,7 @@ export function createWindowRoutes(ctx: HubContext, stream: EventStream, pairing
             assertSessionId(sid);
             focus = { seq: (focus?.seq ?? 0) + 1, sessionId: sid };
             // A visible page holds a stream: tell it now instead of at its next ping (up to 20 s later).
-            stream.writeAll('event: focus\ndata: {}\n\n');
+            stream.writeLocal('event: focus\ndata: {}\n\n');
           } catch {
             /* no valid session to show: the open page stays as it is */
           }

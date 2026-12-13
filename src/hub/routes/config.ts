@@ -4,6 +4,7 @@ import { normalizeWindowSize } from '../../shared/windowSize.js';
 import { parseChangelog } from '../../shared/changelog.js';
 import { HttpError, readJsonBody, sendJson } from '../http.js';
 import type { HubContext, Route } from './context.js';
+import { phoneDeviceOf } from '../phone/allowList.js';
 
 const LANGS: Lang[] = ['en', 'pt-BR'];
 
@@ -30,7 +31,11 @@ export function createConfigRoutes(ctx: HubContext): Route {
       // `terminal`: whether the app may offer terminal mode (spec 2026-12-03-terminal-mode): on and not Windows.
       // `platform`: the app hides the session screen, the commands and "Connect", which Windows does not have yet.
       const c = await loadConfig();
-      return sendJson(res, 200, { ...c, terminal: c.terminalMode && bgPlatform !== 'win32', platform: bgPlatform });
+      // A paired phone (spec 2026-12-13-phone-access): only what its app needs, terminal mode never.
+      if (phoneDeviceOf(req) !== undefined) return sendJson(res, 200, { language: c.language, answersFromApp: c.answersFromApp, terminal: false, platform: bgPlatform, phone: true });
+      // Phone access has its own route (GET /api/phone).
+      const { phoneAccess: _on, phoneNetwork: _net, ...rest } = c;
+      return sendJson(res, 200, { ...rest, terminal: c.terminalMode && bgPlatform !== 'win32', platform: bgPlatform });
     }
     if (p === '/api/config' && method === 'PUT') {
       const body = (await readJsonBody(req)) as { language?: unknown } | null;

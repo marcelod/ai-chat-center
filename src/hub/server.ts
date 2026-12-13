@@ -28,6 +28,13 @@ import { installSecret } from '../core/secret.js';
 import { getRegistration, isActive, listRegistrations, markRemoved } from '../core/registry.js';
 import { configDirOf } from './folders.js';
 import { manageBackground, startInBackground } from './bgSessions.js';
+import type { KeyObject } from 'node:crypto';
+import { paths } from '../core/paths.js';
+import { PhoneAccess } from './phone/access.js';
+import { DeviceStore } from './phone/devices.js';
+import { createPushWatch } from './phone/pushWatch.js';
+import { httpsSender, loadVapidKey, vapidPublic } from './phone/webpush.js';
+import { createPhoneRoutes } from './routes/phone.js';
 
 export type { HubOptions } from './hubOptions.js';
 export { WINDOW_FRESH_MS } from './routes/windows.js';
@@ -39,7 +46,7 @@ export { CONNECT_COOLDOWN_MS, isUntrustedError } from './routes/background.js';
  */
 export async function createHub(
   opts: HubOptions,
-): Promise<{ url: string; clients(): number; windows(): number; close(): Promise<void>; server: http.Server; scheduler?: Scheduler }> {
+): Promise<{ url: string; clients(): number; windows(): number; close(): Promise<void>; server: http.Server; scheduler?: Scheduler; phone?: PhoneAccess }> {
   const { provider, token, staticDir } = opts;
   const pollMs = opts.pollMs ?? 500;
   // Every hub log line (routes, terminals, event stream) passes here: the token by value and the other secrets by
@@ -59,8 +66,16 @@ export async function createHub(
   // A new version found (or gone): the open pages fetch the list again, which carries `newVersion`.
   const stopUpdates = opts.updates?.onChange(() => stream.fanOut({ type: 'sessions' }));
   const scheduler = opts.schedules ? createScheduler(ctx, opts.schedules, stream.fanOut) : undefined;
+  const serveStatic = createStaticHandler(staticDir);
+  /** The route groups after an authorization check (the token here, a device on the phone listener). */
+  const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => {
+    for (const route of routes) if ((await route(req, res, url)) !== false) return;
+    sendJson(res, 404, { error: 'not found' });
+  };
+  const phone = opts.phone ? createPhone(ctx, opts.phone, { dispatch, serveStatic, stream }) : undefined;
   /** After the token check, tried in this order: the first group that takes the request answers it. */
   const routes: Route[] = [
+    ...(phone ? [createPhoneRoutes(phone.access, phone.devices)] : []),
     ...(scheduler && opts.schedules ? [createScheduleRoutes(ctx, scheduler, { checkFolder: scheduleFolderCheck(ctx), draftChat: createDraftChat(ctx, opts.schedules) })] : []),
     windowRoutes,
     createFolderRoutes(ctx),
@@ -72,8 +87,6 @@ export async function createHub(
     createSessionRoutes(ctx, [messageRoutes.session, backgroundRoutes.session]),
   ];
 
-  const serveStatic = createStaticHandler(staticDir);
-
   const handleApi = async (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => {
     const p = url.pathname;
     if ((await publicRoutes(req, res, url)) !== false) return;
@@ -84,8 +97,7 @@ export async function createHub(
     const given = streamPath ? (bearer ?? url.searchParams.get('token')) : bearer;
     if (!tokenOk(given, token)) return sendJson(res, 401, { error: 'unauthorized' });
 
-    for (const route of routes) if ((await route(req, res, url)) !== false) return;
-    sendJson(res, 404, { error: 'not found' });
+    await dispatch(req, res, url);
   };
 
   const server = http.createServer(async (req, res) => {
@@ -121,17 +133,7 @@ export async function createHub(
         }
       } else await serveStatic(req, res, url.pathname);
     } catch (e) {
-      if (res.headersSent) return void res.end();
-      if (e instanceof HttpError) {
-        const fields = (e as HttpError & { fields?: string[] }).fields;
-        return sendJson(res, e.status, { ...e.extra, error: e.message, ...(e.code ? { code: e.code } : {}), ...(fields ? { fields } : {}) });
-      }
-      if (e instanceof SessionDisconnectedError) return sendJson(res, 409, { error: 'session disconnected', code: 'session-disconnected' });
-      if (e instanceof SessionProtocolError) {
-        return sendJson(res, 409, { error: `session runs ${e.direction === 'older' ? 'an older' : 'a newer'} version`, code: `session-${e.direction}-version` });
-      }
-      log(`request failed: ${(e as Error).stack ?? (e as Error).message}`);
-      sendJson(res, 500, { error: 'internal error' });
+      answerError(res, e, log);
     }
   });
 
@@ -161,8 +163,10 @@ export async function createHub(
     windows: () => liveWindows(),
     server,
     ...(scheduler ? { scheduler } : {}),
+    ...(phone ? { phone: phone.access } : {}),
     close: () =>
       new Promise<void>((resolve) => {
+        phone?.close();
         stream.stop();
         scheduler?.stop();
         stopUpdates?.();
@@ -180,11 +184,98 @@ export async function createHub(
   };
 }
 
+/** The answer to a request that threw: an HttpError as it says, the session errors as 409, anything else as 500. */
+export function answerError(res: http.ServerResponse, e: unknown, log: (msg: string) => void): void {
+  if (res.headersSent) return void res.end();
+  if (e instanceof HttpError) {
+    const fields = (e as HttpError & { fields?: string[] }).fields;
+    return void sendJson(res, e.status, { ...e.extra, error: e.message, ...(e.code ? { code: e.code } : {}), ...(fields ? { fields } : {}) });
+  }
+  if (e instanceof SessionDisconnectedError) return void sendJson(res, 409, { error: 'session disconnected', code: 'session-disconnected' });
+  if (e instanceof SessionProtocolError) {
+    return void sendJson(res, 409, { error: `session runs ${e.direction === 'older' ? 'an older' : 'a newer'} version`, code: `session-${e.direction}-version` });
+  }
+  log(`request failed: ${(e as Error).stack ?? (e as Error).message}`);
+  sendJson(res, 500, { error: 'internal error' });
+}
+
 /** `server.closeAllConnections()` where Node has it (18.2+), else destroys the sockets tracked since listen. */
 export function closeAllConnections(server: http.Server, sockets: Iterable<{ destroy(): unknown }>): void {
   const native = (server as Partial<Pick<http.Server, 'closeAllConnections'>>).closeAllConnections;
   if (typeof native === 'function') native.call(server);
   else for (const s of sockets) s.destroy();
+}
+
+/**
+ * Phone access (spec 2026-12-13-phone-access): the device store, the phone listener's manager and the Web Push watch.
+ * Started by startHub once this hub owns hub.json (`access.start()` and the push watch with it).
+ */
+function createPhone(
+  ctx: ReturnType<typeof createHubContext>,
+  o: NonNullable<HubOptions['phone']>,
+  h: { dispatch: (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => Promise<void>; serveStatic: ReturnType<typeof createStaticHandler>; stream: ReturnType<typeof createEventStream> },
+) {
+  const { provider, log, now } = ctx;
+  const tlsDir = o.tlsDir ?? paths().tlsDir;
+  const devices = new DeviceStore({ file: o.devicesFile ?? paths().devicesFile, now });
+  // One VAPID key per install, made on first use; "Reset phone access" deletes it (a new one next time).
+  let vapid: Promise<KeyObject> | null = null;
+  const vapidKey = () => {
+    vapid ??= loadVapidKey(tlsDir).catch((e) => {
+      vapid = null;
+      throw e;
+    });
+    return vapid;
+  };
+  const access = new PhoneAccess({
+    port: o.port,
+    tlsDir,
+    devices,
+    log,
+    now,
+    ...(o.bindHost ? { bindHost: o.bindHost } : {}),
+    ...(o.lan ? { lan: o.lan } : {}),
+    ...(o.hostname ? { hostname: o.hostname } : {}),
+    ...(o.readConfig ? { readConfig: o.readConfig } : {}),
+    ...(o.saveConfig ? { saveConfig: o.saveConfig } : {}),
+    ...(o.watchMs ? { watchMs: o.watchMs } : {}),
+    dispatch: h.dispatch,
+    serveStatic: h.serveStatic,
+    answerError: (res, e) => answerError(res, e, log),
+    invalidate: () => provider.invalidateSessions?.(),
+    onChange: () => h.stream.writeLocal('event: phone\ndata: {}\n\n'),
+    onReset: () => {
+      vapid = null;
+    },
+    vapidPublicKey: async () => vapidPublic(await vapidKey()),
+  });
+  const push = createPushWatch({
+    active: () => access.currentState() === 'on',
+    devices,
+    listSessions: async () => (await (provider.currentSessions ?? provider.listSessions).call(provider)) as { connected: import('../shared/types.js').SessionView[] },
+    localPages: () => h.stream.localSize(),
+    deviceStreaming: (id) => access.deviceStreaming(id),
+    vapidKey,
+    send: o.push?.send ?? httpsSender,
+    language: async () => (await loadConfig()).language,
+    log,
+    now,
+    ...(o.push?.everyMs ? { everyMs: o.push.everyMs } : {}),
+  });
+  const origStart = access.start.bind(access);
+  access.start = () => {
+    origStart();
+    push.start();
+  };
+  return {
+    access,
+    devices,
+    push,
+    close: () => {
+      push.stop();
+      access.close();
+    },
+  };
 }
 
 /** The scheduler of scheduled tasks (spec 2026-12-12-scheduled-tasks), on the hub's own commands and state. */

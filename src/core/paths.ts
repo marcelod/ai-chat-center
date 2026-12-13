@@ -45,6 +45,10 @@ export interface Paths {
   statuslineScript: string;
   logDir: string;
   terminalsFile: string;
+  /** Phone access (spec 2026-12-13-phone-access): the CA, the server certificate, their keys and the push keys. */
+  tlsDir: string;
+  /** Phone access: the paired devices, each credential kept as a hash. */
+  devicesFile: string;
 }
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -98,5 +102,7 @@ function build(home: string): Paths {
     logDir: path.join(home, 'logs'),
     /** Pids of the hub's open terminals (terminal mode), reaped by the next hub. */
     terminalsFile: path.join(home, 'terminals.json'),
+    tlsDir: path.join(home, 'tls'),
+    devicesFile: path.join(home, 'devices.json'),
   };
 }

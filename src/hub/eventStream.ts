@@ -13,8 +13,12 @@ const HEARTBEAT_MS = 15_000;
 export interface EventStream {
   /** How many pages hold the stream. */
   size(): number;
-  /** Takes over the response of an authorized GET /api/stream. */
-  open(res: http.ServerResponse): void;
+  /** Takes over the response of an authorized GET /api/stream (`remote`: a paired phone's, spec 2026-12-13-phone-access). */
+  open(res: http.ServerResponse, o?: { remote?: boolean }): void;
+  /** How many pages of this computer (not phones) hold the stream. */
+  localSize(): number;
+  /** Writes a raw frame to the pages of this computer only. */
+  writeLocal(frame: string): void;
   /** Sends a provider change to every open page. */
   fanOut(c: ProviderChange): void;
   /** Writes a raw frame to every open page. */
@@ -28,6 +32,7 @@ export interface EventStream {
 export function createEventStream(o: { provider: Provider; pollMs: number; pollTimeoutMs: number; log: (msg: string) => void }): EventStream {
   const { provider, pollMs, pollTimeoutMs, log } = o;
   const clients = new Set<http.ServerResponse>();
+  const remote = new WeakSet<http.ServerResponse>();
   let pollTimer: NodeJS.Timeout | null = null;
   let heartbeat: NodeJS.Timeout | null = null;
   let closed = false;
@@ -113,7 +118,8 @@ export function createEventStream(o: { provider: Provider; pollMs: number; pollT
 
   return {
     size: () => clients.size,
-    open(res) {
+    open(res, o) {
+      if (o?.remote) remote.add(res);
       res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
       res.write('retry: 3000\n\n');
       clients.add(res);
@@ -126,6 +132,10 @@ export function createEventStream(o: { provider: Provider; pollMs: number; pollT
       });
     },
     fanOut,
+    localSize: () => [...clients].filter((r) => !remote.has(r)).length,
+    writeLocal(frame) {
+      for (const r of clients) if (!remote.has(r)) r.write(frame);
+    },
     writeAll(frame) {
       for (const r of clients) r.write(frame);
     },

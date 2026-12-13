@@ -1,6 +1,7 @@
 import { paths } from './paths.js';
 import { readJson, writeJsonAtomic } from './fsAtomic.js';
 import { normalizeWindowSize, type WindowSize } from '../shared/windowSize.js';
+import { validNetwork, type PhoneNetwork } from './lan.js';
 
 export type Lang = 'en' | 'pt-BR';
 export interface Config {
@@ -21,6 +22,13 @@ export interface Config {
    * AI_CHAT_CENTER_NO_UPDATE_CHECK=1 also turns it off (read by the hub, not saved here). Never set by the app.
    */
   checkUpdates: boolean;
+  /**
+   * Phone access on the local network (/cc phone on|off, spec 2026-12-13-phone-access). Off by default; turned on
+   * only by /cc (never by the app); turned off by /cc or from the app on the computer.
+   */
+  phoneAccess: boolean;
+  /** The network phone access was turned on in: on another one, phone access pauses. */
+  phoneNetwork?: PhoneNetwork;
 }
 
 const LANGS: Lang[] = ['en', 'pt-BR'];
@@ -29,7 +37,17 @@ export async function loadConfig(): Promise<Config> {
   const c = await readJson<Partial<Config>>(paths().config);
   const language = LANGS.includes(c?.language as Lang) ? (c!.language as Lang) : 'en';
   const windowSize = normalizeWindowSize(c?.windowSize);
-  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, checkUpdates: c?.checkUpdates !== false, ...(windowSize ? { windowSize } : {}) };
+  const phoneNetwork = validNetwork(c?.phoneNetwork) ? { cidr: c!.phoneNetwork!.cidr } : undefined;
+  return {
+    language,
+    answersFromApp: c?.answersFromApp === true,
+    openWindow: c?.openWindow !== false,
+    terminalMode: c?.terminalMode !== false,
+    checkUpdates: c?.checkUpdates !== false,
+    phoneAccess: c?.phoneAccess === true,
+    ...(windowSize ? { windowSize } : {}),
+    ...(phoneNetwork ? { phoneNetwork } : {}),
+  };
 }
 
 export async function saveConfig(patch: Partial<Config>): Promise<Config> {

@@ -23,7 +23,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { assertSessionId, paths } from '../core/paths.js';
 import { errorText, logLine } from '../core/logFile.js';
-import { DIR_MODE, ensureDir } from '../core/fsAtomic.js';
+import { DIR_MODE, ensureDir, readJson } from '../core/fsAtomic.js';
 import { claudeConfigDir, codeStamp, getRegistration, isActive, markDisconnected, register, stampedByThisCode, updateRegistration } from '../core/registry.js';
 import { clearWaiting, setWaiting } from '../core/waiting.js';
 import { setBusy } from '../core/busy.js';
@@ -43,6 +43,7 @@ import { resolveClaudePid } from './claudePid.js';
 import { parentClaudePid } from './parentClaude.js';
 import { findBrowser, findDefaultOpener, hasDisplay, launchAppWindow, type DefaultOpener } from './openWindow.js';
 import { installLauncher, removeLauncher } from './launcher.js';
+import { currentNetwork, phonePort, type Interfaces } from '../core/lan.js';
 
 export type HookEvent = 'prompt-submit' | 'notification';
 export type HookInput = {
@@ -67,6 +68,8 @@ export interface HookContext {
   findBrowser?: () => string | null;
   /** The default-browser command used without Chrome, Chromium or Edge. Default: findDefaultOpener. */
   findDefaultOpener?: () => DefaultOpener | null;
+  /** For tests: the network interfaces `/cc phone on` reads. Default: os.networkInterfaces(). */
+  networkInterfaces?: () => Interfaces;
   /** For tests: the platform the /cc tips are for. Default: process.platform. */
   platform?: NodeJS.Platform;
   /** For tests: the environment that tells whether a window can show (hasDisplay). Default: process.env. */
@@ -98,7 +101,7 @@ export interface HookResult {
 
 const MAX_PREVIOUS_KEYS = 20;
 
-export const UNKNOWN_ARG = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.';
+export const UNKNOWN_ARG = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on, /ai-chat-center:cc updates off, /ai-chat-center:cc phone on or /ai-chat-center:cc phone off.';
 export const WINDOW_ON = 'AI Chat Center: opening the app in its own window is ON';
 export const WINDOW_OFF = 'AI Chat Center: opening the app in its own window is OFF';
 export const USAGE_ON = 'AI Chat Center: showing the 5-hour usage in the app is ON';
@@ -110,6 +113,9 @@ export const TERMINAL_ON = 'AI Chat Center: terminal mode in the app is ON';
 export const TERMINAL_OFF = 'AI Chat Center: terminal mode in the app is OFF';
 export const UPDATES_ON = 'AI Chat Center: looking for a new version once a day is ON';
 export const UPDATES_OFF = 'AI Chat Center: looking for a new version once a day is OFF';
+export const PHONE_ON = 'AI Chat Center: phone access on the local network is ON';
+export const PHONE_OFF = 'AI Chat Center: phone access on the local network is OFF';
+export const PHONE_NO_NETWORK = 'AI Chat Center: phone access was not turned on (no local network)';
 export const CONNECTED = 'AI Chat Center: connected';
 export const NODE_TOO_OLD = 'AI Chat Center: Node.js is too old';
 /** The oldest Node.js major the plugin supports (the bundles are built for node18). */
@@ -280,6 +286,27 @@ async function openWindowQuietly(url: string, ctx: HookContext, sid: string): Pr
   }
 }
 
+/**
+ * `/cc phone on|off` (spec 2026-12-13-phone-access). On: saved with the network the computer is in now (on another
+ * network phone access pauses); the hub opens the phone port within seconds. The reply never carries a code, a QR or
+ * a link: pairing happens in ⚙ → Phone of the app on this computer.
+ */
+async function phoneCommand(on: boolean, ctx: HookContext): Promise<HookResult> {
+  if (!on) {
+    const { language } = await saveConfig({ phoneAccess: false });
+    return output(PHONE_OFF, t(language, 'hook.phoneOff'));
+  }
+  const network = currentNetwork(ctx.networkInterfaces?.());
+  if (!network) return output(PHONE_NO_NETWORK, t((await loadConfig()).language, 'hook.phoneNoNetwork'));
+  const { language } = await saveConfig({ phoneAccess: true, phoneNetwork: network });
+  const devices = await readJson<{ devices?: unknown[] }>(paths().devicesFile);
+  const n = Array.isArray(devices?.devices) ? devices!.devices.length : 0;
+  const port = String(phonePort());
+  let msg = t(language, 'hook.phoneOn', { port, network: network.cidr, devices: String(n) });
+  if ((ctx.platform ?? process.platform) === 'win32') msg += `\n${t(language, 'hook.phoneWindows')}`;
+  return output(`${PHONE_ON} (port ${port})`, msg);
+}
+
 export async function handleHook(event: HookEvent, input: HookInput, ctx: HookContext): Promise<HookResult> {
   const nothing: HookResult = { exitCode: 0 };
   const sid = input?.session_id;
@@ -336,6 +363,7 @@ export async function handleHook(event: HookEvent, input: HookInput, ctx: HookCo
       answersResult = output(on ? UPDATES_ON : UPDATES_OFF, t(language, on ? 'hook.updatesOn' : 'hook.updatesOff'));
     }
     if (cmd === 'usage-on' || cmd === 'usage-off') answersResult = await usageCommand(cmd === 'usage-on', ctx);
+    if (cmd === 'phone-on' || cmd === 'phone-off') answersResult = await phoneCommand(cmd === 'phone-on', ctx);
     if (cmd === 'on') return connect(input, resolve, ctx);
     // `/cc answers on|off` and `/cc window on|off` are typed turns too: they get the same bookkeeping as any other prompt.
     const reg = await getRegistration(sid);

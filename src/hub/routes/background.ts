@@ -36,6 +36,7 @@ import { openTerminal, type OpenTerminalResult, type TerminalTarget } from '../o
 import type { TerminalManager } from '../terminal.js';
 import { folderHttpError, HttpError, readJsonBody, sendJson } from '../http.js';
 import type { HubContext, Route, SessionRoute } from './context.js';
+import { phoneCommandAllowed, phoneDeviceOf } from '../phone/allowList.js';
 
 
 /** `claude --bg` refused the folder: it was never trusted in Claude Code ("Workspace not trusted"). */
@@ -441,6 +442,8 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       const body = (await readJsonBody(req)) as { text?: unknown } | null;
       const text = body && typeof body === 'object' && !Array.isArray(body) ? body.text : undefined;
       if (!isValidCommand(text)) throw new HttpError(400, 'invalid command');
+      // A paired phone types only the short list of commands that change no setting (spec 2026-12-13-phone-access).
+      if (phoneDeviceOf(req) !== undefined && !phoneCommandAllowed(text)) throw new HttpError(403, 'this command runs only on the computer', 'phone-blocked');
       // The /cc settings (answers, window, usage) and /cc off change only from a command typed in the terminal:
       // typed by the app through `claude attach`, `answers on` would let the app grant itself the right to
       // answer confirmations. A bare /cc (reconnect) is fine.

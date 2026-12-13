@@ -25,6 +25,7 @@ import { checkFolder, updateFolder } from './updateCheck/folder.js';
 import type { HubOptions } from './hubOptions.js';
 import type { Scheduler } from './scheduler/scheduler.js';
 import { detectOsScheduler, wakeScriptPath, wakeScriptText, writeWakeScript } from './scheduler/osScheduler.js';
+import { phonePort } from '../core/lan.js';
 
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 /** Disconnected registrations older than this are deleted (with their inbox, busy and waiting files). */
@@ -256,6 +257,8 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
           bg: { listLive },
           ...(updates ? { updates } : {}),
           ...(opts.schedules ? { schedules: opts.schedules(here) } : {}),
+          // Phone access (spec 2026-12-13-phone-access): the listener opens only while `/cc phone on` is set.
+          phone: { port: phonePort() },
         });
       } catch (e) {
         lastErr = e;
@@ -284,6 +287,8 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     log(`hub listening on ${hub.url}`);
     // Only now that this hub owns hub.json: a hub that deferred to another never fired a scheduled run.
     hub.scheduler?.start();
+    // Phone access too: a hub that deferred to another never opened the phone port.
+    hub.phone?.start();
     await prune(log);
     void checker?.start().catch((e) => log(`update check: start failed: ${(e as Error).message}`));
     const pruneTimer = setInterval(() => void prune(log), PRUNE_EVERY_MS);

@@ -15,7 +15,7 @@ import { paths } from '../../src/core/paths.js';
 import { saveConfig, loadConfig } from '../../src/core/config.js';
 import { getTurnOrigin, setTurnOrigin } from '../../src/core/turn.js';
 import { NODE_TOO_OLD } from '../../src/hooks/hook.js';
-import { ANSWERS_ON, ANSWERS_OFF, WINDOW_ON, WINDOW_OFF, USAGE_ON, USAGE_OFF, USAGE_FAILED, TERMINAL_ON, TERMINAL_OFF, UPDATES_ON, UPDATES_OFF } from '../../src/hooks/hook.js';
+import { ANSWERS_ON, ANSWERS_OFF, WINDOW_ON, WINDOW_OFF, USAGE_ON, USAGE_OFF, USAGE_FAILED, TERMINAL_ON, TERMINAL_OFF, UPDATES_ON, UPDATES_OFF, PHONE_ON, PHONE_OFF, PHONE_NO_NETWORK } from '../../src/hooks/hook.js';
 import { getEffort, getMode } from '../../src/core/meta.js';
 import { tmpDir } from '../helpers/tmp.js';
 
@@ -98,8 +98,8 @@ describe('hook', () => {
     const f = await handleHook('prompt-submit', inp({ prompt: '/cc' }), { ...ctx(), ensureHub: async () => { throw new Error('x'); } });
     expect(out(f).systemMessage).toBe(`AI Chat Center: o hub não iniciou. Veja ${path.join(paths().logDir, 'hook.log')}`);
     const u = await handleHook('prompt-submit', inp({ prompt: '/cc foo' }), ctx());
-    expect(out(u).systemMessage).toBe('AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on ou /ai-chat-center:cc updates off.');
-    expect(out(u).hookSpecificOutput.additionalContext).toBe('AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.');
+    expect(out(u).systemMessage).toBe('AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on, /ai-chat-center:cc updates off, /ai-chat-center:cc phone on ou /ai-chat-center:cc phone off.');
+    expect(out(u).hookSpecificOutput.additionalContext).toBe('AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on, /ai-chat-center:cc updates off, /ai-chat-center:cc phone on or /ai-chat-center:cc phone off.');
   });
 
   // Idea 29: installed from GitHub with automatic updates off, /cc reminds the user (only them) to turn it on.
@@ -186,7 +186,7 @@ describe('hook', () => {
   });
 
   it('/cc with an unknown argument changes nothing', async () => {
-    const msg = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.';
+    const msg = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on, /ai-chat-center:cc updates off, /ai-chat-center:cc phone on or /ai-chat-center:cc phone off.';
     const r = await handleHook('prompt-submit', inp({ prompt: '/cc foo' }), ctx());
     expect(out(r).hookSpecificOutput.additionalContext).toBe(msg);
     expect(fs.readdirSync(paths().home)).toEqual([]);
@@ -891,6 +891,36 @@ describe('answers command and turn origin', () => {
     expect(out(on).hookSpecificOutput.additionalContext).toContain(UPDATES_ON);
     expect(out(on).systemMessage).toContain('/ai-chat-center:cc updates off');
     expect((await loadConfig()).checkUpdates).toBe(true);
+  });
+
+  it('isCcCommand parses phone on/off', () => {
+    expect(isCcCommand('/cc phone on')).toBe('phone-on');
+    expect(isCcCommand('/ai-chat-center:cc  PHONE  off ')).toBe('phone-off');
+    expect(isCcCommand('/cc phone')).toBe('unknown');
+  });
+
+  it('/cc phone on saves phone access with the network it is in now; off turns it off; nothing secret is printed', async () => {
+    const lanIfaces = () => ({
+      docker0: [{ address: '172.17.0.1', netmask: '255.255.0.0', family: 'IPv4' as const, mac: '', internal: false, cidr: '172.17.0.1/16' }],
+      wlp2s0: [{ address: '192.168.1.23', netmask: '255.255.255.0', family: 'IPv4' as const, mac: '', internal: false, cidr: '192.168.1.23/24' }],
+    });
+    const on = await handleHook('prompt-submit', inp({ prompt: '/ai-chat-center:cc phone on' }), { ...ctx(), networkInterfaces: lanIfaces, platform: 'linux' as const });
+    expect(out(on).hookSpecificOutput.additionalContext).toBe(`${PHONE_ON} (port 7800)`);
+    expect(out(on).systemMessage).toContain('192.168.1.0/24');
+    expect(out(on).systemMessage).toContain('/ai-chat-center:cc phone off');
+    expect(out(on).systemMessage).not.toMatch(/https?:\/\//);
+    expect(await loadConfig()).toMatchObject({ phoneAccess: true, phoneNetwork: { cidr: '192.168.1.0/24' } });
+    const win = await handleHook('prompt-submit', inp({ prompt: '/cc phone on' }), { ...ctx(), networkInterfaces: lanIfaces, platform: 'win32' as const });
+    expect(out(win).systemMessage).toContain('experimental');
+    const off = await handleHook('prompt-submit', inp({ prompt: '/cc phone off' }), ctx());
+    expect(out(off).hookSpecificOutput.additionalContext).toBe(PHONE_OFF);
+    expect((await loadConfig()).phoneAccess).toBe(false);
+  });
+
+  it('/cc phone on without a private network changes nothing', async () => {
+    const r = await handleHook('prompt-submit', inp({ prompt: '/cc phone on' }), { ...ctx(), networkInterfaces: () => ({ lo: [{ address: '127.0.0.1', netmask: '255.0.0.0', family: 'IPv4' as const, mac: '', internal: true, cidr: '127.0.0.1/8' }] }) });
+    expect(out(r).hookSpecificOutput.additionalContext).toBe(PHONE_NO_NETWORK);
+    expect((await loadConfig()).phoneAccess).toBe(false);
   });
 
   it('isCcCommand parses window on/off', () => {

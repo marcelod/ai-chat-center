@@ -16,6 +16,15 @@ describe('stripTerminalCodes', () => {
 });
 
 describe('redactAppSecrets', () => {
+  it('hides a phone pairing link and a phone device credential (spec 2026-12-13-phone-access)', () => {
+    const code = 'c'.repeat(64);
+    const cred = `${'a'.repeat(32)}.${'B'.repeat(43)}`;
+    const out = redactAppSecrets(`https://192.168.1.2:7800/#phone-pair=${code} cookie __Host-acc_device=${cred}`);
+    expect(out).not.toContain(code);
+    expect(out).not.toContain(cred);
+    expect(out).toContain('https://192.168.1.2:7800/#phone-pair=');
+  });
+
   const TOKEN = '0123456789abcdef'.repeat(4);
   const KEY = 'fedcba9876543210'.repeat(2);
   const SECRET = 'abcdefabcdef0123'.repeat(4);
