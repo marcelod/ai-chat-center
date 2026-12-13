@@ -102,6 +102,19 @@ describe('side panel: files cited in the conversation', () => {
     expect(await screen.findByText('File not found.')).toBeTruthy();
   });
 
+  it('a file of a session folder or a session gone since says so in the panel (backlog 2026-12-13)', async () => {
+    const cases: [object, string][] = [
+      [{ code: 'folder-gone', folder: '/home/me/gone' }, 'The session was in /home/me/gone, which no longer exists.'],
+      [{ code: 'no-session' }, 'This session no longer exists.'],
+    ];
+    for (const [o, text] of cases) {
+      const r = setup([say('gone.md')], api({ file: vi.fn(async () => Promise.reject(Object.assign(new Error('404'), { status: 404, ...o }))) }));
+      await userEvent.click(await screen.findByRole('button', { name: 'gone.md' }));
+      expect(await screen.findByText(text)).toBeTruthy();
+      r.unmount();
+    }
+  });
+
   it('an image attachment opens large in the panel from a blob URL', async () => {
     const att = '/home/me/.ai-chat-center/attachments/s1/0123456789abcdef-shot.png';
     setup([{ kind: 'user', id: 'u1', ts, text: 'look', origin: 'app', attachments: ['shot.png'], attachmentPaths: [att] }]);
