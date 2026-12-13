@@ -374,6 +374,31 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
       3. Aparelhos pareados no ⚙: lista com nome e último acesso, e "Revogar".
       4. Segurança: HTTPS na rede local (certificado próprio) ou outra proteção do tráfego; conferir Host e Origin para o IP da rede; o modo terminal e as permissões continuam só no computador, até o autor decidir.
       5. App no celular: a tela estreita que já existe, instalável como PWA, com notificações se o navegador do celular permitir.
+    - **Levantamento (2026-12-13, só leitura, 0.10.2):**
+      - **Hoje:**
+        - O hub escuta só em `127.0.0.1` (`src/hub/server.ts:148`).
+        - Recusa com 403 qualquer `Host` ou `Origin` fora de `127.0.0.1:<porta>` e `localhost:<porta>` (`server.ts:92-110`).
+        - Usa um token só, trocado a cada partida do hub (`src/hub/main.ts`, `rotateToken`). O app guarda o token por aba, no `sessionStorage` (`ui/src/api.ts`).
+        - Celular pareado com esse token perderia o acesso a cada troca de versão ou reinício do hub. Precisa de um acesso próprio por aparelho: guardado no hub só como hash, com validade e revogável, e no celular de forma persistente.
+      - **Já existe:**
+        - Os códigos de uso único de 60 s (`src/hub/pairing.ts`), base do QR.
+        - O `manifest.webmanifest` com ícones (PWA), sem service worker.
+        - A tela estreita do app.
+      - **Maior ponto: o tráfego.**
+        - Em `http://192.168.x.x` tudo passa aberto pelo Wi-Fi: acesso, conversas e arquivos. Quem rouba o acesso manda mensagens às sessões, que rodam comandos no computador.
+        - O navegador do celular trata `http://` com IP como inseguro: sem service worker, sem instalar como app de verdade, sem notificação push. No iPhone, push na web só funciona com o app instalado e HTTPS.
+        - Opções:
+          - (a) HTTPS com certificado próprio do hub: aviso de segurança no celular, ou instalar a autoridade no aparelho, o que é trabalhoso no iPhone.
+          - (b) Só HTTP, com aviso: risco em rede que não é sua.
+          - (c) Deixar a rede para o Tailscale (ou VPN parecida) e o hub escutar só nela: HTTPS com certificado válido pelo `tailscale serve` e funciona fora de casa. Depende de um serviço externo para combinar os aparelhos, mas o tráfego vai direto.
+      - **Outros pontos:**
+        - O hub sai sozinho depois de um tempo sem navegador e sem sessão (`main.ts:327`): o celular não consegue acordá-lo.
+        - O IP do computador muda (DHCP), e o QR leva IP e porta.
+        - Firewall: ufw no Linux, aviso do Windows.
+        - Modo terminal, permissões, "+" (nova sessão), Agendamentos e Arquivos: decidir o que fica só no computador.
+        - Notificações com o app fechado no celular precisam de Web Push (FCM ou APNs, serviços externos) e HTTPS.
+        - O QR pede uma biblioteca nova na interface.
+      - **Remote Control (ideias 22 e 31):** já dá no celular as sessões, as respostas em tempo real, as permissões e o push, de qualquer lugar, sem expor o computador. Não dá o app: painel geral, cenas, busca entre conversas, Agendamentos, fila, nomes e grupos. Comparar lado a lado antes de decidir.
     - **Antes de construir:** comparar com o Remote Control oficial (ideia 22), que já dá acesso às sessões pelo celular. Autor (2026-12-07): nunca abriu o app no celular, porque hoje não há como sem ser pelo Remote Control; por isso os testes "no celular" de "A testar no uso" seguem abertos.
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
