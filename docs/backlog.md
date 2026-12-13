@@ -399,6 +399,7 @@ Sugestão de ordem: 2 (fecha o "fazer tudo sem terminal"), depois 16 e 21. ✅ m
         - Notificações com o app fechado no celular precisam de Web Push (FCM ou APNs, serviços externos) e HTTPS.
         - O QR pede uma biblioteca nova na interface.
       - **Remote Control (ideias 22 e 31):** já dá no celular as sessões, as respostas em tempo real, as permissões e o push, de qualquer lugar, sem expor o computador. Não dá o app: painel geral, cenas, busca entre conversas, Agendamentos, fila, nomes e grupos. Comparar lado a lado antes de decidir.
+    - **Combinado com o autor (2026-12-13):** proteção do tráfego pela opção (a), HTTPS com certificado próprio do hub. Falta detalhar como o celular passa a confiar nele (aceitar o aviso ou instalar a autoridade no aparelho) em Android e iPhone.
     - **Antes de construir:** comparar com o Remote Control oficial (ideia 22), que já dá acesso às sessões pelo celular. Autor (2026-12-07): nunca abriu o app no celular, porque hoje não há como sem ser pelo Remote Control; por isso os testes "no celular" de "A testar no uso" seguem abertos.
 22. **Remote Control oficial:** comparar o `claude --remote-control` (acesso pelo claude.ai) com a ideia 21 antes de construir.
 
