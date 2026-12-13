@@ -124,7 +124,7 @@ export async function createHub(
       if (res.headersSent) return void res.end();
       if (e instanceof HttpError) {
         const fields = (e as HttpError & { fields?: string[] }).fields;
-        return sendJson(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}), ...(fields ? { fields } : {}) });
+        return sendJson(res, e.status, { ...e.extra, error: e.message, ...(e.code ? { code: e.code } : {}), ...(fields ? { fields } : {}) });
       }
       if (e instanceof SessionDisconnectedError) return sendJson(res, 409, { error: 'session disconnected', code: 'session-disconnected' });
       if (e instanceof SessionProtocolError) {

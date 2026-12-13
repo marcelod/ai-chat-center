@@ -285,3 +285,104 @@ describe('GET /api/sessions/:sid/screen', () => {
     expect((await req(u, '/api/sessions/s1/screen', { headers: auth })).status).toBe(501);
   });
 });
+
+// Backlog 2026-12-13: the file routes use the folder the app shows (the session's current folder in
+// `claude agents`), else the registration's; a gone folder and a gone session say so.
+describe('the session folder of the file routes', () => {
+  let now: string;
+  const live = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 42, cwd: now, kind: 'interactive', sessionId: 's1', name: 'n', status: 'idle', ...over });
+  const list = (u: URL, p = '', sid = 's1') => req(u, `/api/sessions/${sid}/files/list?path=${encodeURIComponent(p)}`, { headers: auth });
+  const file = (u: URL, p: string, sid = 's1') => req(u, `/api/sessions/${sid}/file?path=${encodeURIComponent(p)}`, { headers: auth });
+  const names = (b: Buffer) => (parse(b).entries as { name: string }[]).map((e) => e.name);
+  beforeEach(() => {
+    now = path.join(path.dirname(cwd), 'now');
+    fs.mkdirSync(now);
+    fs.writeFileSync(path.join(now, 'here.md'), '# Here');
+  });
+
+  it("uses the session's current folder from `claude agents` over the registered one", async () => {
+    const u = await start({ listLive: async () => [live()] });
+    expect(names((await list(u)).body)).toEqual(['here.md']);
+    expect((await file(u, 'here.md')).status).toBe(200);
+    expect((await file(u, 'docs/spec.md')).status).toBe(404);
+    const r = await req(u, '/api/sessions/s1/files/exists', { method: 'POST', headers: json, body: JSON.stringify({ paths: ['here.md', 'docs/spec.md'] }) });
+    expect(parse(r.body)).toEqual({ exists: ['here.md'] });
+  });
+
+  it("never uses another session's folder, nor an empty or relative one", async () => {
+    for (const l of [[live({ sessionId: 's10' })], [live({ cwd: '' })], [live({ cwd: 'now' })]]) {
+      const u = await start({ listLive: async () => l });
+      expect(names((await list(u)).body)).toContain('docs');
+      await hub?.close();
+      hub = undefined;
+    }
+  });
+
+  it('keeps the registered folder when the session is not listed or the lookup fails', async () => {
+    for (const listLive of [async () => [], async () => null, async () => { throw new Error('boom'); }]) {
+      const u = await start({ listLive });
+      const r = await list(u);
+      expect(r.status).toBe(200);
+      expect(names(r.body)).toContain('docs');
+      await hub?.close();
+      hub = undefined;
+    }
+  });
+
+  it('a session folder that no longer exists: 404 folder-gone with the folder, a missing file inside stays file-not-found', async () => {
+    const gone = path.join(path.dirname(cwd), 'worktree-gone');
+    const u = await start({ listLive: async () => [live({ cwd: gone })] });
+    for (const r of [await list(u), await list(u, 'docs'), await file(u, 'docs/spec.md')]) {
+      expect(r.status).toBe(404);
+      expect(parse(r.body)).toEqual({ error: 'session folder not found', code: 'folder-gone', folder: gone });
+    }
+    // The attachments still open; a missing one is a plain "not found".
+    const att = path.join(paths().attachmentsDir, 's1');
+    expect((await file(u, path.join(att, '0123456789abcdef-pic.png'))).status).toBe(200);
+    expect(parse((await file(u, path.join(att, 'nope.png'))).body)).toEqual({ error: 'no such file', code: 'file-not-found' });
+    const r = await req(u, '/api/sessions/s1/files/exists', { method: 'POST', headers: json, body: JSON.stringify({ paths: ['docs/spec.md'] }) });
+    expect(parse(r.body)).toEqual({ exists: [] });
+    await hub?.close();
+    const u2 = await start({ listLive: async () => [live()] });
+    const missing = await file(u2, 'nope.md');
+    expect(parse(missing.body)).toEqual({ error: 'no such file', code: 'file-not-found' });
+    expect(missing.body.toString()).not.toContain(now);
+  });
+
+  it('an unknown, invalid or removed session: 404 no-session', async () => {
+    const u = await start({ listLive: async () => [live()] });
+    for (const sid of ['nope', '..%2Fx']) expect(parse((await list(u, '', sid)).body).code).toBe('no-session');
+    await markRemoved('s1');
+    const r = await file(u, 'here.md');
+    expect(r.status).toBe(404);
+    expect(parse(r.body).code).toBe('no-session');
+  });
+
+  it('a link in the current folder that leaves it is still refused', async () => {
+    fs.symlinkSync(path.join(outside, 'secret.md'), path.join(now, 'out.md'));
+    fs.symlinkSync(outside, path.join(now, 'away'));
+    const u = await start({ listLive: async () => [live()] });
+    expect(parse((await file(u, 'out.md')).body).code).toBe('file-outside');
+    expect(parse((await file(u, 'away/secret.md')).body).code).toBe('file-outside');
+    expect((await list(u, 'away')).status).toBe(403);
+    expect(names((await list(u)).body)).not.toContain('secret.md');
+  });
+
+  it('a session now in the home folder: dot folders and secret names are neither listed nor opened', async () => {
+    const fakeHome = path.dirname(cwd);
+    fs.mkdirSync(path.join(fakeHome, '.config', 'gh'), { recursive: true });
+    fs.writeFileSync(path.join(fakeHome, '.config', 'gh', 'hosts.yml'), 'oauth_token: t');
+    fs.writeFileSync(path.join(fakeHome, '.notes.md'), '# private');
+    const u = await start({ home: fakeHome, listLive: async () => [live({ cwd: fakeHome })] });
+    const top = names((await list(u)).body);
+    expect(top).toContain('proj');
+    expect(top.some((n) => n.startsWith('.'))).toBe(false);
+    expect((await list(u, '.config')).status).toBe(403);
+    for (const p of ['.config/gh/hosts.yml', '.notes.md']) {
+      const r = await file(u, p);
+      expect(r.status, p).toBe(403);
+      expect(parse(r.body).code).toBe('file-private');
+    }
+    expect((await file(u, 'proj/docs/spec.md')).status).toBe(200);
+  });
+});
