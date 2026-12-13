@@ -7,7 +7,8 @@ import type { SessionFileError } from './sessionFiles.js';
 export const MAX_BODY = 64 * 1024;
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string, public code?: string) {
+  /** `extra`: more fields of the JSON answer (never a secret; a path only where the app already shows it). */
+  constructor(public status: number, message: string, public code?: string, public extra?: Record<string, string>) {
     super(message);
   }
 }

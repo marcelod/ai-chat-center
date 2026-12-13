@@ -194,16 +194,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 401) dropToken();
   if (!res.ok) {
     const body = await errorBody(res);
-    throw Object.assign(new ApiError(res.status, body.code), body.detail ? { detail: body.detail } : {}, body.fields ? { fields: body.fields } : {});
+    throw Object.assign(
+      new ApiError(res.status, body.code),
+      body.detail ? { detail: body.detail } : {},
+      body.fields ? { fields: body.fields } : {},
+      body.folder ? { folder: body.folder } : {},
+    );
   }
   return (await res.json()) as T;
 }
 
-async function errorBody(res: Response): Promise<{ code?: string; detail?: string; fields?: string[] }> {
+/** `folder`: the session folder that no longer exists, with the code `folder-gone` (the side panel's files). */
+async function errorBody(res: Response): Promise<{ code?: string; detail?: string; fields?: string[]; folder?: string }> {
   try {
-    const j = (await res.json()) as { code?: unknown; error?: unknown; fields?: unknown };
+    const j = (await res.json()) as { code?: unknown; error?: unknown; fields?: unknown; folder?: unknown };
     const fields = Array.isArray(j?.fields) ? j.fields.filter((f): f is string => typeof f === 'string') : undefined;
-    return { code: typeof j?.code === 'string' ? j.code : undefined, detail: typeof j?.error === 'string' ? j.error : undefined, ...(fields ? { fields } : {}) };
+    return {
+      code: typeof j?.code === 'string' ? j.code : undefined,
+      detail: typeof j?.error === 'string' ? j.error : undefined,
+      ...(fields ? { fields } : {}),
+      ...(typeof j?.folder === 'string' && j.folder ? { folder: j.folder } : {}),
+    };
   } catch {
     return {};
   }
@@ -522,7 +533,8 @@ export async function getBackgroundImage(sid: string): Promise<Blob> {
 }
 /**
  * A Markdown file or an image of the session, for the side panel (fetched with the token: show an image
- * from a blob: URL). Rejects with ApiError (`code`: file-not-found, file-outside, file-type, file-too-large…).
+ * from a blob: URL). Rejects with ApiError (`code`: file-not-found, file-outside, file-type, file-too-large…;
+ * folder-gone with `folder`, no-session).
  */
 export async function getSessionFile(sid: string, path: string): Promise<Blob> {
   if (pairing) await pairing;
@@ -530,7 +542,10 @@ export async function getSessionFile(sid: string, path: string): Promise<Blob> {
     headers: { Authorization: `Bearer ${token ?? ''}` },
   });
   if (res.status === 401) dropToken();
-  if (!res.ok) throw new ApiError(res.status, await errorCode(res));
+  if (!res.ok) {
+    const body = await errorBody(res);
+    throw Object.assign(new ApiError(res.status, body.code), body.folder ? { folder: body.folder } : {});
+  }
   return res.blob();
 }
 /** Which of the paths (cited in the conversation) the side panel can open. */

@@ -38,9 +38,24 @@ const statusOf = (e: unknown): number | undefined => {
   return typeof s === 'number' ? s : undefined;
 };
 
+/** A message key with its values. */
+export type Message = { key: string; vars?: Record<string, string> };
+
+/**
+ * The hub's 404 for a session folder that no longer exists (a removed worktree: `folder-gone`, with the
+ * folder) or a session that no longer exists (`no-session`), else null.
+ */
+export function goneMessage(e: unknown): Message | null {
+  const { code, folder } = (e ?? {}) as { code?: unknown; folder?: unknown };
+  if (code === 'folder-gone' && typeof folder === 'string' && folder) return { key: 'ui.files.folderGone', vars: { folder } };
+  if (code === 'no-session') return { key: 'ui.files.sessionGone' };
+  return null;
+}
+
 /** The reason a load failed, as a message key. */
 export function loadErrorKey(e: unknown): string {
   const s = statusOf(e);
+  if ((e as { code?: unknown } | null)?.code === 'no-session') return 'ui.files.sessionGone';
   if (s === 404) return 'ui.panel.notFound';
   if (s === 413) return 'ui.panel.tooLarge';
   if (s === 403 || s === 415) return 'ui.panel.notAllowed';
@@ -61,7 +76,7 @@ export function PanelMessage({ children, alert }: { children: ReactNode; alert?:
 /** What a loaded file shows; a Markdown file cited with a line shows its source at that line. */
 type FileState =
   | { status: 'loading' }
-  | { status: 'error'; key: string }
+  | ({ status: 'error' } & Message)
   | { status: 'image'; url: string }
   | { status: 'markdown'; text: string }
   | { status: 'text'; text: string }
@@ -138,7 +153,7 @@ function FileView({ path, line, load }: { path: string; line?: number; load: (pa
           if (alive) setState({ status: asSource ? 'text' : 'markdown', text });
         }
       },
-      (e: unknown) => alive && setState({ status: 'error', key: loadErrorKey(e) }),
+      (e: unknown) => alive && setState({ status: 'error', ...(goneMessage(e) ?? { key: loadErrorKey(e) }) }),
     );
     return () => {
       alive = false;
@@ -176,7 +191,7 @@ function FileView({ path, line, load }: { path: string; line?: number; load: (pa
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {state.status === 'loading' && <PanelMessage>{t('ui.panel.loading')}</PanelMessage>}
-        {state.status === 'error' && <PanelMessage alert>{t(state.key)}</PanelMessage>}
+        {state.status === 'error' && <PanelMessage alert>{t(state.key, state.vars)}</PanelMessage>}
         {state.status === 'image' && (
           <div className="flex min-h-full items-center justify-center p-4">
             <img src={state.url} alt={baseName(path)} className="max-h-full max-w-full rounded-lg object-contain" />
