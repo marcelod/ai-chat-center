@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1
+
+- Configure with Claude no longer blanks the app when you send a message, choose Fill it in myself or Open in the form
+- The schedule form no longer says a trusted folder is not trusted
+- The schedule name suggests a generic example
+- A second AI Chat Center (another home folder, as in a test) no longer removes the computer's scheduler entries of the first one
+
 ## 0.10.0
 
 - Schedules: a new alarm clock button next to the overview opens a page where you set tasks for Claude to run on this computer every day, on chosen weekdays or once a month, in a folder, with a model, an effort and either Automatic or Ask everything permissions

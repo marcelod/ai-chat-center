@@ -8050,7 +8050,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.10.0";
+var VERSION = "0.10.1";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -15403,7 +15403,9 @@ function systemdScheduler(o) {
       } catch {
         return [];
       }
-      return names.map((n) => /^ai-chat-center-schedule-([a-z0-9]{12})\.timer$/.exec(n)?.[1]).filter((x) => !!x);
+      const ids = names.map((n) => /^ai-chat-center-schedule-([a-z0-9]{12})\.timer$/.exec(n)?.[1]).filter((x) => !!x);
+      const mine = await Promise.all(ids.map((id) => fs33.readFile(path34.join(dir, `${UNIT(id)}.service`), "utf8").then((t) => t.includes(unitQuote(o.script)), () => false)));
+      return ids.filter((_, i) => mine[i]);
     }
   };
 }
@@ -15455,7 +15457,9 @@ ${cronLine(id, o.script, rule)}
       await write(cronWithout(tab, id));
     },
     async list() {
-      return (await read()).split("\n").map((l) => l.startsWith(CRON_MARK) ? l.slice(CRON_MARK.length) : "").filter((x) => isScheduleId(x));
+      const lines2 = (await read()).split("\n");
+      const mine = cronQuote(o.script);
+      return lines2.map((l, i) => l.startsWith(CRON_MARK) && lines2[i + 1]?.includes(mine) ? l.slice(CRON_MARK.length) : "").filter((x) => isScheduleId(x));
     }
   };
 }
@@ -15506,7 +15510,9 @@ function launchdScheduler(o) {
       } catch {
         return [];
       }
-      return names.map((n) => /^com\.ai-chat-center\.schedule\.([a-z0-9]{12})\.plist$/.exec(n)?.[1]).filter((x) => !!x);
+      const ids = names.map((n) => /^com\.ai-chat-center\.schedule\.([a-z0-9]{12})\.plist$/.exec(n)?.[1]).filter((x) => !!x);
+      const mine = await Promise.all(ids.map((id) => fs33.readFile(file(id), "utf8").then((t) => t.includes(`<string>${xml(o.script)}</string>`), () => false)));
+      return ids.filter((_, i) => mine[i]);
     }
   };
 }
@@ -16195,7 +16201,8 @@ async function scheduleFolder(cwd, home = os14.homedir()) {
 }
 var MAX_CONFIG_BYTES = 32 * 1024 * 1024;
 async function folderTrusted(dir, configDir, home = os14.homedir()) {
-  const file = configDir ? path35.join(configDir, ".claude.json") : path35.join(home, ".claude.json");
+  const ownDir = configDirFor(configDir, home);
+  const file = ownDir ? path35.join(ownDir, ".claude.json") : path35.join(home, ".claude.json");
   let projects;
   try {
     const st = await fs34.stat(file);
