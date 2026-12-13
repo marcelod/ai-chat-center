@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { configDirFor } from '../bgSessions.js';
 import { FolderError, resolveHomeFolder } from '../folderBrowse.js';
 import { ScheduleError } from './scheduler.js';
 
@@ -35,7 +36,10 @@ const MAX_CONFIG_BYTES = 32 * 1024 * 1024;
  * config. Only that flag is read. False when unknown.
  */
 export async function folderTrusted(dir: string, configDir: string | undefined, home: string = os.homedir()): Promise<boolean> {
-  const file = configDir ? path.join(configDir, '.claude.json') : path.join(home, '.claude.json');
+  // A registration records the default ~/.claude too; Claude Code reads ~/.claude.json then (a ~/.claude/.claude.json
+  // is a stale leftover), so only a different CLAUDE_CONFIG_DIR moves the file.
+  const ownDir = configDirFor(configDir, home);
+  const file = ownDir ? path.join(ownDir, '.claude.json') : path.join(home, '.claude.json');
   let projects: Record<string, { hasTrustDialogAccepted?: unknown }> | undefined;
   try {
     const st = await fs.stat(file);

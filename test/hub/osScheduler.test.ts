@@ -76,6 +76,16 @@ describe('systemd user timer', () => {
     expect(calls).toEqual([]);
   });
 
+  it("lists only this hub's entries: another home's timer (a test hub) is never listed, so never tidied away", async () => {
+    const home = tmpDir();
+    const { run } = fakeRun();
+    const OTHER = 'zzz999zzz999';
+    await systemdScheduler({ run, home, script: '/other/home/bin/wake.sh' }).install(OTHER, wakeRule({ kind: 'daily' }, '08:07'));
+    const s = systemdScheduler({ run, home, script: '/s/wake.sh' });
+    await s.install(ID, wakeRule({ kind: 'daily' }, '08:07'));
+    expect(await s.list()).toEqual([ID]);
+  });
+
   it('a refused enable throws (the app then says the computer will not wake it)', async () => {
     const { run } = fakeRun((_c, a) => (a.includes('enable') ? { code: 1, stdout: '', stderr: 'Failed to connect to bus' } : ok()));
     await expect(systemdScheduler({ run, home: tmpDir(), script: '/s' }).install(ID, wakeRule({ kind: 'daily' }, '08:07'))).rejects.toThrow(/enable failed/);
@@ -108,6 +118,13 @@ describe('cron', () => {
     await s.remove(ID);
     expect(tab).toBe('MAILTO=""\n0 1 * * * backup\n');
     expect(calls.every((c) => c.cmd === 'crontab')).toBe(true);
+  });
+
+  it("lists only this hub's entries (the job runs its wake script)", async () => {
+    const OTHER = 'zzz999zzz999';
+    const tab = `# ai-chat-center-schedule ${OTHER}\n5 8 * * * /bin/sh '/other/wake.sh' ${OTHER}\n# ai-chat-center-schedule ${ID}\n5 8 * * * /bin/sh '/s/wake.sh' ${ID}\n`;
+    const { run } = fakeRun(() => ok(tab));
+    expect(await cronScheduler({ run, script: '/s/wake.sh' }).list()).toEqual([ID]);
   });
 
   it('no crontab yet counts as empty', async () => {
@@ -148,6 +165,17 @@ describe('launchd', () => {
     expect(await s.list()).toEqual([ID]);
     await s.remove(ID);
     expect(fs.existsSync(file)).toBe(false);
+  });
+});
+
+describe('launchd: only its own entries', () => {
+  it("another home's plist is not listed", async () => {
+    const home = tmpDir();
+    const { run } = fakeRun();
+    await launchdScheduler({ run, home, script: '/other/wake.sh', uid: 501 }).install('zzz999zzz999', wakeRule({ kind: 'daily' }, '08:07'));
+    const s = launchdScheduler({ run, home, script: '/s', uid: 501 });
+    await s.install(ID, wakeRule({ kind: 'daily' }, '08:07'));
+    expect(await s.list()).toEqual([ID]);
   });
 });
 

@@ -117,7 +117,11 @@ export function systemdScheduler(o: { run: RunCmd; home: string; script: string 
       } catch {
         return [];
       }
-      return names.map((n) => /^ai-chat-center-schedule-([a-z0-9]{12})\.timer$/.exec(n)?.[1]).filter((x): x is string => !!x);
+      const ids = names.map((n) => /^ai-chat-center-schedule-([a-z0-9]{12})\.timer$/.exec(n)?.[1]).filter((x): x is string => !!x);
+      // Only this hub's entries (the ones that run its wake script): another AI_CHAT_CENTER_HOME (a test hub) has its
+      // own, and the hub's tidy-up removes every listed entry it has no schedule for.
+      const mine = await Promise.all(ids.map((id) => fs.readFile(path.join(dir, `${UNIT(id)}.service`), 'utf8').then((t) => t.includes(unitQuote(o.script)), () => false)));
+      return ids.filter((_, i) => mine[i]);
     },
   };
 }
@@ -174,10 +178,10 @@ export function cronScheduler(o: { run: RunCmd; script: string }): OsScheduler {
       await write(cronWithout(tab, id));
     },
     async list() {
-      return (await read())
-        .split('\n')
-        .map((l) => (l.startsWith(CRON_MARK) ? l.slice(CRON_MARK.length) : ''))
-        .filter((x) => isScheduleId(x));
+      // Only this hub's entries: the job line after the marker runs its wake script.
+      const lines = (await read()).split('\n');
+      const mine = cronQuote(o.script);
+      return lines.map((l, i) => (l.startsWith(CRON_MARK) && lines[i + 1]?.includes(mine) ? l.slice(CRON_MARK.length) : '')).filter((x) => isScheduleId(x));
     },
   };
 }
@@ -230,7 +234,10 @@ export function launchdScheduler(o: { run: RunCmd; home: string; script: string;
       } catch {
         return [];
       }
-      return names.map((n) => /^com\.ai-chat-center\.schedule\.([a-z0-9]{12})\.plist$/.exec(n)?.[1]).filter((x): x is string => !!x);
+      const ids = names.map((n) => /^com\.ai-chat-center\.schedule\.([a-z0-9]{12})\.plist$/.exec(n)?.[1]).filter((x): x is string => !!x);
+      // Only this hub's entries (the ones that run its wake script).
+      const mine = await Promise.all(ids.map((id) => fs.readFile(file(id), 'utf8').then((t) => t.includes(`<string>${xml(o.script)}</string>`), () => false)));
+      return ids.filter((_, i) => mine[i]);
     },
   };
 }

@@ -182,6 +182,13 @@ describe('schedule folder', () => {
     expect(await scheduleFolder(sub, userHome)).toBe(sub);
   });
 
+  it('the default config dir recorded by a registration reads ~/.claude.json, not a stale ~/.claude/.claude.json', async () => {
+    fs.mkdirSync(path.join(userHome, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(userHome, '.claude.json'), JSON.stringify({ projects: { [proj]: { hasTrustDialogAccepted: true } } }));
+    fs.writeFileSync(path.join(userHome, '.claude', '.claude.json'), JSON.stringify({ projects: {} }));
+    expect(await folderTrusted(proj, path.join(userHome, '.claude'), userHome)).toBe(true);
+  });
+
   it('a custom config dir has its own .claude.json', async () => {
     const cfg = tmpDir();
     fs.writeFileSync(path.join(cfg, '.claude.json'), JSON.stringify({ projects: { [proj]: { hasTrustDialogAccepted: true } } }));
