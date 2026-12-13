@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2
+
+- Files in the side panel list the folder the session is in now, the same one shown at the top, not the folder where `/cc` was first run
+- When a session's folder was deleted (a removed worktree), Files says which folder it was instead of "Folder not found"
+- Files says so when the session no longer exists
+
 ## 0.10.1
 
 - Configure with Claude no longer blanks the app when you send a message, choose Fill it in myself or Open in the form
