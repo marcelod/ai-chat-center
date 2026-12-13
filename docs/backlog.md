@@ -217,6 +217,20 @@ Seis pontos feitos na 0.9.0. Sobrou:
 - `typeCommand` (comandos do app e o `/cc` do "Conectar") ainda não passa o `CLAUDE_CONFIG_DIR` da sessão; o `claude attach` passou a receber na 0.9.0. Junto do item "pasta de configuração diferente da padrão".
 - Na rota de comandos, a conferência de "terminal aberto" vem antes da espera da sessão ocupada: um terminal aberto durante essa espera ainda pode cruzar com o comando. Conferir de novo logo antes de digitar.
 
+### Arquivos dizem "Pasta não encontrada" numa sessão que passou por um worktree (visto em 2026-12-13, 0.10.1)
+
+O que se viu: na sessão de backlog, ⋮ → Arquivos mostrava `/home/marcelo/Programas/ai-chat-center` no topo e, logo abaixo, "Pasta não encontrada", embora a pasta exista.
+
+Causa (conferida só por leitura):
+- O painel mostra uma pasta e lista outra. O topo usa o `cwd` da sessão no app, que vem primeiro do `claude agents` (a pasta atual, `src/hub/provider.ts:270`). A lista (`src/hub/routes/sidePanel.ts`, `files/list`) usa só o `cwd` gravado na inscrição pelo `/cc` (`src/hooks/hook.ts`, `connect`).
+- A inscrição desta sessão guardou `.claude/worktrees/backlog-cold-resume-note`, um worktree em que ela estava quando reconectou e que depois foi apagado. O hub responde 404 "no such file", e o app mostra qualquer 404 como "Pasta não encontrada" (`ui/src/components/FileTree.tsx`).
+
+Correção sugerida:
+- As rotas de arquivos usarem a mesma pasta que o app mostra (a pasta atual do `claude agents`, ou a da inscrição quando não houver).
+- O hook atualizar o `cwd` da inscrição quando a sessão muda de pasta (EnterWorktree e ExitWorktree, `cd`), ou o hub conferir se a pasta ainda existe.
+- Quando a pasta da inscrição não existe mais, dizer isso ("a sessão estava em <pasta>, que foi apagada") em vez de "Pasta não encontrada".
+- Separar o 404 de "sessão não existe" do de "pasta não existe" no app.
+
 ### Revisão de todas as cenas de fundo (pedido em 2026-12-11)
 
 Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escritório e Mina, com os sinais da sessão da 0.9.15). Conferir nos temas claro e escuro, no celular, em conversa longa e com a lista de sessões aberta e fechada: legibilidade das mensagens por cima, desempenho (CPU com o app parado), consistência de estilo entre as cenas e se os sinais (contexto, agentes, uso de 5 h, cache frio, fila) são entendidos sem explicação. Detalhar com o autor o que mais o incomoda antes de mandar para o dev.
