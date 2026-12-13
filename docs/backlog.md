@@ -15,7 +15,59 @@ O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimen
 
 A tarefa agendada de análise escreve aqui o que achou em cada versão nova do Claude Code. O autor decide o que passa para "A fazer" ou para "Liberado para o dev agendado" e apaga o resto.
 
-Última versão analisada: 2.1.337 (ponto de partida marcado em 2026-12-06: é a versão instalada e a das amostras de teste do app; o histórico anterior foi lido uma vez no inventário em "Ideias")
+Última versão analisada: 2.1.346 (analisada em 2026-12-13; a anterior era a 2.1.337, ponto de partida marcado em 2026-12-06)
+
+Instalada em 2026-12-13: 2.1.346 (todas as versões abaixo já valem na máquina do autor).
+
+#### 2.1.339 (analisada em 2026-12-13)
+
+Pode quebrar o app:
+- As perguntas do Claude no terminal perderam as prévias das opções e a linha "Chat about this"; quem digita em cima de uma opção responde com as próprias palavras. Conferir ao vivo que a resposta pelo app (`src/hooks/ask.ts`, PreToolUse de `AskUserQuestion`) continua aceita e que o modo terminal não espera mais aquela linha (`src/hub/terminalScreen.ts`).
+- Pedidos de permissão e perguntas agora esperam enquanto há texto não enviado no prompt. No modo terminal, um texto que o app deixou no prompt pode travar a resposta da pergunta (`src/hub/terminalScreen.ts`).
+
+Vale trazer para o app:
+- Sessões abertas carregam sozinhas um plugin recém-instalado, sem `/reload-plugins`. Para atualização do plugin ainda vale o `/reload-plugins`; dá para simplificar o texto do README/instalação se o primeiro uso não pedir mais.
+
+Sem efeito: 120 linhas.
+
+#### 2.1.340 (analisada em 2026-12-13)
+
+Pode quebrar o app:
+- `claude respawn --all` não repete mais comandos já rodados e não deixa sessões terminadas na versão velha. O app usa `respawn <bgId>` um a um (`src/hub/bgSessions.ts`, `BG_ACTIONS`): só melhora.
+- Plugins de marketplaces de terceiros: a maioria das mudanças na listagem do marketplace só chega com versão nova ou reinstalação. O autor usa marketplace de pasta local (`plugin/.claude-plugin/plugin.json`); a regra de subir a versão a cada mudança do `plugin/dist` já cobre isso. Conferir na próxima atualização que o `/reload-plugins` pega a versão nova.
+
+Sem efeito: 73 linhas.
+
+#### 2.1.341 (analisada em 2026-12-13)
+
+Pode quebrar o app:
+- Sessões em segundo plano passam a pedir confiança na pasta; para pular, `projects["<pasta>"].hasTrustDialogAccepted: true` no `~/.claude.json`. O app reconhece a recusa pelo texto do erro (`src/hub/routes/background.ts:42`, `isUntrustedError`) e manda abrir o Claude Code na pasta e aceitar. Ligado ao item "Sessão em segundo plano na pasta pessoal (`/home/marcelo`) não abre": ver se a chave no `~/.claude.json` resolve também a pasta pessoal e, se resolver, oferecer isso no texto do app (mexer no `~/.claude.json` só com confirmação do autor).
+- `claude attach` morto não deixa mais o terminal inutilizável (Enter recupera). Afeta o modo terminal (`src/hub/terminalScreen.ts`): só melhora.
+- A visão de agentes não esquece mais `/model`, `/effort` e `/fast` das sessões novas depois de uma atualização. Nada a mudar no app.
+
+Sem efeito: 87 linhas.
+
+#### 2.1.345 (analisada em 2026-12-13)
+
+Pode quebrar o app:
+- Hooks em segundo plano não falham mais em silêncio: agora aparece quando um falha, e o Claude recebe a mensagem de um hook `async` que sai com código 2. O waiter sai com 2 de propósito para entregar mensagens (`src/hooks/waiter.ts:197`) e roda como `async` simples no `SessionStart` de `clear|fork` (`plugin/hooks/hooks.json`, linha 6). Conferir ao vivo: (1) se a saída 2 do waiter com `asyncRewake` aparece como falha no terminal; (2) se, depois de `/clear`, uma mensagem do app chega duas vezes ou passa a chegar por esse waiter `async`.
+- Depois de uma pergunta do Claude, as outras ações planejadas na mesma resposta não rodam mais: o Claude decide de novo com a resposta. Resposta pelo app (`src/hooks/ask.ts`): conferir que o turno continua depois da resposta.
+- `/stop` digitado em `claude agents` não abre mais uma sessão nova. O app usa `claude stop <bgId>` (`src/hub/bgSessions.ts`): sem efeito.
+
+Vale trazer para o app:
+- Os hooks de ferramenta, permissão e `Stop` recebem `model` e `context_window.context_window_size`. O waiter do `Stop` poderia gravar o modelo e o tamanho do contexto, como reserva do chip de modelo (hoje lido de `/model` na transcrição) e da conta de contexto (hoje só pela status line, `src/core/meta.ts:114`).
+- Títulos automáticos das sessões agora dizem o objetivo do trabalho; o app mostra o título de `claude agents` quando não há nome dado (`src/hub/provider.ts:273`): só melhora.
+
+Sem efeito: 100 linhas.
+
+#### 2.1.346 (analisada em 2026-12-13)
+
+Pode quebrar o app:
+- `claude agents` não mostra mais duas vezes uma sessão em segundo plano retomada, e o erro de sessão desatualizada traz o comando `claude respawn`. O hub lê essa lista (`src/hub/provider.ts`, amostra de `claude agents --json` da 2.1.337 em `test/fixtures/claude-code/`): conferir que nada dependia da duplicata e guardar uma amostra nova.
+- Apagar uma sessão em segundo plano em `claude agents` não apaga mais um worktree usado por outra sessão. O "Remover" do app usa `claude rm <bgId>` (`src/hub/bgSessions.ts`): conferir se a correção vale também para o `claude rm`.
+- Comandos internos (`/plan`, `/goal`) não rodam mais duas vezes quando uma mensagem nova interrompe um hook `UserPromptSubmit`. O app tem hooks nesse evento (`src/hooks/hook.ts`, waiter `prompt`): só melhora.
+
+Sem efeito: 80 linhas.
 
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
