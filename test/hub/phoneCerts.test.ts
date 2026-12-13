@@ -118,7 +118,8 @@ describe('phone access certificates', () => {
     const d = tmpDir();
     fs.writeFileSync(path.join(d, 'ca.pem'), toPem(ca.der));
     fs.writeFileSync(path.join(d, 'srv.pem'), toPem(server.der));
-    const other = makeServerCert({ ca, caNotAfter, ips: ['8.8.8.8'], now: Date.now() });
+    // Same clock as the CA and `-attime` below: a certificate made "now" would not be valid yet at NOW.
+    const other = makeServerCert({ ca, caNotAfter, ips: ['8.8.8.8'], now: NOW });
     fs.writeFileSync(path.join(d, 'bad.pem'), toPem(other.der));
     const verify = (f: string) => {
       try {
