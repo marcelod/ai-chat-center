@@ -66,6 +66,26 @@ describe('Configure with Claude (screen 10)', () => {
     await waitFor(() => expect(a.create).toHaveBeenCalledWith(expect.objectContaining({ name: 'Changelog', cwd: '/home/u/proj', time: '08:07', mode: 'auto' })));
   });
 
+  it('keeps working where scrollIntoView returns a promise (Chrome 154): sending and leaving for the form', async () => {
+    const proto = Element.prototype as unknown as { scrollIntoView?: unknown };
+    const had = Object.prototype.hasOwnProperty.call(proto, 'scrollIntoView');
+    const before = proto.scrollIntoView;
+    proto.scrollIntoView = () => Promise.resolve();
+    try {
+      const user = userEvent.setup();
+      const ask = vi.fn<AskDraft>(async () => ({ reply: 'Which folder?', draft: { name: 'Daily' } }));
+      render(<Harness ask={ask} a={actions()} />);
+      await user.click(screen.getByRole('button', { name: 'Configure with Claude instead' }));
+      await user.type(screen.getByLabelText('Message to Claude'), 'every morning{Enter}');
+      expect(await screen.findByText('Which folder?')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Fill it in myself' }));
+      expect(screen.getByTestId('schedule-form')).toBeInTheDocument();
+    } finally {
+      if (had) proto.scrollIntoView = before;
+      else delete proto.scrollIntoView;
+    }
+  });
+
   it('a failed answer says so; the draft opens in the form to finish by hand', async () => {
     const user = userEvent.setup();
     const ask = vi.fn<AskDraft>(async () => Promise.reject(Object.assign(new Error('502'), { code: 'draft-unreadable' })));

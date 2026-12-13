@@ -30,8 +30,14 @@ export function ScheduleChat({ ask, onBack, onUse }: Props) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => heading.current?.focus(), []);
-  useEffect(() => end.current?.scrollIntoView?.({ block: 'end' }), [turns, busy]);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  // Braces, not an expression body: Chrome's scrollIntoView returns a promise, and an effect must return a cleanup
+  // function or nothing (React calls whatever it gets on the next run, which blanked the page).
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: 'end' });
+  }, [turns, busy]);
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -132,7 +138,7 @@ export function ScheduleChat({ ask, onBack, onUse }: Props) {
                 {rows.map(([k, v]) => (
                   <div key={k} className="contents">
                     <dt className="text-muted">{k}</dt>
-                    <dd className={`min-w-0 whitespace-pre-wrap break-words ${k === t('ui.schedules.form.folder') ? 'font-mono text-xs' : ''}`}>{v ?? '—'}</dd>
+                    <dd className={`min-w-0 whitespace-pre-wrap break-words ${k === t('ui.schedules.form.folder') && v ? 'font-mono text-xs' : ''}`}>{v ?? '—'}</dd>
                   </div>
                 ))}
               </dl>

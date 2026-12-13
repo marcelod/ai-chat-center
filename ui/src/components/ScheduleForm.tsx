@@ -107,7 +107,9 @@ export function ScheduleForm({ editing, seed, review, osName, actions, onCancel,
   const reviewed = useRef(false);
   const set = <K extends keyof ScheduleDraft>(k: K, v: ScheduleDraft[K]) => setD((x) => ({ ...x, [k]: v }));
 
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   useEffect(() => {
     let live = true;
     actions

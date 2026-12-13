@@ -44,7 +44,9 @@ export function ScheduleDetail({ s, data, now, onBack, onEdit, onDuplicate, onDe
   const [menu, setMenu] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const menuBox = useRef<HTMLDivElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   useEffect(() => {
     if (!menu) return;
     const close = (e: MouseEvent) => {

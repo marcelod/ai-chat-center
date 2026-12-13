@@ -40,7 +40,9 @@ export function StoppedSessionsDialog({ load, remove, onClose }: Props) {
       live = false;
     };
   }, [load]);
-  useEffect(() => closeButton.current?.focus(), []);
+  useEffect(() => {
+    closeButton.current?.focus();
+  }, []);
   // Without this the focus falls to the page and Escape (handled by the dialog) no longer closes it.
   useEffect(() => {
     if (confirming || busy || !refocus.current) return;
