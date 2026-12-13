@@ -579,3 +579,29 @@ Combined with the author on 2026-12-13, answering the questions of section 6:
 **Not done (later, if asked)**: device rename, opt-in scopes per device (round 4), hub start at login, keeping the hub
 alive while phone access is on (decision 2), round 0, IPv6, a reminder 60 days before the CA ends. Live checks still
 open are in the backlog ("A testar no uso").
+
+## 8. Security review fixes (0.11.1)
+
+- **Network pause (M1)**: the range alone matched many networks (192.168.1.0/24 at home, in a café and in an office).
+  `/cc phone on` now saves `phoneNetwork = { cidr, iface, gateway, gatewayMac }`: the interface and its default
+  gateway, read by `src/core/gateway.ts` with no shell (Linux `/proc/net/route` and `/proc/net/arp`; macOS
+  `/sbin/route -n get [-ifscope <iface>] default` and `/usr/sbin/arp -n <ip>`; Windows, experimental, one fixed
+  PowerShell script with `Get-NetRoute`/`Get-NetNeighbor`, the interface matched in JS; timeouts 3 s, 8 s on Windows).
+  The hub's watch keeps the addresses of that interface in that range only, and compares the router: at once when
+  those addresses change, otherwise every 15 s (`GATEWAY_RECHECK_MS`). A different router address or hardware address
+  pauses (`paused: 'network'`); back home it opens again by itself. A router that cannot be read never confirms new
+  addresses; it keeps only a verdict already confirmed for the same ones (an ARP entry can come and go). When the
+  router could not be identified at `/cc phone on` (no hardware address), the reply says so, and leaving the network
+  saves `left: true`: paused (`paused: 'left'`) until a new `/cc phone on`, because nothing tells that network from
+  another with the same range.
+- **Sockets (B1, B2, I1)**: a keep-alive socket gets one close listener, however many requests it carries; it maps to
+  the set of devices it carried. Every watch tick closes the sockets of devices that are no longer valid (expired);
+  `DeviceStore.create` returns the ids it dropped (expired, or the oldest past 20) and their sockets close with a log
+  line. "Forget this computer" goes through `revoke`, closing the phone's other connections (its event stream) and
+  answering on its own with `Connection: close`.
+- **Push (B3)**: a subscription key must be a point of P-256 (`ECDH.convertKey`); the send loop catches per device, and
+  a subscription it cannot encrypt for is dropped.
+- **CA (I8)**: name constraints also exclude `::/0` (all of IPv6), for verifiers that read a missing IPv6 subtree as
+  "anything goes". `state.json` records `caFormat: 2`; a CA without it (0.11.0, never released) is replaced once.
+- **⚙ → Phone (I6)**: a network shorter than /24 shows a warning (everyone in it counts as the same network).
+- Accepted as informational: I2, I3, I4, I5 and I7 of the review (see the backlog).
