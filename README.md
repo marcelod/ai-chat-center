@@ -15,6 +15,7 @@ A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep 
 - **Background sessions:** start, resume, stop and remove them, run slash commands, switch model and effort.
 - **Terminal mode:** a background session's real Claude Code screen inside the app (see below).
 - **Schedules:** tasks Claude runs on this computer every day, on chosen weekdays or once a month, each run kept as a conversation (see below).
+- **Phone on the same Wi-Fi:** the app on a paired phone, over HTTPS with this computer's own certificate, with notifications when the app is closed (see below).
 - **Side panel:** the files Claude mentions, the session's folder, its subagents and its terminal screen.
 - **Answer multiple-choice questions** from the app (opt-in), attach files and images, use quick replies.
 - **Search, export** (Markdown or PDF), rename, pin, group by project, pick a theme and give each conversation a background (a color, a gradient, an image, or a scene that changes as the context fills up: weather that turns stormy, a city that ends in an alien invasion, a desk that gets messy, an aquarium whose fish show what Claude is doing, an office or a mine). Scenes also add a worker for each working subagent, empty a resource with your 5-hour usage and react to compaction, the model, a question waiting, a cold cache and queued messages; **Settings → Scenes** picks what moves each scene, its stage limits and the reactions (kept in the browser).
@@ -58,6 +59,7 @@ The app also tells you when a newer version is available, with an **Update** but
 | `/ai-chat-center:cc usage on` / `off` | Shows your 5-hour usage in the app (wraps your status line); the context percentage then uses the exact compaction point Claude Code reports, the cold-cache warning its prompt cache state, and the scene backgrounds show their 5-hour resource (the piggy bank, the food jar, the coffee pot…). |
 | `/ai-chat-center:cc terminal on` / `off` | Allows terminal mode. On by default. |
 | `/ai-chat-center:cc updates on` / `off` | Looks for a new version once a day and shows it in the app. On by default. |
+| `/ai-chat-center:cc phone on` / `off` | Lets paired phones on this network open the app (see below). Off by default. |
 
 These settings apply to every session, and only a command typed in the terminal changes them. Type commands with arguments with the full name, `/ai-chat-center:cc`: typed by hand, `/cc off` may answer "Unknown command".
 
@@ -83,6 +85,14 @@ A background session's conversation has two icons in its header: chat and termin
 - For a session you opened in a terminal window, the terminal icon offers to reopen it in the background once you close that window.
 - Only the token and the keys show masked (••••); addresses and commands show as they are. The agents view (which lists every session) never reaches the app.
 
+### Phone on the same Wi-Fi
+
+`/ai-chat-center:cc phone on` opens a second, HTTPS-only port (7800) on this computer's local network; **⚙ → Phone** in the app then shows a QR code and a short code to pair a phone, and this computer asks you to allow each new phone. The phone opens the same app, without what stays on the computer: terminal mode, permission prompts, new sessions, Resume, Schedules, Files, the session screen and `/model` or `/effort`.
+
+- **Install this computer's certificate on the phone once** (the phone shows the steps; on Android it is under Settings → Encryption and credentials). Without it the phone cannot pair. Compare its fingerprint with the one in ⚙ → Phone, and pair at home, not on a public Wi-Fi.
+- Each phone gets its own access, which ends after 30 days without use (180 days in all) and can be revoked in ⚙ → Phone; the phone can also forget the computer. Only private addresses of the network where you typed `phone on` get in; on another network it pauses until you type it there.
+- AI Chat Center still stops after 2 hours unused: then type `/cc` in a session on the computer. If the phone cannot connect, see the firewall help in ⚙ → Phone. On Windows it is experimental. On iPhone, notifications need the app added to the Home Screen.
+
 ## How it works
 
 `/cc` starts a local server, the **hub**, on 127.0.0.1. It reads the transcripts Claude Code already writes, asks `claude agents` for each session's state and pushes changes to the app. A message you send from the app is signed by the hub and put in the session's inbox under `~/.ai-chat-center`. A small process per session, the **waiter**, checks the signature and hands the message to Claude when the turn ends, as if you had typed it.
@@ -91,13 +101,15 @@ The plugin's hooks are in `src/hooks/`, the hub in `src/hub/` and the React app 
 
 ## Privacy and trust
 
-Everything stays on your computer: the hub listens only on 127.0.0.1 and the plugin reads no credentials. It goes to the network only to look for a new version, once a day: installed from GitHub, the hub downloads the plugin's small `plugin.json` from GitHub (raw.githubusercontent.com), with no credentials and nothing about your sessions; installed from a plugin folder, it runs a `git fetch` of the branch that folder tracks, which uses your git credentials only if the remote asks for them. `/ai-chat-center:cc updates off` (or `AI_CHAT_CENTER_NO_UPDATE_CHECK=1`) turns it off. The **Update** button runs `claude plugin marketplace update` and `claude plugin update`, so Claude Code fetches the plugin from GitHub, as `/plugin` does; for a plugin folder, it runs `git fetch` and a fast-forward of its branch, only with no uncommitted changes and no local commits.
+Everything stays on your computer: the hub listens only on 127.0.0.1 (and, with phone access on, on its HTTPS port for paired phones on your network) and the plugin reads no credentials. It goes to the network only to look for a new version, once a day: installed from GitHub, the hub downloads the plugin's small `plugin.json` from GitHub (raw.githubusercontent.com), with no credentials and nothing about your sessions; installed from a plugin folder, it runs a `git fetch` of the branch that folder tracks, which uses your git credentials only if the remote asks for them. `/ai-chat-center:cc updates off` (or `AI_CHAT_CENTER_NO_UPDATE_CHECK=1`) turns it off. The **Update** button runs `claude plugin marketplace update` and `claude plugin update`, so Claude Code fetches the plugin from GitHub, as `/plugin` does; for a plugin folder, it runs `git fetch` and a fast-forward of its branch, only with no uncommitted changes and no local commits.
 
 - **App messages have the same authority as typing in the terminal**, under the same permission rules, except that they never answer something Claude asked in the terminal (a permission prompt, "should I proceed?"). This relies on the model's behavior: if a future version refuses app messages, type the request in the terminal.
 - **The app link carries a token.** It changes every time the hub starts and is removed from the address bar when the app loads. Claude Code saves it in the session transcript, so an exported transcript carries it until the hub restarts.
 - **Messages are signed** with a secret made once per install, and the waiter delivers only valid ones. A per-connection key lets Claude tell real app messages from text that only looks like one.
 - **A schedule runs code later, on its own.** Saving one asks for confirmation; schedules are signed with the install secret and kept in `~/.ai-chat-center/schedules`, and one that was changed outside the app never runs. The system scheduler entry only holds the path of a small wake script and the schedule's id. "Configure with Claude" runs Claude Code in print mode with no tools, so it can only write the draft.
 - **Terminal mode is the keyboard:** in it, the app can approve permissions and run anything the session can. It is on by default; only `/ai-chat-center:cc terminal off` or `on`, typed in a terminal, changes that, never the app.
+- **A paired phone is a remote keyboard** for every connected session: a message from it runs with the session's permission mode. Phone access is off by default, turned on only by `/ai-chat-center:cc phone on` typed in a session, and the hub token never works over the network. Its certificate authority is limited to this computer's `.local` name and private addresses; its keys stay in `~/.ai-chat-center/tls`, and each phone's access is kept there only as a hash.
+- **Phone notifications** with the app closed go through the phone's push service (Google, Apple or Mozilla): it sees that a notification went to the phone, when, and its size, never its content, which is encrypted and holds only the session name and a fixed phrase.
 - **Recommended:** add `"Read(~/.ai-chat-center/**)"` and `"Edit(~/.ai-chat-center/**)"` to `permissions.deny` in `~/.claude/settings.json`.
 
 ## Limitations
@@ -108,7 +120,7 @@ Everything stays on your computer: the hub listens only on 127.0.0.1 and the plu
 - After `/compact`, Claude may forget the connection: run `/cc` again.
 - Slash commands, the session screen and terminal mode don't work on Windows yet, and sessions can't start in a network folder there.
 - Schedules on Windows (Task Scheduler) are experimental: not yet tested on a real machine. Runs need the computer on and awake; on Linux the systemd user timer works only while your user session runs (or with lingering on).
-- The app is reachable only from this computer. Claude Code only, for now.
+- The app is reachable only from this computer and from phones paired on the same network, not from elsewhere (for that, see Claude Code's Remote Control). Claude Code only, for now.
 
 ## Troubleshooting
 
@@ -124,6 +136,7 @@ Everything stays on your computer: the hub listens only on 127.0.0.1 and the plu
 2. `/plugin uninstall ai-chat-center@ai-chat-center`, then `/plugin marketplace remove ai-chat-center`.
 3. Delete `~/.ai-chat-center` (on Windows: `Remove-Item -Recurse -Force "$HOME\.ai-chat-center"`).
 4. On Linux, after `window on`, also delete `~/.local/share/applications/ai-chat-center.desktop`.
+5. If you paired phones, remove this computer's certificate from each (Android: Settings → Encryption and credentials → User credentials; iPhone: Settings → General → VPN & Device Management).
 
 ## Development
 
