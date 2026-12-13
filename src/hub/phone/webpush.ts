@@ -32,7 +32,17 @@ export function validSubscription(v: unknown): v is { endpoint: string; keys: { 
   if (u.protocol !== 'https:' || u.port !== '' || u.username || u.password || !PUSH_HOSTS.some((re) => re.test(u.hostname))) return false;
   if (typeof keys.p256dh !== 'string' || typeof keys.auth !== 'string' || !/^[A-Za-z0-9_-]+=*$/.test(keys.p256dh) || !/^[A-Za-z0-9_-]+=*$/.test(keys.auth)) return false;
   const p = b64(keys.p256dh);
-  return p.length === 65 && p[0] === 4 && b64(keys.auth).length === 16;
+  return p.length === 65 && p[0] === 4 && b64(keys.auth).length === 16 && onCurve(p);
+}
+
+/** True when `point` (uncompressed) is a point of P-256: one off the curve would make every encryption fail. */
+export function onCurve(point: Buffer): boolean {
+  try {
+    crypto.ECDH.convertKey(point, 'prime256v1');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const hmac = (key: Buffer, data: Buffer) => crypto.createHmac('sha256', key).update(data).digest();

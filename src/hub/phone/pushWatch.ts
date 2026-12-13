@@ -53,10 +53,11 @@ export function createPushWatch(o: PushWatchOptions) {
       prev = new Map(connected.map((s) => [s.sessionId, { state: s.state, waitingKind: s.waitingKind }]));
       // The first list is the baseline; a computer page in use sees the change itself.
       if (!before || o.localPages() > 0) return 0;
-      const targets = devices.filter((d) => !o.deviceStreaming(d.id));
+      let targets = devices.filter((d) => !o.deviceStreaming(d.id));
       if (targets.length === 0) return 0;
       const lang = await o.language();
       let sent = 0;
+      const dead = new Set<string>();
       for (const s of connected) {
         if (s.scheduleId) continue;
         const was = before.get(s.sessionId);
@@ -65,14 +66,34 @@ export function createPushWatch(o: PushWatchOptions) {
         const payload = { title: pushTitle(s.name), body: t(lang, `ui.notifications.${alert}`), sid: s.sessionId, tag: `acc-session-${s.sessionId}` };
         const key = await o.vapidKey();
         for (const d of targets) {
-          const status = await o.send(pushRequest(d.push!, payload, key, (o.now ?? Date.now)()));
+          // One device's trouble never stops the pushes to the others.
+          let req: ReturnType<typeof pushRequest>;
+          try {
+            req = pushRequest(d.push!, payload, key, (o.now ?? Date.now)());
+          } catch (e) {
+            // A subscription it cannot encrypt for (a broken key) never works: forget it; the phone can turn push on again.
+            dead.add(d.id);
+            await o.devices.setPush(d.id, null).catch(() => false);
+            o.log(`phone push: subscription of device ${d.id.slice(0, 8)} is unusable (${(e as Error).message}); it was removed`);
+            continue;
+          }
+          let status: number;
+          try {
+            status = await o.send(req);
+          } catch {
+            // No message: it could carry the endpoint, which works as the device's push address.
+            o.log(`phone push: sending to device ${d.id.slice(0, 8)} failed`);
+            continue;
+          }
           if (status === 404 || status === 410) {
             // The browser dropped the subscription: forget it (the phone subscribes again when it turns push on).
-            await o.devices.setPush(d.id, null);
+            dead.add(d.id);
+            await o.devices.setPush(d.id, null).catch(() => false);
             o.log(`phone push: subscription of device ${d.id.slice(0, 8)} is gone`);
           } else if (status < 200 || status >= 300) o.log(`phone push: the push service answered ${status}`);
           else sent++;
         }
+        targets = targets.filter((d) => !dead.has(d.id));
       }
       return sent;
     } catch (e) {

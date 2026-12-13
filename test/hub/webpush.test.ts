@@ -107,6 +107,9 @@ describe('push subscriptions', () => {
       expect(validSubscription({ endpoint, keys })).toBe(false);
     }
     expect(validSubscription({ endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'AAAA', auth: V.auth } })).toBe(false);
+    // 65 bytes starting with 4, but not a point of P-256: refused (encrypting for it would always fail).
+    const offCurve = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString('base64url');
+    expect(validSubscription({ endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: offCurve, auth: V.auth } })).toBe(false);
     expect(validSubscription({ endpoint: 'https://fcm.googleapis.com/x' })).toBe(false);
   });
 });
@@ -164,5 +167,46 @@ describe('push watch', () => {
     gone.set([view('idle')]);
     await gone.w.tick();
     expect(gone.setPush).toHaveBeenCalledWith('a'.repeat(32), null);
+  });
+
+  it('a device with a broken subscription is dropped; the others still get their push', async () => {
+    const ua = crypto.createECDH('prime256v1');
+    ua.generateKeys();
+    const auth = crypto.randomBytes(16);
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/x';
+    const good: Device = { id: 'b'.repeat(32), name: 'p', createdAt: 0, lastSeenAt: 0, lastAddress: '', expiresAt: 1e15, hash: '0'.repeat(64), push: { endpoint, p256dh: ua.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } };
+    // Saved before the curve check (0.11.0): a point off the curve, so encrypting for it throws.
+    const bad: Device = { ...good, id: 'a'.repeat(32), push: { endpoint, p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString('base64url'), auth: auth.toString('base64url') } };
+    const third: Device = { ...good, id: 'c'.repeat(32) };
+    const key = await loadVapidKey(tmpDir());
+    let sessions = [view('busy')];
+    const sent: string[] = [];
+    const logs: string[] = [];
+    const setPush = vi.fn(async () => true);
+    const w = createPushWatch({
+      active: () => true,
+      devices: { withPush: async () => [bad, good, third], setPush },
+      listSessions: async () => ({ connected: sessions }),
+      localPages: () => 0,
+      deviceStreaming: () => false,
+      vapidKey: async () => key,
+      // The third device's push service fails hard: the loop goes on.
+      send: async (r) => {
+        if (sent.length === 1) throw new Error(`boom ${r.url}`);
+        sent.push(r.url);
+        return 201;
+      },
+      language: async () => 'en',
+      log: (m) => logs.push(m),
+    });
+    await w.tick();
+    sessions = [view('idle')];
+    expect(await w.tick()).toBe(1);
+    expect(sent).toHaveLength(1);
+    expect(setPush).toHaveBeenCalledWith('a'.repeat(32), null);
+    expect(setPush).toHaveBeenCalledTimes(1);
+    expect(logs.join('\n')).toContain('unusable');
+    // No endpoint in the logs.
+    expect(logs.join('\n')).not.toContain('fcm.googleapis.com');
   });
 });
