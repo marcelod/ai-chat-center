@@ -60,7 +60,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.0";
+var VERSION = "0.11.1";
 
 // src/hooks/delegate.ts
 var FLAG = /* @__PURE__ */ Symbol.for("ai-chat-center.delegated");
@@ -398,6 +398,14 @@ function normalizeWindowSize(v) {
   };
 }
 
+// src/core/gateway.ts
+function normalizeMac(raw) {
+  const parts = (raw ?? "").trim().toLowerCase().split(/[:-]/);
+  if (parts.length !== 6 || parts.some((p) => !/^[0-9a-f]{1,2}$/.test(p))) return null;
+  const mac = parts.map((p) => p.padStart(2, "0")).join(":");
+  return mac === "00:00:00:00:00:00" || mac === "ff:ff:ff:ff:ff:ff" ? null : mac;
+}
+
 // src/core/lan.ts
 var toInt = (ip) => {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
@@ -411,12 +419,21 @@ function isPrivateIPv4(ip) {
   if (n === null) return false;
   return n >>> 24 === 10 || n >>> 20 === (172 << 4) + 1 || n >>> 16 === (192 << 8) + 168;
 }
-function validNetwork(v) {
-  if (!v || typeof v !== "object") return false;
-  const cidr = v.cidr;
-  if (typeof cidr !== "string") return false;
-  const [net, len] = cidr.split("/");
-  return isPrivateIPv4(net) && /^\d{1,2}$/.test(len) && Number(len) >= 8 && Number(len) <= 32;
+function normalizeNetwork(v) {
+  if (!v || typeof v !== "object") return null;
+  const o = v;
+  if (typeof o.cidr !== "string") return null;
+  const [net, len] = o.cidr.split("/");
+  if (!isPrivateIPv4(net) || !/^\d{1,2}$/.test(len ?? "") || Number(len) < 8 || Number(len) > 32) return null;
+  const n = { cidr: o.cidr };
+  if (typeof o.iface === "string" && o.iface.length > 0 && o.iface.length <= 64 && !/[\p{C}]/u.test(o.iface)) n.iface = o.iface;
+  if (typeof o.gateway === "string" && toInt(o.gateway) !== null) {
+    n.gateway = o.gateway;
+    const mac = typeof o.gatewayMac === "string" ? normalizeMac(o.gatewayMac) : null;
+    if (mac) n.gatewayMac = mac;
+  }
+  if (o.left === true) n.left = true;
+  return n;
 }
 
 // src/core/config.ts
@@ -425,7 +442,7 @@ async function loadConfig() {
   const c = await readJson(paths().config);
   const language = LANGS.includes(c?.language) ? c.language : "en";
   const windowSize = normalizeWindowSize(c?.windowSize);
-  const phoneNetwork = validNetwork(c?.phoneNetwork) ? { cidr: c.phoneNetwork.cidr } : void 0;
+  const phoneNetwork = normalizeNetwork(c?.phoneNetwork) ?? void 0;
   return {
     language,
     answersFromApp: c?.answersFromApp === true,

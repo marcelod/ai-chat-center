@@ -60,7 +60,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.0";
+var VERSION = "0.11.1";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -146,9 +146,9 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/hook.ts
-import fs17 from "node:fs";
+import fs18 from "node:fs";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
-import path17 from "node:path";
+import path18 from "node:path";
 import crypto7 from "node:crypto";
 
 // src/core/logFile.ts
@@ -996,8 +996,8 @@ async function run(opts, replaceOnly) {
 }
 
 // src/hooks/hubUpgrade.ts
-import fs10 from "node:fs";
-import path11 from "node:path";
+import fs11 from "node:fs";
+import path12 from "node:path";
 import { spawn as spawn2 } from "node:child_process";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
@@ -1018,6 +1018,107 @@ function normalizeWindowSize(v) {
 
 // src/core/lan.ts
 import os4 from "node:os";
+
+// src/core/gateway.ts
+import { execFile } from "node:child_process";
+import fs9 from "node:fs/promises";
+import path10 from "node:path";
+var IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+var isIPv4 = (s) => IPV4.test(s) && s.split(".").every((p) => Number(p) <= 255);
+var SAFE_IFACE = /^[A-Za-z0-9._-]{1,32}$/;
+function normalizeMac(raw) {
+  const parts = (raw ?? "").trim().toLowerCase().split(/[:-]/);
+  if (parts.length !== 6 || parts.some((p) => !/^[0-9a-f]{1,2}$/.test(p))) return null;
+  const mac2 = parts.map((p) => p.padStart(2, "0")).join(":");
+  return mac2 === "00:00:00:00:00:00" || mac2 === "ff:ff:ff:ff:ff:ff" ? null : mac2;
+}
+var procIp = (hex) => {
+  if (!/^[0-9A-Fa-f]{8}$/.test(hex)) return null;
+  const n = parseInt(hex, 16);
+  return [n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24].join(".");
+};
+function parseLinux(route, arp, iface) {
+  let best = null;
+  for (const line of route.split("\n").slice(1)) {
+    const f = line.trim().split(/\s+/);
+    if (f.length < 8) continue;
+    const [dev, dest, gw, flags2, , , metric, mask] = f;
+    if (dest !== "00000000" || mask !== "00000000" || (parseInt(flags2, 16) & 3) !== 3) continue;
+    if (iface && dev !== iface) continue;
+    const ip = procIp(gw);
+    const m = Number(metric);
+    if (!ip || ip === "0.0.0.0" || !Number.isFinite(m)) continue;
+    if (!best || m < best.metric) best = { ip, metric: m, dev };
+  }
+  if (!best) return null;
+  let mac2 = null;
+  for (const line of arp.split("\n").slice(1)) {
+    const f = line.trim().split(/\s+/);
+    if (f.length < 6) continue;
+    const [ip, , flags2, hw, , dev] = f;
+    if (ip === best.ip && dev === best.dev && (parseInt(flags2, 16) & 2) === 2) mac2 = normalizeMac(hw);
+  }
+  return mac2 ? { ip: best.ip, mac: mac2 } : { ip: best.ip };
+}
+function parseMacRoute(out, iface) {
+  const gw = /^\s*gateway:\s*(\S+)\s*$/m.exec(out)?.[1];
+  const dev = /^\s*interface:\s*(\S+)\s*$/m.exec(out)?.[1];
+  if (!gw || !isIPv4(gw) || iface && dev !== iface) return null;
+  return gw;
+}
+function parseMacArp(out, ip) {
+  for (const line of out.split("\n")) {
+    const m = /\(([\d.]+)\)\s+at\s+(\S+)/.exec(line);
+    if (m && m[1] === ip) return normalizeMac(m[2]);
+  }
+  return null;
+}
+var WINDOWS_SCRIPT = "$ErrorActionPreference='SilentlyContinue'; Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | ForEach-Object { $n = Get-NetNeighbor -AddressFamily IPv4 -IPAddress $_.NextHop -InterfaceIndex $_.ifIndex | Select-Object -First 1; \"$($_.RouteMetric)`t$($_.NextHop)`t$($n.LinkLayerAddress)`t$($_.InterfaceAlias)\" }";
+function parseWindows(out, iface) {
+  let best = null;
+  for (const line of out.split(/\r?\n/)) {
+    const [metric, ip, mac2, alias] = line.split("	");
+    if (!ip || !isIPv4(ip.trim()) || ip.trim() === "0.0.0.0") continue;
+    if (iface && (alias ?? "").trim() !== iface) continue;
+    const m = Number(metric);
+    const hw = normalizeMac(mac2);
+    const g = hw ? { ip: ip.trim(), mac: hw } : { ip: ip.trim() };
+    if (!best || (Number.isFinite(m) ? m : Infinity) < best.metric) best = { g, metric: Number.isFinite(m) ? m : Infinity };
+  }
+  return best?.g ?? null;
+}
+var runFile = (file, args, timeoutMs) => new Promise((resolve, reject) => {
+  execFile(file, args, { timeout: timeoutMs, maxBuffer: 256 * 1024, windowsHide: true, encoding: "utf8" }, (err, stdout) => err ? reject(err) : resolve(stdout));
+});
+async function readGateway(iface, deps = {}) {
+  const platform = deps.platform ?? process.platform;
+  const readFile = deps.readFile ?? ((f) => fs9.readFile(f, "utf8"));
+  const run2 = deps.run ?? runFile;
+  try {
+    if (platform === "linux") {
+      const [route, arp] = await Promise.all([readFile("/proc/net/route"), readFile("/proc/net/arp").catch(() => "")]);
+      return parseLinux(route, arp, iface);
+    }
+    if (platform === "darwin") {
+      let ip = null;
+      if (iface && SAFE_IFACE.test(iface)) ip = parseMacRoute(await run2("/sbin/route", ["-n", "get", "-ifscope", iface, "default"], 3e3).catch(() => ""), iface);
+      ip ??= parseMacRoute(await run2("/sbin/route", ["-n", "get", "default"], 3e3), iface);
+      if (!ip) return null;
+      const mac2 = parseMacArp(await run2("/usr/sbin/arp", ["-n", ip], 3e3).catch(() => ""), ip);
+      return mac2 ? { ip, mac: mac2 } : { ip };
+    }
+    if (platform === "win32") {
+      const root = (deps.env ?? process.env).SystemRoot || "C:\\Windows";
+      const ps = path10.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      return parseWindows(await run2(ps, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCRIPT], 8e3), iface);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// src/core/lan.ts
 var VIRTUAL = /^(lo|docker|br-|veth|virbr|vboxnet|vmnet|vnet|lxcbr|lxdbr|cni|flannel|cali|weave|kube|podman|tun|tap|wg|tailscale|zt|utun|ppp|ipsec|gif|stf|awdl|llw|anpi|bridge|vEthernet|VirtualBox|VMware|Hyper-V)/i;
 var toInt = (ip) => {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
@@ -1057,16 +1158,29 @@ function lanAddresses(ifaces = os4.networkInterfaces()) {
   }
   return out;
 }
-function currentNetwork(ifaces) {
-  const first = lanAddresses(ifaces)[0];
-  return first ? { cidr: first.cidr } : null;
+function currentLan(ifaces) {
+  return lanAddresses(ifaces)[0] ?? null;
 }
-function validNetwork(v) {
-  if (!v || typeof v !== "object") return false;
-  const cidr = v.cidr;
-  if (typeof cidr !== "string") return false;
-  const [net, len] = cidr.split("/");
-  return isPrivateIPv4(net) && /^\d{1,2}$/.test(len) && Number(len) >= 8 && Number(len) <= 32;
+function networkOf(lan, gw) {
+  const mac2 = normalizeMac(gw?.mac);
+  return { cidr: lan.cidr, iface: lan.iface, ...gw && toInt(gw.ip) !== null ? { gateway: gw.ip, ...mac2 ? { gatewayMac: mac2 } : {} } : {} };
+}
+var identified = (n) => !!n.gateway && !!n.gatewayMac;
+function normalizeNetwork(v) {
+  if (!v || typeof v !== "object") return null;
+  const o = v;
+  if (typeof o.cidr !== "string") return null;
+  const [net, len] = o.cidr.split("/");
+  if (!isPrivateIPv4(net) || !/^\d{1,2}$/.test(len ?? "") || Number(len) < 8 || Number(len) > 32) return null;
+  const n = { cidr: o.cidr };
+  if (typeof o.iface === "string" && o.iface.length > 0 && o.iface.length <= 64 && !/[\p{C}]/u.test(o.iface)) n.iface = o.iface;
+  if (typeof o.gateway === "string" && toInt(o.gateway) !== null) {
+    n.gateway = o.gateway;
+    const mac2 = typeof o.gatewayMac === "string" ? normalizeMac(o.gatewayMac) : null;
+    if (mac2) n.gatewayMac = mac2;
+  }
+  if (o.left === true) n.left = true;
+  return n;
 }
 var PHONE_PORT = 7800;
 function phonePort(env = process.env) {
@@ -1082,7 +1196,7 @@ async function loadConfig() {
   const c = await readJson(paths().config);
   const language = LANGS.includes(c?.language) ? c.language : "en";
   const windowSize = normalizeWindowSize(c?.windowSize);
-  const phoneNetwork = validNetwork(c?.phoneNetwork) ? { cidr: c.phoneNetwork.cidr } : void 0;
+  const phoneNetwork = normalizeNetwork(c?.phoneNetwork) ?? void 0;
   return {
     language,
     answersFromApp: c?.answersFromApp === true,
@@ -1101,8 +1215,8 @@ async function saveConfig(patch) {
 }
 
 // src/hooks/openWindow.ts
-import fs9 from "node:fs";
-import path10 from "node:path";
+import fs10 from "node:fs";
+import path11 from "node:path";
 import { spawn as nodeSpawn } from "node:child_process";
 var LINUX_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable"];
 var MAC_APPS = [
@@ -1116,11 +1230,11 @@ var WIN_EXES = [
 ];
 var WIN_BASES = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
 function isExecutableFile(p, platform = process.platform, checks = {}) {
-  const stat = checks.stat ?? fs9.statSync;
-  const access = checks.access ?? fs9.accessSync;
+  const stat = checks.stat ?? fs10.statSync;
+  const access = checks.access ?? fs10.accessSync;
   try {
     if (!stat(p).isFile()) return false;
-    if (platform !== "win32") access(p, fs9.constants.X_OK);
+    if (platform !== "win32") access(p, fs10.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -1136,18 +1250,18 @@ function findBrowser(env = process.env, platform = process.platform, exists2 = (
   };
   let candidates;
   if (platform === "darwin") {
-    const roots = ["/Applications", ...env.HOME && path10.posix.isAbsolute(env.HOME) ? [path10.posix.join(env.HOME, "Applications")] : []];
-    candidates = MAC_APPS.flatMap((app) => roots.map((r) => path10.posix.join(r, app)));
+    const roots = ["/Applications", ...env.HOME && path11.posix.isAbsolute(env.HOME) ? [path11.posix.join(env.HOME, "Applications")] : []];
+    candidates = MAC_APPS.flatMap((app) => roots.map((r) => path11.posix.join(r, app)));
   } else if (platform === "win32") {
-    const bases = WIN_BASES.map((k) => env[k]).filter((b) => !!b && path10.win32.isAbsolute(b));
-    candidates = WIN_EXES.flatMap((exe) => bases.map((b) => path10.win32.join(b, ...exe)));
+    const bases = WIN_BASES.map((k) => env[k]).filter((b) => !!b && path11.win32.isAbsolute(b));
+    candidates = WIN_EXES.flatMap((exe) => bases.map((b) => path11.win32.join(b, ...exe)));
   } else {
-    const dirs = (env.PATH ?? "").split(path10.posix.delimiter).filter((d) => path10.posix.isAbsolute(d));
-    candidates = LINUX_NAMES.flatMap((n) => dirs.map((d) => path10.posix.join(d, n)));
+    const dirs = (env.PATH ?? "").split(path11.posix.delimiter).filter((d) => path11.posix.isAbsolute(d));
+    candidates = LINUX_NAMES.flatMap((n) => dirs.map((d) => path11.posix.join(d, n)));
   }
   return candidates.find(ok) ?? null;
 }
-function hasDisplay(platform = process.platform, env = process.env, procVersion = () => fs9.readFileSync("/proc/version", "utf8")) {
+function hasDisplay(platform = process.platform, env = process.env, procVersion = () => fs10.readFileSync("/proc/version", "utf8")) {
   if (platform === "darwin" || platform === "win32") return true;
   if (env.DISPLAY || env.WAYLAND_DISPLAY) return true;
   return isWsl(env, procVersion);
@@ -1171,12 +1285,12 @@ function findDefaultOpener(env = process.env, platform = process.platform, exist
   if (platform === "darwin") return ok("/usr/bin/open") ? { cmd: "/usr/bin/open", args: [] } : null;
   if (platform === "win32") {
     const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
-    if (!root || !path10.win32.isAbsolute(root)) return null;
-    const exe2 = path10.win32.join(root, "System32", "rundll32.exe");
+    if (!root || !path11.win32.isAbsolute(root)) return null;
+    const exe2 = path11.win32.join(root, "System32", "rundll32.exe");
     return ok(exe2) ? { cmd: exe2, args: ["url.dll,FileProtocolHandler"] } : null;
   }
-  const dirs = (env.PATH ?? "").split(path10.posix.delimiter).filter((d) => path10.posix.isAbsolute(d));
-  const exe = dirs.map((d) => path10.posix.join(d, "xdg-open")).find(ok);
+  const dirs = (env.PATH ?? "").split(path11.posix.delimiter).filter((d) => path11.posix.isAbsolute(d));
+  const exe = dirs.map((d) => path11.posix.join(d, "xdg-open")).find(ok);
   return exe ? { cmd: exe, args: [] } : null;
 }
 function openAppWindow(browser, url, deps = {}) {
@@ -1249,11 +1363,11 @@ async function launchAppWindow(hubUrl, deps = {}, sessionId) {
 // src/hooks/hubUpgrade.ts
 var UPGRADE_RETRY_MS = 36e5;
 var VERSION_RE2 = /^\d+\.\d+\.\d+$/;
-var attemptFile = () => path11.join(paths().home, "hub-upgrade.json");
-var lockFile = () => path11.join(paths().home, "hub-upgrade.lock");
+var attemptFile = () => path12.join(paths().home, "hub-upgrade.json");
+var lockFile = () => path12.join(paths().home, "hub-upgrade.lock");
 function readJsonSync(file) {
   try {
-    const j = JSON.parse(fs10.readFileSync(file, "utf8"));
+    const j = JSON.parse(fs11.readFileSync(file, "utf8"));
     return j && typeof j === "object" ? j : null;
   } catch {
     return null;
@@ -1270,10 +1384,10 @@ function hubUpgradeDue(opts = {}) {
   const last = readJsonSync(attemptFile());
   if (last && last.pid === hub.pid && last.version === version && typeof last.at === "number" && now - last.at < UPGRADE_RETRY_MS) return false;
   try {
-    fs10.mkdirSync(paths().home, { recursive: true, mode: 448 });
+    fs11.mkdirSync(paths().home, { recursive: true, mode: 448 });
     const tmp = `${attemptFile()}.${process.pid}.tmp`;
-    fs10.writeFileSync(tmp, JSON.stringify({ pid: hub.pid, version, at: now }), { mode: 384 });
-    fs10.renameSync(tmp, attemptFile());
+    fs11.writeFileSync(tmp, JSON.stringify({ pid: hub.pid, version, at: now }), { mode: 384 });
+    fs11.renameSync(tmp, attemptFile());
   } catch {
     return false;
   }
@@ -1281,7 +1395,7 @@ function hubUpgradeDue(opts = {}) {
 }
 function spawnUpgradeHelper(log = () => {
 }, spawnFn = spawn2) {
-  const hookPath = path11.join(path11.dirname(fileURLToPath3(import.meta.url)), "hook.mjs");
+  const hookPath = path12.join(path12.dirname(fileURLToPath3(import.meta.url)), "hook.mjs");
   const child = spawnFn(process.execPath, [hookPath, "hub-upgrade"], hubSpawnOptions());
   child.on("error", (e) => log(`hub swap: the helper could not start: ${e.message}`));
   child.unref();
@@ -1354,6 +1468,7 @@ var en_default = {
     phoneOn: "AI Chat Center: phone access on the local network is on (port {port}, network {network}, {devices} paired device(s)). To pair a phone, open \u2699 \u2192 Phone in the app on this computer. Phones need this computer's certificate installed once; on another network phone access pauses. To turn it off: /ai-chat-center:cc phone off",
     phoneOff: "AI Chat Center: phone access is off. Paired phones keep their access and connect again after /ai-chat-center:cc phone on; to remove one, use \u2699 \u2192 Phone in the app.",
     phoneNoNetwork: "AI Chat Center: phone access was not turned on: this computer is not on a local network (Wi-Fi or Ethernet with a private address).",
+    phoneNoGateway: "The router of this network could not be identified: if this computer leaves this network, phone access stays paused until you type /ai-chat-center:cc phone on again.",
     phoneWindows: "On Windows phone access is experimental: allow Node.js on private networks when Windows Defender Firewall asks.",
     windowOn: "AI Chat Center: the app will open in its own window when you connect. To turn off: /ai-chat-center:cc window off",
     windowOff: "AI Chat Center: the app will no longer open in its own window.",
@@ -1373,7 +1488,7 @@ var en_default = {
     statuslineNone: "(none)"
   },
   ui: {
-    phone: { open: "Phone", title: "Phone on the local network", close: "Close", intro: "Open this app on a phone on the same Wi-Fi. A paired phone can send messages to your sessions, and they run commands on this computer: pair only your own phones.", windows: "Experimental on Windows.", state: { on: "On \xB7 port {port} \xB7 network {network}", off: "Off. To turn it on, type /ai-chat-center:cc phone on in a Claude session on this computer.", paused: "Paused: this computer is on another network now. To use phone access on this network, type /ai-chat-center:cc phone on in a Claude session here.", "port-busy": "Port {port} is used by another program: phone access cannot open it.", "no-network": "This computer is not on a local network (Wi-Fi or Ethernet with a private address).", failed: "Phone access could not start. The details are in ~/.ai-chat-center/logs/hub.log." }, pair: "Pair a phone", pairing: { scan: "Scan with the phone's camera. Or open {address} on the phone and type the code:", code: "Code", expires: "Valid for {time}. Each code works once, and this computer asks you to allow the phone.", expired: "The code expired.", again: "New code", hide: "Hide the code", qr: "QR code to pair a phone", fingerprint: "Certificate fingerprint (SHA-256). The phone shows the same one after installing the certificate: compare them.", firstVisit: "The first time, the phone warns that the connection is not private: continue only to download this computer's certificate, then install it (the phone shows the steps). Do it at home, not on a public Wi-Fi." }, devices: { title: "Paired phones", empty: "No paired phones.", lastSeen: "Last used {when} from {address}", expires: "Access ends {date} (or after 30 days without use)", push: "notifications on", revoke: "Revoke", revokeAria: "Revoke {name}", revokeAll: "Revoke all" }, turnOff: "Turn off", reset: "Reset phone access", resetConfirm: "Reset phone access? Every phone loses its access and this computer makes a new certificate, which each phone must install again (remove the old one from the phone too).", resetYes: "Reset", cancel: "Cancel", lockout: "{address} typed wrong codes too many times: blocked until {time}.", failed: "That did not work. Try again.", firewall: { title: "If the phone cannot connect", linux: "Linux: Ubuntu's firewall (ufw) is off by default. If it is on: sudo ufw allow from {network} to any port {port} proto tcp. With firewalld (Fedora): sudo firewall-cmd --zone=home --add-port={port}/tcp --permanent and then sudo firewall-cmd --reload.", mac: "macOS: if the firewall asks whether node may accept incoming connections, choose Allow.", windows: "Windows: when Windows Defender Firewall asks about Node.js, tick Private networks only and Allow. The Wi-Fi must be marked Private.", router: 'Guest networks and "client isolation" in the router stop phones from reaching computers.', dhcp: "A fixed address for this computer in the router (DHCP reservation) keeps the phone's address working." }, request: { title: "Allow a phone?", body: `"{name}" ({address}) asks to use this computer's sessions. Allow only if it is your phone and you just scanned or typed the code.`, allow: "Allow", deny: "Deny" }, onboard: { title: "Connect to this computer", checking: "Checking\u2026", untrusted: "This phone does not trust this computer's certificate yet. Install it once:", download: "Download the certificate", fingerprintHint: "Compare the certificate's SHA-256 fingerprint on the phone with the one in \u2699 \u2192 Phone on the computer before using it.", android: { title: "Android", "1": 'Tap "Download the certificate". If Chrome says it cannot install it here, that is expected: the file is saved in Downloads.', "2": "Open Settings \u2192 Security and privacy \u2192 More security settings \u2192 Encryption and credentials \u2192 Install a certificate \u2192 CA certificate (names vary; Samsung: Biometrics and security \u2192 Other security settings \u2192 Install from device storage).", "3": 'Tap "Install anyway", unlock the phone and pick ai-chat-center-ca.crt. Android then shows "Network may be monitored": that is expected.', "4": 'Come back here and tap "I installed it".' }, ios: { title: "iPhone", "1": 'In Safari, tap "Download the certificate" and then Allow.', "2": "Settings \u2192 Profile Downloaded \u2192 Install, type the passcode, Install.", "3": 'Settings \u2192 General \u2192 About \u2192 Certificate Trust Settings \u2192 turn on "AI Chat Center local CA".', "4": 'Come back here and tap "I installed it". For notifications, add the app to the Home Screen (Share \u2192 Add to Home Screen) and open it from there.' }, retry: "I installed it: check again", codeLabel: "Code shown on the computer", codeHint: "On the computer: \u2699 \u2192 Phone \u2192 Pair a phone.", submit: "Pair", waiting: "Waiting for the computer: allow this phone in the app there.", denied: "The computer did not allow this phone.", expired: "The code expired. Ask the computer for a new one.", badCode: "That code does not work. Check it, or ask the computer for a new one.", locked: "Too many wrong codes: wait 10 minutes.", failed: "Could not reach the computer. Check that the phone is on the same Wi-Fi and that AI Chat Center runs there.", moving: "Moving to {host}\u2026", down: "AI Chat Center is not answering on the computer. It stops after 2 hours unused: type /cc in a Claude session there, then reload.", reload: "Reload" }, ended: { title: "AI Chat Center stopped on the computer", body: "Start it again on the computer (type /cc in a Claude session), then reload this page." }, forget: "Forget this computer", forgetConfirm: "Forget this computer? This phone loses its access; pairing again needs the computer. To remove its certificate too: Android \u2192 Settings \u2192 Encryption and credentials \u2192 User credentials; iPhone \u2192 Settings \u2192 General \u2192 VPN & Device Management.", forgetYes: "Forget", push: { label: "Notifications with the app closed", hint: "They go through the phone's push service (Google, Apple or Mozilla), which sees when one arrives but never its content. They show the session name only.", unsupported: "Not available in this browser. On iPhone, add the app to the Home Screen first.", denied: "Blocked by the browser: allow notifications for this site in its settings.", failed: "Could not turn on the notifications." }, offline: { title: "AI Chat Center is not answering", body: "The computer is off, on another network, or AI Chat Center stopped there (it stops after 2 hours unused). Type /cc in a Claude session on the computer, then reload." } },
+    phone: { open: "Phone", title: "Phone on the local network", close: "Close", intro: "Open this app on a phone on the same Wi-Fi. A paired phone can send messages to your sessions, and they run commands on this computer: pair only your own phones.", windows: "Experimental on Windows.", state: { on: "On \xB7 port {port} \xB7 network {network}", off: "Off. To turn it on, type /ai-chat-center:cc phone on in a Claude session on this computer.", pausedLeft: "Paused: this computer left the network phone access was turned on in, and that network's router could not be identified, so it cannot tell when it is back. To turn it on again, type /ai-chat-center:cc phone on in a Claude session here.", paused: "Paused: this computer is on another network now. To use phone access on this network, type /ai-chat-center:cc phone on in a Claude session here.", "port-busy": "Port {port} is used by another program: phone access cannot open it.", "no-network": "This computer is not on a local network (Wi-Fi or Ethernet with a private address).", failed: "Phone access could not start. The details are in ~/.ai-chat-center/logs/hub.log." }, largeNetwork: "{network} is a large network: every device on it can reach the phone port (only paired phones get in). On an office or campus network, turn phone access off when you are not using it.", pair: "Pair a phone", pairing: { scan: "Scan with the phone's camera. Or open {address} on the phone and type the code:", code: "Code", expires: "Valid for {time}. Each code works once, and this computer asks you to allow the phone.", expired: "The code expired.", again: "New code", hide: "Hide the code", qr: "QR code to pair a phone", fingerprint: "Certificate fingerprint (SHA-256). The phone shows the same one after installing the certificate: compare them.", firstVisit: "The first time, the phone warns that the connection is not private: continue only to download this computer's certificate, then install it (the phone shows the steps). Do it at home, not on a public Wi-Fi." }, devices: { title: "Paired phones", empty: "No paired phones.", lastSeen: "Last used {when} from {address}", expires: "Access ends {date} (or after 30 days without use)", push: "notifications on", revoke: "Revoke", revokeAria: "Revoke {name}", revokeAll: "Revoke all" }, turnOff: "Turn off", reset: "Reset phone access", resetConfirm: "Reset phone access? Every phone loses its access and this computer makes a new certificate, which each phone must install again (remove the old one from the phone too).", resetYes: "Reset", cancel: "Cancel", lockout: "{address} typed wrong codes too many times: blocked until {time}.", failed: "That did not work. Try again.", firewall: { title: "If the phone cannot connect", linux: "Linux: Ubuntu's firewall (ufw) is off by default. If it is on: sudo ufw allow from {network} to any port {port} proto tcp. With firewalld (Fedora): sudo firewall-cmd --zone=home --add-port={port}/tcp --permanent and then sudo firewall-cmd --reload.", mac: "macOS: if the firewall asks whether node may accept incoming connections, choose Allow.", windows: "Windows: when Windows Defender Firewall asks about Node.js, tick Private networks only and Allow. The Wi-Fi must be marked Private.", router: 'Guest networks and "client isolation" in the router stop phones from reaching computers.', dhcp: "A fixed address for this computer in the router (DHCP reservation) keeps the phone's address working." }, request: { title: "Allow a phone?", body: `"{name}" ({address}) asks to use this computer's sessions. Allow only if it is your phone and you just scanned or typed the code.`, allow: "Allow", deny: "Deny" }, onboard: { title: "Connect to this computer", checking: "Checking\u2026", untrusted: "This phone does not trust this computer's certificate yet. Install it once:", download: "Download the certificate", fingerprintHint: "Compare the certificate's SHA-256 fingerprint on the phone with the one in \u2699 \u2192 Phone on the computer before using it.", android: { title: "Android", "1": 'Tap "Download the certificate". If Chrome says it cannot install it here, that is expected: the file is saved in Downloads.', "2": "Open Settings \u2192 Security and privacy \u2192 More security settings \u2192 Encryption and credentials \u2192 Install a certificate \u2192 CA certificate (names vary; Samsung: Biometrics and security \u2192 Other security settings \u2192 Install from device storage).", "3": 'Tap "Install anyway", unlock the phone and pick ai-chat-center-ca.crt. Android then shows "Network may be monitored": that is expected.', "4": 'Come back here and tap "I installed it".' }, ios: { title: "iPhone", "1": 'In Safari, tap "Download the certificate" and then Allow.', "2": "Settings \u2192 Profile Downloaded \u2192 Install, type the passcode, Install.", "3": 'Settings \u2192 General \u2192 About \u2192 Certificate Trust Settings \u2192 turn on "AI Chat Center local CA".', "4": 'Come back here and tap "I installed it". For notifications, add the app to the Home Screen (Share \u2192 Add to Home Screen) and open it from there.' }, retry: "I installed it: check again", codeLabel: "Code shown on the computer", codeHint: "On the computer: \u2699 \u2192 Phone \u2192 Pair a phone.", submit: "Pair", waiting: "Waiting for the computer: allow this phone in the app there.", denied: "The computer did not allow this phone.", expired: "The code expired. Ask the computer for a new one.", badCode: "That code does not work. Check it, or ask the computer for a new one.", locked: "Too many wrong codes: wait 10 minutes.", failed: "Could not reach the computer. Check that the phone is on the same Wi-Fi and that AI Chat Center runs there.", moving: "Moving to {host}\u2026", down: "AI Chat Center is not answering on the computer. It stops after 2 hours unused: type /cc in a Claude session there, then reload.", reload: "Reload" }, ended: { title: "AI Chat Center stopped on the computer", body: "Start it again on the computer (type /cc in a Claude session), then reload this page." }, forget: "Forget this computer", forgetConfirm: "Forget this computer? This phone loses its access; pairing again needs the computer. To remove its certificate too: Android \u2192 Settings \u2192 Encryption and credentials \u2192 User credentials; iPhone \u2192 Settings \u2192 General \u2192 VPN & Device Management.", forgetYes: "Forget", push: { label: "Notifications with the app closed", hint: "They go through the phone's push service (Google, Apple or Mozilla), which sees when one arrives but never its content. They show the session name only.", unsupported: "Not available in this browser. On iPhone, add the app to the Home Screen first.", denied: "Blocked by the browser: allow notifications for this site in its settings.", failed: "Could not turn on the notifications." }, offline: { title: "AI Chat Center is not answering", body: "The computer is off, on another network, or AI Chat Center stopped there (it stops after 2 hours unused). Type /cc in a Claude session on the computer, then reload." } },
     terminal: { mode: "Conversation mode", modeChat: "Chat mode", modeTerminal: "Terminal mode", badge: "terminal open", hint: "Keys go straight to Claude Code. Esc interrupts \xB7 Tab takes the suggestion \xB7 the mouse wheel scrolls.", masked: "Only the app token and keys show masked (\u2022\u2022\u2022\u2022).", agentView: "The agents view is not available in the app. Back to this session.", tooFast: "Keys are going too fast: they are sent again in a moment.", tooBig: "The paste is over 64 KB, so it was not sent.", closed: { exited: "The session stopped or left the terminal (Ctrl+Z).", detached: "The terminal was closed.", error: "The connection to the terminal failed.", "hub-stopped": "The app's server stopped.", disabled: "Terminal mode was turned off (/cc terminal off).", "reopen-limit": "The agents view kept coming back, so the terminal was closed. Reconnect to try again.", "command-typing": "A command from the app is being typed into this session. Reconnect in a moment." }, reconnect: "Reconnect", backToChat: "Back to chat", opening: "Opening the terminal\u2026", tooMany: "Two terminals are already open: close one first.", needsBackground: "Terminal mode works with background sessions only.", windowSession: "This session runs in a terminal window, and terminal mode works with background sessions only. Close that window (or type /exit in it); then Resume here reopens the conversation in the background, already in terminal mode.", queued: "Messages from the app in the queue: {n}. They are delivered at the end of the turn, in terminal mode too.", openAnyway: "Open terminal", stayChat: "Stay in chat", openFromBanner: "Open in terminal mode", inList: "in terminal mode" },
     files: { title: "Files", tree: "Files of the session folder", empty: "Empty folder", truncated: "Showing the first {count} items of this folder.", notAllowed: "This folder can't be shown here.", notFound: "Folder not found.", folderGone: "The session was in {folder}, which no longer exists.", sessionGone: "This session no longer exists.", cannotOpen: "This file type can't be shown here." },
     unsupportedBrowser: "AI Chat Center needs a newer browser: Safari 16.4 or later, or a current Chrome, Edge or Firefox.",
@@ -1827,6 +1942,7 @@ var pt_BR_default = {
     phoneOn: "AI Chat Center: acesso pelo celular na rede local ligado (porta {port}, rede {network}, {devices} aparelho(s) pareado(s)). Para parear um celular, abra \u2699 \u2192 Celular no app deste computador. O celular precisa instalar uma vez o certificado deste computador; em outra rede o acesso fica pausado. Para desligar: /ai-chat-center:cc phone off",
     phoneOff: "AI Chat Center: acesso pelo celular desligado. Os celulares pareados mant\xEAm o acesso e voltam a conectar depois de /ai-chat-center:cc phone on; para tirar um, use \u2699 \u2192 Celular no app.",
     phoneNoNetwork: "AI Chat Center: o acesso pelo celular n\xE3o foi ligado: este computador n\xE3o est\xE1 numa rede local (Wi-Fi ou cabo com endere\xE7o privado).",
+    phoneNoGateway: "N\xE3o deu para identificar o roteador desta rede: se este computador sair desta rede, o acesso pelo celular fica pausado at\xE9 voc\xEA digitar /ai-chat-center:cc phone on de novo.",
     phoneWindows: "No Windows o acesso pelo celular \xE9 experimental: libere o Node.js em redes privadas quando o Firewall do Windows Defender perguntar.",
     windowOn: "AI Chat Center: o app vai abrir em janela pr\xF3pria ao conectar. Para desligar: /ai-chat-center:cc window off",
     windowOff: "AI Chat Center: o app n\xE3o abre mais em janela pr\xF3pria.",
@@ -1846,7 +1962,7 @@ var pt_BR_default = {
     statuslineNone: "(nenhuma)"
   },
   ui: {
-    phone: { open: "Celular", title: "Celular na rede local", close: "Fechar", intro: "Abra este app num celular ligado ao mesmo Wi-Fi. Um celular pareado pode mandar mensagens \xE0s suas sess\xF5es, e elas rodam comandos neste computador: pareie s\xF3 os seus celulares.", windows: "Experimental no Windows.", state: { on: "Ligado \xB7 porta {port} \xB7 rede {network}", off: "Desligado. Para ligar, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude neste computador.", paused: "Pausado: este computador est\xE1 em outra rede agora. Para usar o celular nesta rede, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude aqui.", "port-busy": "A porta {port} est\xE1 em uso por outro programa: o acesso pelo celular n\xE3o consegue abri-la.", "no-network": "Este computador n\xE3o est\xE1 numa rede local (Wi-Fi ou cabo com endere\xE7o privado).", failed: "O acesso pelo celular n\xE3o conseguiu iniciar. Os detalhes est\xE3o em ~/.ai-chat-center/logs/hub.log." }, pair: "Parear um celular", pairing: { scan: "Leia com a c\xE2mera do celular. Ou abra {address} no celular e digite o c\xF3digo:", code: "C\xF3digo", expires: "Vale por {time}. Cada c\xF3digo funciona uma vez, e este computador pede para voc\xEA permitir o celular.", expired: "O c\xF3digo venceu.", again: "Novo c\xF3digo", hide: "Esconder o c\xF3digo", qr: "QR code para parear um celular", fingerprint: "Impress\xE3o digital do certificado (SHA-256). O celular mostra a mesma depois de instalar o certificado: compare as duas.", firstVisit: "Na primeira vez, o celular avisa que a conex\xE3o n\xE3o \xE9 particular: continue s\xF3 para baixar o certificado deste computador e instale-o (o celular mostra os passos). Fa\xE7a isso em casa, n\xE3o num Wi-Fi p\xFAblico." }, devices: { title: "Celulares pareados", empty: "Nenhum celular pareado.", lastSeen: "\xDAltimo uso {when} de {address}", expires: "O acesso acaba em {date} (ou depois de 30 dias sem uso)", push: "notifica\xE7\xF5es ligadas", revoke: "Revogar", revokeAria: "Revogar {name}", revokeAll: "Revogar todos" }, turnOff: "Desligar", reset: "Recome\xE7ar o acesso pelo celular", resetConfirm: "Recome\xE7ar o acesso pelo celular? Todos os celulares perdem o acesso e este computador cria um certificado novo, que cada celular precisa instalar de novo (tire tamb\xE9m o antigo do celular).", resetYes: "Recome\xE7ar", cancel: "Cancelar", lockout: "{address} errou o c\xF3digo vezes demais: bloqueado at\xE9 {time}.", failed: "N\xE3o deu certo. Tente de novo.", firewall: { title: "Se o celular n\xE3o conectar", linux: "Linux: o firewall do Ubuntu (ufw) vem desligado. Se estiver ligado: sudo ufw allow from {network} to any port {port} proto tcp. Com firewalld (Fedora): sudo firewall-cmd --zone=home --add-port={port}/tcp --permanent e depois sudo firewall-cmd --reload.", mac: "macOS: se o firewall perguntar se o node pode aceitar conex\xF5es, escolha Permitir.", windows: "Windows: quando o Firewall do Windows Defender perguntar sobre o Node.js, marque s\xF3 Redes privadas e Permitir. O Wi-Fi precisa estar marcado como Privado.", router: 'Redes de convidados e "isolamento de clientes" no roteador impedem o celular de chegar ao computador.', dhcp: "Um endere\xE7o fixo para este computador no roteador (reserva de DHCP) mant\xE9m o endere\xE7o do celular funcionando." }, request: { title: "Permitir um celular?", body: '"{name}" ({address}) pede para usar as sess\xF5es deste computador. Permita s\xF3 se for o seu celular e voc\xEA acabou de ler ou digitar o c\xF3digo.', allow: "Permitir", deny: "Recusar" }, onboard: { title: "Conectar a este computador", checking: "Verificando\u2026", untrusted: "Este celular ainda n\xE3o confia no certificado deste computador. Instale-o uma vez:", download: "Baixar o certificado", fingerprintHint: "Compare a impress\xE3o digital SHA-256 do certificado no celular com a mostrada em \u2699 \u2192 Celular no computador antes de usar.", android: { title: "Android", "1": 'Toque em "Baixar o certificado". Se o Chrome disser que n\xE3o pode instal\xE1-lo aqui, \xE9 o esperado: o arquivo fica em Downloads.', "2": "Abra Configura\xE7\xF5es \u2192 Seguran\xE7a e privacidade \u2192 Mais configura\xE7\xF5es de seguran\xE7a \u2192 Criptografia e credenciais \u2192 Instalar um certificado \u2192 Certificado CA (os nomes variam; Samsung: Biometria e seguran\xE7a \u2192 Outras configura\xE7\xF5es de seguran\xE7a \u2192 Instalar do armazenamento).", "3": 'Toque em "Instalar mesmo assim", desbloqueie o celular e escolha ai-chat-center-ca.crt. O Android passa a mostrar "A rede pode ser monitorada": \xE9 o esperado.', "4": 'Volte aqui e toque em "J\xE1 instalei".' }, ios: { title: "iPhone", "1": 'No Safari, toque em "Baixar o certificado" e depois em Permitir.', "2": "Ajustes \u2192 Perfil Transferido \u2192 Instalar, digite o c\xF3digo e Instalar.", "3": 'Ajustes \u2192 Geral \u2192 Sobre \u2192 Ajustes de Confian\xE7a de Certificados \u2192 ligue "AI Chat Center local CA".', "4": 'Volte aqui e toque em "J\xE1 instalei". Para notifica\xE7\xF5es, adicione o app \xE0 Tela de In\xEDcio (Compartilhar \u2192 Adicionar \xE0 Tela de In\xEDcio) e abra por ali.' }, retry: "J\xE1 instalei: verificar de novo", codeLabel: "C\xF3digo mostrado no computador", codeHint: "No computador: \u2699 \u2192 Celular \u2192 Parear um celular.", submit: "Parear", waiting: "Esperando o computador: permita este celular no app de l\xE1.", denied: "O computador n\xE3o permitiu este celular.", expired: "O c\xF3digo venceu. Pe\xE7a um novo no computador.", badCode: "Esse c\xF3digo n\xE3o funciona. Confira ou pe\xE7a um novo no computador.", locked: "C\xF3digos errados demais: espere 10 minutos.", failed: "N\xE3o deu para falar com o computador. Confira se o celular est\xE1 no mesmo Wi-Fi e se o AI Chat Center est\xE1 rodando l\xE1.", moving: "Indo para {host}\u2026", down: "O AI Chat Center n\xE3o est\xE1 respondendo no computador. Ele para depois de 2 horas sem uso: digite /cc numa sess\xE3o do Claude l\xE1 e recarregue.", reload: "Recarregar" }, ended: { title: "O AI Chat Center parou no computador", body: "Inicie de novo no computador (digite /cc numa sess\xE3o do Claude) e recarregue esta p\xE1gina." }, forget: "Esquecer este computador", forgetConfirm: "Esquecer este computador? Este celular perde o acesso; parear de novo precisa do computador. Para tirar o certificado tamb\xE9m: Android \u2192 Configura\xE7\xF5es \u2192 Criptografia e credenciais \u2192 Credenciais do usu\xE1rio; iPhone \u2192 Ajustes \u2192 Geral \u2192 VPN e Gerenciamento de Dispositivos.", forgetYes: "Esquecer", push: { label: "Notifica\xE7\xF5es com o app fechado", hint: "Passam pelo servi\xE7o de push do celular (Google, Apple ou Mozilla), que v\xEA quando uma chega, mas nunca o conte\xFAdo. Mostram s\xF3 o nome da sess\xE3o.", unsupported: "N\xE3o dispon\xEDvel neste navegador. No iPhone, adicione o app \xE0 Tela de In\xEDcio antes.", denied: "Bloqueadas pelo navegador: permita notifica\xE7\xF5es para este site nas configura\xE7\xF5es dele.", failed: "N\xE3o deu para ligar as notifica\xE7\xF5es." }, offline: { title: "O AI Chat Center n\xE3o est\xE1 respondendo", body: "O computador est\xE1 desligado, em outra rede, ou o AI Chat Center parou l\xE1 (ele para depois de 2 horas sem uso). Digite /cc numa sess\xE3o do Claude no computador e recarregue." } },
+    phone: { open: "Celular", title: "Celular na rede local", close: "Fechar", intro: "Abra este app num celular ligado ao mesmo Wi-Fi. Um celular pareado pode mandar mensagens \xE0s suas sess\xF5es, e elas rodam comandos neste computador: pareie s\xF3 os seus celulares.", windows: "Experimental no Windows.", state: { on: "Ligado \xB7 porta {port} \xB7 rede {network}", off: "Desligado. Para ligar, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude neste computador.", pausedLeft: "Pausado: este computador saiu da rede em que o acesso pelo celular foi ligado, e n\xE3o deu para identificar o roteador dela, ent\xE3o ele n\xE3o sabe quando voltou. Para ligar de novo, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude aqui.", paused: "Pausado: este computador est\xE1 em outra rede agora. Para usar o celular nesta rede, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude aqui.", "port-busy": "A porta {port} est\xE1 em uso por outro programa: o acesso pelo celular n\xE3o consegue abri-la.", "no-network": "Este computador n\xE3o est\xE1 numa rede local (Wi-Fi ou cabo com endere\xE7o privado).", failed: "O acesso pelo celular n\xE3o conseguiu iniciar. Os detalhes est\xE3o em ~/.ai-chat-center/logs/hub.log." }, largeNetwork: "{network} \xE9 uma rede grande: qualquer aparelho nela alcan\xE7a a porta do celular (s\xF3 entram celulares pareados). Numa rede de escrit\xF3rio ou faculdade, desligue o acesso pelo celular quando n\xE3o estiver usando.", pair: "Parear um celular", pairing: { scan: "Leia com a c\xE2mera do celular. Ou abra {address} no celular e digite o c\xF3digo:", code: "C\xF3digo", expires: "Vale por {time}. Cada c\xF3digo funciona uma vez, e este computador pede para voc\xEA permitir o celular.", expired: "O c\xF3digo venceu.", again: "Novo c\xF3digo", hide: "Esconder o c\xF3digo", qr: "QR code para parear um celular", fingerprint: "Impress\xE3o digital do certificado (SHA-256). O celular mostra a mesma depois de instalar o certificado: compare as duas.", firstVisit: "Na primeira vez, o celular avisa que a conex\xE3o n\xE3o \xE9 particular: continue s\xF3 para baixar o certificado deste computador e instale-o (o celular mostra os passos). Fa\xE7a isso em casa, n\xE3o num Wi-Fi p\xFAblico." }, devices: { title: "Celulares pareados", empty: "Nenhum celular pareado.", lastSeen: "\xDAltimo uso {when} de {address}", expires: "O acesso acaba em {date} (ou depois de 30 dias sem uso)", push: "notifica\xE7\xF5es ligadas", revoke: "Revogar", revokeAria: "Revogar {name}", revokeAll: "Revogar todos" }, turnOff: "Desligar", reset: "Recome\xE7ar o acesso pelo celular", resetConfirm: "Recome\xE7ar o acesso pelo celular? Todos os celulares perdem o acesso e este computador cria um certificado novo, que cada celular precisa instalar de novo (tire tamb\xE9m o antigo do celular).", resetYes: "Recome\xE7ar", cancel: "Cancelar", lockout: "{address} errou o c\xF3digo vezes demais: bloqueado at\xE9 {time}.", failed: "N\xE3o deu certo. Tente de novo.", firewall: { title: "Se o celular n\xE3o conectar", linux: "Linux: o firewall do Ubuntu (ufw) vem desligado. Se estiver ligado: sudo ufw allow from {network} to any port {port} proto tcp. Com firewalld (Fedora): sudo firewall-cmd --zone=home --add-port={port}/tcp --permanent e depois sudo firewall-cmd --reload.", mac: "macOS: se o firewall perguntar se o node pode aceitar conex\xF5es, escolha Permitir.", windows: "Windows: quando o Firewall do Windows Defender perguntar sobre o Node.js, marque s\xF3 Redes privadas e Permitir. O Wi-Fi precisa estar marcado como Privado.", router: 'Redes de convidados e "isolamento de clientes" no roteador impedem o celular de chegar ao computador.', dhcp: "Um endere\xE7o fixo para este computador no roteador (reserva de DHCP) mant\xE9m o endere\xE7o do celular funcionando." }, request: { title: "Permitir um celular?", body: '"{name}" ({address}) pede para usar as sess\xF5es deste computador. Permita s\xF3 se for o seu celular e voc\xEA acabou de ler ou digitar o c\xF3digo.', allow: "Permitir", deny: "Recusar" }, onboard: { title: "Conectar a este computador", checking: "Verificando\u2026", untrusted: "Este celular ainda n\xE3o confia no certificado deste computador. Instale-o uma vez:", download: "Baixar o certificado", fingerprintHint: "Compare a impress\xE3o digital SHA-256 do certificado no celular com a mostrada em \u2699 \u2192 Celular no computador antes de usar.", android: { title: "Android", "1": 'Toque em "Baixar o certificado". Se o Chrome disser que n\xE3o pode instal\xE1-lo aqui, \xE9 o esperado: o arquivo fica em Downloads.', "2": "Abra Configura\xE7\xF5es \u2192 Seguran\xE7a e privacidade \u2192 Mais configura\xE7\xF5es de seguran\xE7a \u2192 Criptografia e credenciais \u2192 Instalar um certificado \u2192 Certificado CA (os nomes variam; Samsung: Biometria e seguran\xE7a \u2192 Outras configura\xE7\xF5es de seguran\xE7a \u2192 Instalar do armazenamento).", "3": 'Toque em "Instalar mesmo assim", desbloqueie o celular e escolha ai-chat-center-ca.crt. O Android passa a mostrar "A rede pode ser monitorada": \xE9 o esperado.', "4": 'Volte aqui e toque em "J\xE1 instalei".' }, ios: { title: "iPhone", "1": 'No Safari, toque em "Baixar o certificado" e depois em Permitir.', "2": "Ajustes \u2192 Perfil Transferido \u2192 Instalar, digite o c\xF3digo e Instalar.", "3": 'Ajustes \u2192 Geral \u2192 Sobre \u2192 Ajustes de Confian\xE7a de Certificados \u2192 ligue "AI Chat Center local CA".', "4": 'Volte aqui e toque em "J\xE1 instalei". Para notifica\xE7\xF5es, adicione o app \xE0 Tela de In\xEDcio (Compartilhar \u2192 Adicionar \xE0 Tela de In\xEDcio) e abra por ali.' }, retry: "J\xE1 instalei: verificar de novo", codeLabel: "C\xF3digo mostrado no computador", codeHint: "No computador: \u2699 \u2192 Celular \u2192 Parear um celular.", submit: "Parear", waiting: "Esperando o computador: permita este celular no app de l\xE1.", denied: "O computador n\xE3o permitiu este celular.", expired: "O c\xF3digo venceu. Pe\xE7a um novo no computador.", badCode: "Esse c\xF3digo n\xE3o funciona. Confira ou pe\xE7a um novo no computador.", locked: "C\xF3digos errados demais: espere 10 minutos.", failed: "N\xE3o deu para falar com o computador. Confira se o celular est\xE1 no mesmo Wi-Fi e se o AI Chat Center est\xE1 rodando l\xE1.", moving: "Indo para {host}\u2026", down: "O AI Chat Center n\xE3o est\xE1 respondendo no computador. Ele para depois de 2 horas sem uso: digite /cc numa sess\xE3o do Claude l\xE1 e recarregue.", reload: "Recarregar" }, ended: { title: "O AI Chat Center parou no computador", body: "Inicie de novo no computador (digite /cc numa sess\xE3o do Claude) e recarregue esta p\xE1gina." }, forget: "Esquecer este computador", forgetConfirm: "Esquecer este computador? Este celular perde o acesso; parear de novo precisa do computador. Para tirar o certificado tamb\xE9m: Android \u2192 Configura\xE7\xF5es \u2192 Criptografia e credenciais \u2192 Credenciais do usu\xE1rio; iPhone \u2192 Ajustes \u2192 Geral \u2192 VPN e Gerenciamento de Dispositivos.", forgetYes: "Esquecer", push: { label: "Notifica\xE7\xF5es com o app fechado", hint: "Passam pelo servi\xE7o de push do celular (Google, Apple ou Mozilla), que v\xEA quando uma chega, mas nunca o conte\xFAdo. Mostram s\xF3 o nome da sess\xE3o.", unsupported: "N\xE3o dispon\xEDvel neste navegador. No iPhone, adicione o app \xE0 Tela de In\xEDcio antes.", denied: "Bloqueadas pelo navegador: permita notifica\xE7\xF5es para este site nas configura\xE7\xF5es dele.", failed: "N\xE3o deu para ligar as notifica\xE7\xF5es." }, offline: { title: "O AI Chat Center n\xE3o est\xE1 respondendo", body: "O computador est\xE1 desligado, em outra rede, ou o AI Chat Center parou l\xE1 (ele para depois de 2 horas sem uso). Digite /cc numa sess\xE3o do Claude no computador e recarregue." } },
     terminal: { mode: "Modo da conversa", modeChat: "Modo chat", modeTerminal: "Modo terminal", badge: "terminal aberto", hint: "As teclas v\xE3o direto para o Claude Code. Esc interrompe \xB7 Tab aceita a sugest\xE3o \xB7 a roda do mouse rola.", masked: "S\xF3 o token do app e as chaves aparecem mascarados (\u2022\u2022\u2022\u2022).", agentView: "A vis\xE3o de agentes n\xE3o est\xE1 dispon\xEDvel no app. Voltamos para esta sess\xE3o.", tooFast: "As teclas est\xE3o indo r\xE1pido demais: elas s\xE3o reenviadas em instantes.", tooBig: "O texto colado passa de 64 KB, ent\xE3o n\xE3o foi enviado.", closed: { exited: "A sess\xE3o parou ou saiu do terminal (Ctrl+Z).", detached: "O terminal foi fechado.", error: "A conex\xE3o com o terminal falhou.", "hub-stopped": "O servidor do app parou.", disabled: "O modo terminal foi desligado (/cc terminal off).", "reopen-limit": "A vis\xE3o de agentes voltou v\xE1rias vezes seguidas, ent\xE3o o terminal foi fechado. Use Reconectar para tentar de novo.", "command-typing": "Um comando do app est\xE1 sendo digitado nesta sess\xE3o. Reconecte em instantes." }, reconnect: "Reconectar", backToChat: "Voltar ao chat", opening: "Abrindo o terminal\u2026", tooMany: "J\xE1 h\xE1 dois terminais abertos: feche um antes.", needsBackground: "O modo terminal s\xF3 funciona com sess\xF5es em segundo plano.", windowSession: "Esta sess\xE3o roda numa janela de terminal, e o modo terminal s\xF3 funciona com sess\xF5es em segundo plano. Feche essa janela (ou digite /exit nela); depois o Retomar daqui reabre a conversa em segundo plano, j\xE1 no modo terminal.", queued: "Mensagens do app na fila: {n}. Elas s\xE3o entregues no fim do turno, mesmo no modo terminal.", openAnyway: "Abrir terminal", stayChat: "Ficar no chat", openFromBanner: "Abrir no modo terminal", inList: "no modo terminal" },
     files: { title: "Arquivos", tree: "Arquivos da pasta da sess\xE3o", empty: "Pasta vazia", truncated: "Mostrando os primeiros {count} itens desta pasta.", notAllowed: "Esta pasta n\xE3o pode ser mostrada aqui.", notFound: "Pasta n\xE3o encontrada.", folderGone: "A sess\xE3o estava em {folder}, que n\xE3o existe mais.", sessionGone: "Esta sess\xE3o n\xE3o existe mais.", cannotOpen: "Este tipo de arquivo n\xE3o pode ser mostrado aqui." },
     unsupportedBrowser: "O AI Chat Center precisa de um navegador mais novo: Safari 16.4 ou mais recente, ou um Chrome, Edge ou Firefox atual.",
@@ -2324,15 +2440,15 @@ function isCcCommand(prompt) {
 }
 
 // src/core/pluginInstall.ts
-import fs11 from "node:fs";
-import path12 from "node:path";
+import fs12 from "node:fs";
+import path13 from "node:path";
 var MARKETPLACE = "ai-chat-center";
 var PLUGIN_ID = `ai-chat-center@${MARKETPLACE}`;
 var MAX_FILE = 1024 * 1024;
 async function readEntry(file, keyPath) {
-  const st = await fs11.promises.stat(file);
+  const st = await fs12.promises.stat(file);
   if (!st.isFile() || st.size > MAX_FILE) return null;
-  let cur = JSON.parse(await fs11.promises.readFile(file, "utf8"));
+  let cur = JSON.parse(await fs12.promises.readFile(file, "utf8"));
   for (const k of [...keyPath, MARKETPLACE]) {
     if (!cur || typeof cur !== "object" || Array.isArray(cur) || !Object.hasOwn(cur, k)) return null;
     cur = cur[k];
@@ -2341,11 +2457,11 @@ async function readEntry(file, keyPath) {
 }
 async function readMarketplaceInstall(configDir) {
   try {
-    const entry = await readEntry(path12.join(configDir, "plugins", "known_marketplaces.json"), []);
+    const entry = await readEntry(path13.join(configDir, "plugins", "known_marketplaces.json"), []);
     const kind = entry?.source?.source;
     if (typeof kind !== "string") return null;
     if (kind === "directory" || kind === "file") return { kind: "folder" };
-    const declared = await readEntry(path12.join(configDir, "settings.json"), ["extraKnownMarketplaces"]).catch(() => null);
+    const declared = await readEntry(path13.join(configDir, "settings.json"), ["extraKnownMarketplaces"]).catch(() => null);
     const setting = declared?.autoUpdate;
     return { kind: "remote", autoUpdate: typeof setting === "boolean" ? setting : entry?.autoUpdate === true };
   } catch {
@@ -2354,13 +2470,13 @@ async function readMarketplaceInstall(configDir) {
 }
 
 // src/core/claudeAgents.ts
-import { execFile } from "node:child_process";
+import { execFile as execFile2 } from "node:child_process";
 import os5 from "node:os";
 function runClaudeAgentsJson(platform = process.platform, all = false) {
   const win = platform === "win32";
   const argv = all ? ["agents", "--json", "--all"] : ["agents", "--json"];
   return new Promise((resolve, reject) => {
-    execFile(
+    execFile2(
       win ? `claude ${argv.join(" ")}` : "claude",
       win ? [] : argv,
       {
@@ -2400,7 +2516,7 @@ async function resolveClaudePid(sessionId, opts = {}) {
 }
 
 // src/hooks/parentClaude.ts
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 import { execFileSync } from "node:child_process";
 function isClaudeArgv(argv) {
   const base = (s) => s.split(/[\\/]/).pop() ?? "";
@@ -2421,7 +2537,7 @@ function macPsArgv(comm, args) {
 function readProcessArgv(pid, platform) {
   try {
     if (platform === "linux") {
-      return fs12.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      return fs13.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
     }
     const ps = (field) => execFileSync("ps", ["-o", field, "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
     const comm = ps("comm=");
@@ -2433,28 +2549,28 @@ function readProcessArgv(pid, platform) {
 }
 
 // src/hooks/launcher.ts
-import fs16 from "node:fs";
+import fs17 from "node:fs";
 import os6 from "node:os";
-import path16 from "node:path";
+import path17 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/hooks/launcherFiles.ts
-import fs13 from "node:fs";
-import path13 from "node:path";
+import fs14 from "node:fs";
+import path14 from "node:path";
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 function writeIfChanged(file, data, mode = 420) {
   try {
-    if (fs13.readFileSync(file).equals(data)) {
-      if (process.platform !== "win32" && (fs13.statSync(file).mode & 511) !== mode) fs13.chmodSync(file, mode);
+    if (fs14.readFileSync(file).equals(data)) {
+      if (process.platform !== "win32" && (fs14.statSync(file).mode & 511) !== mode) fs14.chmodSync(file, mode);
       return;
     }
   } catch {
   }
-  fs13.mkdirSync(path13.dirname(file), { recursive: true });
+  fs14.mkdirSync(path14.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs13.writeFileSync(tmp, data, { mode });
-  if (process.platform !== "win32") fs13.chmodSync(tmp, mode);
-  fs13.renameSync(tmp, file);
+  fs14.writeFileSync(tmp, data, { mode });
+  if (process.platform !== "win32") fs14.chmodSync(tmp, mode);
+  fs14.renameSync(tmp, file);
 }
 function pngSize(png) {
   if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE) || png.toString("latin1", 12, 16) !== "IHDR") {
@@ -2491,17 +2607,17 @@ function pngToIcns(png) {
 }
 
 // src/hooks/launcherMac.ts
-import fs14 from "node:fs";
-import path14 from "node:path";
+import fs15 from "node:fs";
+import path15 from "node:path";
 var BUNDLE_ID = "com.ai-chat-center.launcher";
 var EXECUTABLE = "ai-chat-center";
 function macLauncherPaths(home) {
-  const app = path14.join(home, "Applications", "AI Chat Center.app");
+  const app = path15.join(home, "Applications", "AI Chat Center.app");
   return {
     app,
-    plist: path14.join(app, "Contents", "Info.plist"),
-    exec: path14.join(app, "Contents", "MacOS", EXECUTABLE),
-    icon: path14.join(app, "Contents", "Resources", "icon.icns")
+    plist: path15.join(app, "Contents", "Info.plist"),
+    exec: path15.join(app, "Contents", "MacOS", EXECUTABLE),
+    icon: path15.join(app, "Contents", "Resources", "icon.icns")
   };
 }
 var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
@@ -2532,20 +2648,20 @@ function infoPlist() {
     ""
   ].join("\n");
 }
-var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path14.join("Contents", "MacOS"), path14.join("Contents", "Resources")]);
-var OUR_EXEC = path14.join("Contents", "MacOS", EXECUTABLE);
-var OUR_ICON = path14.join("Contents", "Resources", "icon.icns");
+var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path15.join("Contents", "MacOS"), path15.join("Contents", "Resources")]);
+var OUR_EXEC = path15.join("Contents", "MacOS", EXECUTABLE);
+var OUR_ICON = path15.join("Contents", "Resources", "icon.icns");
 function onlyOurFiles(app) {
   const walk = (rel) => {
-    for (const e of fs14.readdirSync(path14.join(app, rel), { withFileTypes: true })) {
-      const r = rel ? path14.join(rel, e.name) : e.name;
+    for (const e of fs15.readdirSync(path15.join(app, rel), { withFileTypes: true })) {
+      const r = rel ? path15.join(rel, e.name) : e.name;
       if (e.isDirectory()) {
         if (!OUR_DIRS.has(r) || !walk(r)) return false;
       } else if (!e.isFile()) {
         return false;
       } else if (r === OUR_EXEC) {
-        const st = fs14.statSync(path14.join(app, r));
-        if (st.size > 64 * 1024 || !fs14.readFileSync(path14.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
+        const st = fs15.statSync(path15.join(app, r));
+        if (st.size > 64 * 1024 || !fs15.readFileSync(path15.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
       } else if (r !== OUR_ICON) {
         return false;
       }
@@ -2553,16 +2669,16 @@ function onlyOurFiles(app) {
     return true;
   };
   try {
-    return fs14.lstatSync(app).isDirectory() && walk("");
+    return fs15.lstatSync(app).isDirectory() && walk("");
   } catch {
     return false;
   }
 }
 function ownership(p) {
-  if (!fs14.existsSync(p.app)) return "none";
+  if (!fs15.existsSync(p.app)) return "none";
   let plist;
   try {
-    plist = fs14.readFileSync(p.plist, "utf8");
+    plist = fs15.readFileSync(p.plist, "utf8");
   } catch (e) {
     const missing = e.code === "ENOENT" && !lexists(p.plist);
     return missing && onlyOurFiles(p.app) ? "partial" : "foreign";
@@ -2571,7 +2687,7 @@ function ownership(p) {
 }
 function lexists(f) {
   try {
-    fs14.lstatSync(f);
+    fs15.lstatSync(f);
     return true;
   } catch {
     return false;
@@ -2581,30 +2697,30 @@ function installMacLauncher(o) {
   const p = macLauncherPaths(o.home);
   if (ownership(p) === "foreign") throw new Error(`launcher: ${p.app} exists and is not ours; left alone`);
   writeIfChanged(p.plist, Buffer.from(infoPlist(), "utf8"));
-  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path14.join(o.distDir, "open.mjs")), "utf8"), 493);
-  writeIfChanged(p.icon, pngToIcns(fs14.readFileSync(path14.join(o.distDir, "ui", "icons", "icon-512.png"))));
+  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path15.join(o.distDir, "open.mjs")), "utf8"), 493);
+  writeIfChanged(p.icon, pngToIcns(fs15.readFileSync(path15.join(o.distDir, "ui", "icons", "icon-512.png"))));
   return true;
 }
 function removeMacLauncher(home) {
   const p = macLauncherPaths(home);
   const owner = ownership(p);
-  if (owner === "ours" || owner === "partial") fs14.rmSync(p.app, { recursive: true, force: true });
+  if (owner === "ours" || owner === "partial") fs15.rmSync(p.app, { recursive: true, force: true });
 }
 
 // src/hooks/launcherWin.ts
 import { spawnSync } from "node:child_process";
-import fs15 from "node:fs";
-import path15 from "node:path";
+import fs16 from "node:fs";
+import path16 from "node:path";
 function winLauncherPaths(env, home) {
-  const roaming = env.APPDATA && path15.isAbsolute(env.APPDATA) ? env.APPDATA : path15.join(home, "AppData", "Roaming");
-  const local = env.LOCALAPPDATA && path15.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path15.join(home, "AppData", "Local");
-  const dir = path15.join(local, "ai-chat-center");
+  const roaming = env.APPDATA && path16.isAbsolute(env.APPDATA) ? env.APPDATA : path16.join(home, "AppData", "Roaming");
+  const local = env.LOCALAPPDATA && path16.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path16.join(home, "AppData", "Local");
+  const dir = path16.join(local, "ai-chat-center");
   return {
-    shortcut: path15.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
+    shortcut: path16.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
     dir,
-    icon: path15.join(dir, "ai-chat-center.ico"),
-    stamp: path15.join(dir, "launcher.json"),
-    failStamp: path15.join(dir, "launcher-failed.json")
+    icon: path16.join(dir, "ai-chat-center.ico"),
+    stamp: path16.join(dir, "launcher.json"),
+    failStamp: path16.join(dir, "launcher-failed.json")
   };
 }
 var SHORTCUT_SCRIPT = [
@@ -2621,7 +2737,7 @@ var SHORTCUT_SCRIPT = [
 var RETRY_AFTER_FAILURE_MS = 24 * 36e5;
 function lastFailure(file, stamp) {
   try {
-    const f = JSON.parse(fs15.readFileSync(file, "utf8"));
+    const f = JSON.parse(fs16.readFileSync(file, "utf8"));
     return f.stamp === stamp && typeof f.at === "number" ? f.at : null;
   } catch {
     return null;
@@ -2630,16 +2746,16 @@ function lastFailure(file, stamp) {
 var defaultSpawn = (cmd, args, opts) => spawnSync(cmd, args, opts);
 function powershell(env) {
   const root = env.SystemRoot ?? env.SYSTEMROOT;
-  return root ? path15.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
+  return root ? path16.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
 }
 function installWinLauncher(o) {
   const p = winLauncherPaths(o.env, o.home);
-  writeIfChanged(p.icon, pngToIco(fs15.readFileSync(path15.join(o.distDir, "ui", "icons", "icon-256.png"))));
-  const openScript = path15.join(o.distDir, "open.mjs");
+  writeIfChanged(p.icon, pngToIco(fs16.readFileSync(path16.join(o.distDir, "ui", "icons", "icon-256.png"))));
+  const openScript = path16.join(o.distDir, "open.mjs");
   const stamp = JSON.stringify({ node: o.node, openScript, icon: p.icon, comment: o.comment });
   let same = false;
   try {
-    same = fs15.existsSync(p.shortcut) && fs15.readFileSync(p.stamp, "utf8") === stamp;
+    same = fs16.existsSync(p.shortcut) && fs16.readFileSync(p.stamp, "utf8") === stamp;
   } catch {
   }
   if (same) return true;
@@ -2648,7 +2764,7 @@ function installWinLauncher(o) {
   if (failedAt !== null && now - failedAt >= 0 && now - failedAt < RETRY_AFTER_FAILURE_MS) {
     throw new Error(`launcher: Start menu shortcut skipped: PowerShell failed at ${new Date(failedAt).toISOString()}; next try 24 h later or when the plugin or Node path changes`);
   }
-  fs15.mkdirSync(path15.dirname(p.shortcut), { recursive: true });
+  fs16.mkdirSync(path16.dirname(p.shortcut), { recursive: true });
   const r = (o.spawn ?? defaultSpawn)(
     powershell(o.env),
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_SCRIPT],
@@ -2673,14 +2789,14 @@ function installWinLauncher(o) {
     throw new Error(`launcher: PowerShell could not create the Start menu shortcut (${r.error?.message ?? `exit ${r.status}`})`);
   }
   writeIfChanged(p.stamp, Buffer.from(stamp, "utf8"));
-  fs15.rmSync(p.failStamp, { force: true });
+  fs16.rmSync(p.failStamp, { force: true });
   return true;
 }
 function removeWinLauncher(env, home) {
   const p = winLauncherPaths(env, home);
-  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs15.rmSync(f, { force: true });
+  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs16.rmSync(f, { force: true });
   try {
-    fs15.rmdirSync(p.dir);
+    fs16.rmdirSync(p.dir);
   } catch {
   }
 }
@@ -2689,10 +2805,10 @@ function removeWinLauncher(env, home) {
 var DESKTOP_ID = "ai-chat-center";
 var APP_WM_CLASS = "chrome-127.0.0.1__-Default";
 function launcherPaths(env = process.env, home = os6.homedir()) {
-  const data = env.XDG_DATA_HOME && path16.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path16.join(home, ".local", "share");
+  const data = env.XDG_DATA_HOME && path17.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path17.join(home, ".local", "share");
   return {
-    desktopFile: path16.join(data, "applications", `${DESKTOP_ID}.desktop`),
-    iconFile: path16.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
+    desktopFile: path17.join(data, "applications", `${DESKTOP_ID}.desktop`),
+    iconFile: path17.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
   };
 }
 function quoteExecArg(a) {
@@ -2715,7 +2831,7 @@ function desktopEntry(o) {
     ""
   ].join("\n");
 }
-var defaultDist = () => path16.dirname(fileURLToPath4(import.meta.url));
+var defaultDist = () => path17.dirname(fileURLToPath4(import.meta.url));
 var DEFAULT_COMMENT = "Follow and answer your Claude Code sessions";
 function installLauncher(o = {}) {
   const platform = o.platform ?? process.platform;
@@ -2728,8 +2844,8 @@ function installLauncher(o = {}) {
   if (platform === "darwin") return installMacLauncher({ home, node, distDir });
   if (platform !== "linux") return false;
   const p = launcherPaths(env, home);
-  writeIfChanged(p.iconFile, fs16.readFileSync(path16.join(distDir, "ui", "icons", "icon-512.png")));
-  const entry = desktopEntry({ node, openScript: path16.join(distDir, "open.mjs"), icon: p.iconFile, comment });
+  writeIfChanged(p.iconFile, fs17.readFileSync(path17.join(distDir, "ui", "icons", "icon-512.png")));
+  const entry = desktopEntry({ node, openScript: path17.join(distDir, "open.mjs"), icon: p.iconFile, comment });
   writeIfChanged(p.desktopFile, Buffer.from(entry, "utf8"));
   return true;
 }
@@ -2741,7 +2857,7 @@ function removeLauncher(o = {}) {
   if (platform === "darwin") return removeMacLauncher(home);
   if (platform !== "linux") return;
   const p = launcherPaths(env, home);
-  for (const f of [p.desktopFile, p.iconFile]) fs16.rmSync(f, { force: true });
+  for (const f of [p.desktopFile, p.iconFile]) fs17.rmSync(f, { force: true });
 }
 
 // src/hooks/hook.ts
@@ -2779,7 +2895,7 @@ var output = (context, systemMessage) => ({
 async function tightenHome() {
   try {
     await ensureDir(paths().home);
-    await fs17.promises.chmod(paths().home, DIR_MODE);
+    await fs18.promises.chmod(paths().home, DIR_MODE);
   } catch {
   }
 }
@@ -2806,7 +2922,7 @@ async function connect(input, resolve, ctx) {
   await setBusy(sid);
   await clearWaiting(sid);
   await clearTurnOrigin(sid);
-  await fs17.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
+  await fs18.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
   const { language, openWindow } = await loadConfig();
   const statuslineUnsigned = await refreshStatusline(ctx);
   let status;
@@ -2830,7 +2946,7 @@ ${t(language, "hook.noDisplay")}`;
     }
   } catch (e) {
     logError(e);
-    const log = path17.join(paths().logDir, "hook.log");
+    const log = path18.join(paths().logDir, "hook.log");
     status = `AI Chat Center: the hub failed to start. See ${log}`;
     shown = t(language, "hook.hubFailed", { log });
   }
@@ -2860,7 +2976,7 @@ async function usageCommand(on, ctx) {
     return output(USAGE_OFF, t(language, r === "changed-since" ? "hook.usageOffChanged" : "hook.usageOff"));
   } catch (e) {
     logError(e);
-    const log = path17.join(paths().logDir, "hook.log");
+    const log = path18.join(paths().logDir, "hook.log");
     return output(`${USAGE_FAILED}. See ${log}`, t(language, "hook.usageFailed", { log }));
   }
 }
@@ -2904,13 +3020,16 @@ async function phoneCommand(on, ctx) {
     const { language: language2 } = await saveConfig({ phoneAccess: false });
     return output(PHONE_OFF, t(language2, "hook.phoneOff"));
   }
-  const network = currentNetwork(ctx.networkInterfaces?.());
-  if (!network) return output(PHONE_NO_NETWORK, t((await loadConfig()).language, "hook.phoneNoNetwork"));
+  const lan = currentLan(ctx.networkInterfaces?.());
+  if (!lan) return output(PHONE_NO_NETWORK, t((await loadConfig()).language, "hook.phoneNoNetwork"));
+  const network = networkOf(lan, await (ctx.readGateway ?? ((i) => readGateway(i)))(lan.iface).catch(() => null));
   const { language } = await saveConfig({ phoneAccess: true, phoneNetwork: network });
   const devices = await readJson(paths().devicesFile);
   const n = Array.isArray(devices?.devices) ? devices.devices.length : 0;
   const port = String(phonePort());
   let msg = t(language, "hook.phoneOn", { port, network: network.cidr, devices: String(n) });
+  if (!identified(network)) msg += `
+${t(language, "hook.phoneNoGateway")}`;
   if ((ctx.platform ?? process.platform) === "win32") msg += `
 ${t(language, "hook.phoneWindows")}`;
   return output(`${PHONE_ON} (port ${port})`, msg);
@@ -3025,7 +3144,7 @@ async function readStdin() {
 function logError(e) {
   logLine("hook.log", errorText(e));
 }
-var wrapperSource = () => path17.join(path17.dirname(fileURLToPath5(import.meta.url)), "statusline.mjs");
+var wrapperSource = () => path18.join(path18.dirname(fileURLToPath5(import.meta.url)), "statusline.mjs");
 async function main() {
   let result = { exitCode: 0 };
   try {

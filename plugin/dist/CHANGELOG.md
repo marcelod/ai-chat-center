@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.1
+
+- Phone access now knows your network by its router too, so it stays paused on another Wi-Fi that uses the same addresses (a café or office); if the router can't be read, it stays paused after the computer leaves the network until you type `/ai-chat-center:cc phone on` again
+- Settings → Phone warns when the network is large (an office or campus network), where every device on it counts as the same network
+- An expired phone, one removed to make room for a new one, and a phone that chose "Forget this computer" lose their open connection at once
+- One phone with a broken notification setup no longer stops the notifications to the other phones
+- The certificate made for phones also refuses IPv6 addresses
+
 ## 0.11.0
 
 - Phone on the same Wi-Fi: `/ai-chat-center:cc phone on` lets your phone open the app over HTTPS on your home network; Settings → Phone shows a QR code and a short code to pair it, and this computer asks you to allow each new phone

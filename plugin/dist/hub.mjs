@@ -6930,9 +6930,9 @@ ${r3.join("\n")}
 });
 
 // src/hub/main.ts
-import fs43 from "node:fs/promises";
+import fs44 from "node:fs/promises";
 import fsSync from "node:fs";
-import path43 from "node:path";
+import path44 from "node:path";
 import crypto17 from "node:crypto";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
@@ -8065,7 +8065,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.11.0";
+var VERSION = "0.11.1";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -9076,8 +9076,8 @@ var TranscriptReader = class _TranscriptReader {
    * a point where the result is the full read's, see findTailStart) and `readAll` reads the rest when the
    * conversation is opened. Without it the whole file is read.
    */
-  constructor(path44, keys, opts = {}) {
-    this.path = path44;
+  constructor(path45, keys, opts = {}) {
+    this.path = path45;
     this.keys = keys;
     this.opts = opts;
     this.parser = new TranscriptParser(keys, opts);
@@ -11640,9 +11640,9 @@ var ALLOWED = [
   ["GET", /^\/api\/changelog$/],
   ["GET", /^\/api\/config$/]
 ];
-function phoneAllowed(method, path44) {
+function phoneAllowed(method, path45) {
   const m = method === "HEAD" ? "GET" : method;
-  return ALLOWED.some(([am, re]) => am === m && re.test(path44));
+  return ALLOWED.some(([am, re]) => am === m && re.test(path45));
 }
 var PHONE_COMMANDS = ["/compact", "/rename"];
 function phoneCommandAllowed(text) {
@@ -12170,7 +12170,7 @@ function createFolderRoutes(ctx) {
 }
 
 // src/hub/routes/config.ts
-import fs24 from "node:fs/promises";
+import fs25 from "node:fs/promises";
 
 // src/shared/windowSize.ts
 var MIN_WINDOW_SIZE = { width: 480, height: 480 };
@@ -12189,6 +12189,107 @@ function normalizeWindowSize(v) {
 
 // src/core/lan.ts
 import os6 from "node:os";
+
+// src/core/gateway.ts
+import { execFile as execFile2 } from "node:child_process";
+import fs24 from "node:fs/promises";
+import path22 from "node:path";
+var IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+var isIPv4 = (s) => IPV4.test(s) && s.split(".").every((p) => Number(p) <= 255);
+var SAFE_IFACE = /^[A-Za-z0-9._-]{1,32}$/;
+function normalizeMac(raw) {
+  const parts = (raw ?? "").trim().toLowerCase().split(/[:-]/);
+  if (parts.length !== 6 || parts.some((p) => !/^[0-9a-f]{1,2}$/.test(p))) return null;
+  const mac3 = parts.map((p) => p.padStart(2, "0")).join(":");
+  return mac3 === "00:00:00:00:00:00" || mac3 === "ff:ff:ff:ff:ff:ff" ? null : mac3;
+}
+var procIp = (hex) => {
+  if (!/^[0-9A-Fa-f]{8}$/.test(hex)) return null;
+  const n = parseInt(hex, 16);
+  return [n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24].join(".");
+};
+function parseLinux(route, arp, iface) {
+  let best = null;
+  for (const line of route.split("\n").slice(1)) {
+    const f = line.trim().split(/\s+/);
+    if (f.length < 8) continue;
+    const [dev, dest, gw, flags, , , metric, mask] = f;
+    if (dest !== "00000000" || mask !== "00000000" || (parseInt(flags, 16) & 3) !== 3) continue;
+    if (iface && dev !== iface) continue;
+    const ip = procIp(gw);
+    const m = Number(metric);
+    if (!ip || ip === "0.0.0.0" || !Number.isFinite(m)) continue;
+    if (!best || m < best.metric) best = { ip, metric: m, dev };
+  }
+  if (!best) return null;
+  let mac3 = null;
+  for (const line of arp.split("\n").slice(1)) {
+    const f = line.trim().split(/\s+/);
+    if (f.length < 6) continue;
+    const [ip, , flags, hw, , dev] = f;
+    if (ip === best.ip && dev === best.dev && (parseInt(flags, 16) & 2) === 2) mac3 = normalizeMac(hw);
+  }
+  return mac3 ? { ip: best.ip, mac: mac3 } : { ip: best.ip };
+}
+function parseMacRoute(out, iface) {
+  const gw = /^\s*gateway:\s*(\S+)\s*$/m.exec(out)?.[1];
+  const dev = /^\s*interface:\s*(\S+)\s*$/m.exec(out)?.[1];
+  if (!gw || !isIPv4(gw) || iface && dev !== iface) return null;
+  return gw;
+}
+function parseMacArp(out, ip) {
+  for (const line of out.split("\n")) {
+    const m = /\(([\d.]+)\)\s+at\s+(\S+)/.exec(line);
+    if (m && m[1] === ip) return normalizeMac(m[2]);
+  }
+  return null;
+}
+var WINDOWS_SCRIPT = "$ErrorActionPreference='SilentlyContinue'; Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | ForEach-Object { $n = Get-NetNeighbor -AddressFamily IPv4 -IPAddress $_.NextHop -InterfaceIndex $_.ifIndex | Select-Object -First 1; \"$($_.RouteMetric)`t$($_.NextHop)`t$($n.LinkLayerAddress)`t$($_.InterfaceAlias)\" }";
+function parseWindows(out, iface) {
+  let best = null;
+  for (const line of out.split(/\r?\n/)) {
+    const [metric, ip, mac3, alias] = line.split("	");
+    if (!ip || !isIPv4(ip.trim()) || ip.trim() === "0.0.0.0") continue;
+    if (iface && (alias ?? "").trim() !== iface) continue;
+    const m = Number(metric);
+    const hw = normalizeMac(mac3);
+    const g = hw ? { ip: ip.trim(), mac: hw } : { ip: ip.trim() };
+    if (!best || (Number.isFinite(m) ? m : Infinity) < best.metric) best = { g, metric: Number.isFinite(m) ? m : Infinity };
+  }
+  return best?.g ?? null;
+}
+var runFile = (file, args, timeoutMs) => new Promise((resolve2, reject) => {
+  execFile2(file, args, { timeout: timeoutMs, maxBuffer: 256 * 1024, windowsHide: true, encoding: "utf8" }, (err, stdout) => err ? reject(err) : resolve2(stdout));
+});
+async function readGateway(iface, deps = {}) {
+  const platform = deps.platform ?? process.platform;
+  const readFile = deps.readFile ?? ((f) => fs24.readFile(f, "utf8"));
+  const run2 = deps.run ?? runFile;
+  try {
+    if (platform === "linux") {
+      const [route, arp] = await Promise.all([readFile("/proc/net/route"), readFile("/proc/net/arp").catch(() => "")]);
+      return parseLinux(route, arp, iface);
+    }
+    if (platform === "darwin") {
+      let ip = null;
+      if (iface && SAFE_IFACE.test(iface)) ip = parseMacRoute(await run2("/sbin/route", ["-n", "get", "-ifscope", iface, "default"], 3e3).catch(() => ""), iface);
+      ip ??= parseMacRoute(await run2("/sbin/route", ["-n", "get", "default"], 3e3), iface);
+      if (!ip) return null;
+      const mac3 = parseMacArp(await run2("/usr/sbin/arp", ["-n", ip], 3e3).catch(() => ""), ip);
+      return mac3 ? { ip, mac: mac3 } : { ip };
+    }
+    if (platform === "win32") {
+      const root = (deps.env ?? process.env).SystemRoot || "C:\\Windows";
+      const ps = path22.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      return parseWindows(await run2(ps, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCRIPT], 8e3), iface);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// src/core/lan.ts
 var VIRTUAL = /^(lo|docker|br-|veth|virbr|vboxnet|vmnet|vnet|lxcbr|lxdbr|cni|flannel|cali|weave|kube|podman|tun|tap|wg|tailscale|zt|utun|ppp|ipsec|gif|stf|awdl|llw|anpi|bridge|vEthernet|VirtualBox|VMware|Hyper-V)/i;
 var toInt = (ip) => {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
@@ -12238,12 +12339,26 @@ function lanAddresses(ifaces = os6.networkInterfaces()) {
   }
   return out;
 }
-function validNetwork(v) {
-  if (!v || typeof v !== "object") return false;
-  const cidr = v.cidr;
-  if (typeof cidr !== "string") return false;
-  const [net, len] = cidr.split("/");
-  return isPrivateIPv4(net) && /^\d{1,2}$/.test(len) && Number(len) >= 8 && Number(len) <= 32;
+function networkOf(lan, gw) {
+  const mac3 = normalizeMac(gw?.mac);
+  return { cidr: lan.cidr, iface: lan.iface, ...gw && toInt(gw.ip) !== null ? { gateway: gw.ip, ...mac3 ? { gatewayMac: mac3 } : {} } : {} };
+}
+var identified = (n) => !!n.gateway && !!n.gatewayMac;
+function normalizeNetwork(v) {
+  if (!v || typeof v !== "object") return null;
+  const o = v;
+  if (typeof o.cidr !== "string") return null;
+  const [net, len] = o.cidr.split("/");
+  if (!isPrivateIPv4(net) || !/^\d{1,2}$/.test(len ?? "") || Number(len) < 8 || Number(len) > 32) return null;
+  const n = { cidr: o.cidr };
+  if (typeof o.iface === "string" && o.iface.length > 0 && o.iface.length <= 64 && !/[\p{C}]/u.test(o.iface)) n.iface = o.iface;
+  if (typeof o.gateway === "string" && toInt(o.gateway) !== null) {
+    n.gateway = o.gateway;
+    const mac3 = typeof o.gatewayMac === "string" ? normalizeMac(o.gatewayMac) : null;
+    if (mac3) n.gatewayMac = mac3;
+  }
+  if (o.left === true) n.left = true;
+  return n;
 }
 var PHONE_PORT = 7800;
 function phonePort(env = process.env) {
@@ -12259,7 +12374,7 @@ async function loadConfig() {
   const c = await readJson(paths().config);
   const language = LANGS.includes(c?.language) ? c.language : "en";
   const windowSize = normalizeWindowSize(c?.windowSize);
-  const phoneNetwork = validNetwork(c?.phoneNetwork) ? { cidr: c.phoneNetwork.cidr } : void 0;
+  const phoneNetwork = normalizeNetwork(c?.phoneNetwork) ?? void 0;
   return {
     language,
     answersFromApp: c?.answersFromApp === true,
@@ -12322,7 +12437,7 @@ function createConfigRoutes(ctx) {
       if (!opts.changelogFile) return sendJson(res, 200, []);
       let text;
       try {
-        text = await fs24.readFile(opts.changelogFile, "utf8");
+        text = await fs25.readFile(opts.changelogFile, "utf8");
       } catch (e) {
         if (e.code === "ENOENT") return sendJson(res, 200, []);
         log(`reading the changelog failed: ${e.code ?? "error"}`);
@@ -12353,12 +12468,12 @@ function createConfigRoutes(ctx) {
 }
 
 // src/hub/terminal.ts
-import { spawn as nodeSpawn2, execFile as execFile2 } from "node:child_process";
+import { spawn as nodeSpawn2, execFile as execFile3 } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import fs25 from "node:fs";
+import fs26 from "node:fs";
 import { promises as fsp2 } from "node:fs";
 import os7 from "node:os";
-import path22 from "node:path";
+import path23 from "node:path";
 
 // src/hub/terminalScreen.ts
 var import_headless = __toESM(require_xterm_headless(), 1);
@@ -12910,8 +13025,8 @@ var TerminalManager = class {
     }
     const file = this.deps.pidFile ?? paths().terminalsFile;
     try {
-      fs25.mkdirSync(path22.dirname(file), { recursive: true, mode: 448 });
-      fs25.writeFileSync(file, JSON.stringify({ pids }), { mode: 384 });
+      fs26.mkdirSync(path23.dirname(file), { recursive: true, mode: 448 });
+      fs26.writeFileSync(file, JSON.stringify({ pids }), { mode: 384 });
     } catch (e) {
       this.log(`terminals file write failed: ${e.message}`);
     }
@@ -12938,7 +13053,7 @@ async function reapOrphans(file = paths().terminalsFile, kill = (pid, sig) => pr
   await fsp2.rm(file, { force: true }).catch(() => {
   });
 }
-var run = (cmd, args) => new Promise((resolve2, reject) => execFile2(cmd, args, { timeout: 3e3 }, (e, out) => e ? reject(e) : resolve2(String(out))));
+var run = (cmd, args) => new Promise((resolve2, reject) => execFile3(cmd, args, { timeout: 3e3 }, (e, out) => e ? reject(e) : resolve2(String(out))));
 async function readCmdline(pid, platform) {
   try {
     if (platform === "linux") return (await fsp2.readFile(`/proc/${pid}/cmdline`, "utf8")).split("\0").join(" ").trim() || null;
@@ -13132,11 +13247,11 @@ data: ${JSON.stringify(data)}
 
 // src/hub/routes/background.ts
 import os11 from "node:os";
-import path30 from "node:path";
+import path31 from "node:path";
 
 // src/hub/startTemplates.ts
-import fs26 from "node:fs/promises";
-import path23 from "node:path";
+import fs27 from "node:fs/promises";
+import path24 from "node:path";
 var isTemplateName = isAgentName;
 var isTemplateKind = (v) => v === "skill" || v === "agent";
 var MAX_TEMPLATES = 100;
@@ -13205,9 +13320,9 @@ function parseFrontmatter(text) {
 async function readHead(file) {
   let h;
   try {
-    const st = await fs26.stat(file);
+    const st = await fs27.stat(file);
     if (!st.isFile()) return null;
-    h = await fs26.open(file, "r");
+    h = await fs27.open(file, "r");
     const buf = Buffer.alloc(Math.min(HEAD_BYTES2, st.size));
     const { bytesRead } = await h.read(buf, 0, buf.length, 0);
     return buf.subarray(0, bytesRead).toString("utf8");
@@ -13220,7 +13335,7 @@ async function readHead(file) {
 }
 async function entries(dir) {
   try {
-    return (await fs26.readdir(dir)).filter((n) => !n.startsWith(".")).sort().slice(0, MAX_ENTRIES2);
+    return (await fs27.readdir(dir)).filter((n) => !n.startsWith(".")).sort().slice(0, MAX_ENTRIES2);
   } catch {
     return [];
   }
@@ -13231,10 +13346,10 @@ var brief = (d) => {
 };
 async function skillsIn(base, scope) {
   const out = [];
-  const dir = path23.join(base, "skills");
+  const dir = path24.join(base, "skills");
   for (const n of await entries(dir)) {
     if (!isTemplateName(n) || BUILTIN.has(n.toLowerCase())) continue;
-    const head = await readHead(path23.join(dir, n, "SKILL.md"));
+    const head = await readHead(path24.join(dir, n, "SKILL.md"));
     const fm = head === null ? null : parseFrontmatter(head);
     if (!fm || fm.name !== void 0 && fm.name !== n || fm.userInvocable === false) continue;
     if (!isValidCommand(`/${n}`) || isCcCommand(`/${n}`) !== null) continue;
@@ -13244,10 +13359,10 @@ async function skillsIn(base, scope) {
 }
 async function agentsIn(base, scope) {
   const out = [];
-  const dir = path23.join(base, "agents");
+  const dir = path24.join(base, "agents");
   for (const n of await entries(dir)) {
     if (!n.endsWith(".md")) continue;
-    const head = await readHead(path23.join(dir, n));
+    const head = await readHead(path24.join(dir, n));
     const fm = head === null ? null : parseFrontmatter(head);
     if (!fm || !isTemplateName(fm.name)) continue;
     out.push({ kind: "agent", name: fm.name, scope, ...brief(fm.description) ? { description: brief(fm.description) } : {} });
@@ -13255,7 +13370,7 @@ async function agentsIn(base, scope) {
   return out;
 }
 async function listTemplates(o) {
-  const project = path23.join(o.cwd, ".claude");
+  const project = path24.join(o.cwd, ".claude");
   const all = [
     ...o.skills === false ? [] : [...await skillsIn(o.userDir, "user"), ...await skillsIn(project, "project")],
     ...await agentsIn(o.userDir, "user"),
@@ -13312,18 +13427,18 @@ async function typeWhenReady(bgId, text, d) {
 
 // src/hub/pluginUpdate.ts
 import os8 from "node:os";
-import path25 from "node:path";
+import path26 from "node:path";
 
 // src/core/pluginInstall.ts
-import fs27 from "node:fs";
-import path24 from "node:path";
+import fs28 from "node:fs";
+import path25 from "node:path";
 var MARKETPLACE = "ai-chat-center";
 var PLUGIN_ID = `ai-chat-center@${MARKETPLACE}`;
 var MAX_FILE = 1024 * 1024;
 async function readEntry(file, keyPath) {
-  const st = await fs27.promises.stat(file);
+  const st = await fs28.promises.stat(file);
   if (!st.isFile() || st.size > MAX_FILE) return null;
-  let cur = JSON.parse(await fs27.promises.readFile(file, "utf8"));
+  let cur = JSON.parse(await fs28.promises.readFile(file, "utf8"));
   for (const k of [...keyPath, MARKETPLACE]) {
     if (!cur || typeof cur !== "object" || Array.isArray(cur) || !Object.hasOwn(cur, k)) return null;
     cur = cur[k];
@@ -13332,11 +13447,11 @@ async function readEntry(file, keyPath) {
 }
 async function readMarketplaceInstall(configDir) {
   try {
-    const entry = await readEntry(path24.join(configDir, "plugins", "known_marketplaces.json"), []);
+    const entry = await readEntry(path25.join(configDir, "plugins", "known_marketplaces.json"), []);
     const kind = entry?.source?.source;
     if (typeof kind !== "string") return null;
     if (kind === "directory" || kind === "file") return { kind: "folder" };
-    const declared = await readEntry(path24.join(configDir, "settings.json"), ["extraKnownMarketplaces"]).catch(() => null);
+    const declared = await readEntry(path25.join(configDir, "settings.json"), ["extraKnownMarketplaces"]).catch(() => null);
     const setting = declared?.autoUpdate;
     return { kind: "remote", autoUpdate: typeof setting === "boolean" ? setting : entry?.autoUpdate === true };
   } catch {
@@ -13373,7 +13488,7 @@ function failure(r, j) {
 async function updatePlugin(configDir, deps = {}) {
   const home = deps.home ?? os8.homedir();
   const readInstall = deps.readInstall ?? readMarketplaceInstall;
-  const install = await readInstall(configDir ?? path25.join(home, ".claude")).catch(() => null);
+  const install = await readInstall(configDir ?? path26.join(home, ".claude")).catch(() => null);
   if (install?.kind === "folder") return { outcome: "folder" };
   const timeout = deps.timeoutMs ?? STEP_TIMEOUT_MS;
   const refresh = await runClaudeProcess(["plugin", "marketplace", "update", MARKETPLACE, "--json"], home, configDir, deps, timeout);
@@ -13390,13 +13505,13 @@ async function updatePlugin(configDir, deps = {}) {
 
 // src/hub/updateCheck/index.ts
 import os9 from "node:os";
-import path27 from "node:path";
+import path28 from "node:path";
 import { spawn } from "node:child_process";
 
 // src/hub/updateCheck/git.ts
 import { spawn as nodeSpawn3 } from "node:child_process";
-import fs28 from "node:fs/promises";
-import path26 from "node:path";
+import fs29 from "node:fs/promises";
+import path27 from "node:path";
 var OUTPUT_CAP = 64 * 1024;
 var CONFIG_TIMEOUT_MS = 5e3;
 var NETWORK_COMMANDS = /* @__PURE__ */ new Set(["fetch", "ls-remote", "pull", "clone", "push"]);
@@ -13412,9 +13527,9 @@ function isPlainVersion(s) {
   return typeof s === "string" && /^\d+\.\d+\.\d+$/.test(s);
 }
 function repoRelativePath(top, target) {
-  const rel = path26.relative(top, target);
-  if (path26.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path26.sep}`)) return null;
-  const posix = rel.split(path26.sep).join("/");
+  const rel = path27.relative(top, target);
+  if (path27.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path27.sep}`)) return null;
+  const posix = rel.split(path27.sep).join("/");
   if (posix.split("/").some((seg) => seg === "..") || posix.includes("\0")) return null;
   return posix;
 }
@@ -13422,10 +13537,10 @@ function stripUserInfo(text) {
   return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s]*@/gi, "$1");
 }
 function emptyHooksDir() {
-  return path26.join(paths().home, "git-no-hooks");
+  return path27.join(paths().home, "git-no-hooks");
 }
 function failingAskpass(platform) {
-  return platform === "win32" ? path26.join(paths().home, "git-askpass-fail.cmd") : "/bin/false";
+  return platform === "win32" ? path27.join(paths().home, "git-askpass-fail.cmd") : "/bin/false";
 }
 function gitEnv(base, platform, batchSsh) {
   const env = { ...base };
@@ -13465,10 +13580,10 @@ function defaultKillGroup(platform, spawn3) {
 }
 async function defaultPrepare(platform) {
   const dir = emptyHooksDir();
-  await fs28.mkdir(dir, { recursive: true, mode: DIR_MODE });
+  await fs29.mkdir(dir, { recursive: true, mode: DIR_MODE });
   if (platform === "win32") {
     const askpass = failingAskpass(platform);
-    await fs28.writeFile(askpass, "@exit /b 1\r\n", { flag: "wx" }).catch((e) => {
+    await fs29.writeFile(askpass, "@exit /b 1\r\n", { flag: "wx" }).catch((e) => {
       if (e.code !== "EEXIST") throw e;
     });
   }
@@ -13587,7 +13702,7 @@ async function defaultEnabled() {
   if (updateCheckOffByEnv()) return false;
   return (await loadConfig()).checkUpdates;
 }
-var cacheFile = () => path27.join(paths().home, "update-check.json");
+var cacheFile = () => path28.join(paths().home, "update-check.json");
 function createUpdateChecker(deps) {
   const version = deps.version ?? VERSION;
   const now = deps.now ?? Date.now;
@@ -13757,7 +13872,7 @@ function createUpdateChecker(deps) {
 }
 function startHubSwap(install, log, spawnFn = spawn) {
   try {
-    const hookPath = path27.join(install.root, "dist", "hook.mjs");
+    const hookPath = path28.join(install.root, "dist", "hook.mjs");
     const child = spawnFn(process.execPath, [hookPath, "hub-upgrade"], { detached: true, stdio: "ignore", windowsHide: true, cwd: os9.homedir() });
     child.on("error", (e) => log(`hub swap after the folder update: the helper could not start: ${e.message}`));
     child.unref();
@@ -13785,18 +13900,18 @@ var FOLDER_BLOCKS = [
 
 // src/hub/openTerminal.ts
 import { spawn as nodeSpawn4 } from "node:child_process";
-import fs30 from "node:fs";
+import fs31 from "node:fs";
 import os10 from "node:os";
-import path29 from "node:path";
+import path30 from "node:path";
 
 // src/hooks/openWindow.ts
-import fs29 from "node:fs";
+import fs30 from "node:fs";
 function isExecutableFile(p, platform = process.platform, checks = {}) {
-  const stat2 = checks.stat ?? fs29.statSync;
-  const access = checks.access ?? fs29.accessSync;
+  const stat2 = checks.stat ?? fs30.statSync;
+  const access = checks.access ?? fs30.accessSync;
   try {
     if (!stat2(p).isFile()) return false;
-    if (platform !== "win32") access(p, fs29.constants.X_OK);
+    if (platform !== "win32") access(p, fs30.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -13804,7 +13919,7 @@ function isExecutableFile(p, platform = process.platform, checks = {}) {
 }
 
 // src/hooks/launcherMac.ts
-import path28 from "node:path";
+import path29 from "node:path";
 
 // src/hooks/launcherFiles.ts
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -13812,9 +13927,9 @@ var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 // src/hooks/launcherMac.ts
 var EXECUTABLE = "ai-chat-center";
 var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
-var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path28.join("Contents", "MacOS"), path28.join("Contents", "Resources")]);
-var OUR_EXEC = path28.join("Contents", "MacOS", EXECUTABLE);
-var OUR_ICON = path28.join("Contents", "Resources", "icon.icns");
+var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path29.join("Contents", "MacOS"), path29.join("Contents", "Resources")]);
+var OUR_EXEC = path29.join("Contents", "MacOS", EXECUTABLE);
+var OUR_ICON = path29.join("Contents", "Resources", "icon.icns");
 
 // src/hub/openTerminal.ts
 var LINUX_TERMINALS = [
@@ -13833,7 +13948,7 @@ var LINUX_TERMINALS = [
 var X_TERMINAL_EMULATOR = "x-terminal-emulator";
 function findInPath(name2, dirs, exists2) {
   for (const d of dirs) {
-    const p = path29.posix.join(d, name2);
+    const p = path30.posix.join(d, name2);
     try {
       if (exists2(p)) return p;
     } catch {
@@ -13841,9 +13956,9 @@ function findInPath(name2, dirs, exists2) {
   }
   return null;
 }
-function linuxTerminal(id, cwd, env, exists2, realpath = fs30.realpathSync) {
+function linuxTerminal(id, cwd, env, exists2, realpath = fs31.realpathSync) {
   const run2 = ["claude", "attach", id];
-  const dirs = (env.PATH ?? "").split(path29.posix.delimiter).filter((d) => path29.posix.isAbsolute(d));
+  const dirs = (env.PATH ?? "").split(path30.posix.delimiter).filter((d) => path30.posix.isAbsolute(d));
   for (const [name2, argsFor] of LINUX_TERMINALS) {
     const p = findInPath(name2, dirs, exists2);
     if (p) return { cmd: p, args: argsFor(cwd, run2) };
@@ -13856,8 +13971,8 @@ function linuxTerminal(id, cwd, env, exists2, realpath = fs30.realpathSync) {
   } catch {
     target = null;
   }
-  if (target && path29.posix.isAbsolute(target)) {
-    const base = path29.posix.basename(target);
+  if (target && path30.posix.isAbsolute(target)) {
+    const base = path30.posix.basename(target);
     const known = LINUX_TERMINALS.find(([name2]) => name2 === base);
     if (known) return { cmd: target, args: known[1](cwd, run2) };
   }
@@ -13868,7 +13983,7 @@ function macCommandScript(id, cwd, file, configDir) {
   return [
     "#!/bin/sh",
     `rm -f ${shQuote(file)}`,
-    `rmdir ${shQuote(path29.posix.dirname(file))} 2>/dev/null`,
+    `rmdir ${shQuote(path30.posix.dirname(file))} 2>/dev/null`,
     ...configDir ? [`export CLAUDE_CONFIG_DIR=${shQuote(configDir)}`] : [],
     `cd ${shQuote(cwd)} || exit 1`,
     `exec claude attach ${id}`,
@@ -13881,11 +13996,11 @@ async function openTerminal(t2, deps = {}) {
   const env = deps.env ?? process.env;
   const spawn3 = deps.spawn ?? nodeSpawn4;
   const configDir = configDirFor(t2.configDir, deps.home, platform);
-  const isAbs = platform === "win32" ? path29.win32.isAbsolute : path29.posix.isAbsolute;
+  const isAbs = platform === "win32" ? path30.win32.isAbsolute : path30.posix.isAbsolute;
   if (!isAbs(t2.cwd)) return { ok: false, code: "spawn-failed", error: "the session folder is not an absolute path" };
   let isDir3 = false;
   try {
-    isDir3 = (deps.isDir ?? ((p) => fs30.statSync(p).isDirectory()))(t2.cwd);
+    isDir3 = (deps.isDir ?? ((p) => fs31.statSync(p).isDirectory()))(t2.cwd);
   } catch {
     isDir3 = false;
   }
@@ -13896,9 +14011,9 @@ async function openTerminal(t2, deps = {}) {
   if (platform === "darwin") {
     let dir;
     try {
-      dir = (deps.mkdtemp ?? (() => fs30.mkdtempSync(path29.join(os10.tmpdir(), "ai-chat-center-term-"))))();
-      const file = path29.posix.join(dir, `attach-${t2.bgId}.command`);
-      (deps.writeFile ?? ((p, d, mode) => fs30.writeFileSync(p, d, { mode, flag: "wx" })))(file, macCommandScript(t2.bgId, t2.cwd, file, configDir), 448);
+      dir = (deps.mkdtemp ?? (() => fs31.mkdtempSync(path30.join(os10.tmpdir(), "ai-chat-center-term-"))))();
+      const file = path30.posix.join(dir, `attach-${t2.bgId}.command`);
+      (deps.writeFile ?? ((p, d, mode) => fs31.writeFileSync(p, d, { mode, flag: "wx" })))(file, macCommandScript(t2.bgId, t2.cwd, file, configDir), 448);
       cmd = "/usr/bin/open";
       args = ["-a", "Terminal", file];
     } catch (e) {
@@ -13906,13 +14021,13 @@ async function openTerminal(t2, deps = {}) {
     }
   } else if (platform === "win32") {
     const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
-    if (!root || !path29.win32.isAbsolute(root)) return { ok: false, code: "no-terminal", error: "SystemRoot is not set" };
-    const cmdExe = path29.win32.join(root, "System32", "cmd.exe");
+    if (!root || !path30.win32.isAbsolute(root)) return { ok: false, code: "no-terminal", error: "SystemRoot is not set" };
+    const cmdExe = path30.win32.join(root, "System32", "cmd.exe");
     const run2 = [cmdExe, "/k", "claude", "attach", t2.bgId];
     procEnv = { ...procEnv, NoDefaultCurrentDirectoryInExePath: "1" };
     const local = env.LOCALAPPDATA;
-    const wt = local && path29.win32.isAbsolute(local) ? path29.win32.join(local, "Microsoft", "WindowsApps", "wt.exe") : null;
-    const has = deps.exists ?? ((p) => fs30.existsSync(p));
+    const wt = local && path30.win32.isAbsolute(local) ? path30.win32.join(local, "Microsoft", "WindowsApps", "wt.exe") : null;
+    const has = deps.exists ?? ((p) => fs31.existsSync(p));
     if (wt && has(wt)) {
       cmd = wt;
       args = ["-d", ".", ...run2];
@@ -13967,7 +14082,7 @@ function createBackgroundRoutes(ctx, terminals) {
     return turnOn || typing.has(sid) ? "busy" : null;
   };
   const reloadSessions = async (configDir, target) => {
-    const dirOf = (d) => path30.resolve(d ?? path30.join(home, ".claude"));
+    const dirOf = (d) => path31.resolve(d ?? path31.join(home, ".claude"));
     const stale = (await listRegistrations()).filter(
       (r) => isActive(r) && !isRemoved(r) && sameFolder(dirOf(r.configDir), dirOf(configDir), bgPlatform) && typeof r.version === "string" && compareVersions(r.version, target) < 0
     );
@@ -14040,7 +14155,7 @@ function createBackgroundRoutes(ctx, terminals) {
     updates?.refresh();
     return { ...result, reloaded, manual, ...hubSwap ? { hubSwap: true } : {} };
   };
-  const claudeDirArg = (dir) => sameFolder(path30.resolve(dir), path30.resolve(home, ".claude"), bgPlatform) ? void 0 : dir;
+  const claudeDirArg = (dir) => sameFolder(path31.resolve(dir), path31.resolve(home, ".claude"), bgPlatform) ? void 0 : dir;
   const managing = /* @__PURE__ */ new Set();
   const runManage = async (action, bgId, configDir) => {
     const key = `bg:${bgId}`;
@@ -14075,7 +14190,7 @@ function createBackgroundRoutes(ctx, terminals) {
   };
   const templatesFor = async (dir) => {
     const configDir = configDirOf(await listRegistrations(), dir, bgPlatform);
-    return listTemplates({ userDir: configDir ?? path30.join(home, ".claude"), cwd: dir, skills: bgPlatform !== "win32" });
+    return listTemplates({ userDir: configDir ?? path31.join(home, ".claude"), cwd: dir, skills: bgPlatform !== "win32" });
   };
   const route = async (req, res, url) => {
     const p = url.pathname;
@@ -14362,12 +14477,12 @@ function createBackgroundRoutes(ctx, terminals) {
 
 // src/hub/routes/sidePanel.ts
 import os13 from "node:os";
-import fs32 from "node:fs/promises";
-import path32 from "node:path";
+import fs33 from "node:fs/promises";
+import path33 from "node:path";
 
 // src/hub/sessionFiles.ts
-import fs31 from "node:fs/promises";
-import path31 from "node:path";
+import fs32 from "node:fs/promises";
+import path32 from "node:path";
 
 // src/shared/fileTypes.ts
 var MARKDOWN_EXTENSIONS = ["md", "markdown"];
@@ -14479,7 +14594,7 @@ var SessionFileError = class extends Error {
 };
 var errCode2 = (e) => e?.code;
 function typeOf(p) {
-  const ext2 = path31.extname(p).toLowerCase();
+  const ext2 = path32.extname(p).toLowerCase();
   switch (ext2 && panelFileKind(ext2)) {
     case "markdown":
       return MARKDOWN;
@@ -14498,7 +14613,7 @@ async function realRoots(folders) {
   const out = [];
   for (const g of folders) {
     try {
-      out.push({ given: path31.resolve(g), real: await fs31.realpath(g) });
+      out.push({ given: path32.resolve(g), real: await fs32.realpath(g) });
     } catch {
     }
   }
@@ -14506,10 +14621,10 @@ async function realRoots(folders) {
 }
 var SECRET_NAME = /^\.env(?:\.|$)|\.(?:pem|key)(?:\.|$)|^id_(?:rsa|dsa|ecdsa|ed25519)|credentials|^\.(?:netrc|npmrc|pypirc)(?:\.|$)/i;
 function isPrivate(p, homes) {
-  if (SECRET_NAME.test(path31.basename(p))) return true;
+  if (SECRET_NAME.test(path32.basename(p))) return true;
   for (const h of homes) {
     if (!isInside(h, p)) continue;
-    const first = path31.relative(h, p).split(path31.sep)[0];
+    const first = path32.relative(h, p).split(path32.sep)[0];
     if (first.startsWith(".") && first !== "." && first !== "..") return true;
   }
   return false;
@@ -14520,17 +14635,17 @@ function systemFolderOf(p, ctx) {
   if (!name2) return null;
   for (const h of ctx.homes) {
     if (!isInside(h, p)) continue;
-    const first = path31.relative(h, p).split(path31.sep)[0];
-    if (first.toLowerCase() === name2) return path31.join(h, first);
+    const first = path32.relative(h, p).split(path32.sep)[0];
+    if (first.toLowerCase() === name2) return path32.join(h, first);
   }
   return null;
 }
 async function context(r) {
   const homes = [];
   if (r.home) {
-    homes.push(path31.resolve(r.home));
+    homes.push(path32.resolve(r.home));
     try {
-      homes.push(await fs31.realpath(r.home));
+      homes.push(await fs32.realpath(r.home));
     } catch {
     }
   }
@@ -14545,15 +14660,15 @@ function assertNotPrivate(p, ctx, which) {
 }
 var insideAny = (roots, p, which) => roots.some((r) => which !== "real" && isInside(r.given, p) || which !== "given" && isInside(r.real, p));
 async function assertAncestorInside2(given, roots) {
-  let dir = path31.dirname(given);
+  let dir = path32.dirname(given);
   for (; ; ) {
     try {
-      const real = await fs31.realpath(dir);
+      const real = await fs32.realpath(dir);
       if (!insideAny(roots, real, "real")) throw new SessionFileError("outside");
       return;
     } catch (e) {
       if (e instanceof SessionFileError) throw e;
-      const parent = path31.dirname(dir);
+      const parent = path32.dirname(dir);
       if (parent === dir) return;
       dir = parent;
     }
@@ -14562,14 +14677,14 @@ async function assertAncestorInside2(given, roots) {
 async function resolve(p, r, ctx) {
   const roots = ctx.roots;
   if (typeof p !== "string" || !p || p.length > MAX_PATH2 || p.includes("\0")) throw new SessionFileError("invalid");
-  const given = path31.resolve(r.base, p);
+  const given = path32.resolve(r.base, p);
   const ft = typeOf(given);
   if (!ft) throw new SessionFileError("type");
   if (!insideAny(roots, given, "both")) throw new SessionFileError("outside");
   assertNotPrivate(given, ctx, "given");
   let real;
   try {
-    real = await fs31.realpath(given);
+    real = await fs32.realpath(given);
   } catch (e) {
     if (errCode2(e) === "EACCES" || errCode2(e) === "EPERM") throw new SessionFileError("denied");
     await assertAncestorInside2(given, roots);
@@ -14580,7 +14695,7 @@ async function resolve(p, r, ctx) {
   assertNotPrivate(real, ctx, "real");
   let size;
   try {
-    const st = await fs31.stat(real);
+    const st = await fs32.stat(real);
     if (!st.isFile()) throw new SessionFileError("not-found");
     size = st.size;
   } catch (e) {
@@ -14591,7 +14706,7 @@ async function resolve(p, r, ctx) {
   return { real, ft, size };
 }
 async function readCapped(file, max) {
-  const fh = await fs31.open(file, "r");
+  const fh = await fs32.open(file, "r");
   try {
     const buf = Buffer.alloc(max);
     let n = 0;
@@ -14637,8 +14752,8 @@ var MAX_LIST_ENTRIES = 500;
 var isUnlisted = (name2) => name2.startsWith(".") || name2 === "node_modules" || SECRET_NAME.test(name2);
 function hasUnlistedSegment(root, p) {
   if (!isInside(root, p)) return false;
-  const rel = path31.relative(root, p);
-  return rel !== "" && rel.split(path31.sep).some(isUnlisted);
+  const rel = path32.relative(root, p);
+  return rel !== "" && rel.split(path32.sep).some(isUnlisted);
 }
 var byDirThenName = (a, b) => {
   if (a.dir !== b.dir) return a.dir ? -1 : 1;
@@ -14648,18 +14763,18 @@ var byDirThenName = (a, b) => {
 };
 async function listSessionFolder(rel, r, limit = MAX_LIST_ENTRIES) {
   if (typeof rel !== "string" || rel.length > MAX_PATH2 || rel.includes("\0")) throw new SessionFileError("invalid");
-  if (path31.isAbsolute(rel) || path31.win32.isAbsolute(rel)) throw new SessionFileError("outside");
+  if (path32.isAbsolute(rel) || path32.win32.isAbsolute(rel)) throw new SessionFileError("outside");
   const ctx = await context({ ...r, roots: [r.base], open: [] });
   const root = ctx.roots[0];
   if (!root) throw new SessionFileError("not-found");
-  const given = path31.resolve(r.base, rel);
+  const given = path32.resolve(r.base, rel);
   if (!isInside(root.given, given) && !isInside(root.real, given)) throw new SessionFileError("outside");
   if (hasUnlistedSegment(root.given, given) || hasUnlistedSegment(root.real, given) || isPrivate(given, ctx.homes)) {
     throw new SessionFileError("private");
   }
   let dir;
   try {
-    dir = await fs31.realpath(given);
+    dir = await fs32.realpath(given);
   } catch (e) {
     if (errCode2(e) === "EACCES" || errCode2(e) === "EPERM") throw new SessionFileError("denied");
     await assertAncestorInside2(given, ctx.roots);
@@ -14669,26 +14784,26 @@ async function listSessionFolder(rel, r, limit = MAX_LIST_ENTRIES) {
   if (hasUnlistedSegment(root.real, dir) || isPrivate(dir, ctx.homes)) throw new SessionFileError("private");
   let dirents;
   try {
-    if (!(await fs31.stat(dir)).isDirectory()) throw new SessionFileError("not-found");
-    dirents = await fs31.readdir(dir, { withFileTypes: true });
+    if (!(await fs32.stat(dir)).isDirectory()) throw new SessionFileError("not-found");
+    dirents = await fs32.readdir(dir, { withFileTypes: true });
   } catch (e) {
     if (e instanceof SessionFileError) throw e;
     throw new SessionFileError(errCode2(e) === "EACCES" || errCode2(e) === "EPERM" ? "denied" : "not-found");
   }
-  const relDir = path31.relative(root.given, given).split(path31.sep).filter(Boolean).join("/");
+  const relDir = path32.relative(root.given, given).split(path32.sep).filter(Boolean).join("/");
   const entries2 = [];
   for (const d of dirents) {
     if (isUnlisted(d.name)) continue;
-    const full = path31.join(dir, d.name);
+    const full = path32.join(dir, d.name);
     if (isPrivate(full, ctx.homes)) continue;
     let isDir3;
     if (d.isDirectory()) isDir3 = true;
     else if (d.isFile()) isDir3 = false;
     else if (d.isSymbolicLink()) {
       try {
-        const target = await fs31.realpath(full);
+        const target = await fs32.realpath(full);
         if (!isInside(root.real, target) || hasUnlistedSegment(root.real, target) || isPrivate(target, ctx.homes)) continue;
-        const st = await fs31.stat(target);
+        const st = await fs32.stat(target);
         if (st.isDirectory()) isDir3 = true;
         else if (st.isFile()) isDir3 = false;
         else continue;
@@ -14852,7 +14967,7 @@ function readScreen(bgId, deps = {}) {
 // src/hub/routes/sidePanel.ts
 async function folderGone(dir) {
   try {
-    return !(await fs32.stat(dir)).isDirectory();
+    return !(await fs33.stat(dir)).isDirectory();
   } catch (e) {
     const code2 = e.code;
     return code2 === "ENOENT" || code2 === "ENOTDIR";
@@ -14867,14 +14982,14 @@ function createSidePanelRoutes(ctx) {
       const live = await lives.live(false, LIVE_TTL_MS);
       if (!live.ok) return registered;
       const cwd = live.list.find((x) => x.sessionId === sid)?.cwd;
-      return typeof cwd === "string" && cwd !== "" && path32.isAbsolute(cwd) ? cwd : registered;
+      return typeof cwd === "string" && cwd !== "" && path33.isAbsolute(cwd) ? cwd : registered;
     } catch {
       return registered;
     }
   };
   const assertFolderThere = async (base, asked, attachments) => {
-    const rel = path32.relative(attachments, path32.resolve(base, asked));
-    const inAttachments = rel === "" || !rel.startsWith("..") && !path32.isAbsolute(rel);
+    const rel = path33.relative(attachments, path33.resolve(base, asked));
+    const inAttachments = rel === "" || !rel.startsWith("..") && !path33.isAbsolute(rel);
     if (!inAttachments && await folderGone(base)) throw new HttpError(404, "session folder not found", "folder-gone", { folder: base });
   };
   return async (req, res, url) => {
@@ -15125,7 +15240,7 @@ function createMessageRoutes(ctx) {
 }
 
 // src/hub/routes/sessions.ts
-import path33 from "node:path";
+import path34 from "node:path";
 async function copyRunning(reg, live) {
   const copy = reg.continuedAs;
   if (!copy) return false;
@@ -15172,7 +15287,7 @@ function createSessionRoutes(ctx, more) {
         if (!reg) throw new HttpError(404, "no such session");
         await setDisplayName(sid, name2);
         let shown = name2;
-        if (!shown) shown = (await provider.listSessions()).connected.find((s) => s.sessionId === sid)?.name ?? path33.basename(reg.cwd);
+        if (!shown) shown = (await provider.listSessions()).connected.find((s) => s.sessionId === sid)?.name ?? path34.basename(reg.cwd);
         return sendJson(res, 200, { name: shown });
       }
       if (m[2] === "pin" && method === "PUT") {
@@ -15412,15 +15527,15 @@ function slotsBetween(rule, after, upTo, cap = 400) {
 
 // src/core/schedules.ts
 import crypto11 from "node:crypto";
-import fs33 from "node:fs/promises";
-import path34 from "node:path";
-var scheduleDir = () => path34.join(paths().home, "schedules");
-var schedulesFile = () => path34.join(scheduleDir(), "schedules.json");
+import fs34 from "node:fs/promises";
+import path35 from "node:path";
+var scheduleDir = () => path35.join(paths().home, "schedules");
+var schedulesFile = () => path35.join(scheduleDir(), "schedules.json");
 var runsFile = (id) => {
   if (!isScheduleId(id)) throw new Error("invalid schedule id");
-  return path34.join(scheduleDir(), "runs", `${id}.json`);
+  return path35.join(scheduleDir(), "runs", `${id}.json`);
 };
-var lockFile = () => path34.join(scheduleDir(), "schedules.lock");
+var lockFile = () => path35.join(scheduleDir(), "schedules.lock");
 var LOCK_WAIT_MS = 5e3;
 var newId = () => {
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -15470,11 +15585,11 @@ async function readRuns(id) {
   };
 }
 async function writeRuns(id, f) {
-  await ensureDir(path34.dirname(runsFile(id)));
+  await ensureDir(path35.dirname(runsFile(id)));
   await writeJsonAtomic(runsFile(id), f);
 }
 async function removeRuns(id) {
-  await fs33.rm(runsFile(id), { force: true });
+  await fs34.rm(runsFile(id), { force: true });
 }
 async function withSchedulesLock(fn) {
   await ensureDir(scheduleDir());
@@ -15483,9 +15598,9 @@ async function withSchedulesLock(fn) {
 
 // src/hub/scheduler/osScheduler.ts
 import { spawn as spawn2 } from "node:child_process";
-import fs34 from "node:fs/promises";
+import fs35 from "node:fs/promises";
 import os14 from "node:os";
-import path35 from "node:path";
+import path36 from "node:path";
 var WAKE_LEAD_MIN = 2;
 function wakeRule(frequency, time2) {
   const [h, m] = time2.split(":").map(Number);
@@ -15549,16 +15664,16 @@ WantedBy=timers.target
   };
 }
 function systemdScheduler(o) {
-  const dir = path35.join(o.home, ".config", "systemd", "user");
+  const dir = path36.join(o.home, ".config", "systemd", "user");
   const ctl = (...a) => o.run("systemctl", ["--user", ...a]);
   return {
     kind: "systemd",
     async install(id, rule) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
       const u = systemdUnits(id, o.script, rule);
-      await fs34.mkdir(dir, { recursive: true });
-      await fs34.writeFile(path35.join(dir, `${UNIT(id)}.service`), u.service, { mode: 420 });
-      await fs34.writeFile(path35.join(dir, `${UNIT(id)}.timer`), u.timer, { mode: 420 });
+      await fs35.mkdir(dir, { recursive: true });
+      await fs35.writeFile(path36.join(dir, `${UNIT(id)}.service`), u.service, { mode: 420 });
+      await fs35.writeFile(path36.join(dir, `${UNIT(id)}.timer`), u.timer, { mode: 420 });
       let r = await ctl("daemon-reload");
       if (r.code !== 0) throw fail("systemctl --user daemon-reload", r);
       r = await ctl("enable", "--now", `${UNIT(id)}.timer`);
@@ -15567,22 +15682,22 @@ function systemdScheduler(o) {
     },
     async remove(id) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
-      const files2 = [`${UNIT(id)}.timer`, `${UNIT(id)}.service`].map((f) => path35.join(dir, f));
-      const present = (await Promise.all(files2.map((f) => fs34.stat(f).then(() => true, () => false)))).some(Boolean);
+      const files2 = [`${UNIT(id)}.timer`, `${UNIT(id)}.service`].map((f) => path36.join(dir, f));
+      const present = (await Promise.all(files2.map((f) => fs35.stat(f).then(() => true, () => false)))).some(Boolean);
       if (!present) return;
       await ctl("disable", "--now", `${UNIT(id)}.timer`);
-      for (const f of files2) await fs34.rm(f, { force: true });
+      for (const f of files2) await fs35.rm(f, { force: true });
       await ctl("daemon-reload");
     },
     async list() {
       let names;
       try {
-        names = await fs34.readdir(dir);
+        names = await fs35.readdir(dir);
       } catch {
         return [];
       }
       const ids = names.map((n) => /^ai-chat-center-schedule-([a-z0-9]{12})\.timer$/.exec(n)?.[1]).filter((x) => !!x);
-      const mine = await Promise.all(ids.map((id) => fs34.readFile(path35.join(dir, `${UNIT(id)}.service`), "utf8").then((t2) => t2.includes(unitQuote(o.script)), () => false)));
+      const mine = await Promise.all(ids.map((id) => fs35.readFile(path36.join(dir, `${UNIT(id)}.service`), "utf8").then((t2) => t2.includes(unitQuote(o.script)), () => false)));
       return ids.filter((_, i) => mine[i]);
     }
   };
@@ -15662,34 +15777,34 @@ ${intervals}  </array>
 `;
 }
 function launchdScheduler(o) {
-  const dir = path35.join(o.home, "Library", "LaunchAgents");
-  const file = (id) => path35.join(dir, `${LABEL(id)}.plist`);
+  const dir = path36.join(o.home, "Library", "LaunchAgents");
+  const file = (id) => path36.join(dir, `${LABEL(id)}.plist`);
   const domain = `gui/${o.uid}`;
   return {
     kind: "launchd",
     async install(id, rule) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
-      await fs34.mkdir(dir, { recursive: true });
+      await fs35.mkdir(dir, { recursive: true });
       await o.run("launchctl", ["bootout", `${domain}/${LABEL(id)}`]);
-      await fs34.writeFile(file(id), launchdPlist(id, o.script, rule), { mode: 420 });
+      await fs35.writeFile(file(id), launchdPlist(id, o.script, rule), { mode: 420 });
       const r = await o.run("launchctl", ["bootstrap", domain, file(id)]);
       if (r.code !== 0) throw fail("launchctl bootstrap", r);
     },
     async remove(id) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
-      if (!await fs34.stat(file(id)).then(() => true, () => false)) return;
+      if (!await fs35.stat(file(id)).then(() => true, () => false)) return;
       await o.run("launchctl", ["bootout", `${domain}/${LABEL(id)}`]);
-      await fs34.rm(file(id), { force: true });
+      await fs35.rm(file(id), { force: true });
     },
     async list() {
       let names;
       try {
-        names = await fs34.readdir(dir);
+        names = await fs35.readdir(dir);
       } catch {
         return [];
       }
       const ids = names.map((n) => /^com\.ai-chat-center\.schedule\.([a-z0-9]{12})\.plist$/.exec(n)?.[1]).filter((x) => !!x);
-      const mine = await Promise.all(ids.map((id) => fs34.readFile(file(id), "utf8").then((t2) => t2.includes(`<string>${xml(o.script)}</string>`), () => false)));
+      const mine = await Promise.all(ids.map((id) => fs35.readFile(file(id), "utf8").then((t2) => t2.includes(`<string>${xml(o.script)}</string>`), () => false)));
       return ids.filter((_, i) => mine[i]);
     }
   };
@@ -15750,17 +15865,17 @@ function wakeScriptText(o) {
   return `${lines2.join("\n")}
 `;
 }
-var wakeScriptPath = (stateHome, platform) => path35.join(stateHome, "bin", platform === "win32" ? "wake.cmd" : "wake.sh");
+var wakeScriptPath = (stateHome, platform) => path36.join(stateHome, "bin", platform === "win32" ? "wake.cmd" : "wake.sh");
 async function writeWakeScript(file, text) {
   try {
-    if (await fs34.readFile(file, "utf8") === text) return false;
+    if (await fs35.readFile(file, "utf8") === text) return false;
   } catch {
   }
-  await fs34.mkdir(path35.dirname(file), { recursive: true, mode: 448 });
+  await fs35.mkdir(path36.dirname(file), { recursive: true, mode: 448 });
   const tmp = `${file}.${process.pid}.tmp`;
-  await fs34.writeFile(tmp, text, { mode: 448 });
-  await fs34.rename(tmp, file);
-  await fs34.chmod(file, 448).catch(() => {
+  await fs35.writeFile(tmp, text, { mode: 448 });
+  await fs35.rename(tmp, file);
+  await fs35.chmod(file, 448).catch(() => {
   });
   return true;
 }
@@ -16358,9 +16473,9 @@ function looseSchedule(s) {
 }
 
 // src/hub/scheduler/folderCheck.ts
-import fs35 from "node:fs/promises";
+import fs36 from "node:fs/promises";
 import os15 from "node:os";
-import path36 from "node:path";
+import path37 from "node:path";
 async function scheduleFolder(cwd, home = os15.homedir()) {
   let real;
   try {
@@ -16369,9 +16484,9 @@ async function scheduleFolder(cwd, home = os15.homedir()) {
     if (e instanceof FolderError) throw new ScheduleError(e.code === "outside" || e.code === "invalid" ? "folder-outside" : "folder-missing");
     throw e;
   }
-  let homeReal = path36.resolve(home);
+  let homeReal = path37.resolve(home);
   try {
-    homeReal = await fs35.realpath(home);
+    homeReal = await fs36.realpath(home);
   } catch {
   }
   if (real === homeReal) throw new ScheduleError("home-folder");
@@ -16380,28 +16495,28 @@ async function scheduleFolder(cwd, home = os15.homedir()) {
 var MAX_CONFIG_BYTES = 32 * 1024 * 1024;
 async function folderTrusted(dir, configDir, home = os15.homedir()) {
   const ownDir = configDirFor(configDir, home);
-  const file = ownDir ? path36.join(ownDir, ".claude.json") : path36.join(home, ".claude.json");
+  const file = ownDir ? path37.join(ownDir, ".claude.json") : path37.join(home, ".claude.json");
   let projects;
   try {
-    const st = await fs35.stat(file);
+    const st = await fs36.stat(file);
     if (st.size > MAX_CONFIG_BYTES) return false;
-    projects = JSON.parse(await fs35.readFile(file, "utf8")).projects;
+    projects = JSON.parse(await fs36.readFile(file, "utf8")).projects;
   } catch {
     return false;
   }
   if (!projects || typeof projects !== "object") return false;
-  const top = path36.resolve(home);
-  for (let d = path36.resolve(dir); ; d = path36.dirname(d)) {
+  const top = path37.resolve(home);
+  for (let d = path37.resolve(dir); ; d = path37.dirname(d)) {
     if (d === top) return false;
     if (projects[d]?.hasTrustDialogAccepted === true) return true;
-    if (path36.dirname(d) === d) return false;
+    if (path37.dirname(d) === d) return false;
   }
 }
 
 // src/hub/scheduler/draftChat.ts
 import { spawn as nodeSpawn6 } from "node:child_process";
-import fs36 from "node:fs/promises";
-import path37 from "node:path";
+import fs37 from "node:fs/promises";
+import path38 from "node:path";
 var MAX_DRAFT_MESSAGES = 20;
 var MAX_DRAFT_TEXT = 4e3;
 var DRAFT_TIMEOUT_MS = 12e4;
@@ -16465,8 +16580,8 @@ function claudeDraftModel(o) {
   };
 }
 async function draftFolder() {
-  const dir = path37.join(paths().home, "drafts");
-  await fs36.mkdir(dir, { recursive: true, mode: 448 });
+  const dir = path38.join(paths().home, "drafts");
+  await fs37.mkdir(dir, { recursive: true, mode: 448 });
   return dir;
 }
 function parseAnswer(text) {
@@ -16665,7 +16780,7 @@ import os16 from "node:os";
 
 // src/hub/phone/devices.ts
 import crypto12 from "node:crypto";
-import fs37 from "node:fs/promises";
+import fs38 from "node:fs/promises";
 var IDLE_LIMIT_MS = 30 * 864e5;
 var TOTAL_LIMIT_MS = 180 * 864e5;
 var TOUCH_EVERY_MS = 6e4;
@@ -16716,7 +16831,7 @@ var DeviceStore = class {
   }
   async save(list) {
     this.cache = list;
-    if (list.length === 0) await fs37.rm(this.o.file, { force: true });
+    if (list.length === 0) await fs38.rm(this.o.file, { force: true });
     else await writeJsonAtomic(this.o.file, { devices: list });
   }
   /** The valid devices (expired ones are dropped). */
@@ -16734,17 +16849,22 @@ var DeviceStore = class {
     const d = (await this.load()).find((x) => x.id === id);
     return d && this.valid(d, t2) ? d : null;
   }
-  /** A new device and its credential (given once). The oldest device goes when there are already 20. */
+  /**
+   * A new device and its credential (given once). The oldest device goes when there are already 20. `removed`: the
+   * ids it dropped (expired ones and the oldest), whose open connections the caller closes.
+   */
   async create(o) {
     return this.serial(async () => {
       const t2 = this.now();
-      const list = (await this.load()).filter((d2) => this.valid(d2, t2));
+      const all = await this.load();
+      const list = all.filter((d2) => this.valid(d2, t2));
       while (list.length >= MAX_DEVICES) list.shift();
+      const removed = all.filter((d2) => !list.includes(d2)).map((d2) => d2.id);
       const id = crypto12.randomBytes(16).toString("hex");
       const secret = crypto12.randomBytes(32).toString("base64url");
       const d = { id, name: cleanName(o.name), createdAt: t2, lastSeenAt: t2, lastAddress: o.address, expiresAt: t2 + TOTAL_LIMIT_MS, hash: hashOf(secret) };
       await this.save([...list, d]);
-      return { device: { id, name: d.name, createdAt: t2, lastSeenAt: t2, lastAddress: o.address, expiresAt: d.expiresAt, push: false }, credential: `${id}.${secret}` };
+      return { device: { id, name: d.name, createdAt: t2, lastSeenAt: t2, lastAddress: o.address, expiresAt: d.expiresAt, push: false }, credential: `${id}.${secret}`, removed };
     });
   }
   /**
@@ -16905,8 +17025,8 @@ function createPhonePairing(now = Date.now) {
 
 // src/hub/phone/tlsStore.ts
 import crypto15 from "node:crypto";
-import fs38 from "node:fs/promises";
-import path38 from "node:path";
+import fs39 from "node:fs/promises";
+import path39 from "node:path";
 
 // src/hub/phone/x509.ts
 import crypto14 from "node:crypto";
@@ -16985,6 +17105,7 @@ var PRIVATE_RANGES = [
   ["172.16.0.0", "255.240.0.0"],
   ["192.168.0.0", "255.255.0.0"]
 ];
+var CA_FORMAT = 2;
 var CA_DAYS = 5 * 365;
 var SERVER_DAYS = 397;
 var DAY2 = 864e5;
@@ -17053,7 +17174,9 @@ function makeCa(o) {
         // keyCertSign (bit 5) and cRLSign (bit 6): 0b0000_0110, one unused bit.
         ext(OID.keyUsage, true, bits(Buffer.from([6]), 1)),
         ext(OID.subjectKeyId, false, octets(keyId(key))),
-        ext(OID.nameConstraints, true, seq(implicitConstructed(0, Buffer.concat(permitted))))
+        // Permitted: the `.local` name and the private IPv4 ranges. Excluded: all of IPv6 (::/0), so a verifier that
+        // reads a missing IPv6 subtree as "anything goes" still refuses an IPv6 address.
+        ext(OID.nameConstraints, true, seq(implicitConstructed(0, Buffer.concat(permitted)), implicitConstructed(1, seq(implicit(7, Buffer.alloc(32))))))
       ]
     }),
     key
@@ -17097,19 +17220,19 @@ var fingerprint = (der) => crypto14.createHash("sha256").update(der).digest("hex
 // src/hub/phone/tlsStore.ts
 var RENEW_BEFORE_MS = 30 * 864e5;
 var files = (dir) => ({
-  state: path38.join(dir, "state.json"),
-  caCrt: path38.join(dir, "ca.crt"),
-  caKey: path38.join(dir, "ca.key"),
-  serverCrt: path38.join(dir, "server.crt"),
-  serverKey: path38.join(dir, "server.key")
+  state: path39.join(dir, "state.json"),
+  caCrt: path39.join(dir, "ca.crt"),
+  caKey: path39.join(dir, "ca.key"),
+  serverCrt: path39.join(dir, "server.crt"),
+  serverKey: path39.join(dir, "server.key")
 });
 var sameSet = (a, b) => a.length === b.length && [...a].sort().join(",") === [...b].sort().join(",");
 async function readCa(dir, st, now) {
-  if (!st) return null;
+  if (!st || st.caFormat !== CA_FORMAT) return null;
   const f = files(dir);
   try {
-    const der = await fs38.readFile(f.caCrt);
-    const key = crypto15.createPrivateKey(await fs38.readFile(f.caKey, "utf8"));
+    const der = await fs39.readFile(f.caCrt);
+    const key = crypto15.createPrivateKey(await fs39.readFile(f.caKey, "utf8"));
     const x = new crypto15.X509Certificate(der);
     const notAfter = Date.parse(x.validTo);
     if (!(notAfter > now) || !x.checkPrivateKey(key)) return null;
@@ -17121,7 +17244,7 @@ async function readCa(dir, st, now) {
 async function ensureTls(o) {
   const f = files(o.dir);
   await ensureDir(o.dir);
-  await fs38.chmod(o.dir, 448).catch(() => {
+  await fs39.chmod(o.dir, 448).catch(() => {
   });
   let st = await readJson(f.state);
   let caCreated = false;
@@ -17132,7 +17255,7 @@ async function ensureTls(o) {
     await writeFileAtomic(f.caKey, ca2.key.export({ type: "pkcs8", format: "pem" }));
     await writeFileAtomic(f.caCrt, ca2.der);
     loaded = { ca: ca2, notAfter };
-    st = { caCn: ca2.cn, caHost: ca2.host, caNotAfter: notAfter, serverIps: [], serverNotAfter: 0 };
+    st = { caFormat: CA_FORMAT, caCn: ca2.cn, caHost: ca2.host, caNotAfter: notAfter, serverIps: [], serverNotAfter: 0 };
     caCreated = true;
   }
   const { ca, notAfter: caNotAfter } = loaded;
@@ -17140,8 +17263,8 @@ async function ensureTls(o) {
   let key = null;
   if (!caCreated && st && sameSet(st.serverIps, o.ips) && st.serverNotAfter - o.now > RENEW_BEFORE_MS) {
     try {
-      cert = await fs38.readFile(f.serverCrt, "utf8");
-      key = await fs38.readFile(f.serverKey, "utf8");
+      cert = await fs39.readFile(f.serverCrt, "utf8");
+      key = await fs39.readFile(f.serverKey, "utf8");
       const x = new crypto15.X509Certificate(cert);
       if (!x.checkIssued(new crypto15.X509Certificate(ca.der)) || !x.verify(crypto15.createPublicKey(ca.key)) || !x.checkPrivateKey(crypto15.createPrivateKey(key))) cert = key = null;
     } catch {
@@ -17159,7 +17282,7 @@ async function ensureTls(o) {
     serverNotAfter = s.notAfter;
     reissued = true;
   }
-  const next = { caCn: ca.cn, caHost: ca.host, caNotAfter, serverIps: [...o.ips], serverNotAfter };
+  const next = { caFormat: CA_FORMAT, caCn: ca.cn, caHost: ca.host, caNotAfter, serverIps: [...o.ips], serverNotAfter };
   if (JSON.stringify(next) !== JSON.stringify(st)) await writeJsonAtomic(f.state, next);
   return {
     material: { cert, key, caDer: ca.der, fingerprint: fingerprint(ca.der), host: ca.host, caNotAfter, serverNotAfter, serverIps: [...o.ips] },
@@ -17168,14 +17291,14 @@ async function ensureTls(o) {
   };
 }
 async function removeTls(dir) {
-  await fs38.rm(dir, { recursive: true, force: true });
+  await fs39.rm(dir, { recursive: true, force: true });
 }
 
 // src/hub/phone/webpush.ts
 import crypto16 from "node:crypto";
-import fs39 from "node:fs/promises";
+import fs40 from "node:fs/promises";
 import https from "node:https";
-import path39 from "node:path";
+import path40 from "node:path";
 var PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^([a-z0-9-]+\.)*push\.apple\.com$/, /^updates\.push\.services\.mozilla\.com$/, /^([a-z0-9-]+\.)*notify\.windows\.com$/];
 var RS = 4096;
 var MAX_PAYLOAD = 3e3;
@@ -17194,7 +17317,15 @@ function validSubscription(v) {
   if (u.protocol !== "https:" || u.port !== "" || u.username || u.password || !PUSH_HOSTS.some((re) => re.test(u.hostname))) return false;
   if (typeof keys.p256dh !== "string" || typeof keys.auth !== "string" || !/^[A-Za-z0-9_-]+=*$/.test(keys.p256dh) || !/^[A-Za-z0-9_-]+=*$/.test(keys.auth)) return false;
   const p = b64(keys.p256dh);
-  return p.length === 65 && p[0] === 4 && b64(keys.auth).length === 16;
+  return p.length === 65 && p[0] === 4 && b64(keys.auth).length === 16 && onCurve(p);
+}
+function onCurve(point) {
+  try {
+    crypto16.ECDH.convertKey(point, "prime256v1");
+    return true;
+  } catch {
+    return false;
+  }
 }
 var hmac = (key, data) => crypto16.createHmac("sha256", key).update(data).digest();
 function encryptPayload(payload, sub, o = {}) {
@@ -17228,9 +17359,9 @@ function vapidJwt(audience, key, now) {
 }
 var vapidPublic = (key) => publicPoint(key).toString("base64url");
 async function loadVapidKey(tlsDir) {
-  const file = path39.join(tlsDir, "vapid.key");
+  const file = path40.join(tlsDir, "vapid.key");
   try {
-    return crypto16.createPrivateKey(await fs39.readFile(file, "utf8"));
+    return crypto16.createPrivateKey(await fs40.readFile(file, "utf8"));
   } catch {
     const key = crypto16.generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey;
     await writeFileAtomic(file, key.export({ type: "pkcs8", format: "pem" }));
@@ -17271,6 +17402,7 @@ var WATCH_MS = 3e3;
 var MAX_FAILS = 10;
 var FAIL_WINDOW_MS = 10 * 6e4;
 var TLS_RECHECK_MS = 12 * 36e5;
+var GATEWAY_RECHECK_MS = 15e3;
 var STATIC_CSP = (extra) => `default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'${extra}; frame-src blob:; object-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
 var COOKIE_RE = new RegExp(`(?:^|;\\s*)${COOKIE.replace(/[-]/g, "\\-")}=([^;]*)`);
 function readCookie(req) {
@@ -17291,10 +17423,14 @@ var PhoneAccess = class {
   tlsCheckedAt = 0;
   state = "off";
   error;
+  pausedWhy;
+  /** The last router check: for which network and addresses, when, and its verdict. */
+  gatewayCheck = null;
   network;
   addresses = [];
   boundPort;
   rawSockets = /* @__PURE__ */ new Set();
+  /** The devices each socket carried a request for (a keep-alive socket carries many requests). */
   deviceSockets = /* @__PURE__ */ new Map();
   fails = /* @__PURE__ */ new Map();
   timer = null;
@@ -17325,12 +17461,18 @@ var PhoneAccess = class {
       let network = c.phoneNetwork;
       if (!network) {
         if (!lan[0]) return this.settle("error", "no-network");
-        network = { cidr: lan[0].cidr };
+        network = networkOf(lan[0], await this.readGateway(lan[0].iface));
         await (this.o.saveConfig ?? saveConfig)({ phoneNetwork: network });
       }
       this.network = network;
-      const here = lan.filter((a) => inCidr(a.address, network.cidr));
-      if (here.length === 0) return this.settle("paused");
+      if (network.left) return this.settle("paused", void 0, "left");
+      const here = lan.filter((a) => inCidr(a.address, network.cidr) && (!network.iface || a.iface === network.iface));
+      if (here.length === 0) {
+        this.gatewayCheck = null;
+        if (!identified(network)) await this.markLeft(network);
+        return this.settle("paused", void 0, this.network?.left ? "left" : "network");
+      }
+      if (!await this.sameRouter(network, here)) return this.settle("paused", void 0, "network");
       const ips = [...new Set(here.map((a) => a.address))].sort();
       const changed = ips.join(",") !== this.addresses.map((a) => a.address).sort().join(",");
       this.addresses = here;
@@ -17345,6 +17487,7 @@ var PhoneAccess = class {
       }
       if (!this.server) await this.listen();
       else this.settle("on");
+      if (this.server) await this.closeInvalidDevices();
     } catch (e) {
       this.o.log(`phone access: ${e.message}`);
       this.settle("error", "failed");
@@ -17352,16 +17495,74 @@ var PhoneAccess = class {
       this.ticking = false;
     }
   }
-  settle(state, error) {
+  async readGateway(iface) {
+    return (this.o.gateway ?? ((i) => readGateway(i)))(iface).catch(() => null);
+  }
+  /**
+   * True when the router is the one saved with the network (spec 3.3: the range plus the router stand in for the
+   * Wi-Fi name). A different address or hardware address pauses. One that cannot be read never confirms new
+   * addresses; it only keeps a verdict already confirmed for the same ones (an ARP entry can come and go).
+   */
+  async sameRouter(network, here) {
+    if (!network.gateway) return true;
+    const key = JSON.stringify([network, here.map((a) => `${a.iface}/${a.address}`).sort()]);
+    const prev = this.gatewayCheck?.key === key ? this.gatewayCheck : null;
+    const t2 = this.now();
+    if (prev && t2 - prev.at < GATEWAY_RECHECK_MS) return prev.ok;
+    const g = await this.readGateway(network.iface ?? here[0].iface);
+    const confirmed = prev?.ok === true;
+    let ok;
+    if (!g) ok = confirmed;
+    else if (g.ip !== network.gateway) ok = false;
+    else if (!network.gatewayMac) ok = true;
+    else ok = g.mac ? g.mac === network.gatewayMac : confirmed;
+    if (!ok && (prev?.ok ?? true)) this.o.log(g ? "phone access: the router is not the one of the network phone access was turned on in" : "phone access: the router could not be read");
+    this.gatewayCheck = { key, at: t2, ok };
+    return ok;
+  }
+  /**
+   * The computer left a network whose router is unknown: nothing would tell it from another network with the same
+   * range, so phone access stays paused until a new `/cc phone on` (which saves the network again).
+   */
+  async markLeft(network) {
+    const fresh = (await (this.o.readConfig ?? loadConfig)()).phoneNetwork;
+    if (JSON.stringify(fresh) !== JSON.stringify(network)) return;
+    const left = { ...network, left: true };
+    await (this.o.saveConfig ?? saveConfig)({ phoneNetwork: left });
+    this.network = left;
+    this.o.log("phone access: left a network whose router is unknown; /cc phone on is needed to turn it on again");
+  }
+  /** Closes the connections of devices that are no longer valid (expired, revoked or dropped for a newer one). */
+  async closeInvalidDevices() {
+    const ids = /* @__PURE__ */ new Set();
+    for (const set2 of this.deviceSockets.values()) for (const id of set2) ids.add(id);
+    for (const id of ids) {
+      if (await this.o.devices.get(id)) continue;
+      if (this.dropSockets(id)) this.o.log(`phone access: device ${id.slice(0, 8)} is no longer valid; its connections were closed`);
+    }
+  }
+  /** Destroys every socket that carried a request of the device, except `keep`. True when one was closed. */
+  dropSockets(id, keep) {
+    let any = false;
+    for (const [sock, set2] of this.deviceSockets) {
+      if (!set2.has(id) || sock === keep) continue;
+      sock.destroy();
+      this.deviceSockets.delete(sock);
+      any = true;
+    }
+    return any;
+  }
+  settle(state, error, paused) {
     if (state !== "on") this.closeListener();
-    const key = `${state}:${error ?? ""}`;
-    const changed = this.state !== state || this.error !== error;
+    const key = `${state}:${error ?? paused ?? ""}`;
+    const changed = this.state !== state || this.error !== error || this.pausedWhy !== paused;
     this.state = state;
     this.error = error;
+    this.pausedWhy = paused;
     if (state === "off") this.addresses = [];
     if (key !== this.lastLogged) {
       this.lastLogged = key;
-      this.o.log(`phone access: ${state}${error ? ` (${error})` : ""}`);
+      this.o.log(`phone access: ${state}${error || paused ? ` (${error ?? paused})` : ""}`);
     }
     if (changed) this.o.onChange?.();
   }
@@ -17480,8 +17681,7 @@ var PhoneAccess = class {
         res.setHeader("Set-Cookie", clearCookie);
         return void sendJson(res, 401, { error: "unauthorized", code: "phone-unpaired" });
       }
-      this.deviceSockets.set(req.socket, device.id);
-      req.socket.once("close", () => this.deviceSockets.delete(req.socket));
+      this.trackSocket(req.socket, device.id);
       tagPhoneRequest(req, device.id);
       if (p === "/api/phone/me" && method === "GET") {
         const vapid = await this.o.vapidPublicKey?.() ?? null;
@@ -17489,10 +17689,11 @@ var PhoneAccess = class {
       }
       if (p === "/api/phone/forget" && method === "POST") {
         req.resume();
-        await this.o.devices.revoke(device.id);
         this.o.log(`phone access: device ${device.id.slice(0, 8)} forgot this computer`);
-        this.o.onChange?.();
+        await this.revoke(device.id, req.socket);
+        this.deviceSockets.delete(req.socket);
         res.setHeader("Set-Cookie", clearCookie);
+        res.setHeader("Connection", "close");
         return void sendJson(res, 200, { ok: true });
       }
       if (p === "/api/phone/push" && method === "PUT") {
@@ -17532,6 +17733,13 @@ var PhoneAccess = class {
     } catch (e) {
       this.o.answerError(res, e);
     }
+  }
+  /** Remembers that `sock` carried a request of the device (one close listener per socket, however many requests). */
+  trackSocket(sock, id) {
+    const set2 = this.deviceSockets.get(sock);
+    if (set2) return void set2.add(id);
+    this.deviceSockets.set(sock, /* @__PURE__ */ new Set([id]));
+    sock.once("close", () => this.deviceSockets.delete(sock));
   }
   /** The app, and the CA certificate a phone installs (public: both hold no secret). */
   async publicFile(req, res, p) {
@@ -17593,6 +17801,7 @@ var PhoneAccess = class {
       ...this.error ? { error: this.error } : {},
       port: this.server ? this.boundPort : this.o.port,
       ...this.network ? { network: this.network.cidr } : {},
+      ...this.state === "paused" && this.pausedWhy ? { paused: this.pausedWhy } : {},
       addresses: this.addresses.map((a) => a.address),
       host: this.host(),
       ...this.material ? { fingerprint: this.material.fingerprint, caNotAfter: this.material.caNotAfter } : {},
@@ -17610,17 +17819,21 @@ var PhoneAccess = class {
   }
   async decide(id, allow) {
     const ok = await this.pairing.decide(id, allow, async (r) => {
-      const { device, credential } = await this.o.devices.create({ name: r.name, address: r.address });
+      const { device, credential, removed } = await this.o.devices.create({ name: r.name, address: r.address });
       this.o.log(`phone access: device ${device.id.slice(0, 8)} paired from ${r.address}`);
+      for (const gone of removed) {
+        this.dropSockets(gone);
+        this.o.log(`phone access: device ${gone.slice(0, 8)} removed (expired or over the ${MAX_DEVICES}-device limit)`);
+      }
       return credential;
     });
     if (ok) this.o.onChange?.();
     return ok;
   }
-  /** Revokes a device and closes its connections (its event stream included) at once. */
-  async revoke(id) {
+  /** Revokes a device and closes its connections (its event stream included) at once, but `keep` (the one answering). */
+  async revoke(id, keep) {
     const ok = await this.o.devices.revoke(id);
-    for (const [sock, dev] of this.deviceSockets) if (dev === id) sock.destroy();
+    this.dropSockets(id, keep);
     if (ok) {
       this.o.log(`phone access: device ${id.slice(0, 8)} revoked`);
       this.o.onChange?.();
@@ -17682,6 +17895,7 @@ var en_default = {
     phoneOn: "AI Chat Center: phone access on the local network is on (port {port}, network {network}, {devices} paired device(s)). To pair a phone, open \u2699 \u2192 Phone in the app on this computer. Phones need this computer's certificate installed once; on another network phone access pauses. To turn it off: /ai-chat-center:cc phone off",
     phoneOff: "AI Chat Center: phone access is off. Paired phones keep their access and connect again after /ai-chat-center:cc phone on; to remove one, use \u2699 \u2192 Phone in the app.",
     phoneNoNetwork: "AI Chat Center: phone access was not turned on: this computer is not on a local network (Wi-Fi or Ethernet with a private address).",
+    phoneNoGateway: "The router of this network could not be identified: if this computer leaves this network, phone access stays paused until you type /ai-chat-center:cc phone on again.",
     phoneWindows: "On Windows phone access is experimental: allow Node.js on private networks when Windows Defender Firewall asks.",
     windowOn: "AI Chat Center: the app will open in its own window when you connect. To turn off: /ai-chat-center:cc window off",
     windowOff: "AI Chat Center: the app will no longer open in its own window.",
@@ -17701,7 +17915,7 @@ var en_default = {
     statuslineNone: "(none)"
   },
   ui: {
-    phone: { open: "Phone", title: "Phone on the local network", close: "Close", intro: "Open this app on a phone on the same Wi-Fi. A paired phone can send messages to your sessions, and they run commands on this computer: pair only your own phones.", windows: "Experimental on Windows.", state: { on: "On \xB7 port {port} \xB7 network {network}", off: "Off. To turn it on, type /ai-chat-center:cc phone on in a Claude session on this computer.", paused: "Paused: this computer is on another network now. To use phone access on this network, type /ai-chat-center:cc phone on in a Claude session here.", "port-busy": "Port {port} is used by another program: phone access cannot open it.", "no-network": "This computer is not on a local network (Wi-Fi or Ethernet with a private address).", failed: "Phone access could not start. The details are in ~/.ai-chat-center/logs/hub.log." }, pair: "Pair a phone", pairing: { scan: "Scan with the phone's camera. Or open {address} on the phone and type the code:", code: "Code", expires: "Valid for {time}. Each code works once, and this computer asks you to allow the phone.", expired: "The code expired.", again: "New code", hide: "Hide the code", qr: "QR code to pair a phone", fingerprint: "Certificate fingerprint (SHA-256). The phone shows the same one after installing the certificate: compare them.", firstVisit: "The first time, the phone warns that the connection is not private: continue only to download this computer's certificate, then install it (the phone shows the steps). Do it at home, not on a public Wi-Fi." }, devices: { title: "Paired phones", empty: "No paired phones.", lastSeen: "Last used {when} from {address}", expires: "Access ends {date} (or after 30 days without use)", push: "notifications on", revoke: "Revoke", revokeAria: "Revoke {name}", revokeAll: "Revoke all" }, turnOff: "Turn off", reset: "Reset phone access", resetConfirm: "Reset phone access? Every phone loses its access and this computer makes a new certificate, which each phone must install again (remove the old one from the phone too).", resetYes: "Reset", cancel: "Cancel", lockout: "{address} typed wrong codes too many times: blocked until {time}.", failed: "That did not work. Try again.", firewall: { title: "If the phone cannot connect", linux: "Linux: Ubuntu's firewall (ufw) is off by default. If it is on: sudo ufw allow from {network} to any port {port} proto tcp. With firewalld (Fedora): sudo firewall-cmd --zone=home --add-port={port}/tcp --permanent and then sudo firewall-cmd --reload.", mac: "macOS: if the firewall asks whether node may accept incoming connections, choose Allow.", windows: "Windows: when Windows Defender Firewall asks about Node.js, tick Private networks only and Allow. The Wi-Fi must be marked Private.", router: 'Guest networks and "client isolation" in the router stop phones from reaching computers.', dhcp: "A fixed address for this computer in the router (DHCP reservation) keeps the phone's address working." }, request: { title: "Allow a phone?", body: `"{name}" ({address}) asks to use this computer's sessions. Allow only if it is your phone and you just scanned or typed the code.`, allow: "Allow", deny: "Deny" }, onboard: { title: "Connect to this computer", checking: "Checking\u2026", untrusted: "This phone does not trust this computer's certificate yet. Install it once:", download: "Download the certificate", fingerprintHint: "Compare the certificate's SHA-256 fingerprint on the phone with the one in \u2699 \u2192 Phone on the computer before using it.", android: { title: "Android", "1": 'Tap "Download the certificate". If Chrome says it cannot install it here, that is expected: the file is saved in Downloads.', "2": "Open Settings \u2192 Security and privacy \u2192 More security settings \u2192 Encryption and credentials \u2192 Install a certificate \u2192 CA certificate (names vary; Samsung: Biometrics and security \u2192 Other security settings \u2192 Install from device storage).", "3": 'Tap "Install anyway", unlock the phone and pick ai-chat-center-ca.crt. Android then shows "Network may be monitored": that is expected.', "4": 'Come back here and tap "I installed it".' }, ios: { title: "iPhone", "1": 'In Safari, tap "Download the certificate" and then Allow.', "2": "Settings \u2192 Profile Downloaded \u2192 Install, type the passcode, Install.", "3": 'Settings \u2192 General \u2192 About \u2192 Certificate Trust Settings \u2192 turn on "AI Chat Center local CA".', "4": 'Come back here and tap "I installed it". For notifications, add the app to the Home Screen (Share \u2192 Add to Home Screen) and open it from there.' }, retry: "I installed it: check again", codeLabel: "Code shown on the computer", codeHint: "On the computer: \u2699 \u2192 Phone \u2192 Pair a phone.", submit: "Pair", waiting: "Waiting for the computer: allow this phone in the app there.", denied: "The computer did not allow this phone.", expired: "The code expired. Ask the computer for a new one.", badCode: "That code does not work. Check it, or ask the computer for a new one.", locked: "Too many wrong codes: wait 10 minutes.", failed: "Could not reach the computer. Check that the phone is on the same Wi-Fi and that AI Chat Center runs there.", moving: "Moving to {host}\u2026", down: "AI Chat Center is not answering on the computer. It stops after 2 hours unused: type /cc in a Claude session there, then reload.", reload: "Reload" }, ended: { title: "AI Chat Center stopped on the computer", body: "Start it again on the computer (type /cc in a Claude session), then reload this page." }, forget: "Forget this computer", forgetConfirm: "Forget this computer? This phone loses its access; pairing again needs the computer. To remove its certificate too: Android \u2192 Settings \u2192 Encryption and credentials \u2192 User credentials; iPhone \u2192 Settings \u2192 General \u2192 VPN & Device Management.", forgetYes: "Forget", push: { label: "Notifications with the app closed", hint: "They go through the phone's push service (Google, Apple or Mozilla), which sees when one arrives but never its content. They show the session name only.", unsupported: "Not available in this browser. On iPhone, add the app to the Home Screen first.", denied: "Blocked by the browser: allow notifications for this site in its settings.", failed: "Could not turn on the notifications." }, offline: { title: "AI Chat Center is not answering", body: "The computer is off, on another network, or AI Chat Center stopped there (it stops after 2 hours unused). Type /cc in a Claude session on the computer, then reload." } },
+    phone: { open: "Phone", title: "Phone on the local network", close: "Close", intro: "Open this app on a phone on the same Wi-Fi. A paired phone can send messages to your sessions, and they run commands on this computer: pair only your own phones.", windows: "Experimental on Windows.", state: { on: "On \xB7 port {port} \xB7 network {network}", off: "Off. To turn it on, type /ai-chat-center:cc phone on in a Claude session on this computer.", pausedLeft: "Paused: this computer left the network phone access was turned on in, and that network's router could not be identified, so it cannot tell when it is back. To turn it on again, type /ai-chat-center:cc phone on in a Claude session here.", paused: "Paused: this computer is on another network now. To use phone access on this network, type /ai-chat-center:cc phone on in a Claude session here.", "port-busy": "Port {port} is used by another program: phone access cannot open it.", "no-network": "This computer is not on a local network (Wi-Fi or Ethernet with a private address).", failed: "Phone access could not start. The details are in ~/.ai-chat-center/logs/hub.log." }, largeNetwork: "{network} is a large network: every device on it can reach the phone port (only paired phones get in). On an office or campus network, turn phone access off when you are not using it.", pair: "Pair a phone", pairing: { scan: "Scan with the phone's camera. Or open {address} on the phone and type the code:", code: "Code", expires: "Valid for {time}. Each code works once, and this computer asks you to allow the phone.", expired: "The code expired.", again: "New code", hide: "Hide the code", qr: "QR code to pair a phone", fingerprint: "Certificate fingerprint (SHA-256). The phone shows the same one after installing the certificate: compare them.", firstVisit: "The first time, the phone warns that the connection is not private: continue only to download this computer's certificate, then install it (the phone shows the steps). Do it at home, not on a public Wi-Fi." }, devices: { title: "Paired phones", empty: "No paired phones.", lastSeen: "Last used {when} from {address}", expires: "Access ends {date} (or after 30 days without use)", push: "notifications on", revoke: "Revoke", revokeAria: "Revoke {name}", revokeAll: "Revoke all" }, turnOff: "Turn off", reset: "Reset phone access", resetConfirm: "Reset phone access? Every phone loses its access and this computer makes a new certificate, which each phone must install again (remove the old one from the phone too).", resetYes: "Reset", cancel: "Cancel", lockout: "{address} typed wrong codes too many times: blocked until {time}.", failed: "That did not work. Try again.", firewall: { title: "If the phone cannot connect", linux: "Linux: Ubuntu's firewall (ufw) is off by default. If it is on: sudo ufw allow from {network} to any port {port} proto tcp. With firewalld (Fedora): sudo firewall-cmd --zone=home --add-port={port}/tcp --permanent and then sudo firewall-cmd --reload.", mac: "macOS: if the firewall asks whether node may accept incoming connections, choose Allow.", windows: "Windows: when Windows Defender Firewall asks about Node.js, tick Private networks only and Allow. The Wi-Fi must be marked Private.", router: 'Guest networks and "client isolation" in the router stop phones from reaching computers.', dhcp: "A fixed address for this computer in the router (DHCP reservation) keeps the phone's address working." }, request: { title: "Allow a phone?", body: `"{name}" ({address}) asks to use this computer's sessions. Allow only if it is your phone and you just scanned or typed the code.`, allow: "Allow", deny: "Deny" }, onboard: { title: "Connect to this computer", checking: "Checking\u2026", untrusted: "This phone does not trust this computer's certificate yet. Install it once:", download: "Download the certificate", fingerprintHint: "Compare the certificate's SHA-256 fingerprint on the phone with the one in \u2699 \u2192 Phone on the computer before using it.", android: { title: "Android", "1": 'Tap "Download the certificate". If Chrome says it cannot install it here, that is expected: the file is saved in Downloads.', "2": "Open Settings \u2192 Security and privacy \u2192 More security settings \u2192 Encryption and credentials \u2192 Install a certificate \u2192 CA certificate (names vary; Samsung: Biometrics and security \u2192 Other security settings \u2192 Install from device storage).", "3": 'Tap "Install anyway", unlock the phone and pick ai-chat-center-ca.crt. Android then shows "Network may be monitored": that is expected.', "4": 'Come back here and tap "I installed it".' }, ios: { title: "iPhone", "1": 'In Safari, tap "Download the certificate" and then Allow.', "2": "Settings \u2192 Profile Downloaded \u2192 Install, type the passcode, Install.", "3": 'Settings \u2192 General \u2192 About \u2192 Certificate Trust Settings \u2192 turn on "AI Chat Center local CA".', "4": 'Come back here and tap "I installed it". For notifications, add the app to the Home Screen (Share \u2192 Add to Home Screen) and open it from there.' }, retry: "I installed it: check again", codeLabel: "Code shown on the computer", codeHint: "On the computer: \u2699 \u2192 Phone \u2192 Pair a phone.", submit: "Pair", waiting: "Waiting for the computer: allow this phone in the app there.", denied: "The computer did not allow this phone.", expired: "The code expired. Ask the computer for a new one.", badCode: "That code does not work. Check it, or ask the computer for a new one.", locked: "Too many wrong codes: wait 10 minutes.", failed: "Could not reach the computer. Check that the phone is on the same Wi-Fi and that AI Chat Center runs there.", moving: "Moving to {host}\u2026", down: "AI Chat Center is not answering on the computer. It stops after 2 hours unused: type /cc in a Claude session there, then reload.", reload: "Reload" }, ended: { title: "AI Chat Center stopped on the computer", body: "Start it again on the computer (type /cc in a Claude session), then reload this page." }, forget: "Forget this computer", forgetConfirm: "Forget this computer? This phone loses its access; pairing again needs the computer. To remove its certificate too: Android \u2192 Settings \u2192 Encryption and credentials \u2192 User credentials; iPhone \u2192 Settings \u2192 General \u2192 VPN & Device Management.", forgetYes: "Forget", push: { label: "Notifications with the app closed", hint: "They go through the phone's push service (Google, Apple or Mozilla), which sees when one arrives but never its content. They show the session name only.", unsupported: "Not available in this browser. On iPhone, add the app to the Home Screen first.", denied: "Blocked by the browser: allow notifications for this site in its settings.", failed: "Could not turn on the notifications." }, offline: { title: "AI Chat Center is not answering", body: "The computer is off, on another network, or AI Chat Center stopped there (it stops after 2 hours unused). Type /cc in a Claude session on the computer, then reload." } },
     terminal: { mode: "Conversation mode", modeChat: "Chat mode", modeTerminal: "Terminal mode", badge: "terminal open", hint: "Keys go straight to Claude Code. Esc interrupts \xB7 Tab takes the suggestion \xB7 the mouse wheel scrolls.", masked: "Only the app token and keys show masked (\u2022\u2022\u2022\u2022).", agentView: "The agents view is not available in the app. Back to this session.", tooFast: "Keys are going too fast: they are sent again in a moment.", tooBig: "The paste is over 64 KB, so it was not sent.", closed: { exited: "The session stopped or left the terminal (Ctrl+Z).", detached: "The terminal was closed.", error: "The connection to the terminal failed.", "hub-stopped": "The app's server stopped.", disabled: "Terminal mode was turned off (/cc terminal off).", "reopen-limit": "The agents view kept coming back, so the terminal was closed. Reconnect to try again.", "command-typing": "A command from the app is being typed into this session. Reconnect in a moment." }, reconnect: "Reconnect", backToChat: "Back to chat", opening: "Opening the terminal\u2026", tooMany: "Two terminals are already open: close one first.", needsBackground: "Terminal mode works with background sessions only.", windowSession: "This session runs in a terminal window, and terminal mode works with background sessions only. Close that window (or type /exit in it); then Resume here reopens the conversation in the background, already in terminal mode.", queued: "Messages from the app in the queue: {n}. They are delivered at the end of the turn, in terminal mode too.", openAnyway: "Open terminal", stayChat: "Stay in chat", openFromBanner: "Open in terminal mode", inList: "in terminal mode" },
     files: { title: "Files", tree: "Files of the session folder", empty: "Empty folder", truncated: "Showing the first {count} items of this folder.", notAllowed: "This folder can't be shown here.", notFound: "Folder not found.", folderGone: "The session was in {folder}, which no longer exists.", sessionGone: "This session no longer exists.", cannotOpen: "This file type can't be shown here." },
     unsupportedBrowser: "AI Chat Center needs a newer browser: Safari 16.4 or later, or a current Chrome, Edge or Firefox.",
@@ -18155,6 +18369,7 @@ var pt_BR_default = {
     phoneOn: "AI Chat Center: acesso pelo celular na rede local ligado (porta {port}, rede {network}, {devices} aparelho(s) pareado(s)). Para parear um celular, abra \u2699 \u2192 Celular no app deste computador. O celular precisa instalar uma vez o certificado deste computador; em outra rede o acesso fica pausado. Para desligar: /ai-chat-center:cc phone off",
     phoneOff: "AI Chat Center: acesso pelo celular desligado. Os celulares pareados mant\xEAm o acesso e voltam a conectar depois de /ai-chat-center:cc phone on; para tirar um, use \u2699 \u2192 Celular no app.",
     phoneNoNetwork: "AI Chat Center: o acesso pelo celular n\xE3o foi ligado: este computador n\xE3o est\xE1 numa rede local (Wi-Fi ou cabo com endere\xE7o privado).",
+    phoneNoGateway: "N\xE3o deu para identificar o roteador desta rede: se este computador sair desta rede, o acesso pelo celular fica pausado at\xE9 voc\xEA digitar /ai-chat-center:cc phone on de novo.",
     phoneWindows: "No Windows o acesso pelo celular \xE9 experimental: libere o Node.js em redes privadas quando o Firewall do Windows Defender perguntar.",
     windowOn: "AI Chat Center: o app vai abrir em janela pr\xF3pria ao conectar. Para desligar: /ai-chat-center:cc window off",
     windowOff: "AI Chat Center: o app n\xE3o abre mais em janela pr\xF3pria.",
@@ -18174,7 +18389,7 @@ var pt_BR_default = {
     statuslineNone: "(nenhuma)"
   },
   ui: {
-    phone: { open: "Celular", title: "Celular na rede local", close: "Fechar", intro: "Abra este app num celular ligado ao mesmo Wi-Fi. Um celular pareado pode mandar mensagens \xE0s suas sess\xF5es, e elas rodam comandos neste computador: pareie s\xF3 os seus celulares.", windows: "Experimental no Windows.", state: { on: "Ligado \xB7 porta {port} \xB7 rede {network}", off: "Desligado. Para ligar, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude neste computador.", paused: "Pausado: este computador est\xE1 em outra rede agora. Para usar o celular nesta rede, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude aqui.", "port-busy": "A porta {port} est\xE1 em uso por outro programa: o acesso pelo celular n\xE3o consegue abri-la.", "no-network": "Este computador n\xE3o est\xE1 numa rede local (Wi-Fi ou cabo com endere\xE7o privado).", failed: "O acesso pelo celular n\xE3o conseguiu iniciar. Os detalhes est\xE3o em ~/.ai-chat-center/logs/hub.log." }, pair: "Parear um celular", pairing: { scan: "Leia com a c\xE2mera do celular. Ou abra {address} no celular e digite o c\xF3digo:", code: "C\xF3digo", expires: "Vale por {time}. Cada c\xF3digo funciona uma vez, e este computador pede para voc\xEA permitir o celular.", expired: "O c\xF3digo venceu.", again: "Novo c\xF3digo", hide: "Esconder o c\xF3digo", qr: "QR code para parear um celular", fingerprint: "Impress\xE3o digital do certificado (SHA-256). O celular mostra a mesma depois de instalar o certificado: compare as duas.", firstVisit: "Na primeira vez, o celular avisa que a conex\xE3o n\xE3o \xE9 particular: continue s\xF3 para baixar o certificado deste computador e instale-o (o celular mostra os passos). Fa\xE7a isso em casa, n\xE3o num Wi-Fi p\xFAblico." }, devices: { title: "Celulares pareados", empty: "Nenhum celular pareado.", lastSeen: "\xDAltimo uso {when} de {address}", expires: "O acesso acaba em {date} (ou depois de 30 dias sem uso)", push: "notifica\xE7\xF5es ligadas", revoke: "Revogar", revokeAria: "Revogar {name}", revokeAll: "Revogar todos" }, turnOff: "Desligar", reset: "Recome\xE7ar o acesso pelo celular", resetConfirm: "Recome\xE7ar o acesso pelo celular? Todos os celulares perdem o acesso e este computador cria um certificado novo, que cada celular precisa instalar de novo (tire tamb\xE9m o antigo do celular).", resetYes: "Recome\xE7ar", cancel: "Cancelar", lockout: "{address} errou o c\xF3digo vezes demais: bloqueado at\xE9 {time}.", failed: "N\xE3o deu certo. Tente de novo.", firewall: { title: "Se o celular n\xE3o conectar", linux: "Linux: o firewall do Ubuntu (ufw) vem desligado. Se estiver ligado: sudo ufw allow from {network} to any port {port} proto tcp. Com firewalld (Fedora): sudo firewall-cmd --zone=home --add-port={port}/tcp --permanent e depois sudo firewall-cmd --reload.", mac: "macOS: se o firewall perguntar se o node pode aceitar conex\xF5es, escolha Permitir.", windows: "Windows: quando o Firewall do Windows Defender perguntar sobre o Node.js, marque s\xF3 Redes privadas e Permitir. O Wi-Fi precisa estar marcado como Privado.", router: 'Redes de convidados e "isolamento de clientes" no roteador impedem o celular de chegar ao computador.', dhcp: "Um endere\xE7o fixo para este computador no roteador (reserva de DHCP) mant\xE9m o endere\xE7o do celular funcionando." }, request: { title: "Permitir um celular?", body: '"{name}" ({address}) pede para usar as sess\xF5es deste computador. Permita s\xF3 se for o seu celular e voc\xEA acabou de ler ou digitar o c\xF3digo.', allow: "Permitir", deny: "Recusar" }, onboard: { title: "Conectar a este computador", checking: "Verificando\u2026", untrusted: "Este celular ainda n\xE3o confia no certificado deste computador. Instale-o uma vez:", download: "Baixar o certificado", fingerprintHint: "Compare a impress\xE3o digital SHA-256 do certificado no celular com a mostrada em \u2699 \u2192 Celular no computador antes de usar.", android: { title: "Android", "1": 'Toque em "Baixar o certificado". Se o Chrome disser que n\xE3o pode instal\xE1-lo aqui, \xE9 o esperado: o arquivo fica em Downloads.', "2": "Abra Configura\xE7\xF5es \u2192 Seguran\xE7a e privacidade \u2192 Mais configura\xE7\xF5es de seguran\xE7a \u2192 Criptografia e credenciais \u2192 Instalar um certificado \u2192 Certificado CA (os nomes variam; Samsung: Biometria e seguran\xE7a \u2192 Outras configura\xE7\xF5es de seguran\xE7a \u2192 Instalar do armazenamento).", "3": 'Toque em "Instalar mesmo assim", desbloqueie o celular e escolha ai-chat-center-ca.crt. O Android passa a mostrar "A rede pode ser monitorada": \xE9 o esperado.', "4": 'Volte aqui e toque em "J\xE1 instalei".' }, ios: { title: "iPhone", "1": 'No Safari, toque em "Baixar o certificado" e depois em Permitir.', "2": "Ajustes \u2192 Perfil Transferido \u2192 Instalar, digite o c\xF3digo e Instalar.", "3": 'Ajustes \u2192 Geral \u2192 Sobre \u2192 Ajustes de Confian\xE7a de Certificados \u2192 ligue "AI Chat Center local CA".', "4": 'Volte aqui e toque em "J\xE1 instalei". Para notifica\xE7\xF5es, adicione o app \xE0 Tela de In\xEDcio (Compartilhar \u2192 Adicionar \xE0 Tela de In\xEDcio) e abra por ali.' }, retry: "J\xE1 instalei: verificar de novo", codeLabel: "C\xF3digo mostrado no computador", codeHint: "No computador: \u2699 \u2192 Celular \u2192 Parear um celular.", submit: "Parear", waiting: "Esperando o computador: permita este celular no app de l\xE1.", denied: "O computador n\xE3o permitiu este celular.", expired: "O c\xF3digo venceu. Pe\xE7a um novo no computador.", badCode: "Esse c\xF3digo n\xE3o funciona. Confira ou pe\xE7a um novo no computador.", locked: "C\xF3digos errados demais: espere 10 minutos.", failed: "N\xE3o deu para falar com o computador. Confira se o celular est\xE1 no mesmo Wi-Fi e se o AI Chat Center est\xE1 rodando l\xE1.", moving: "Indo para {host}\u2026", down: "O AI Chat Center n\xE3o est\xE1 respondendo no computador. Ele para depois de 2 horas sem uso: digite /cc numa sess\xE3o do Claude l\xE1 e recarregue.", reload: "Recarregar" }, ended: { title: "O AI Chat Center parou no computador", body: "Inicie de novo no computador (digite /cc numa sess\xE3o do Claude) e recarregue esta p\xE1gina." }, forget: "Esquecer este computador", forgetConfirm: "Esquecer este computador? Este celular perde o acesso; parear de novo precisa do computador. Para tirar o certificado tamb\xE9m: Android \u2192 Configura\xE7\xF5es \u2192 Criptografia e credenciais \u2192 Credenciais do usu\xE1rio; iPhone \u2192 Ajustes \u2192 Geral \u2192 VPN e Gerenciamento de Dispositivos.", forgetYes: "Esquecer", push: { label: "Notifica\xE7\xF5es com o app fechado", hint: "Passam pelo servi\xE7o de push do celular (Google, Apple ou Mozilla), que v\xEA quando uma chega, mas nunca o conte\xFAdo. Mostram s\xF3 o nome da sess\xE3o.", unsupported: "N\xE3o dispon\xEDvel neste navegador. No iPhone, adicione o app \xE0 Tela de In\xEDcio antes.", denied: "Bloqueadas pelo navegador: permita notifica\xE7\xF5es para este site nas configura\xE7\xF5es dele.", failed: "N\xE3o deu para ligar as notifica\xE7\xF5es." }, offline: { title: "O AI Chat Center n\xE3o est\xE1 respondendo", body: "O computador est\xE1 desligado, em outra rede, ou o AI Chat Center parou l\xE1 (ele para depois de 2 horas sem uso). Digite /cc numa sess\xE3o do Claude no computador e recarregue." } },
+    phone: { open: "Celular", title: "Celular na rede local", close: "Fechar", intro: "Abra este app num celular ligado ao mesmo Wi-Fi. Um celular pareado pode mandar mensagens \xE0s suas sess\xF5es, e elas rodam comandos neste computador: pareie s\xF3 os seus celulares.", windows: "Experimental no Windows.", state: { on: "Ligado \xB7 porta {port} \xB7 rede {network}", off: "Desligado. Para ligar, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude neste computador.", pausedLeft: "Pausado: este computador saiu da rede em que o acesso pelo celular foi ligado, e n\xE3o deu para identificar o roteador dela, ent\xE3o ele n\xE3o sabe quando voltou. Para ligar de novo, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude aqui.", paused: "Pausado: este computador est\xE1 em outra rede agora. Para usar o celular nesta rede, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude aqui.", "port-busy": "A porta {port} est\xE1 em uso por outro programa: o acesso pelo celular n\xE3o consegue abri-la.", "no-network": "Este computador n\xE3o est\xE1 numa rede local (Wi-Fi ou cabo com endere\xE7o privado).", failed: "O acesso pelo celular n\xE3o conseguiu iniciar. Os detalhes est\xE3o em ~/.ai-chat-center/logs/hub.log." }, largeNetwork: "{network} \xE9 uma rede grande: qualquer aparelho nela alcan\xE7a a porta do celular (s\xF3 entram celulares pareados). Numa rede de escrit\xF3rio ou faculdade, desligue o acesso pelo celular quando n\xE3o estiver usando.", pair: "Parear um celular", pairing: { scan: "Leia com a c\xE2mera do celular. Ou abra {address} no celular e digite o c\xF3digo:", code: "C\xF3digo", expires: "Vale por {time}. Cada c\xF3digo funciona uma vez, e este computador pede para voc\xEA permitir o celular.", expired: "O c\xF3digo venceu.", again: "Novo c\xF3digo", hide: "Esconder o c\xF3digo", qr: "QR code para parear um celular", fingerprint: "Impress\xE3o digital do certificado (SHA-256). O celular mostra a mesma depois de instalar o certificado: compare as duas.", firstVisit: "Na primeira vez, o celular avisa que a conex\xE3o n\xE3o \xE9 particular: continue s\xF3 para baixar o certificado deste computador e instale-o (o celular mostra os passos). Fa\xE7a isso em casa, n\xE3o num Wi-Fi p\xFAblico." }, devices: { title: "Celulares pareados", empty: "Nenhum celular pareado.", lastSeen: "\xDAltimo uso {when} de {address}", expires: "O acesso acaba em {date} (ou depois de 30 dias sem uso)", push: "notifica\xE7\xF5es ligadas", revoke: "Revogar", revokeAria: "Revogar {name}", revokeAll: "Revogar todos" }, turnOff: "Desligar", reset: "Recome\xE7ar o acesso pelo celular", resetConfirm: "Recome\xE7ar o acesso pelo celular? Todos os celulares perdem o acesso e este computador cria um certificado novo, que cada celular precisa instalar de novo (tire tamb\xE9m o antigo do celular).", resetYes: "Recome\xE7ar", cancel: "Cancelar", lockout: "{address} errou o c\xF3digo vezes demais: bloqueado at\xE9 {time}.", failed: "N\xE3o deu certo. Tente de novo.", firewall: { title: "Se o celular n\xE3o conectar", linux: "Linux: o firewall do Ubuntu (ufw) vem desligado. Se estiver ligado: sudo ufw allow from {network} to any port {port} proto tcp. Com firewalld (Fedora): sudo firewall-cmd --zone=home --add-port={port}/tcp --permanent e depois sudo firewall-cmd --reload.", mac: "macOS: se o firewall perguntar se o node pode aceitar conex\xF5es, escolha Permitir.", windows: "Windows: quando o Firewall do Windows Defender perguntar sobre o Node.js, marque s\xF3 Redes privadas e Permitir. O Wi-Fi precisa estar marcado como Privado.", router: 'Redes de convidados e "isolamento de clientes" no roteador impedem o celular de chegar ao computador.', dhcp: "Um endere\xE7o fixo para este computador no roteador (reserva de DHCP) mant\xE9m o endere\xE7o do celular funcionando." }, request: { title: "Permitir um celular?", body: '"{name}" ({address}) pede para usar as sess\xF5es deste computador. Permita s\xF3 se for o seu celular e voc\xEA acabou de ler ou digitar o c\xF3digo.', allow: "Permitir", deny: "Recusar" }, onboard: { title: "Conectar a este computador", checking: "Verificando\u2026", untrusted: "Este celular ainda n\xE3o confia no certificado deste computador. Instale-o uma vez:", download: "Baixar o certificado", fingerprintHint: "Compare a impress\xE3o digital SHA-256 do certificado no celular com a mostrada em \u2699 \u2192 Celular no computador antes de usar.", android: { title: "Android", "1": 'Toque em "Baixar o certificado". Se o Chrome disser que n\xE3o pode instal\xE1-lo aqui, \xE9 o esperado: o arquivo fica em Downloads.', "2": "Abra Configura\xE7\xF5es \u2192 Seguran\xE7a e privacidade \u2192 Mais configura\xE7\xF5es de seguran\xE7a \u2192 Criptografia e credenciais \u2192 Instalar um certificado \u2192 Certificado CA (os nomes variam; Samsung: Biometria e seguran\xE7a \u2192 Outras configura\xE7\xF5es de seguran\xE7a \u2192 Instalar do armazenamento).", "3": 'Toque em "Instalar mesmo assim", desbloqueie o celular e escolha ai-chat-center-ca.crt. O Android passa a mostrar "A rede pode ser monitorada": \xE9 o esperado.', "4": 'Volte aqui e toque em "J\xE1 instalei".' }, ios: { title: "iPhone", "1": 'No Safari, toque em "Baixar o certificado" e depois em Permitir.', "2": "Ajustes \u2192 Perfil Transferido \u2192 Instalar, digite o c\xF3digo e Instalar.", "3": 'Ajustes \u2192 Geral \u2192 Sobre \u2192 Ajustes de Confian\xE7a de Certificados \u2192 ligue "AI Chat Center local CA".', "4": 'Volte aqui e toque em "J\xE1 instalei". Para notifica\xE7\xF5es, adicione o app \xE0 Tela de In\xEDcio (Compartilhar \u2192 Adicionar \xE0 Tela de In\xEDcio) e abra por ali.' }, retry: "J\xE1 instalei: verificar de novo", codeLabel: "C\xF3digo mostrado no computador", codeHint: "No computador: \u2699 \u2192 Celular \u2192 Parear um celular.", submit: "Parear", waiting: "Esperando o computador: permita este celular no app de l\xE1.", denied: "O computador n\xE3o permitiu este celular.", expired: "O c\xF3digo venceu. Pe\xE7a um novo no computador.", badCode: "Esse c\xF3digo n\xE3o funciona. Confira ou pe\xE7a um novo no computador.", locked: "C\xF3digos errados demais: espere 10 minutos.", failed: "N\xE3o deu para falar com o computador. Confira se o celular est\xE1 no mesmo Wi-Fi e se o AI Chat Center est\xE1 rodando l\xE1.", moving: "Indo para {host}\u2026", down: "O AI Chat Center n\xE3o est\xE1 respondendo no computador. Ele para depois de 2 horas sem uso: digite /cc numa sess\xE3o do Claude l\xE1 e recarregue.", reload: "Recarregar" }, ended: { title: "O AI Chat Center parou no computador", body: "Inicie de novo no computador (digite /cc numa sess\xE3o do Claude) e recarregue esta p\xE1gina." }, forget: "Esquecer este computador", forgetConfirm: "Esquecer este computador? Este celular perde o acesso; parear de novo precisa do computador. Para tirar o certificado tamb\xE9m: Android \u2192 Configura\xE7\xF5es \u2192 Criptografia e credenciais \u2192 Credenciais do usu\xE1rio; iPhone \u2192 Ajustes \u2192 Geral \u2192 VPN e Gerenciamento de Dispositivos.", forgetYes: "Esquecer", push: { label: "Notifica\xE7\xF5es com o app fechado", hint: "Passam pelo servi\xE7o de push do celular (Google, Apple ou Mozilla), que v\xEA quando uma chega, mas nunca o conte\xFAdo. Mostram s\xF3 o nome da sess\xE3o.", unsupported: "N\xE3o dispon\xEDvel neste navegador. No iPhone, adicione o app \xE0 Tela de In\xEDcio antes.", denied: "Bloqueadas pelo navegador: permita notifica\xE7\xF5es para este site nas configura\xE7\xF5es dele.", failed: "N\xE3o deu para ligar as notifica\xE7\xF5es." }, offline: { title: "O AI Chat Center n\xE3o est\xE1 respondendo", body: "O computador est\xE1 desligado, em outra rede, ou o AI Chat Center parou l\xE1 (ele para depois de 2 horas sem uso). Digite /cc numa sess\xE3o do Claude no computador e recarregue." } },
     terminal: { mode: "Modo da conversa", modeChat: "Modo chat", modeTerminal: "Modo terminal", badge: "terminal aberto", hint: "As teclas v\xE3o direto para o Claude Code. Esc interrompe \xB7 Tab aceita a sugest\xE3o \xB7 a roda do mouse rola.", masked: "S\xF3 o token do app e as chaves aparecem mascarados (\u2022\u2022\u2022\u2022).", agentView: "A vis\xE3o de agentes n\xE3o est\xE1 dispon\xEDvel no app. Voltamos para esta sess\xE3o.", tooFast: "As teclas est\xE3o indo r\xE1pido demais: elas s\xE3o reenviadas em instantes.", tooBig: "O texto colado passa de 64 KB, ent\xE3o n\xE3o foi enviado.", closed: { exited: "A sess\xE3o parou ou saiu do terminal (Ctrl+Z).", detached: "O terminal foi fechado.", error: "A conex\xE3o com o terminal falhou.", "hub-stopped": "O servidor do app parou.", disabled: "O modo terminal foi desligado (/cc terminal off).", "reopen-limit": "A vis\xE3o de agentes voltou v\xE1rias vezes seguidas, ent\xE3o o terminal foi fechado. Use Reconectar para tentar de novo.", "command-typing": "Um comando do app est\xE1 sendo digitado nesta sess\xE3o. Reconecte em instantes." }, reconnect: "Reconectar", backToChat: "Voltar ao chat", opening: "Abrindo o terminal\u2026", tooMany: "J\xE1 h\xE1 dois terminais abertos: feche um antes.", needsBackground: "O modo terminal s\xF3 funciona com sess\xF5es em segundo plano.", windowSession: "Esta sess\xE3o roda numa janela de terminal, e o modo terminal s\xF3 funciona com sess\xF5es em segundo plano. Feche essa janela (ou digite /exit nela); depois o Retomar daqui reabre a conversa em segundo plano, j\xE1 no modo terminal.", queued: "Mensagens do app na fila: {n}. Elas s\xE3o entregues no fim do turno, mesmo no modo terminal.", openAnyway: "Abrir terminal", stayChat: "Ficar no chat", openFromBanner: "Abrir no modo terminal", inList: "no modo terminal" },
     files: { title: "Arquivos", tree: "Arquivos da pasta da sess\xE3o", empty: "Pasta vazia", truncated: "Mostrando os primeiros {count} itens desta pasta.", notAllowed: "Esta pasta n\xE3o pode ser mostrada aqui.", notFound: "Pasta n\xE3o encontrada.", folderGone: "A sess\xE3o estava em {folder}, que n\xE3o existe mais.", sessionGone: "Esta sess\xE3o n\xE3o existe mais.", cannotOpen: "Este tipo de arquivo n\xE3o pode ser mostrado aqui." },
     unsupportedBrowser: "O AI Chat Center precisa de um navegador mais novo: Safari 16.4 ou mais recente, ou um Chrome, Edge ou Firefox atual.",
@@ -18659,10 +18874,11 @@ function createPushWatch(o) {
       const before = prev;
       prev = new Map(connected.map((s) => [s.sessionId, { state: s.state, waitingKind: s.waitingKind }]));
       if (!before || o.localPages() > 0) return 0;
-      const targets = devices.filter((d) => !o.deviceStreaming(d.id));
+      let targets = devices.filter((d) => !o.deviceStreaming(d.id));
       if (targets.length === 0) return 0;
       const lang = await o.language();
       let sent = 0;
+      const dead = /* @__PURE__ */ new Set();
       for (const s of connected) {
         if (s.scheduleId) continue;
         const was = before.get(s.sessionId);
@@ -18671,13 +18887,30 @@ function createPushWatch(o) {
         const payload = { title: pushTitle(s.name), body: t(lang, `ui.notifications.${alert}`), sid: s.sessionId, tag: `acc-session-${s.sessionId}` };
         const key = await o.vapidKey();
         for (const d of targets) {
-          const status = await o.send(pushRequest(d.push, payload, key, (o.now ?? Date.now)()));
+          let req;
+          try {
+            req = pushRequest(d.push, payload, key, (o.now ?? Date.now)());
+          } catch (e) {
+            dead.add(d.id);
+            await o.devices.setPush(d.id, null).catch(() => false);
+            o.log(`phone push: subscription of device ${d.id.slice(0, 8)} is unusable (${e.message}); it was removed`);
+            continue;
+          }
+          let status;
+          try {
+            status = await o.send(req);
+          } catch {
+            o.log(`phone push: sending to device ${d.id.slice(0, 8)} failed`);
+            continue;
+          }
           if (status === 404 || status === 410) {
-            await o.devices.setPush(d.id, null);
+            dead.add(d.id);
+            await o.devices.setPush(d.id, null).catch(() => false);
             o.log(`phone push: subscription of device ${d.id.slice(0, 8)} is gone`);
           } else if (status < 200 || status >= 300) o.log(`phone push: the push service answered ${status}`);
           else sent++;
         }
+        targets = targets.filter((d) => !dead.has(d.id));
       }
       return sent;
     } catch (e) {
@@ -18905,6 +19138,7 @@ function createPhone(ctx, o, h) {
     now,
     ...o.bindHost ? { bindHost: o.bindHost } : {},
     ...o.lan ? { lan: o.lan } : {},
+    ...o.gateway ? { gateway: o.gateway } : {},
     ...o.hostname ? { hostname: o.hostname } : {},
     ...o.readConfig ? { readConfig: o.readConfig } : {},
     ...o.saveConfig ? { saveConfig: o.saveConfig } : {},
@@ -18999,25 +19233,25 @@ function createDraftChat(ctx, o) {
 import os19 from "node:os";
 
 // src/core/claudePath.ts
-import fs40 from "node:fs";
-import path40 from "node:path";
+import fs41 from "node:fs";
+import path41 from "node:path";
 function claudeDirs(home, platform, execPath, env = process.env) {
   const dirs = [];
   if (platform === "win32") {
-    dirs.push(path40.win32.join(home, ".local", "bin"));
-    if (env.APPDATA) dirs.push(path40.win32.join(env.APPDATA, "npm"));
+    dirs.push(path41.win32.join(home, ".local", "bin"));
+    if (env.APPDATA) dirs.push(path41.win32.join(env.APPDATA, "npm"));
   } else {
-    dirs.push(path40.join(home, ".local", "bin"), path40.join(home, ".claude", "local"), path40.join(home, ".npm-global", "bin"));
-    dirs.push(path40.join(home, ".bun", "bin"), path40.join(home, ".volta", "bin"), path40.join(home, "bin"));
-    dirs.push(path40.dirname(execPath));
-    const nvm = path40.join(home, ".nvm", "versions", "node");
+    dirs.push(path41.join(home, ".local", "bin"), path41.join(home, ".claude", "local"), path41.join(home, ".npm-global", "bin"));
+    dirs.push(path41.join(home, ".bun", "bin"), path41.join(home, ".volta", "bin"), path41.join(home, "bin"));
+    dirs.push(path41.dirname(execPath));
+    const nvm = path41.join(home, ".nvm", "versions", "node");
     try {
-      const versions = fs40.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
+      const versions = fs41.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
         const pa = a.slice(1).split(".").map(Number);
         const pb = b.slice(1).split(".").map(Number);
         return pb[0] - pa[0] || pb[1] - pa[1] || pb[2] - pa[2];
       });
-      for (const v of versions) dirs.push(path40.join(nvm, v, "bin"));
+      for (const v of versions) dirs.push(path41.join(nvm, v, "bin"));
     } catch {
     }
     if (platform === "darwin") dirs.push("/opt/homebrew/bin");
@@ -19027,7 +19261,7 @@ function claudeDirs(home, platform, execPath, env = process.env) {
 }
 var isDir2 = (d) => {
   try {
-    return fs40.statSync(d).isDirectory();
+    return fs41.statSync(d).isDirectory();
   } catch {
     return false;
   }
@@ -19038,7 +19272,7 @@ function withClaudeDirs(PATH, dirs, platform) {
   const norm2 = (d) => platform === "win32" ? d.toLowerCase() : d;
   const seen = new Set(have.map(norm2));
   for (const d of dirs) {
-    if (!path40.isAbsolute(d) || seen.has(norm2(d)) || !isDir2(d)) continue;
+    if (!path41.isAbsolute(d) || seen.has(norm2(d)) || !isDir2(d)) continue;
     have.push(d);
     seen.add(norm2(d));
   }
@@ -19048,13 +19282,13 @@ function findClaude(PATH, platform) {
   const sep = platform === "win32" ? ";" : ":";
   const names = platform === "win32" ? ["claude.exe", "claude.cmd", "claude.bat"] : ["claude"];
   for (const dir of (PATH ?? "").split(sep)) {
-    if (!dir || !path40.isAbsolute(dir)) continue;
+    if (!dir || !path41.isAbsolute(dir)) continue;
     for (const n of names) {
-      const f = path40.join(dir, n);
+      const f = path41.join(dir, n);
       try {
-        const st = fs40.statSync(f);
+        const st = fs41.statSync(f);
         if (!st.isFile()) continue;
-        if (platform !== "win32") fs40.accessSync(f, fs40.constants.X_OK);
+        if (platform !== "win32") fs41.accessSync(f, fs41.constants.X_OK);
         return f;
       } catch {
       }
@@ -19064,22 +19298,22 @@ function findClaude(PATH, platform) {
 }
 
 // src/hub/updateCheck/install.ts
-import fs41 from "node:fs";
+import fs42 from "node:fs";
 import os18 from "node:os";
-import path41 from "node:path";
+import path42 from "node:path";
 import { fileURLToPath } from "node:url";
 var MAX_FILE2 = 1024 * 1024;
 var VERSION_RE2 = /^\d+\.\d+\.\d+$/;
 function readSmallFile(p) {
   try {
-    const st = fs41.statSync(p);
+    const st = fs42.statSync(p);
     if (!st.isFile() || st.size > MAX_FILE2) return void 0;
-    return fs41.readFileSync(p, "utf8");
+    return fs42.readFileSync(p, "utf8");
   } catch {
     return void 0;
   }
 }
-var defaultPluginRoot = () => path41.resolve(path41.dirname(fileURLToPath(import.meta.url)), "..");
+var defaultPluginRoot = () => path42.resolve(path42.dirname(fileURLToPath(import.meta.url)), "..");
 var asObj = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : void 0;
 var field = (o, k) => o && Object.hasOwn(o, k) ? o[k] : void 0;
 var nonEmpty2 = (v) => typeof v === "string" && v ? v : void 0;
@@ -19092,33 +19326,33 @@ function readJson2(file, readFile) {
     return void 0;
   }
 }
-var norm = (p) => process.platform === "win32" ? path41.resolve(p).toLowerCase() : path41.resolve(p);
+var norm = (p) => process.platform === "win32" ? path42.resolve(p).toLowerCase() : path42.resolve(p);
 function isInside2(outer, inner) {
-  const rel = path41.relative(norm(outer), norm(inner));
-  return rel === "" || rel !== ".." && !rel.startsWith(`..${path41.sep}`) && !path41.isAbsolute(rel);
+  const rel = path42.relative(norm(outer), norm(inner));
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${path42.sep}`) && !path42.isAbsolute(rel);
 }
 function cacheLocation(root) {
-  const version = path41.resolve(root);
-  const pluginDir = path41.dirname(version);
-  const mktDir = path41.dirname(pluginDir);
-  const cacheDir = path41.dirname(mktDir);
-  const pluginsDir = path41.dirname(cacheDir);
-  const configDir = path41.dirname(pluginsDir);
+  const version = path42.resolve(root);
+  const pluginDir = path42.dirname(version);
+  const mktDir = path42.dirname(pluginDir);
+  const cacheDir = path42.dirname(mktDir);
+  const pluginsDir = path42.dirname(cacheDir);
+  const configDir = path42.dirname(pluginsDir);
   const same3 = (a, b) => process.platform === "win32" ? a.toLowerCase() === b : a === b;
-  if (!same3(path41.basename(cacheDir), "cache") || !same3(path41.basename(pluginsDir), "plugins")) return null;
-  const marketplace = path41.basename(mktDir);
-  const plugin = path41.basename(pluginDir);
-  if (!marketplace || !plugin || !path41.basename(version) || configDir === pluginsDir) return null;
+  if (!same3(path42.basename(cacheDir), "cache") || !same3(path42.basename(pluginsDir), "plugins")) return null;
+  const marketplace = path42.basename(mktDir);
+  const plugin = path42.basename(pluginDir);
+  if (!marketplace || !plugin || !path42.basename(version) || configDir === pluginsDir) return null;
   return { configDir, marketplace, plugin };
 }
 function pluginPathFrom(source) {
-  const s = path41.posix.normalize(source.replace(/\\/g, "/")).replace(/\/+$/, "");
+  const s = path42.posix.normalize(source.replace(/\\/g, "/")).replace(/\/+$/, "");
   if (s === "." || s === "") return "";
   if (s === ".." || s.startsWith("../") || s.startsWith("/") || /^[A-Za-z]:/.test(s)) return null;
   return s;
 }
 function marketplacePluginPath(clone, plugin, readFile) {
-  const manifest = asObj(readJson2(path41.join(clone, ".claude-plugin", "marketplace.json"), readFile));
+  const manifest = asObj(readJson2(path42.join(clone, ".claude-plugin", "marketplace.json"), readFile));
   const list = field(manifest, "plugins");
   if (!Array.isArray(list)) return "plugin";
   const entry = list.map(asObj).find((p) => field(p, "name") === plugin);
@@ -19129,18 +19363,18 @@ function marketplacePluginPath(clone, plugin, readFile) {
 function folderSourceRoot(source) {
   const kind = field(source, "source");
   const p = nonEmpty2(field(source, "path"));
-  if (!p || !path41.isAbsolute(p)) return void 0;
+  if (!p || !path42.isAbsolute(p)) return void 0;
   if (kind === "directory") return p;
   if (kind !== "file") return void 0;
-  const dir = path41.dirname(p);
-  return path41.basename(dir) === ".claude-plugin" ? path41.dirname(dir) : dir;
+  const dir = path42.dirname(p);
+  return path42.basename(dir) === ".claude-plugin" ? path42.dirname(dir) : dir;
 }
 function hubInstall(opts = {}) {
   const readFile = opts.readFile ?? readSmallFile;
-  const root = path41.resolve(opts.pluginRoot ?? defaultPluginRoot());
+  const root = path42.resolve(opts.pluginRoot ?? defaultPluginRoot());
   const cache2 = cacheLocation(root);
   if (cache2) {
-    const known2 = asObj(readJson2(path41.join(cache2.configDir, "plugins", "known_marketplaces.json"), readFile));
+    const known2 = asObj(readJson2(path42.join(cache2.configDir, "plugins", "known_marketplaces.json"), readFile));
     const entry = asObj(field(known2, cache2.marketplace));
     const source = asObj(field(entry, "source"));
     if (field(source, "source") !== "github") return null;
@@ -19148,14 +19382,14 @@ function hubInstall(opts = {}) {
     if (!repo) return null;
     const ref = nonEmpty2(field(source, "ref"));
     const location = nonEmpty2(field(entry, "installLocation"));
-    const clone = location && path41.isAbsolute(location) ? location : path41.join(cache2.configDir, "plugins", "marketplaces", cache2.marketplace);
+    const clone = location && path42.isAbsolute(location) ? location : path42.join(cache2.configDir, "plugins", "marketplaces", cache2.marketplace);
     const pluginPath = marketplacePluginPath(clone, cache2.plugin, readFile);
     if (pluginPath === null) return null;
     return { kind: "marketplace", configDir: cache2.configDir, repo, ...ref ? { ref } : {}, pluginPath };
   }
-  if (!asObj(readJson2(path41.join(root, ".claude-plugin", "plugin.json"), readFile))) return null;
-  const configDir = opts.configDir ?? path41.join(os18.homedir(), ".claude");
-  const known = asObj(readJson2(path41.join(configDir, "plugins", "known_marketplaces.json"), readFile));
+  if (!asObj(readJson2(path42.join(root, ".claude-plugin", "plugin.json"), readFile))) return null;
+  const configDir = opts.configDir ?? path42.join(os18.homedir(), ".claude");
+  const known = asObj(readJson2(path42.join(configDir, "plugins", "known_marketplaces.json"), readFile));
   for (const key of Object.keys(known ?? {})) {
     const source = asObj(field(asObj(field(known, key)), "source"));
     const base = source && folderSourceRoot(source);
@@ -19166,12 +19400,12 @@ function hubInstall(opts = {}) {
 function installedVersion(install, opts = {}) {
   const readFile = opts.readFile ?? readSmallFile;
   if (install.kind === "folder") {
-    const v = field(asObj(readJson2(path41.join(install.root, ".claude-plugin", "plugin.json"), readFile)), "version");
+    const v = field(asObj(readJson2(path42.join(install.root, ".claude-plugin", "plugin.json"), readFile)), "version");
     return typeof v === "string" && VERSION_RE2.test(v) ? v : void 0;
   }
   const cache2 = cacheLocation(opts.pluginRoot ?? defaultPluginRoot());
   const id = opts.pluginId ?? (cache2 && norm(cache2.configDir) === norm(install.configDir) ? `${cache2.plugin}@${cache2.marketplace}` : PLUGIN_ID);
-  const record = asObj(readJson2(path41.join(install.configDir, "plugins", "installed_plugins.json"), readFile));
+  const record = asObj(readJson2(path42.join(install.configDir, "plugins", "installed_plugins.json"), readFile));
   const entries2 = field(asObj(field(record, "plugins")), id);
   if (!Array.isArray(entries2)) return void 0;
   let best;
@@ -19269,8 +19503,8 @@ async function checkMarketplace(install, deps = {}) {
 }
 
 // src/hub/updateCheck/folder.ts
-import fs42 from "node:fs/promises";
-import path42 from "node:path";
+import fs43 from "node:fs/promises";
+import path43 from "node:path";
 var CHECK_FETCH_TIMEOUT_MS = 3e4;
 var UPDATE_FETCH_TIMEOUT_MS = 12e4;
 var LOCAL_TIMEOUT_MS = 3e4;
@@ -19308,7 +19542,7 @@ function fetchReason(stderr) {
 async function locate(root, git) {
   let real;
   try {
-    real = await fs42.realpath(root);
+    real = await fs43.realpath(root);
   } catch {
     throw new Stop("not-a-repo", "plugin folder not found");
   }
@@ -19316,7 +19550,7 @@ async function locate(root, git) {
   if (top.code !== 0 || !top.stdout.trim()) throw new Stop("not-a-repo", firstLine2(top.stderr));
   let topReal;
   try {
-    topReal = await fs42.realpath(top.stdout.trim());
+    topReal = await fs43.realpath(top.stdout.trim());
   } catch {
     throw new Stop("not-a-repo", "repository folder not found");
   }
@@ -19409,7 +19643,7 @@ async function inProgress(git) {
   if (r.code !== 0 || !dir) throw new Stop("not-a-repo", firstLine2(r.stderr));
   for (const name2 of IN_PROGRESS) {
     try {
-      await fs42.lstat(path42.join(dir, name2));
+      await fs43.lstat(path43.join(dir, name2));
       return true;
     } catch {
     }
@@ -19465,7 +19699,7 @@ async function holdsHub(r, now = Date.now()) {
   if (r.pid !== null) return isAlive(r.pid);
   let last = Date.parse(r.connectedAt) || 0;
   try {
-    last = Math.max(last, (await fs43.stat(r.transcriptPath)).mtimeMs);
+    last = Math.max(last, (await fs44.stat(r.transcriptPath)).mtimeMs);
   } catch {
   }
   return now - last < UNKNOWN_PID_HOLD_MS;
@@ -19475,7 +19709,7 @@ function realSchedules(distDir) {
   return {
     osScheduler: () => detectOsScheduler({ script }),
     writeWake: async () => {
-      await writeWakeScript(script, wakeScriptText({ platform: process.platform, node: process.execPath, wake: path43.join(distDir, "wake.mjs"), env: process.env }));
+      await writeWakeScript(script, wakeScriptText({ platform: process.platform, node: process.execPath, wake: path44.join(distDir, "wake.mjs"), env: process.env }));
     }
   };
 }
@@ -19498,20 +19732,20 @@ async function prune(log) {
 }
 async function rotateToken() {
   const file = paths().token;
-  await ensureDir(path43.dirname(file));
+  await ensureDir(path44.dirname(file));
   const t2 = crypto17.randomBytes(32).toString("hex");
   await writeFileAtomic600(file, t2);
-  await fs43.chmod(file, 384).catch(() => {
+  await fs44.chmod(file, 384).catch(() => {
   });
   return t2;
 }
 async function writeFileAtomic600(file, data) {
   const tmp = `${file}.${process.pid}.${crypto17.randomUUID()}.tmp`;
   try {
-    await fs43.writeFile(tmp, data, { mode: 384 });
-    await withFsRetry(() => fs43.rename(tmp, file));
+    await fs44.writeFile(tmp, data, { mode: 384 });
+    await withFsRetry(() => fs44.rename(tmp, file));
   } catch (e) {
-    await fs43.rm(tmp, { force: true });
+    await fs44.rm(tmp, { force: true });
     throw e;
   }
 }
@@ -19521,7 +19755,7 @@ async function liveHubExists(self) {
   if (self && info2.port === self.port) return false;
   let token;
   try {
-    token = (await fs43.readFile(paths().token, "utf8")).trim();
+    token = (await fs44.readFile(paths().token, "utf8")).trim();
   } catch {
     return false;
   }
@@ -19554,7 +19788,7 @@ async function acquireHubLock(lock) {
 async function startHub(opts = {}) {
   const logDir = paths().logDir;
   await ensureDir(logDir);
-  const writeLog = createLogWriter(path43.join(logDir, "hub.log"));
+  const writeLog = createLogWriter(path44.join(logDir, "hub.log"));
   const known = [];
   const log = (msg) => writeLog(redactAppSecrets(msg, known));
   const deferred = (when) => {
@@ -19562,7 +19796,7 @@ async function startHub(opts = {}) {
     return null;
   };
   if (await liveHubExists()) return deferred("before the lock");
-  const lock = path43.join(paths().home, "hub.lock");
+  const lock = path44.join(paths().home, "hub.lock");
   const locked2 = await acquireHubLock(lock);
   let hub;
   try {
@@ -19572,9 +19806,9 @@ async function startHub(opts = {}) {
     known.push(token);
     const base = pickPort();
     const tries = base === 0 ? 1 : 11;
-    const here = path43.dirname(fileURLToPath2(import.meta.url));
-    const staticDir = path43.join(here, "ui");
-    const changelogFile = path43.join(here, "CHANGELOG.md");
+    const here = path44.dirname(fileURLToPath2(import.meta.url));
+    const staticDir = path44.join(here, "ui");
+    const changelogFile = path44.join(here, "CHANGELOG.md");
     if (!opts.listLive && findClaude(process.env.PATH, process.platform) === null) {
       log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ""})`);
     }
@@ -19700,7 +19934,7 @@ async function startHub(opts = {}) {
         checker?.stop();
         await started.close();
         const cur = await readJson(paths().hubJson);
-        if (cur?.pid === process.pid && cur?.port === port) await fs43.rm(paths().hubJson, { force: true });
+        if (cur?.pid === process.pid && cur?.port === port) await fs44.rm(paths().hubJson, { force: true });
         log("hub stopped");
       }
     };
