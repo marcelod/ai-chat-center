@@ -53,12 +53,14 @@ function build(home) {
     statuslineScript: path.join(home, "bin", "statusline.mjs"),
     logDir: path.join(home, "logs"),
     /** Pids of the hub's open terminals (terminal mode), reaped by the next hub. */
-    terminalsFile: path.join(home, "terminals.json")
+    terminalsFile: path.join(home, "terminals.json"),
+    tlsDir: path.join(home, "tls"),
+    devicesFile: path.join(home, "devices.json")
   };
 }
 
 // src/core/version.ts
-var VERSION = "0.10.2";
+var VERSION = "0.11.0";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -200,8 +202,10 @@ var plainReader = {
 
 // src/shared/redact.ts
 var SECRET_SHAPES = [
-  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
+  /([#?&](?:token|pair|phone-pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
   /(AI Chat Center key: *)(\S+)/g,
+  // A paired phone's credential (spec 2026-12-13-phone-access), as its cookie carries it.
+  /(__Host-acc_device=)([0-9a-f]{32}\.[\w-]{43})/g,
   /(\[AI Chat Center message id=[^\]\s]+ key=)(?!\[redacted\])([^\]\s]+)/g
 ];
 var LINK_VALUE_LEN = 64;
@@ -953,6 +957,8 @@ function isCcCommand(prompt) {
   if (arg === "terminal off") return "terminal-off";
   if (arg === "updates on") return "updates-on";
   if (arg === "updates off") return "updates-off";
+  if (arg === "phone on") return "phone-on";
+  if (arg === "phone off") return "phone-off";
   return "unknown";
 }
 

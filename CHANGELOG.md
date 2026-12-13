@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+- Phone on the same Wi-Fi: `/ai-chat-center:cc phone on` lets your phone open the app over HTTPS on your home network; Settings → Phone shows a QR code and a short code to pair it, and this computer asks you to allow each new phone
+- The phone installs this computer's certificate once (the phone shows the steps for Android and iPhone) and gets its own access, which ends after 30 days without use and can be revoked in Settings → Phone or from the phone
+- On the phone you read, send, queue, answer questions, rename, pin and stop sessions; terminal mode, permissions, new sessions, Resume, Schedules, Files, the session screen, `/model` and `/effort` stay on the computer
+- Notifications on the phone with the app closed, showing only the session name: they go through the phone's push service, which never sees their content
+- Phone access pauses when the computer is on another network, and is experimental on Windows
+
 ## 0.10.2
 
 - Files in the side panel list the folder the session is in now, the same one shown at the top, not the folder where `/cc` was first run

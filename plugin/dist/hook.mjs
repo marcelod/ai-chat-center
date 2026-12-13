@@ -53,12 +53,14 @@ function build(home) {
     statuslineScript: path.join(home, "bin", "statusline.mjs"),
     logDir: path.join(home, "logs"),
     /** Pids of the hub's open terminals (terminal mode), reaped by the next hub. */
-    terminalsFile: path.join(home, "terminals.json")
+    terminalsFile: path.join(home, "terminals.json"),
+    tlsDir: path.join(home, "tls"),
+    devicesFile: path.join(home, "devices.json")
   };
 }
 
 // src/core/version.ts
-var VERSION = "0.10.2";
+var VERSION = "0.11.0";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -203,8 +205,10 @@ var plainReader = {
 
 // src/shared/redact.ts
 var SECRET_SHAPES = [
-  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
+  /([#?&](?:token|pair|phone-pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
   /(AI Chat Center key: *)(\S+)/g,
+  // A paired phone's credential (spec 2026-12-13-phone-access), as its cookie carries it.
+  /(__Host-acc_device=)([0-9a-f]{32}\.[\w-]{43})/g,
   /(\[AI Chat Center message id=[^\]\s]+ key=)(?!\[redacted\])([^\]\s]+)/g
 ];
 var LINK_VALUE_LEN = 64;
@@ -1012,13 +1016,83 @@ function normalizeWindowSize(v) {
   };
 }
 
+// src/core/lan.ts
+import os4 from "node:os";
+var VIRTUAL = /^(lo|docker|br-|veth|virbr|vboxnet|vmnet|vnet|lxcbr|lxdbr|cni|flannel|cali|weave|kube|podman|tun|tap|wg|tailscale|zt|utun|ppp|ipsec|gif|stf|awdl|llw|anpi|bridge|vEthernet|VirtualBox|VMware|Hyper-V)/i;
+var toInt = (ip) => {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (!m) return null;
+  const parts = m.slice(1).map(Number);
+  if (parts.some((p) => p > 255)) return null;
+  return (parts[0] << 24 | parts[1] << 16 | parts[2] << 8 | parts[3]) >>> 0;
+};
+var fromInt = (n) => [n >>> 24, n >>> 16 & 255, n >>> 8 & 255, n & 255].join(".");
+function isPrivateIPv4(ip) {
+  const n = toInt(ip);
+  if (n === null) return false;
+  return n >>> 24 === 10 || n >>> 20 === (172 << 4) + 1 || n >>> 16 === (192 << 8) + 168;
+}
+function prefixLength(mask) {
+  let bits = 0;
+  while (bits < 32 && mask & 2147483648 >>> bits) bits++;
+  return (bits === 0 ? 0 : 4294967295 << 32 - bits >>> 0) === mask ? bits : null;
+}
+function cidrOf(address, netmask) {
+  const a = toInt(address);
+  const m = toInt(netmask);
+  if (a === null || m === null) return null;
+  const len = prefixLength(m);
+  if (len === null || len < 8) return null;
+  return `${fromInt((a & m) >>> 0)}/${len}`;
+}
+function lanAddresses(ifaces = os4.networkInterfaces()) {
+  const out = [];
+  for (const [iface, list] of Object.entries(ifaces)) {
+    if (!list || VIRTUAL.test(iface)) continue;
+    for (const a of list) {
+      if (a.internal || a.family !== "IPv4" || !isPrivateIPv4(a.address)) continue;
+      const cidr = cidrOf(a.address, a.netmask);
+      if (cidr) out.push({ address: a.address, netmask: a.netmask, cidr, iface });
+    }
+  }
+  return out;
+}
+function currentNetwork(ifaces) {
+  const first = lanAddresses(ifaces)[0];
+  return first ? { cidr: first.cidr } : null;
+}
+function validNetwork(v) {
+  if (!v || typeof v !== "object") return false;
+  const cidr = v.cidr;
+  if (typeof cidr !== "string") return false;
+  const [net, len] = cidr.split("/");
+  return isPrivateIPv4(net) && /^\d{1,2}$/.test(len) && Number(len) >= 8 && Number(len) <= 32;
+}
+var PHONE_PORT = 7800;
+function phonePort(env = process.env) {
+  const raw = env.AI_CHAT_CENTER_PHONE_PORT;
+  if (raw === void 0 || raw === "") return PHONE_PORT;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 65535 ? n : PHONE_PORT;
+}
+
 // src/core/config.ts
 var LANGS = ["en", "pt-BR"];
 async function loadConfig() {
   const c = await readJson(paths().config);
   const language = LANGS.includes(c?.language) ? c.language : "en";
   const windowSize = normalizeWindowSize(c?.windowSize);
-  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, checkUpdates: c?.checkUpdates !== false, ...windowSize ? { windowSize } : {} };
+  const phoneNetwork = validNetwork(c?.phoneNetwork) ? { cidr: c.phoneNetwork.cidr } : void 0;
+  return {
+    language,
+    answersFromApp: c?.answersFromApp === true,
+    openWindow: c?.openWindow !== false,
+    terminalMode: c?.terminalMode !== false,
+    checkUpdates: c?.checkUpdates !== false,
+    phoneAccess: c?.phoneAccess === true,
+    ...windowSize ? { windowSize } : {},
+    ...phoneNetwork ? { phoneNetwork } : {}
+  };
 }
 async function saveConfig(patch) {
   const next = { ...await loadConfig(), ...patch };
@@ -1270,13 +1344,17 @@ var en_default = {
     ready: "AI Chat Center is ready: {url}",
     hubFailed: "AI Chat Center: the hub failed to start. See {log}",
     nodeTooOld: "AI Chat Center needs Node.js 18 or newer, and Claude Code runs Node.js {version}. Install a current version from nodejs.org (or with your version manager), check that `node --version` shows it in a new terminal, then close every terminal and editor window (all VS Code windows on Windows) and start Claude Code again, so it sees the new Node.js.",
-    unknownArg: "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.",
+    unknownArg: "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on, /ai-chat-center:cc updates off, /ai-chat-center:cc phone on or /ai-chat-center:cc phone off.",
     answersOn: "AI Chat Center: you can now answer multiple-choice questions from the app, including confirmations. To turn off: /ai-chat-center:cc answers off",
     answersOff: "AI Chat Center: multiple-choice questions are answered only in the terminal again.",
     terminalOn: "AI Chat Center: terminal mode is on. Background sessions can now be opened as a real terminal in the app, including approvals. To turn it off: /ai-chat-center:cc terminal off",
     terminalOff: "AI Chat Center: terminal mode is off; the app shows chat mode only.",
     updatesOn: "AI Chat Center: the app will tell you when a new version is available (the hub looks once a day). To turn it off: /ai-chat-center:cc updates off",
     updatesOff: "AI Chat Center: the hub no longer looks for a new version. The Update button still works when a session runs an older version. To turn it back on: /ai-chat-center:cc updates on",
+    phoneOn: "AI Chat Center: phone access on the local network is on (port {port}, network {network}, {devices} paired device(s)). To pair a phone, open \u2699 \u2192 Phone in the app on this computer. Phones need this computer's certificate installed once; on another network phone access pauses. To turn it off: /ai-chat-center:cc phone off",
+    phoneOff: "AI Chat Center: phone access is off. Paired phones keep their access and connect again after /ai-chat-center:cc phone on; to remove one, use \u2699 \u2192 Phone in the app.",
+    phoneNoNetwork: "AI Chat Center: phone access was not turned on: this computer is not on a local network (Wi-Fi or Ethernet with a private address).",
+    phoneWindows: "On Windows phone access is experimental: allow Node.js on private networks when Windows Defender Firewall asks.",
     windowOn: "AI Chat Center: the app will open in its own window when you connect. To turn off: /ai-chat-center:cc window off",
     windowOff: "AI Chat Center: the app will no longer open in its own window.",
     windowNoBrowser: "No Chrome, Chromium or Edge found: the link is still shown.",
@@ -1295,6 +1373,7 @@ var en_default = {
     statuslineNone: "(none)"
   },
   ui: {
+    phone: { open: "Phone", title: "Phone on the local network", close: "Close", intro: "Open this app on a phone on the same Wi-Fi. A paired phone can send messages to your sessions, and they run commands on this computer: pair only your own phones.", windows: "Experimental on Windows.", state: { on: "On \xB7 port {port} \xB7 network {network}", off: "Off. To turn it on, type /ai-chat-center:cc phone on in a Claude session on this computer.", paused: "Paused: this computer is on another network now. To use phone access on this network, type /ai-chat-center:cc phone on in a Claude session here.", "port-busy": "Port {port} is used by another program: phone access cannot open it.", "no-network": "This computer is not on a local network (Wi-Fi or Ethernet with a private address).", failed: "Phone access could not start. The details are in ~/.ai-chat-center/logs/hub.log." }, pair: "Pair a phone", pairing: { scan: "Scan with the phone's camera. Or open {address} on the phone and type the code:", code: "Code", expires: "Valid for {time}. Each code works once, and this computer asks you to allow the phone.", expired: "The code expired.", again: "New code", hide: "Hide the code", qr: "QR code to pair a phone", fingerprint: "Certificate fingerprint (SHA-256). The phone shows the same one after installing the certificate: compare them.", firstVisit: "The first time, the phone warns that the connection is not private: continue only to download this computer's certificate, then install it (the phone shows the steps). Do it at home, not on a public Wi-Fi." }, devices: { title: "Paired phones", empty: "No paired phones.", lastSeen: "Last used {when} from {address}", expires: "Access ends {date} (or after 30 days without use)", push: "notifications on", revoke: "Revoke", revokeAria: "Revoke {name}", revokeAll: "Revoke all" }, turnOff: "Turn off", reset: "Reset phone access", resetConfirm: "Reset phone access? Every phone loses its access and this computer makes a new certificate, which each phone must install again (remove the old one from the phone too).", resetYes: "Reset", cancel: "Cancel", lockout: "{address} typed wrong codes too many times: blocked until {time}.", failed: "That did not work. Try again.", firewall: { title: "If the phone cannot connect", linux: "Linux: Ubuntu's firewall (ufw) is off by default. If it is on: sudo ufw allow from {network} to any port {port} proto tcp. With firewalld (Fedora): sudo firewall-cmd --zone=home --add-port={port}/tcp --permanent and then sudo firewall-cmd --reload.", mac: "macOS: if the firewall asks whether node may accept incoming connections, choose Allow.", windows: "Windows: when Windows Defender Firewall asks about Node.js, tick Private networks only and Allow. The Wi-Fi must be marked Private.", router: 'Guest networks and "client isolation" in the router stop phones from reaching computers.', dhcp: "A fixed address for this computer in the router (DHCP reservation) keeps the phone's address working." }, request: { title: "Allow a phone?", body: `"{name}" ({address}) asks to use this computer's sessions. Allow only if it is your phone and you just scanned or typed the code.`, allow: "Allow", deny: "Deny" }, onboard: { title: "Connect to this computer", checking: "Checking\u2026", untrusted: "This phone does not trust this computer's certificate yet. Install it once:", download: "Download the certificate", fingerprintHint: "Compare the certificate's SHA-256 fingerprint on the phone with the one in \u2699 \u2192 Phone on the computer before using it.", android: { title: "Android", "1": 'Tap "Download the certificate". If Chrome says it cannot install it here, that is expected: the file is saved in Downloads.', "2": "Open Settings \u2192 Security and privacy \u2192 More security settings \u2192 Encryption and credentials \u2192 Install a certificate \u2192 CA certificate (names vary; Samsung: Biometrics and security \u2192 Other security settings \u2192 Install from device storage).", "3": 'Tap "Install anyway", unlock the phone and pick ai-chat-center-ca.crt. Android then shows "Network may be monitored": that is expected.', "4": 'Come back here and tap "I installed it".' }, ios: { title: "iPhone", "1": 'In Safari, tap "Download the certificate" and then Allow.', "2": "Settings \u2192 Profile Downloaded \u2192 Install, type the passcode, Install.", "3": 'Settings \u2192 General \u2192 About \u2192 Certificate Trust Settings \u2192 turn on "AI Chat Center local CA".', "4": 'Come back here and tap "I installed it". For notifications, add the app to the Home Screen (Share \u2192 Add to Home Screen) and open it from there.' }, retry: "I installed it: check again", codeLabel: "Code shown on the computer", codeHint: "On the computer: \u2699 \u2192 Phone \u2192 Pair a phone.", submit: "Pair", waiting: "Waiting for the computer: allow this phone in the app there.", denied: "The computer did not allow this phone.", expired: "The code expired. Ask the computer for a new one.", badCode: "That code does not work. Check it, or ask the computer for a new one.", locked: "Too many wrong codes: wait 10 minutes.", failed: "Could not reach the computer. Check that the phone is on the same Wi-Fi and that AI Chat Center runs there.", moving: "Moving to {host}\u2026", down: "AI Chat Center is not answering on the computer. It stops after 2 hours unused: type /cc in a Claude session there, then reload.", reload: "Reload" }, ended: { title: "AI Chat Center stopped on the computer", body: "Start it again on the computer (type /cc in a Claude session), then reload this page." }, forget: "Forget this computer", forgetConfirm: "Forget this computer? This phone loses its access; pairing again needs the computer. To remove its certificate too: Android \u2192 Settings \u2192 Encryption and credentials \u2192 User credentials; iPhone \u2192 Settings \u2192 General \u2192 VPN & Device Management.", forgetYes: "Forget", push: { label: "Notifications with the app closed", hint: "They go through the phone's push service (Google, Apple or Mozilla), which sees when one arrives but never its content. They show the session name only.", unsupported: "Not available in this browser. On iPhone, add the app to the Home Screen first.", denied: "Blocked by the browser: allow notifications for this site in its settings.", failed: "Could not turn on the notifications." }, offline: { title: "AI Chat Center is not answering", body: "The computer is off, on another network, or AI Chat Center stopped there (it stops after 2 hours unused). Type /cc in a Claude session on the computer, then reload." } },
     terminal: { mode: "Conversation mode", modeChat: "Chat mode", modeTerminal: "Terminal mode", badge: "terminal open", hint: "Keys go straight to Claude Code. Esc interrupts \xB7 Tab takes the suggestion \xB7 the mouse wheel scrolls.", masked: "Only the app token and keys show masked (\u2022\u2022\u2022\u2022).", agentView: "The agents view is not available in the app. Back to this session.", tooFast: "Keys are going too fast: they are sent again in a moment.", tooBig: "The paste is over 64 KB, so it was not sent.", closed: { exited: "The session stopped or left the terminal (Ctrl+Z).", detached: "The terminal was closed.", error: "The connection to the terminal failed.", "hub-stopped": "The app's server stopped.", disabled: "Terminal mode was turned off (/cc terminal off).", "reopen-limit": "The agents view kept coming back, so the terminal was closed. Reconnect to try again.", "command-typing": "A command from the app is being typed into this session. Reconnect in a moment." }, reconnect: "Reconnect", backToChat: "Back to chat", opening: "Opening the terminal\u2026", tooMany: "Two terminals are already open: close one first.", needsBackground: "Terminal mode works with background sessions only.", windowSession: "This session runs in a terminal window, and terminal mode works with background sessions only. Close that window (or type /exit in it); then Resume here reopens the conversation in the background, already in terminal mode.", queued: "Messages from the app in the queue: {n}. They are delivered at the end of the turn, in terminal mode too.", openAnyway: "Open terminal", stayChat: "Stay in chat", openFromBanner: "Open in terminal mode", inList: "in terminal mode" },
     files: { title: "Files", tree: "Files of the session folder", empty: "Empty folder", truncated: "Showing the first {count} items of this folder.", notAllowed: "This folder can't be shown here.", notFound: "Folder not found.", folderGone: "The session was in {folder}, which no longer exists.", sessionGone: "This session no longer exists.", cannotOpen: "This file type can't be shown here." },
     unsupportedBrowser: "AI Chat Center needs a newer browser: Safari 16.4 or later, or a current Chrome, Edge or Firefox.",
@@ -1531,6 +1610,7 @@ var en_default = {
       searchPrevious: "Previous",
       searchNext: "Next",
       controlsTerminal: "Available in background sessions: resume the session from the app",
+      controlsPhone: "Changing the model or effort works only on the computer",
       controlsWindows: "Changing the model or effort from the app is not available on Windows yet: change it in the terminal",
       pluginVersion: "Plugin version in this session",
       pluginVersionValue: "plugin {v}",
@@ -1639,6 +1719,7 @@ var en_default = {
       commandSent: "Command {cmd} sent.",
       commandScreenSent: "{cmd} sent. Its result is on the session screen.",
       commandBusy: "The session is busy. Send the command when it is done.",
+      commandPhone: "{cmd} runs only on the computer.",
       commandWindows: "Commands from the app do not work on Windows yet.",
       commandTerminalOpen: "This session is open in terminal mode: type the command there.",
       tooLong: "This message is too long to send: {n} of {max} characters.",
@@ -1736,13 +1817,17 @@ var pt_BR_default = {
     ready: "AI Chat Center pronto: {url}",
     hubFailed: "AI Chat Center: o hub n\xE3o iniciou. Veja {log}",
     nodeTooOld: "O AI Chat Center precisa do Node.js 18 ou mais novo, e o Claude Code roda o Node.js {version}. Instale uma vers\xE3o atual em nodejs.org (ou pelo seu gerenciador de vers\xF5es), confira se `node --version` mostra essa vers\xE3o num terminal novo, depois feche todos os terminais e editores (no Windows, todas as janelas do VS Code) e abra o Claude Code de novo, para ele ver o Node.js novo.",
-    unknownArg: "AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on ou /ai-chat-center:cc updates off.",
+    unknownArg: "AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on, /ai-chat-center:cc updates off, /ai-chat-center:cc phone on ou /ai-chat-center:cc phone off.",
     answersOn: "AI Chat Center: agora voc\xEA pode responder pelo app as perguntas de m\xFAltipla escolha, inclusive confirma\xE7\xF5es. Para desligar: /ai-chat-center:cc answers off",
     answersOff: "AI Chat Center: perguntas de m\xFAltipla escolha voltam a ser respondidas s\xF3 no terminal.",
     terminalOn: "AI Chat Center: modo terminal ligado. As sess\xF5es em segundo plano j\xE1 podem ser abertas como terminal de verdade no app, inclusive para aprovar a\xE7\xF5es. Para desligar: /ai-chat-center:cc terminal off",
     terminalOff: "AI Chat Center: modo terminal desligado; o app mostra s\xF3 o modo chat.",
     updatesOn: "AI Chat Center: o app vai avisar quando houver vers\xE3o nova (o hub procura uma vez por dia). Para desligar: /ai-chat-center:cc updates off",
     updatesOff: "AI Chat Center: o hub n\xE3o procura mais vers\xE3o nova. O bot\xE3o Atualizar continua funcionando quando uma sess\xE3o roda uma vers\xE3o mais antiga. Para ligar de novo: /ai-chat-center:cc updates on",
+    phoneOn: "AI Chat Center: acesso pelo celular na rede local ligado (porta {port}, rede {network}, {devices} aparelho(s) pareado(s)). Para parear um celular, abra \u2699 \u2192 Celular no app deste computador. O celular precisa instalar uma vez o certificado deste computador; em outra rede o acesso fica pausado. Para desligar: /ai-chat-center:cc phone off",
+    phoneOff: "AI Chat Center: acesso pelo celular desligado. Os celulares pareados mant\xEAm o acesso e voltam a conectar depois de /ai-chat-center:cc phone on; para tirar um, use \u2699 \u2192 Celular no app.",
+    phoneNoNetwork: "AI Chat Center: o acesso pelo celular n\xE3o foi ligado: este computador n\xE3o est\xE1 numa rede local (Wi-Fi ou cabo com endere\xE7o privado).",
+    phoneWindows: "No Windows o acesso pelo celular \xE9 experimental: libere o Node.js em redes privadas quando o Firewall do Windows Defender perguntar.",
     windowOn: "AI Chat Center: o app vai abrir em janela pr\xF3pria ao conectar. Para desligar: /ai-chat-center:cc window off",
     windowOff: "AI Chat Center: o app n\xE3o abre mais em janela pr\xF3pria.",
     windowNoBrowser: "Nenhum Chrome, Chromium ou Edge encontrado: o link continua sendo mostrado.",
@@ -1761,6 +1846,7 @@ var pt_BR_default = {
     statuslineNone: "(nenhuma)"
   },
   ui: {
+    phone: { open: "Celular", title: "Celular na rede local", close: "Fechar", intro: "Abra este app num celular ligado ao mesmo Wi-Fi. Um celular pareado pode mandar mensagens \xE0s suas sess\xF5es, e elas rodam comandos neste computador: pareie s\xF3 os seus celulares.", windows: "Experimental no Windows.", state: { on: "Ligado \xB7 porta {port} \xB7 rede {network}", off: "Desligado. Para ligar, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude neste computador.", paused: "Pausado: este computador est\xE1 em outra rede agora. Para usar o celular nesta rede, digite /ai-chat-center:cc phone on numa sess\xE3o do Claude aqui.", "port-busy": "A porta {port} est\xE1 em uso por outro programa: o acesso pelo celular n\xE3o consegue abri-la.", "no-network": "Este computador n\xE3o est\xE1 numa rede local (Wi-Fi ou cabo com endere\xE7o privado).", failed: "O acesso pelo celular n\xE3o conseguiu iniciar. Os detalhes est\xE3o em ~/.ai-chat-center/logs/hub.log." }, pair: "Parear um celular", pairing: { scan: "Leia com a c\xE2mera do celular. Ou abra {address} no celular e digite o c\xF3digo:", code: "C\xF3digo", expires: "Vale por {time}. Cada c\xF3digo funciona uma vez, e este computador pede para voc\xEA permitir o celular.", expired: "O c\xF3digo venceu.", again: "Novo c\xF3digo", hide: "Esconder o c\xF3digo", qr: "QR code para parear um celular", fingerprint: "Impress\xE3o digital do certificado (SHA-256). O celular mostra a mesma depois de instalar o certificado: compare as duas.", firstVisit: "Na primeira vez, o celular avisa que a conex\xE3o n\xE3o \xE9 particular: continue s\xF3 para baixar o certificado deste computador e instale-o (o celular mostra os passos). Fa\xE7a isso em casa, n\xE3o num Wi-Fi p\xFAblico." }, devices: { title: "Celulares pareados", empty: "Nenhum celular pareado.", lastSeen: "\xDAltimo uso {when} de {address}", expires: "O acesso acaba em {date} (ou depois de 30 dias sem uso)", push: "notifica\xE7\xF5es ligadas", revoke: "Revogar", revokeAria: "Revogar {name}", revokeAll: "Revogar todos" }, turnOff: "Desligar", reset: "Recome\xE7ar o acesso pelo celular", resetConfirm: "Recome\xE7ar o acesso pelo celular? Todos os celulares perdem o acesso e este computador cria um certificado novo, que cada celular precisa instalar de novo (tire tamb\xE9m o antigo do celular).", resetYes: "Recome\xE7ar", cancel: "Cancelar", lockout: "{address} errou o c\xF3digo vezes demais: bloqueado at\xE9 {time}.", failed: "N\xE3o deu certo. Tente de novo.", firewall: { title: "Se o celular n\xE3o conectar", linux: "Linux: o firewall do Ubuntu (ufw) vem desligado. Se estiver ligado: sudo ufw allow from {network} to any port {port} proto tcp. Com firewalld (Fedora): sudo firewall-cmd --zone=home --add-port={port}/tcp --permanent e depois sudo firewall-cmd --reload.", mac: "macOS: se o firewall perguntar se o node pode aceitar conex\xF5es, escolha Permitir.", windows: "Windows: quando o Firewall do Windows Defender perguntar sobre o Node.js, marque s\xF3 Redes privadas e Permitir. O Wi-Fi precisa estar marcado como Privado.", router: 'Redes de convidados e "isolamento de clientes" no roteador impedem o celular de chegar ao computador.', dhcp: "Um endere\xE7o fixo para este computador no roteador (reserva de DHCP) mant\xE9m o endere\xE7o do celular funcionando." }, request: { title: "Permitir um celular?", body: '"{name}" ({address}) pede para usar as sess\xF5es deste computador. Permita s\xF3 se for o seu celular e voc\xEA acabou de ler ou digitar o c\xF3digo.', allow: "Permitir", deny: "Recusar" }, onboard: { title: "Conectar a este computador", checking: "Verificando\u2026", untrusted: "Este celular ainda n\xE3o confia no certificado deste computador. Instale-o uma vez:", download: "Baixar o certificado", fingerprintHint: "Compare a impress\xE3o digital SHA-256 do certificado no celular com a mostrada em \u2699 \u2192 Celular no computador antes de usar.", android: { title: "Android", "1": 'Toque em "Baixar o certificado". Se o Chrome disser que n\xE3o pode instal\xE1-lo aqui, \xE9 o esperado: o arquivo fica em Downloads.', "2": "Abra Configura\xE7\xF5es \u2192 Seguran\xE7a e privacidade \u2192 Mais configura\xE7\xF5es de seguran\xE7a \u2192 Criptografia e credenciais \u2192 Instalar um certificado \u2192 Certificado CA (os nomes variam; Samsung: Biometria e seguran\xE7a \u2192 Outras configura\xE7\xF5es de seguran\xE7a \u2192 Instalar do armazenamento).", "3": 'Toque em "Instalar mesmo assim", desbloqueie o celular e escolha ai-chat-center-ca.crt. O Android passa a mostrar "A rede pode ser monitorada": \xE9 o esperado.', "4": 'Volte aqui e toque em "J\xE1 instalei".' }, ios: { title: "iPhone", "1": 'No Safari, toque em "Baixar o certificado" e depois em Permitir.', "2": "Ajustes \u2192 Perfil Transferido \u2192 Instalar, digite o c\xF3digo e Instalar.", "3": 'Ajustes \u2192 Geral \u2192 Sobre \u2192 Ajustes de Confian\xE7a de Certificados \u2192 ligue "AI Chat Center local CA".', "4": 'Volte aqui e toque em "J\xE1 instalei". Para notifica\xE7\xF5es, adicione o app \xE0 Tela de In\xEDcio (Compartilhar \u2192 Adicionar \xE0 Tela de In\xEDcio) e abra por ali.' }, retry: "J\xE1 instalei: verificar de novo", codeLabel: "C\xF3digo mostrado no computador", codeHint: "No computador: \u2699 \u2192 Celular \u2192 Parear um celular.", submit: "Parear", waiting: "Esperando o computador: permita este celular no app de l\xE1.", denied: "O computador n\xE3o permitiu este celular.", expired: "O c\xF3digo venceu. Pe\xE7a um novo no computador.", badCode: "Esse c\xF3digo n\xE3o funciona. Confira ou pe\xE7a um novo no computador.", locked: "C\xF3digos errados demais: espere 10 minutos.", failed: "N\xE3o deu para falar com o computador. Confira se o celular est\xE1 no mesmo Wi-Fi e se o AI Chat Center est\xE1 rodando l\xE1.", moving: "Indo para {host}\u2026", down: "O AI Chat Center n\xE3o est\xE1 respondendo no computador. Ele para depois de 2 horas sem uso: digite /cc numa sess\xE3o do Claude l\xE1 e recarregue.", reload: "Recarregar" }, ended: { title: "O AI Chat Center parou no computador", body: "Inicie de novo no computador (digite /cc numa sess\xE3o do Claude) e recarregue esta p\xE1gina." }, forget: "Esquecer este computador", forgetConfirm: "Esquecer este computador? Este celular perde o acesso; parear de novo precisa do computador. Para tirar o certificado tamb\xE9m: Android \u2192 Configura\xE7\xF5es \u2192 Criptografia e credenciais \u2192 Credenciais do usu\xE1rio; iPhone \u2192 Ajustes \u2192 Geral \u2192 VPN e Gerenciamento de Dispositivos.", forgetYes: "Esquecer", push: { label: "Notifica\xE7\xF5es com o app fechado", hint: "Passam pelo servi\xE7o de push do celular (Google, Apple ou Mozilla), que v\xEA quando uma chega, mas nunca o conte\xFAdo. Mostram s\xF3 o nome da sess\xE3o.", unsupported: "N\xE3o dispon\xEDvel neste navegador. No iPhone, adicione o app \xE0 Tela de In\xEDcio antes.", denied: "Bloqueadas pelo navegador: permita notifica\xE7\xF5es para este site nas configura\xE7\xF5es dele.", failed: "N\xE3o deu para ligar as notifica\xE7\xF5es." }, offline: { title: "O AI Chat Center n\xE3o est\xE1 respondendo", body: "O computador est\xE1 desligado, em outra rede, ou o AI Chat Center parou l\xE1 (ele para depois de 2 horas sem uso). Digite /cc numa sess\xE3o do Claude no computador e recarregue." } },
     terminal: { mode: "Modo da conversa", modeChat: "Modo chat", modeTerminal: "Modo terminal", badge: "terminal aberto", hint: "As teclas v\xE3o direto para o Claude Code. Esc interrompe \xB7 Tab aceita a sugest\xE3o \xB7 a roda do mouse rola.", masked: "S\xF3 o token do app e as chaves aparecem mascarados (\u2022\u2022\u2022\u2022).", agentView: "A vis\xE3o de agentes n\xE3o est\xE1 dispon\xEDvel no app. Voltamos para esta sess\xE3o.", tooFast: "As teclas est\xE3o indo r\xE1pido demais: elas s\xE3o reenviadas em instantes.", tooBig: "O texto colado passa de 64 KB, ent\xE3o n\xE3o foi enviado.", closed: { exited: "A sess\xE3o parou ou saiu do terminal (Ctrl+Z).", detached: "O terminal foi fechado.", error: "A conex\xE3o com o terminal falhou.", "hub-stopped": "O servidor do app parou.", disabled: "O modo terminal foi desligado (/cc terminal off).", "reopen-limit": "A vis\xE3o de agentes voltou v\xE1rias vezes seguidas, ent\xE3o o terminal foi fechado. Use Reconectar para tentar de novo.", "command-typing": "Um comando do app est\xE1 sendo digitado nesta sess\xE3o. Reconecte em instantes." }, reconnect: "Reconectar", backToChat: "Voltar ao chat", opening: "Abrindo o terminal\u2026", tooMany: "J\xE1 h\xE1 dois terminais abertos: feche um antes.", needsBackground: "O modo terminal s\xF3 funciona com sess\xF5es em segundo plano.", windowSession: "Esta sess\xE3o roda numa janela de terminal, e o modo terminal s\xF3 funciona com sess\xF5es em segundo plano. Feche essa janela (ou digite /exit nela); depois o Retomar daqui reabre a conversa em segundo plano, j\xE1 no modo terminal.", queued: "Mensagens do app na fila: {n}. Elas s\xE3o entregues no fim do turno, mesmo no modo terminal.", openAnyway: "Abrir terminal", stayChat: "Ficar no chat", openFromBanner: "Abrir no modo terminal", inList: "no modo terminal" },
     files: { title: "Arquivos", tree: "Arquivos da pasta da sess\xE3o", empty: "Pasta vazia", truncated: "Mostrando os primeiros {count} itens desta pasta.", notAllowed: "Esta pasta n\xE3o pode ser mostrada aqui.", notFound: "Pasta n\xE3o encontrada.", folderGone: "A sess\xE3o estava em {folder}, que n\xE3o existe mais.", sessionGone: "Esta sess\xE3o n\xE3o existe mais.", cannotOpen: "Este tipo de arquivo n\xE3o pode ser mostrado aqui." },
     unsupportedBrowser: "O AI Chat Center precisa de um navegador mais novo: Safari 16.4 ou mais recente, ou um Chrome, Edge ou Firefox atual.",
@@ -1997,6 +2083,7 @@ var pt_BR_default = {
       searchPrevious: "Anterior",
       searchNext: "Pr\xF3xima",
       controlsTerminal: "Dispon\xEDvel em sess\xF5es em segundo plano: retome a sess\xE3o pelo app",
+      controlsPhone: "Trocar o modelo ou o esfor\xE7o s\xF3 funciona no computador",
       controlsWindows: "Trocar o modelo ou o esfor\xE7o pelo app ainda n\xE3o funciona no Windows: troque no terminal",
       pluginVersion: "Vers\xE3o do plugin nesta sess\xE3o",
       pluginVersionValue: "plugin {v}",
@@ -2105,6 +2192,7 @@ var pt_BR_default = {
       commandSent: "Comando {cmd} enviado.",
       commandScreenSent: "{cmd} enviado. O resultado est\xE1 na tela da sess\xE3o.",
       commandBusy: "A sess\xE3o est\xE1 ocupada. Envie o comando quando ela terminar.",
+      commandPhone: "{cmd} s\xF3 roda no computador.",
       commandWindows: "Comandos pelo app ainda n\xE3o funcionam no Windows.",
       commandTerminalOpen: "Esta sess\xE3o est\xE1 aberta no modo terminal: digite o comando l\xE1.",
       tooLong: "Esta mensagem \xE9 longa demais para enviar: {n} de {max} caracteres.",
@@ -2230,6 +2318,8 @@ function isCcCommand(prompt) {
   if (arg === "terminal off") return "terminal-off";
   if (arg === "updates on") return "updates-on";
   if (arg === "updates off") return "updates-off";
+  if (arg === "phone on") return "phone-on";
+  if (arg === "phone off") return "phone-off";
   return "unknown";
 }
 
@@ -2265,7 +2355,7 @@ async function readMarketplaceInstall(configDir) {
 
 // src/core/claudeAgents.ts
 import { execFile } from "node:child_process";
-import os4 from "node:os";
+import os5 from "node:os";
 function runClaudeAgentsJson(platform = process.platform, all = false) {
   const win = platform === "win32";
   const argv = all ? ["agents", "--json", "--all"] : ["agents", "--json"];
@@ -2274,7 +2364,7 @@ function runClaudeAgentsJson(platform = process.platform, all = false) {
       win ? `claude ${argv.join(" ")}` : "claude",
       win ? [] : argv,
       {
-        cwd: os4.homedir(),
+        cwd: os5.homedir(),
         // Windows: never a claude.cmd from the current folder, the PATH only (see bgSessions.runClaude).
         ...win ? { env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" } } : {},
         shell: win,
@@ -2344,7 +2434,7 @@ function readProcessArgv(pid, platform) {
 
 // src/hooks/launcher.ts
 import fs16 from "node:fs";
-import os5 from "node:os";
+import os6 from "node:os";
 import path16 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
@@ -2598,7 +2688,7 @@ function removeWinLauncher(env, home) {
 // src/hooks/launcher.ts
 var DESKTOP_ID = "ai-chat-center";
 var APP_WM_CLASS = "chrome-127.0.0.1__-Default";
-function launcherPaths(env = process.env, home = os5.homedir()) {
+function launcherPaths(env = process.env, home = os6.homedir()) {
   const data = env.XDG_DATA_HOME && path16.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path16.join(home, ".local", "share");
   return {
     desktopFile: path16.join(data, "applications", `${DESKTOP_ID}.desktop`),
@@ -2630,7 +2720,7 @@ var DEFAULT_COMMENT = "Follow and answer your Claude Code sessions";
 function installLauncher(o = {}) {
   const platform = o.platform ?? process.platform;
   const env = o.env ?? process.env;
-  const home = o.home ?? os5.homedir();
+  const home = o.home ?? os6.homedir();
   const distDir = o.distDir ?? defaultDist();
   const node = o.node ?? process.execPath;
   const comment = o.comment ?? DEFAULT_COMMENT;
@@ -2646,7 +2736,7 @@ function installLauncher(o = {}) {
 function removeLauncher(o = {}) {
   const platform = o.platform ?? process.platform;
   const env = o.env ?? process.env;
-  const home = o.home ?? os5.homedir();
+  const home = o.home ?? os6.homedir();
   if (platform === "win32") return removeWinLauncher(env, home);
   if (platform === "darwin") return removeMacLauncher(home);
   if (platform !== "linux") return;
@@ -2656,7 +2746,7 @@ function removeLauncher(o = {}) {
 
 // src/hooks/hook.ts
 var MAX_PREVIOUS_KEYS = 20;
-var UNKNOWN_ARG = "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.";
+var UNKNOWN_ARG = "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on, /ai-chat-center:cc updates off, /ai-chat-center:cc phone on or /ai-chat-center:cc phone off.";
 var WINDOW_ON = "AI Chat Center: opening the app in its own window is ON";
 var WINDOW_OFF = "AI Chat Center: opening the app in its own window is OFF";
 var USAGE_ON = "AI Chat Center: showing the 5-hour usage in the app is ON";
@@ -2668,6 +2758,9 @@ var TERMINAL_ON = "AI Chat Center: terminal mode in the app is ON";
 var TERMINAL_OFF = "AI Chat Center: terminal mode in the app is OFF";
 var UPDATES_ON = "AI Chat Center: looking for a new version once a day is ON";
 var UPDATES_OFF = "AI Chat Center: looking for a new version once a day is OFF";
+var PHONE_ON = "AI Chat Center: phone access on the local network is ON";
+var PHONE_OFF = "AI Chat Center: phone access on the local network is OFF";
+var PHONE_NO_NETWORK = "AI Chat Center: phone access was not turned on (no local network)";
 var CONNECTED = "AI Chat Center: connected";
 var NODE_TOO_OLD = "AI Chat Center: Node.js is too old";
 var MIN_NODE_MAJOR = 18;
@@ -2806,6 +2899,22 @@ async function openWindowQuietly(url, ctx, sid) {
     return false;
   }
 }
+async function phoneCommand(on, ctx) {
+  if (!on) {
+    const { language: language2 } = await saveConfig({ phoneAccess: false });
+    return output(PHONE_OFF, t(language2, "hook.phoneOff"));
+  }
+  const network = currentNetwork(ctx.networkInterfaces?.());
+  if (!network) return output(PHONE_NO_NETWORK, t((await loadConfig()).language, "hook.phoneNoNetwork"));
+  const { language } = await saveConfig({ phoneAccess: true, phoneNetwork: network });
+  const devices = await readJson(paths().devicesFile);
+  const n = Array.isArray(devices?.devices) ? devices.devices.length : 0;
+  const port = String(phonePort());
+  let msg = t(language, "hook.phoneOn", { port, network: network.cidr, devices: String(n) });
+  if ((ctx.platform ?? process.platform) === "win32") msg += `
+${t(language, "hook.phoneWindows")}`;
+  return output(`${PHONE_ON} (port ${port})`, msg);
+}
 async function handleHook(event, input, ctx) {
   const nothing = { exitCode: 0 };
   const sid = input?.session_id;
@@ -2862,6 +2971,7 @@ ${t(language, "hook.windowLauncher")}`;
       answersResult = output(on ? UPDATES_ON : UPDATES_OFF, t(language, on ? "hook.updatesOn" : "hook.updatesOff"));
     }
     if (cmd === "usage-on" || cmd === "usage-off") answersResult = await usageCommand(cmd === "usage-on", ctx);
+    if (cmd === "phone-on" || cmd === "phone-off") answersResult = await phoneCommand(cmd === "phone-on", ctx);
     if (cmd === "on") return connect(input, resolve, ctx);
     const reg = await getRegistration(sid);
     if (!reg) return answersResult ?? nothing;

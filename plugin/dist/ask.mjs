@@ -53,12 +53,14 @@ function build(home) {
     statuslineScript: path.join(home, "bin", "statusline.mjs"),
     logDir: path.join(home, "logs"),
     /** Pids of the hub's open terminals (terminal mode), reaped by the next hub. */
-    terminalsFile: path.join(home, "terminals.json")
+    terminalsFile: path.join(home, "terminals.json"),
+    tlsDir: path.join(home, "tls"),
+    devicesFile: path.join(home, "devices.json")
   };
 }
 
 // src/core/version.ts
-var VERSION = "0.10.2";
+var VERSION = "0.11.0";
 
 // src/hooks/delegate.ts
 var FLAG = /* @__PURE__ */ Symbol.for("ai-chat-center.delegated");
@@ -194,8 +196,10 @@ async function readJson(file) {
 
 // src/shared/redact.ts
 var SECRET_SHAPES = [
-  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
+  /([#?&](?:token|pair|phone-pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
   /(AI Chat Center key: *)(\S+)/g,
+  // A paired phone's credential (spec 2026-12-13-phone-access), as its cookie carries it.
+  /(__Host-acc_device=)([0-9a-f]{32}\.[\w-]{43})/g,
   /(\[AI Chat Center message id=[^\]\s]+ key=)(?!\[redacted\])([^\]\s]+)/g
 ];
 var LINK_VALUE_LEN = 64;
@@ -394,13 +398,44 @@ function normalizeWindowSize(v) {
   };
 }
 
+// src/core/lan.ts
+var toInt = (ip) => {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (!m) return null;
+  const parts = m.slice(1).map(Number);
+  if (parts.some((p) => p > 255)) return null;
+  return (parts[0] << 24 | parts[1] << 16 | parts[2] << 8 | parts[3]) >>> 0;
+};
+function isPrivateIPv4(ip) {
+  const n = toInt(ip);
+  if (n === null) return false;
+  return n >>> 24 === 10 || n >>> 20 === (172 << 4) + 1 || n >>> 16 === (192 << 8) + 168;
+}
+function validNetwork(v) {
+  if (!v || typeof v !== "object") return false;
+  const cidr = v.cidr;
+  if (typeof cidr !== "string") return false;
+  const [net, len] = cidr.split("/");
+  return isPrivateIPv4(net) && /^\d{1,2}$/.test(len) && Number(len) >= 8 && Number(len) <= 32;
+}
+
 // src/core/config.ts
 var LANGS = ["en", "pt-BR"];
 async function loadConfig() {
   const c = await readJson(paths().config);
   const language = LANGS.includes(c?.language) ? c.language : "en";
   const windowSize = normalizeWindowSize(c?.windowSize);
-  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, checkUpdates: c?.checkUpdates !== false, ...windowSize ? { windowSize } : {} };
+  const phoneNetwork = validNetwork(c?.phoneNetwork) ? { cidr: c.phoneNetwork.cidr } : void 0;
+  return {
+    language,
+    answersFromApp: c?.answersFromApp === true,
+    openWindow: c?.openWindow !== false,
+    terminalMode: c?.terminalMode !== false,
+    checkUpdates: c?.checkUpdates !== false,
+    phoneAccess: c?.phoneAccess === true,
+    ...windowSize ? { windowSize } : {},
+    ...phoneNetwork ? { phoneNetwork } : {}
+  };
 }
 
 // src/core/turn.ts
