@@ -79,6 +79,8 @@ type Props = {
   nameOf?: (sid: string) => string | undefined;
   /** Types a slash command into a background session; rejects with ApiError (409 busy, 501 Windows). */
   onCommand?: (text: string) => Promise<void>;
+  /** On a paired phone (spec 2026-12-13-phone-access): the only commands it may send; the model and effort chip is off. */
+  phoneCommands?: string[];
   /** Opens the system terminal on a background session (`claude attach`); rejects with ApiError. */
   onOpenTerminal?: () => Promise<void>;
   /** The Update button where the session's plugin is older than the hub (backlog idea 29). */
@@ -196,19 +198,25 @@ function SessionBar({
   hubVersion,
   runCommand,
   onUpdatePlugin,
+  phone = false,
 }: {
   session: SessionView;
   hubVersion?: string;
   runCommand?: (line: string) => Promise<void>;
   onUpdatePlugin?: () => Promise<PluginUpdateResponse>;
+  /** A paired phone: /model and /effort stay on the computer. */
+  phone?: boolean;
 }) {
   const t = useT();
   const live = session.state !== 'disconnected';
   return (
     <div data-testid="session-bar" className="relative flex min-w-0 items-center justify-end gap-1.5">
       {live && session.context && <ContextMeter context={session.context} model={session.model} />}
-      {live && session.bgId && runCommand && (
+      {live && session.bgId && runCommand && !phone && (
         <SessionControls key={session.sessionId} onCommand={runCommand} working={session.state !== 'idle'} model={session.model} effort={session.effort} />
+      )}
+      {live && session.bgId && runCommand && phone && (
+        <SessionControls onCommand={async () => {}} working={false} unavailable unavailableHint="ui.chat.controlsPhone" model={session.model} effort={session.effort} />
       )}
       {live && !session.bgId && <SessionControls onCommand={async () => {}} working={false} unavailable model={session.model} effort={session.effort} />}
       {/* A background session the app cannot type into (the hub runs on Windows). */}
@@ -650,7 +658,7 @@ export const EventRow = memo(function EventRow({ event: e, pendingQuestion, answ
   }
 });
 
-export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, onOpenTerminal, onUpdatePlugin, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, phoneCommands, onOpenTerminal, onUpdatePlugin, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
@@ -1351,9 +1359,9 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
       <Composer key={session.sessionId} sessionId={session.sessionId} name={session.name} disabled={state === 'disconnected'}
         disabledHint={continuedTo ? t('ui.composer.continuedHint', { name: continuedTo.name }) : undefined}
         blockedByQuestion={Boolean(session.pendingQuestion)} onSend={send} onUpload={onUpload}
-        onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
+        onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId} commandsAllowed={phoneCommands}
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={state === 'disconnected' ? false : !session.bgId ? true : runCommand ? false : 'ui.composer.commandWindows'}
-        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} onUpdatePlugin={onUpdatePlugin} />}
+        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} onUpdatePlugin={onUpdatePlugin} phone={phoneCommands !== undefined} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
         onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history}
         suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined}

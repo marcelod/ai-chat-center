@@ -131,7 +131,7 @@ describe('phone listener', () => {
   it('opens only while phone access is on and the computer is in its network; pauses on another network', async () => {
     const s = await start();
     expect(hub!.phone!.status()).toMatchObject({ state: 'on', network: '127.0.0.0/8', addresses: ['127.0.0.1'], host: 'testhost' });
-    expect((await phone(s.phonePort, '/api/phone/hello')).status).toBe(200);
+    expect(JSON.parse((await phone(s.phonePort, '/api/phone/hello')).body)).toEqual({ ok: true, host: 'testhost.local', port: s.phonePort });
     s.cfg.phoneNetwork = { cidr: '192.168.9.0/24' };
     await hub!.phone!.tick();
     expect(hub!.phone!.status().state).toBe('paused');

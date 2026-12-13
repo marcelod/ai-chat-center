@@ -23,6 +23,56 @@ import { useNewVersionNotice } from './components/PluginUpdate';
 import { INITIAL_SCHEDULES_VIEW, SchedulesPanel, type ScheduleActions, type SchedulesView } from './components/SchedulesPanel';
 import { MissedDialog, WindowsNotice } from './components/ScheduleDialogs';
 import { attentionCount, missedRuns, saveWindowsNoticeSeen, useScheduleNotifications, useSchedules, windowsNoticeSeen } from './schedules';
+import { PhoneRequestDialog, PhoneSettingsDialog, type PhoneActions } from './components/PhoneAccess';
+import { PhoneOnboarding, realOnboardingDeps } from './components/PhoneOnboarding';
+import { PhoneSettings } from './components/PhoneSettings';
+import { PHONE_COMMANDS, registerWorker, sendOfflinePage, takeOpenSession, takePairCode } from './phone';
+import type { PhoneRequest } from './api';
+import { isPhone } from './phoneMode';
+
+/** What ⚙ → Phone calls on the computer (spec 2026-12-13-phone-access). */
+const PHONE_ACTIONS: PhoneActions = {
+  load: () => api.getPhone(),
+  pairCode: () => api.phonePairCode(),
+  revoke: (id) => api.revokePhoneDevice(id),
+  revokeAll: () => api.revokeAllPhoneDevices(),
+  off: () => api.phoneOff(),
+  reset: () => api.phoneReset(),
+};
+
+/** On a phone, the side panel has the subagents only: files and the session screen stay on the computer. */
+function phonePanel(sid: string): PanelApi {
+  const p = api.panelApi(sid);
+  return { file: NO_FILES.file, ...(p.subagents ? { subagents: p.subagents } : {}), ...(p.subagentEvents ? { subagentEvents: p.subagentEvents } : {}) };
+}
+
+/**
+ * The computer: the pairing requests of phones, asked as soon as the hub says one came (first pairing only, author
+ * decision 4). Answered here whether or not ⚙ → Phone is open.
+ */
+function usePhoneRequests(enabled: boolean): { request: PhoneRequest | null; answer: (allow: boolean) => void } {
+  const [requests, setRequests] = useState<PhoneRequest[]>([]);
+  const load = useCallback(() => {
+    api
+      .getPhone()
+      .then((s) => setRequests(Array.isArray(s?.requests) ? s.requests : []))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!enabled) return;
+    load();
+    const onPhone = () => load();
+    window.addEventListener(api.PHONE_EVENT, onPhone);
+    return () => window.removeEventListener(api.PHONE_EVENT, onPhone);
+  }, [enabled, load]);
+  const request = requests[0] ?? null;
+  const answer = (allow: boolean) => {
+    if (!request) return;
+    setRequests((r) => r.filter((x) => x.id !== request.id));
+    api.decidePhoneRequest(request.id, allow).then(load, load);
+  };
+  return { request, answer };
+}
 
 /** What the schedule pages call (spec 2026-12-12-scheduled-tasks). */
 const SCHEDULE_ACTIONS: ScheduleActions = {
@@ -72,9 +122,11 @@ function Ended() {
 const NO_EVENTS: ChatEvent[] = [];
 const NO_PENDING: PendingMessage[] = [];
 
-function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
+function Shell({ onLanguage, phone = false }: { onLanguage: (l: Language) => void; phone?: boolean }) {
   const t = useT();
   const lang = useLang();
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const phoneRequests = usePhoneRequests(!phone);
   const [answersFromApp, setAnswersFromApp] = useState(false);
   const [terminalAvailable, setTerminalAvailable] = useState(false);
   // The hub runs on Windows: it cannot type commands into a session nor read its screen yet, so those are hidden.
@@ -187,11 +239,12 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   }, [sched.data, missed.length, missedAsked]);
   const [windowsNotice, setWindowsNotice] = useState(false);
   const panel = useMemo(() => {
+    if (phone) return selectedId ? phonePanel(selectedId) : undefined;
     const p = selectedId ? api.panelApi(selectedId) : undefined;
     if (!p || !windowsHub) return p;
     const { screen: _screen, ...rest } = p;
     return rest;
-  }, [selectedId, windowsHub]);
+  }, [selectedId, windowsHub, phone]);
   const { editQueued, cancelQueued, resendQueued, restoreQueued, sendQueuedNow } = live;
   const queueActions = useMemo(
     () =>
@@ -227,6 +280,18 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
     }
   }, [data.connected, selectedId, select]);
   useAppWindow(select);
+  // A push notification tapped on the phone opens its session (at load, or through the service worker).
+  useEffect(() => {
+    if (!phone) return;
+    const first = takeOpenSession();
+    if (first) select(first);
+    const onMessage = (e: MessageEvent) => {
+      const sid = (e.data as { type?: unknown; sid?: unknown } | null)?.sid;
+      if ((e.data as { type?: unknown })?.type === 'open' && typeof sid === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(sid)) select(sid);
+    };
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
+  }, [phone, select]);
   useSystemNotifications(listed, select);
   useWindowSize();
   const [newOpen, setNewOpen] = useState(false);
@@ -264,6 +329,8 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   return (
     <div className="flex h-full">
       <SceneSettingsHost />
+      {phoneOpen && <PhoneSettingsDialog actions={PHONE_ACTIONS} windows={windowsHub} onClose={() => setPhoneOpen(false)} />}
+      {phoneRequests.request && <PhoneRequestDialog request={phoneRequests.request} onAnswer={phoneRequests.answer} />}
       {!missedAsked && missed.length > 0 && (
         <MissedDialog
           items={missed}
@@ -326,8 +393,8 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
           claudeMissing={data.claudeMissing === true}
           collapsed={collapsed}
           onToggleCollapsed={toggleCollapsed}
-          onNewSession={() => setNewOpen(true)}
-          onCleanup={() => setCleanupOpen(true)}
+          onNewSession={phone ? undefined : () => setNewOpen(true)}
+          onCleanup={phone ? undefined : () => setCleanupOpen(true)}
           onSearch={api.searchAll}
           onOpenHit={(hit, q) => {
             setHitSearch((h) => ({ sid: hit.sessionId, q, n: (h?.n ?? 0) + 1 }));
@@ -336,15 +403,25 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
           onOverview={() => (overview ? closeOverview() : openOverview())}
           overviewOpen={overview !== null}
           waitingCount={waiting}
-          onSchedules={() => {
-            if (schedules) return closeSchedules();
-            if (sched.data?.experimental && !windowsNoticeSeen()) setWindowsNotice(true);
-            openSchedules();
-          }}
+          onSchedules={
+            phone
+              ? undefined
+              : () => {
+                  if (schedules) return closeSchedules();
+                  if (sched.data?.experimental && !windowsNoticeSeen()) setWindowsNotice(true);
+                  openSchedules();
+                }
+          }
           schedulesOpen={schedules !== null}
           schedulesCount={scheduleAttention}
-          whatsNew={newVersion.footer(whatsNew.card && <WhatsNewCard version={whatsNew.card.version} onOpen={openWhatsNew} onDismiss={whatsNew.dismiss} />)}
-          hubUpdate={newVersion.menu}
+          whatsNew={
+            phone
+              ? whatsNew.card && <WhatsNewCard version={whatsNew.card.version} onOpen={openWhatsNew} onDismiss={whatsNew.dismiss} />
+              : newVersion.footer(whatsNew.card && <WhatsNewCard version={whatsNew.card.version} onOpen={openWhatsNew} onDismiss={whatsNew.dismiss} />)
+          }
+          hubUpdate={phone ? undefined : newVersion.menu}
+          onPhone={phone ? undefined : () => setPhoneOpen(true)}
+          phoneSettings={phone ? <PhoneSettings /> : undefined}
           onWhatsNew={data.hubVersion ? openHistory : undefined}
         />
       </aside>
@@ -372,17 +449,21 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             onReply={(sid) => openFromOverview(sid, 'reply')}
             onClose={closeOverview}
             onConnect={
-              windowsHub
+              windowsHub || phone
                 ? undefined
                 : async (bgId) => {
                     await api.connectBackground(bgId);
                     await live.refresh();
                   }
             }
-            onResume={async (bgId) => {
-              await api.respawnBackground(bgId);
-              await live.refresh();
-            }}
+            onResume={
+              phone
+                ? undefined
+                : async (bgId) => {
+                    await api.respawnBackground(bgId);
+                    await live.refresh();
+                  }
+            }
           />
         ) : selected ? (
           <ChatView
@@ -405,47 +486,64 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             onAnswer={(id, answers) => api.answerQuestion(selected.sessionId, id, answers)}
             onRelease={(id) => api.releaseQuestion(selected.sessionId, id)}
             onRename={(name) => api.renameSession(selected.sessionId, name)}
-            onRemove={() => live.remove(selected.sessionId)}
+            onRemove={phone ? undefined : () => live.remove(selected.sessionId)}
             onPin={async (pinned) => {
               await api.pinSession(selected.sessionId, pinned);
               await live.refresh();
             }}
-            onDisconnect={async () => {
-              await api.disconnectSession(selected.sessionId);
-              await live.refresh();
-            }}
+            onDisconnect={
+              phone
+                ? undefined
+                : async () => {
+                    await api.disconnectSession(selected.sessionId);
+                    await live.refresh();
+                  }
+            }
             onSetBackground={(bg) => api.setBackground(selected.sessionId, bg)}
             onUploadBackground={(file) => api.uploadBackgroundImage(selected.sessionId, file)}
             onLoadBackgroundImage={() => api.getBackgroundImage(selected.sessionId)}
-            onResume={async () => {
-              const sid = selected.sessionId;
-              resumedFrom.current.add(sid);
-              try {
-                await api.resumeSession(sid);
-              } catch (e) {
-                resumedFrom.current.delete(sid);
-                throw e;
-              }
-              await live.refresh();
-            }}
+            onResume={
+              phone
+                ? undefined
+                : async () => {
+                    const sid = selected.sessionId;
+                    resumedFrom.current.add(sid);
+                    try {
+                      await api.resumeSession(sid);
+                    } catch (e) {
+                      resumedFrom.current.delete(sid);
+                      throw e;
+                    }
+                    await live.refresh();
+                  }
+            }
             onOpenSession={select}
             nameOf={(sid) => data.connected.find((s) => s.sessionId === sid)?.name}
             onCommand={windowsHub ? undefined : (text) => api.sendCommand(selected.sessionId, text)}
-            onOpenTerminal={() => api.openTerminal(selected.sessionId)}
-            onUpdatePlugin={async () => {
-              const r = await api.updatePlugin(selected.sessionId);
-              await live.refresh();
-              return r;
-            }}
+            phoneCommands={phone ? PHONE_COMMANDS : undefined}
+            onOpenTerminal={phone ? undefined : () => api.openTerminal(selected.sessionId)}
+            onUpdatePlugin={
+              phone
+                ? undefined
+                : async () => {
+                    const r = await api.updatePlugin(selected.sessionId);
+                    await live.refresh();
+                    return r;
+                  }
+            }
             onStop={async () => {
               await api.stopSession(selected.sessionId);
               await live.refresh();
             }}
-            onRespawn={async () => {
-              await api.respawnSession(selected.sessionId);
-              await live.refresh();
-            }}
-            onRmBackground={() => live.remove(selected.sessionId, api.rmSession)}
+            onRespawn={
+              phone
+                ? undefined
+                : async () => {
+                    await api.respawnSession(selected.sessionId);
+                    await live.refresh();
+                  }
+            }
+            onRmBackground={phone ? undefined : () => live.remove(selected.sessionId, api.rmSession)}
             onExport={async (format, name) => {
               // The whole conversation, fresh from the hub; what the app holds when the hub does not answer.
               const all = await api.getEvents(selected.sessionId).catch(() => eventsById[selected.sessionId] ?? []);
@@ -482,6 +580,82 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
 }
 
 export function App() {
+  return isPhone() ? <PhoneApp /> : <ComputerApp />;
+}
+
+/** The phone's language before it is paired: the browser's (the computer's setting once paired). */
+const browserLang = (): Language => (typeof navigator !== 'undefined' && /^pt/i.test(navigator.language) ? 'pt-BR' : 'en');
+
+/** Hands the offline page to the service worker in the current language (the app's strings, spec 2026-12-13). */
+function OfflinePage({ reg }: { reg: Promise<ServiceWorkerRegistration | null> }) {
+  const t = useT();
+  const lang = useLang();
+  useEffect(() => {
+    void reg.then((r) => sendOfflinePage(r, t('ui.phone.offline.title'), t('ui.phone.offline.body'), lang));
+  }, [reg, t, lang]);
+  return null;
+}
+
+function PhoneMessage({ title, body, reload = false }: { title: string; body: string; reload?: boolean }) {
+  const t = useT();
+  return (
+    <main className="flex h-full items-center justify-center p-4">
+      <div className="max-w-md rounded-2xl border border-line bg-surface p-6">
+        <h1 className="font-display text-xl font-semibold">{t(title)}</h1>
+        <p className="mt-2 text-sm text-muted">{t(body)}</p>
+        {reload && (
+          <button type="button" onClick={() => window.location.reload()} className="mt-4 min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-contrast">
+            {t('ui.phone.onboard.reload')}
+          </button>
+        )}
+      </div>
+    </main>
+  );
+}
+
+/**
+ * The app on a paired phone (spec 2026-12-13-phone-access): onboarding until the device is paired, then the same
+ * app with what stays on the computer hidden.
+ */
+function PhoneApp() {
+  const [lang, setLang] = useState<Language>(browserLang);
+  const [pairCode] = useState(() => takePairCode());
+  const [state, setState] = useState<'checking' | 'paired' | 'unpaired' | 'down' | 'ended'>('checking');
+  const [reg] = useState(() => registerWorker());
+  useEffect(() => {
+    // A code from the QR goes through the onboarding even on a paired phone: pairing again renews its access.
+    void api.checkPhone().then((r) => setState(r === 'paired' && !pairCode ? 'paired' : r === 'unreachable' ? 'down' : 'unpaired'));
+  }, [pairCode]);
+  useEffect(() => api.onAuthLost(() => setState((s) => (s === 'paired' ? 'unpaired' : s))), []);
+  useEffect(() => api.onHubStopped(() => setState('ended')), []);
+  useEffect(() => {
+    if (state !== 'paired') return;
+    api
+      .getConfig()
+      .then((c) => setLang(c.language))
+      .catch(() => {});
+  }, [state]);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+  const deps = useMemo(() => realOnboardingDeps(async () => (await reg) !== null), [reg]);
+  return (
+    <LangProvider lang={lang}>
+      <OfflinePage reg={reg} />
+      {state === 'paired' ? (
+        <Shell onLanguage={setLang} phone />
+      ) : state === 'unpaired' ? (
+        <PhoneOnboarding pairCode={pairCode} deps={deps} onPaired={() => window.location.replace('/')} />
+      ) : state === 'down' ? (
+        <PhoneMessage title="ui.phone.offline.title" body="ui.phone.onboard.down" reload />
+      ) : state === 'ended' ? (
+        <PhoneMessage title="ui.phone.ended.title" body="ui.phone.ended.body" reload />
+      ) : null}
+    </LangProvider>
+  );
+}
+
+function ComputerApp() {
   const [lang, setLang] = useState<Language>('en');
   // null while a #pair= code is being traded for the token: nothing authenticated runs until it settles.
   const [token, setToken] = useState<boolean | null>(() => (api.isPairing() ? null : api.hasToken()));

@@ -13,6 +13,14 @@ export type UiConfig = { language: Language; answersFromApp: boolean; windowSize
 
 const TOKEN_KEY = 'acc.token';
 
+import { isPhone } from './phoneMode';
+export { isPhone };
+
+/** What authorizes a request: the token on the computer, the device header (with its cookie) on a phone. */
+function authHeaders(): Record<string, string> {
+  return isPhone() ? { 'X-ACC-Device': '1' } : { Authorization: `Bearer ${token ?? ''}` };
+}
+
 // The token is kept per browser tab (sessionStorage): it dies with the tab, and it rotates on every
 // hub start anyway. Never localStorage, which any page later served on this origin could read.
 function storage(): Storage | null {
@@ -49,6 +57,7 @@ function keep(t: string): void {
  * command line): the code is cleared from the URL here too and returned for the trade (see `ready`).
  */
 function initToken(): { token: string | null; pairCode: string | null } {
+  if (isPhone()) return { token: null, pairCode: null };
   try {
     localStorage.removeItem(TOKEN_KEY); // left by 0.1.x
   } catch {
@@ -128,8 +137,25 @@ export async function ready(): Promise<boolean> {
 }
 
 export function hasToken(): boolean {
+  if (isPhone()) return phonePaired;
   if (!token) token = initToken().token;
   return Boolean(token);
+}
+
+/** On a phone: whether its device cookie works (set by `checkPhone`, dropped by a 401). */
+let phonePaired = false;
+
+/** On a phone: asks the hub whether this device is paired. Resolves `paired`, `unpaired` or `unreachable`. */
+export async function checkPhone(): Promise<'paired' | 'unpaired' | 'unreachable'> {
+  try {
+    const res = await fetch('/api/phone/me', { cache: 'no-store' });
+    phonePaired = res.ok;
+    if (res.ok) return 'paired';
+    return res.status === 401 ? 'unpaired' : 'unreachable';
+  } catch {
+    phonePaired = false;
+    return 'unreachable';
+  }
 }
 
 /** `s` with this tab's token, wherever it shows, replaced by `[redacted]` (the conversation export). */
@@ -155,6 +181,7 @@ export function onHubStopped(cb: () => void): () => void {
 
 function dropToken(): void {
   token = null;
+  phonePaired = false;
   try {
     storage()?.removeItem(TOKEN_KEY);
   } catch {
@@ -188,7 +215,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      Authorization: `Bearer ${token ?? ''}`,
+      ...authHeaders(),
     },
   });
   if (res.status === 401) dropToken();
@@ -286,6 +313,8 @@ const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), (x) =
  * valid proof; 'unreachable' when nothing answered (the hub may be restarting).
  */
 export async function verifyHub(): Promise<HubCheck> {
+  // On a phone, TLS with the computer's own CA (installed on the phone) proves the hub, and there is no token.
+  if (isPhone()) return 'ok';
   if (pairing) await pairing;
   const subtle = globalThis.crypto?.subtle;
   if (!token || !subtle) return 'mismatch'; // 127.0.0.1 is a secure context: WebCrypto is always there
@@ -382,7 +411,7 @@ export async function uploadAttachment(sid: string, file: File): Promise<string>
     headers: {
       'Content-Type': file.type || 'application/octet-stream',
       'X-File-Name': encodeURIComponent(file.name),
-      Authorization: `Bearer ${token ?? ''}`,
+      ...authHeaders(),
     },
     body: file,
   });
@@ -517,7 +546,7 @@ export async function uploadBackgroundImage(sid: string, file: Blob): Promise<vo
   if (pairing) await pairing;
   const res = await fetch(`${backgroundPath(sid)}-image`, {
     method: 'POST',
-    headers: { 'Content-Type': file.type || 'application/octet-stream', Authorization: `Bearer ${token ?? ''}` },
+    headers: { 'Content-Type': file.type || 'application/octet-stream', ...authHeaders() },
     body: file,
   });
   if (res.status === 401) dropToken();
@@ -526,7 +555,7 @@ export async function uploadBackgroundImage(sid: string, file: Blob): Promise<vo
 /** The background image, fetched with the token (an <img> or CSS url() could not send it): show it from a blob: URL. */
 export async function getBackgroundImage(sid: string): Promise<Blob> {
   if (pairing) await pairing;
-  const res = await fetch(`${backgroundPath(sid)}-image`, { headers: { Authorization: `Bearer ${token ?? ''}` } });
+  const res = await fetch(`${backgroundPath(sid)}-image`, { headers: { ...authHeaders() } });
   if (res.status === 401) dropToken();
   if (!res.ok) throw new ApiError(res.status);
   return res.blob();
@@ -539,7 +568,7 @@ export async function getBackgroundImage(sid: string): Promise<Blob> {
 export async function getSessionFile(sid: string, path: string): Promise<Blob> {
   if (pairing) await pairing;
   const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/file?path=${encodeURIComponent(path)}`, {
-    headers: { Authorization: `Bearer ${token ?? ''}` },
+    headers: { ...authHeaders() },
   });
   if (res.status === 401) dropToken();
   if (!res.ok) {
@@ -596,7 +625,7 @@ export type StreamHandlers = { onOpen?: () => void; onError?: () => void };
 
 /** Opens the SSE stream; returns a function that closes it. Reconnecting is the caller's job (see onError). */
 export function openStream(onChange: (c: ProviderChange) => void, handlers: StreamHandlers = {}): () => void {
-  const es = new EventSource(`/api/stream?token=${encodeURIComponent(token ?? '')}`);
+  const es = new EventSource(isPhone() ? '/api/stream' : `/api/stream?token=${encodeURIComponent(token ?? '')}`);
   const handle = (e: MessageEvent) => {
     try {
       onChange(JSON.parse(e.data) as ProviderChange);
@@ -608,6 +637,8 @@ export function openStream(onChange: (c: ProviderChange) => void, handlers: Stre
   es.addEventListener('events', handle as EventListener);
   // /cc asked the open page to show a session: useAppWindow pings at once to learn which one.
   es.addEventListener('focus', () => window.dispatchEvent(new Event(WINDOW_FOCUS_EVENT)));
+  // Phone access changed (a pairing request to answer, a device, its state): only the computer's pages get it.
+  es.addEventListener('phone', () => window.dispatchEvent(new Event(PHONE_EVENT)));
   // The hub is going away (stopped, or replaced by a newer version): its token dies with it. The page ends
   // (spec 2026-11-27-old-window-after-update); nothing reconnects.
   es.addEventListener('bye', () => {
@@ -619,6 +650,9 @@ export function openStream(onChange: (c: ProviderChange) => void, handlers: Stre
   es.onerror = () => handlers.onError?.();
   return () => es.close();
 }
+
+/** Fired on window when phone access changed on the hub (see usePhoneAccess). */
+export const PHONE_EVENT = 'acc:phone';
 
 /** Fired on window when the hub says a /cc wants this page to show a session (see useAppWindow). */
 export const WINDOW_FOCUS_EVENT = 'acc:window-focus';
@@ -636,7 +670,7 @@ export async function pingWindow(id: string, closing = false): Promise<WindowFoc
       void fetch('/api/window', {
         method: 'POST',
         keepalive: true,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token ?? ''}` },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ id, closing: true }),
       }).catch(() => {});
     } catch {
@@ -698,7 +732,7 @@ async function terminalSend(sid: string, ticket: string, sub: string, init: Requ
     keepalive: init.keepalive,
     headers: {
       ...(init.contentType ? { 'Content-Type': init.contentType } : {}),
-      Authorization: `Bearer ${token ?? ''}`,
+      ...authHeaders(),
       'X-Terminal-Ticket': ticket,
       ...(init.lease ? { 'X-Terminal-Lease': init.lease } : {}),
     },
@@ -716,3 +750,106 @@ export const terminalResize = (sid: string, ticket: string, size: TerminalSize) 
  * no other open (another tab, or the view that replaced this one) still holds it.
  */
 export const closeTerminalSession = (sid: string, ticket: string, lease: string) => terminalSend(sid, ticket, '', { method: 'DELETE', keepalive: true, lease });
+
+// ---- Phone access (spec 2026-12-13-phone-access) ----
+
+/** A paired device as the computer app lists it. */
+export type PhoneDevice = { id: string; name: string; createdAt: number; lastSeenAt: number; lastAddress: string; expiresAt: number; push: boolean };
+/** A phone waiting for the computer to allow it. */
+export type PhoneRequest = { id: string; name: string; address: string; createdAt: number; expiresAt: number };
+export type PhoneState = {
+  state: 'off' | 'on' | 'paused' | 'error';
+  error?: 'port-busy' | 'no-network' | 'failed';
+  port: number;
+  network?: string;
+  addresses: string[];
+  host: string | null;
+  fingerprint?: string;
+  caNotAfter?: number;
+  lockouts: { address: string; until: number }[];
+  devices: PhoneDevice[];
+  requests: PhoneRequest[];
+};
+/** A pairing code: `url` (with the code) goes only into the QR. */
+export type PhoneCode = { code: string; short: string; expiresAt: number; url: string; fingerprint: string };
+
+// The computer's side (⚙ → Phone), behind the token.
+export const getPhone = () => request<PhoneState>('/api/phone');
+export const phonePairCode = () => request<PhoneCode>('/api/phone/pair-code', { method: 'POST' });
+export const decidePhoneRequest = (id: string, allow: boolean) =>
+  request<unknown>(`/api/phone/requests/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ allow }) });
+export const revokePhoneDevice = (id: string) => request<unknown>(`/api/phone/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const revokeAllPhoneDevices = () => request<unknown>('/api/phone/devices/revoke-all', { method: 'POST' });
+export const phoneOff = () => request<unknown>('/api/phone/off', { method: 'POST' });
+export const phoneReset = () => request<unknown>('/api/phone/reset', { method: 'POST' });
+
+// The phone's side, on the phone listener (cookie and X-ACC-Device).
+async function phoneJson<T>(path: string, body: unknown): Promise<{ status: number; json: T | null }> {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ACC-Device': '1' }, body: JSON.stringify(body), cache: 'no-store' });
+  let json: T | null = null;
+  try {
+    json = (await res.json()) as T;
+  } catch {
+    /* no body */
+  }
+  return { status: res.status, json };
+}
+
+export type PairAnswer = { state: 'allowed' } | { state: 'pending'; id: string; poll: string } | { state: 'denied' } | { state: 'expired' } | { state: 'bad-code' } | { state: 'locked' } | { state: 'failed' };
+
+/** Trades a pairing code (from the QR or typed) for a request the computer answers, or for access at once. */
+export async function phonePair(code: string, name: string): Promise<PairAnswer> {
+  try {
+    const r = await phoneJson<{ state?: string; id?: string; poll?: string; code?: string }>('/api/phone/pair', { code, name });
+    if (r.status === 429) return { state: 'locked' };
+    if (r.status === 400) return { state: 'bad-code' };
+    if (r.json?.state === 'allowed') return { state: 'allowed' };
+    if (r.json?.state === 'pending' && r.json.id && r.json.poll) return { state: 'pending', id: r.json.id, poll: r.json.poll };
+    return { state: 'failed' };
+  } catch {
+    return { state: 'failed' };
+  }
+}
+
+/** Asks whether the computer answered; `allowed` comes with the device cookie. */
+export async function phonePairStatus(id: string, poll: string): Promise<PairAnswer> {
+  try {
+    const r = await phoneJson<{ state?: string }>('/api/phone/pair/status', { id, poll });
+    const s = r.json?.state;
+    return s === 'allowed' || s === 'pending' || s === 'denied' || s === 'expired' ? ({ state: s } as PairAnswer) : { state: 'failed' };
+  } catch {
+    return { state: 'failed' };
+  }
+}
+
+export type PhoneMe = { id: string; name: string; expiresAt: number; push: boolean; vapidKey?: string };
+export const phoneMe = () => request<PhoneMe>('/api/phone/me');
+/** "Forget this computer": the phone revokes its own access. */
+export async function phoneForget(): Promise<void> {
+  await request<unknown>('/api/phone/forget', { method: 'POST' });
+  dropToken();
+}
+export const phonePushOn = (sub: PushSubscriptionJSON) => request<unknown>('/api/phone/push', { method: 'PUT', body: JSON.stringify(sub) });
+export const phonePushOff = () => request<unknown>('/api/phone/push', { method: 'DELETE' });
+
+/** The computer's `.local` name and the phone port, from the phone listener (public). */
+export async function phoneHello(): Promise<{ host: string | null; port: number } | null> {
+  try {
+    const res = await fetch('/api/phone/hello', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const j = (await res.json()) as { host?: unknown; port?: unknown };
+    return { host: typeof j.host === 'string' ? j.host : null, port: typeof j.port === 'number' ? j.port : Number(window.location.port) };
+  } catch {
+    return null;
+  }
+}
+
+/** True when the phone reaches `origin` over TLS it trusts (an opaque answer is enough: the request went through). */
+export async function phoneReaches(origin: string, timeoutMs = 2500): Promise<boolean> {
+  try {
+    await fetch(`${origin}/api/phone/hello`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+    return true;
+  } catch {
+    return false;
+  }
+}

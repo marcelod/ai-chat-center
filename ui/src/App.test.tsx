@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderChange, SessionsResponse } from '@shared/types';
 
 vi.mock('./api', () => ({
+  getPhone: vi.fn(async () => ({ state: 'off', port: 7800, addresses: [], host: null, lockouts: [], devices: [], requests: [] })),
+  decidePhoneRequest: vi.fn(async () => ({})),
+  PHONE_EVENT: 'acc:phone',
   hasToken: vi.fn(() => true),
   isPairing: vi.fn(() => false),
   ready: vi.fn(async () => true),

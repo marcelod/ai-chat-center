@@ -55,6 +55,10 @@ type Props = {
   onWhatsNew?: () => void;
   /** A newer version than the one installed, for the settings menu line (spec 2026-12-10-new-version-notice). */
   hubUpdate?: HubUpdate;
+  /** Opens ⚙ → Phone on the computer (spec 2026-12-13-phone-access); absent: no row. */
+  onPhone?: () => void;
+  /** On a paired phone: its own settings (notifications, forget this computer) in place of the computer's. */
+  phoneSettings?: ReactNode;
 };
 
 /** Pause after the last key before searching the messages. */
@@ -191,7 +195,7 @@ function SchedulesButton({ open, count, collapsed, onClick }: { open: boolean; c
   );
 }
 
-export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, onSchedules, schedulesOpen = false, schedulesCount = 0, terminalAvailable = false, whatsNew, onWhatsNew, hubUpdate }: Props) {
+export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, onSchedules, schedulesOpen = false, schedulesCount = 0, terminalAvailable = false, whatsNew, onWhatsNew, hubUpdate, onPhone, phoneSettings }: Props) {
   const t = useT();
   const terminalIds = useTerminalModeIds();
   // The hub also lists background sessions not connected (for the overview panel); this section keeps the
@@ -252,7 +256,7 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                 <span aria-hidden="true">+</span>
               </button>
             )}
-            <SettingsMenu onLanguage={onLanguage} usageHint={!usage?.fiveHour} version={hubVersion} onCleanup={onCleanup} onWhatsNew={onWhatsNew} update={hubUpdate} />
+            <SettingsMenu onLanguage={onLanguage} usageHint={!usage?.fiveHour} version={hubVersion} onCleanup={onCleanup} onWhatsNew={onWhatsNew} update={hubUpdate} onPhone={onPhone} phoneSettings={phoneSettings} />
           </>
         )}
         {onToggleCollapsed && (

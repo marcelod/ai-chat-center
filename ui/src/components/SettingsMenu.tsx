@@ -30,7 +30,7 @@ const LANGUAGES: { value: Language; name: string }[] = [
 type View = 'main' | 'theme' | 'language';
 
 /** A tinted square with a line icon, at the start of each settings row. */
-function RowIcon({ tint, children }: { tint: string; children: ReactNode }) {
+export function RowIcon({ tint, children }: { tint: string; children: ReactNode }) {
   return (
     <span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] ${tint}`}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -41,7 +41,7 @@ function RowIcon({ tint, children }: { tint: string; children: ReactNode }) {
 }
 
 /** A setting turned on and off: the whole row is the switch. */
-function SwitchRow({
+export function SwitchRow({
   icon,
   label,
   on,
@@ -96,8 +96,14 @@ export function SettingsMenu({
   onCleanup,
   onWhatsNew,
   update,
+  onPhone,
+  phoneSettings,
 }: {
   onLanguage: (l: Language) => void;
+  /** Opens ⚙ → Phone (the computer only, spec 2026-12-13-phone-access). */
+  onPhone?: () => void;
+  /** On a paired phone: its notifications and "Forget this computer", in place of the browser notifications row. */
+  phoneSettings?: ReactNode;
   /** A newer version than the one installed: the line under the version, with its Update button. */
   update?: HubUpdate;
   /** Opens the cleanup of stopped background sessions (absent: no button). */
@@ -288,22 +294,44 @@ export function SettingsMenu({
                 on={groupByProject}
                 onChange={saveGroupByProject}
               />
-              <SwitchRow
-                icon={
-                  <RowIcon tint="bg-warn-bg text-waiting-text">
-                    <path d="M7 16v-5a5 5 0 0 1 10 0v5l1.5 1.5h-13z" />
-                    <path d="M10.5 20h3" />
-                  </RowIcon>
-                }
-                label={t('ui.notifications.enable')}
-                on={notifyOn}
-                disabled={notifyStatus === 'unsupported'}
-                describedBy="acc-notify-status"
-                onChange={(on) => void setNotificationsEnabled(on).finally(() => setNotifyStatus(notificationStatus()))}
-              />
-              <p id="acc-notify-status" className="px-2 pb-1 pl-[3.25rem] text-xs text-muted">
-                {t(`ui.notifications.status.${notifyStatus}`)}
-              </p>
+              {phoneSettings ?? (
+                <>
+                  <SwitchRow
+                    icon={
+                      <RowIcon tint="bg-warn-bg text-waiting-text">
+                        <path d="M7 16v-5a5 5 0 0 1 10 0v5l1.5 1.5h-13z" />
+                        <path d="M10.5 20h3" />
+                      </RowIcon>
+                    }
+                    label={t('ui.notifications.enable')}
+                    on={notifyOn}
+                    disabled={notifyStatus === 'unsupported'}
+                    describedBy="acc-notify-status"
+                    onChange={(on) => void setNotificationsEnabled(on).finally(() => setNotifyStatus(notificationStatus()))}
+                  />
+                  <p id="acc-notify-status" className="px-2 pb-1 pl-[3.25rem] text-xs text-muted">
+                    {t(`ui.notifications.status.${notifyStatus}`)}
+                  </p>
+                </>
+              )}
+              {onPhone && (
+                <>
+                  <div className="my-1 h-px bg-line" />
+                  <NavRow
+                    icon={
+                      <RowIcon tint="bg-selected text-accent">
+                        <rect x="7" y="3" width="10" height="18" rx="2" />
+                        <path d="M11 18h2" />
+                      </RowIcon>
+                    }
+                    label={t('ui.phone.open')}
+                    onOpen={() => {
+                      setOpen(false);
+                      onPhone();
+                    }}
+                  />
+                </>
+              )}
               {onCleanup && (
                 <>
                   <div className="my-1 h-px bg-line" />

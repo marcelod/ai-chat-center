@@ -1,12 +1,15 @@
 import { useEffect } from 'react';
 import { DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE, fitWindowSize, normalizeWindowSize, type WindowSize } from '@shared/windowSize';
 import * as api from './api';
+import { isPhone } from './phoneMode';
 
 /** How long the size must stay the same before it is sent to the hub. */
 export const WINDOW_SIZE_SAVE_MS = 1000;
 
 /** A Chrome/Edge `--app` window (as /cc and the launcher open it); an ordinary tab reports `browser`. */
 function isAppWindow(): boolean {
+  // A paired phone's installed app is standalone too, but its size is not the computer window's.
+  if (isPhone()) return false;
   try {
     return typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches;
   } catch {

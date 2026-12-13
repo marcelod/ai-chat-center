@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as api from './api';
+import { isPhone } from './phoneMode';
 
 /** Below the hub's WINDOW_FRESH_MS, even with a hidden page's timers throttled to about once a minute. */
 export const WINDOW_PING_MS = 20_000;
@@ -15,6 +16,8 @@ export function useAppWindow(select: (sessionId: string) => void): void {
   const selectRef = useRef(select);
   selectRef.current = select;
   useEffect(() => {
+    // A phone is not one of the computer's app windows: /cc never asks it to show a session (spec 2026-12-13).
+    if (isPhone()) return;
     const id = newId();
     let lastSeq: number | null = null;
     let stopped = false;

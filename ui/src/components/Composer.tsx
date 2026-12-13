@@ -25,6 +25,8 @@ type Props = {
    * a background session: there, a one-line message starting with `/` goes here instead of onSend.
    */
   onCommand?: (text: string) => Promise<void>;
+  /** A paired phone (spec 2026-12-13-phone-access): the only commands it may send; others say they run on the computer. */
+  commandsAllowed?: string[];
   /** Short id of the background session, for "use claude attach <id>" when a command needs the terminal. */
   attachId?: string;
   /**
@@ -62,7 +64,7 @@ type Props = {
 };
 /** A one-line message that names a slash command (`/compact`, `/rename x`): the hub's rule (bgSessions.isValidCommand). A path such as `/home/x` is text. */
 export const isSlashCommand = (text: string) => text.length <= 200 && /^\/[A-Za-z0-9][\w:.-]*( [^\n]*)?$/.test(text);
-type CommandNote = { kind: 'sent' | 'sentScreen' | 'busy' | 'terminalOpen' | 'windows' | 'failed' | 'screen' | 'terminal'; cmd: string };
+type CommandNote = { kind: 'sent' | 'sentScreen' | 'busy' | 'terminalOpen' | 'windows' | 'failed' | 'screen' | 'terminal' | 'phone'; cmd: string };
 type Failure = { kind: 'disconnected' } | { kind: 'version'; direction: 'older' | 'newer' } | { kind: 'failed'; text: string };
 type AttachError = { kind: 'tooLarge'; name: string } | { kind: 'tooMany' } | { kind: 'upload' };
 
@@ -103,7 +105,7 @@ export const PAD_PX = 12;
 export const MAX_LINES = 8;
 export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
-export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion, notice }: Props) {
+export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, commandsAllowed, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion, notice }: Props) {
   const t = useT();
   const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
@@ -122,7 +124,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
   // The list of commands shown while a command name is typed in a background session (spec 2026-11-25-app-batch).
   const [pick, setPick] = useState(0);
   const [menuOff, setMenuOff] = useState<string | null>(null);
-  const menu = onCommand && !disabled && menuOff !== text ? suggestions(text, { screen: Boolean(onScreenCommand) }) : [];
+  const menu = onCommand && !disabled && menuOff !== text ? suggestions(text, { screen: Boolean(onScreenCommand) }).filter((c) => !commandsAllowed || commandsAllowed.includes(c.cmd)) : [];
   const menuList = useRef<HTMLUListElement>(null);
   const menuOpen = menu.length > 0;
   const active = menuOpen ? Math.min(pick, menu.length - 1) : -1;
@@ -294,7 +296,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
       setText((cur) => (cur === '' ? cmd : cur));
       // 409 terminal-open: the session is open in terminal mode, where the command would mix with what is typed.
       const busy = codeOf(e) === 'terminal-open' ? 'terminalOpen' : 'busy';
-      setCommand({ kind: st === 409 ? busy : st === 501 ? 'windows' : st === 403 ? 'terminal' : 'failed', cmd });
+      setCommand({ kind: codeOf(e) === 'phone-blocked' ? 'phone' : st === 409 ? busy : st === 501 ? 'windows' : st === 403 ? 'terminal' : 'failed', cmd });
     }
   };
 
@@ -315,6 +317,10 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
     setCommand(null);
     if (batch.length === 0 && isSlashCommand(typed)) {
       if (onCommand) {
+        if (commandsAllowed && !commandsAllowed.includes(typed.split(/\s+/)[0].toLowerCase())) {
+          setCommand({ kind: 'phone', cmd: typed.split(' ')[0] }); // the text stays in the box
+          return;
+        }
         const kind = classify(typed);
         if (kind !== 'app' && !(kind === 'screen' && onScreenCommand)) {
           setCommand({ kind, cmd: typed.split(' ')[0] }); // the text stays in the box
@@ -509,6 +515,8 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
                 ? t('ui.composer.commandTerminalOpen')
               : command.kind === 'windows'
                 ? t('ui.composer.commandWindows')
+              : command.kind === 'phone'
+                ? t('ui.composer.commandPhone', { cmd: command.cmd })
                 : t('ui.composer.commandFailed')}
         </p>
       )}

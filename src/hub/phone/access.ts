@@ -292,7 +292,11 @@ export class PhoneAccess {
         return void sendJson(res, 403, { error: 'forbidden' });
       }
       if (!isApi) return void (await this.publicFile(req, res, p));
-      if (p === '/api/phone/hello' && method === 'GET') return void sendJson(res, 200, { ok: true });
+      if (p === '/api/phone/hello' && method === 'GET') {
+        // Public: the `.local` name the onboarding page moves to when the phone resolves it (mDNS publishes it anyway).
+        const host = this.host();
+        return void sendJson(res, 200, { ok: true, host: host ? `${host}.local` : null, port: this.boundPort });
+      }
       if (p === '/api/phone/pair' && method === 'POST') return await this.pair(req, res, address);
       if (p === '/api/phone/pair/status' && method === 'POST') return await this.pairStatus(req, res);
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Frequency, Run, ScheduleView, SchedulesResponse } from '@shared/schedules';
 import { FINAL_STATUSES } from '@shared/schedules';
 import * as api from './api';
+import { isPhone } from './phoneMode';
 import type { Language } from './api';
 import type { T } from './i18n';
 import { notificationsEnabled, pageAttentive } from './notify';
@@ -31,6 +32,8 @@ export function useSchedules(open: boolean): SchedulesState {
     }
   }, []);
   useEffect(() => {
+    // Schedules stay on the computer (spec 2026-12-13-phone-access): a phone never asks.
+    if (isPhone()) return;
     live.current = true;
     void refresh();
     const id = setInterval(() => void refresh(), open ? SCHEDULES_POLL_OPEN_MS : SCHEDULES_POLL_MS);
