@@ -7,7 +7,7 @@ import tls from 'node:tls';
 import { execFileSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { int, oid, time, tlv } from '../../src/hub/phone/der.js';
-import { CA_DAYS, dnsLabel, fingerprint, makeCa, makeServerCert, SERVER_DAYS, toPem } from '../../src/hub/phone/x509.js';
+import { CA_DAYS, CA_FORMAT, dnsLabel, fingerprint, makeCa, makeServerCert, SERVER_DAYS, toPem } from '../../src/hub/phone/x509.js';
 import { ensureTls, readCaInfo, removeTls, RENEW_BEFORE_MS } from '../../src/hub/phone/tlsStore.js';
 import { tmpDir } from '../helpers/tmp.js';
 
@@ -135,6 +135,37 @@ describe('phone access certificates', () => {
     expect(text).toMatch(/DNS:myhost\.local/);
     expect(text).toMatch(/IP:192\.168\.0\.0\/255\.255\.0\.0/);
     expect(text).toMatch(/CA:TRUE, pathlen:0/);
+    // Every IPv6 address is excluded (::/0), not only left out of the permitted list.
+    expect(text).toMatch(/Excluded:\s*\n\s*IP:0:0:0:0:0:0:0:0\/0:0:0:0:0:0:0:0/);
+  });
+
+  it('openssl refuses a server certificate for an IPv6 address signed by the CA', () => {
+    let has = true;
+    try {
+      execFileSync('openssl', ['version'], { stdio: 'ignore' });
+    } catch {
+      has = false;
+    }
+    if (!has) return;
+    const d = tmpDir();
+    // A CA made now: openssl x509 -req dates the certificate it signs with the real clock.
+    const fresh = makeCa({ host: 'myhost', now: Date.now() });
+    const file = (n: string) => path.join(d, n);
+    fs.writeFileSync(file('ca.pem'), toPem(fresh.der));
+    fs.writeFileSync(file('ca.key'), fresh.key.export({ type: 'pkcs8', format: 'pem' }) as string);
+    fs.writeFileSync(file('ext.cnf'), 'subjectAltName=IP:fd00::1\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n');
+    const run = (args: string[]) => execFileSync('openssl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    run(['req', '-new', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', file('v6.key'), '-subj', '/CN=v6', '-out', file('v6.csr')]);
+    run(['x509', '-req', '-in', file('v6.csr'), '-CA', file('ca.pem'), '-CAkey', file('ca.key'), '-set_serial', '2', '-days', '30', '-extfile', file('ext.cnf'), '-out', file('v6.pem')]);
+    let out: string;
+    try {
+      out = run(['verify', '-CAfile', file('ca.pem'), file('v6.pem')]);
+    } catch (e) {
+      out = String((e as { stdout?: string }).stdout ?? '') + String((e as { stderr?: string }).stderr ?? '');
+    }
+    // OpenSSL already refuses an address type missing from the permitted list; the excluded ::/0 is for verifiers that
+    // do not (the CA's text above shows it).
+    expect(out).toMatch(/(permitted|excluded) subtree violation/);
   });
 });
 
@@ -166,6 +197,21 @@ describe('phone access TLS folder', () => {
     expect(d.reissued).toBe(true);
     expect(d.material.serverNotAfter).toBeGreaterThan(end);
     expect((await readCaInfo(dir))?.fingerprint).toBe(a.material.fingerprint);
+  });
+
+  it('replaces a CA of the older format (no IPv6 exclusion), once', async () => {
+    const dir = path.join(tmpDir(), 'tls');
+    const a = await ensureTls({ dir, host: 'h', ips: ['192.168.1.2'], now: NOW });
+    const state = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
+    expect(state.caFormat).toBe(CA_FORMAT);
+    delete state.caFormat;
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state));
+    const b = await ensureTls({ dir, host: 'h', ips: ['192.168.1.2'], now: NOW });
+    expect(b.caCreated).toBe(true);
+    expect(b.material.fingerprint).not.toBe(a.material.fingerprint);
+    const c = await ensureTls({ dir, host: 'h', ips: ['192.168.1.2'], now: NOW });
+    expect(c.caCreated).toBe(false);
+    expect(c.material.fingerprint).toBe(b.material.fingerprint);
   });
 
   it('a damaged CA key makes a new CA (phones install it again); reset removes everything', async () => {

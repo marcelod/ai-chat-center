@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ensureDir, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsAtomic.js';
-import { fingerprint, makeCa, makeServerCert, toPem, type CaCert } from './x509.js';
+import { CA_FORMAT, fingerprint, makeCa, makeServerCert, toPem, type CaCert } from './x509.js';
 
 // Where the phone access certificates live (spec 2026-12-13-phone-access, 2.3): `<state>/tls/`, folder 0700, files
 // 0600, written atomically. The CA key stays on disk so the hub can reissue the server certificate on its own. Never
@@ -12,6 +12,8 @@ import { fingerprint, makeCa, makeServerCert, toPem, type CaCert } from './x509.
 export const RENEW_BEFORE_MS = 30 * 86_400_000;
 
 interface TlsState {
+  /** CA_FORMAT of the CA (absent: 0.11.0, before IPv6 was excluded). */
+  caFormat?: number;
   caCn: string;
   caHost: string | null;
   caNotAfter: number;
@@ -45,7 +47,8 @@ const files = (dir: string) => ({
 const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join(',') === [...b].sort().join(',');
 
 async function readCa(dir: string, st: TlsState | null, now: number): Promise<{ ca: CaCert; notAfter: number } | null> {
-  if (!st) return null;
+  // A CA of an older format (weaker name constraints) is replaced too.
+  if (!st || st.caFormat !== CA_FORMAT) return null;
   const f = files(dir);
   try {
     const der = await fs.readFile(f.caCrt);
@@ -78,7 +81,7 @@ export async function ensureTls(o: { dir: string; host: string | null; ips: stri
     await writeFileAtomic(f.caKey, ca.key.export({ type: 'pkcs8', format: 'pem' }) as string);
     await writeFileAtomic(f.caCrt, ca.der);
     loaded = { ca, notAfter };
-    st = { caCn: ca.cn, caHost: ca.host, caNotAfter: notAfter, serverIps: [], serverNotAfter: 0 };
+    st = { caFormat: CA_FORMAT, caCn: ca.cn, caHost: ca.host, caNotAfter: notAfter, serverIps: [], serverNotAfter: 0 };
     caCreated = true;
   }
   const { ca, notAfter: caNotAfter } = loaded;
@@ -105,7 +108,7 @@ export async function ensureTls(o: { dir: string; host: string | null; ips: stri
     serverNotAfter = s.notAfter;
     reissued = true;
   }
-  const next: TlsState = { caCn: ca.cn, caHost: ca.host, caNotAfter, serverIps: [...o.ips], serverNotAfter };
+  const next: TlsState = { caFormat: CA_FORMAT, caCn: ca.cn, caHost: ca.host, caNotAfter, serverIps: [...o.ips], serverNotAfter };
   if (JSON.stringify(next) !== JSON.stringify(st)) await writeJsonAtomic(f.state, next);
   return {
     material: { cert, key, caDer: ca.der, fingerprint: fingerprint(ca.der), host: ca.host, caNotAfter, serverNotAfter, serverIps: [...o.ips] },

@@ -28,6 +28,12 @@ export const PRIVATE_RANGES: [string, string][] = [
   ['192.168.0.0', '255.255.0.0'],
 ];
 
+/**
+ * The CA's format, saved next to it: a CA made by an older format is replaced (and phones install the new one).
+ * 2: name constraints also exclude every IPv6 address (0.11.1).
+ */
+export const CA_FORMAT = 2;
+
 export const CA_DAYS = 5 * 365;
 /** Inside every browser limit, Apple's 825 days for user-added roots included. */
 export const SERVER_DAYS = 397;
@@ -111,7 +117,7 @@ export interface CaCert {
   host: string | null;
 }
 
-/** A new CA, valid 5 years, limited to `<host>.local` and the private IPv4 ranges. */
+/** A new CA, valid 5 years, limited to `<host>.local` and the private IPv4 ranges (never IPv6). */
 export function makeCa(o: { host: string | null; now: number; key?: KeyObject }): CaCert {
   const key = o.key ?? newKey();
   const date = new Date(o.now).toISOString().slice(0, 10);
@@ -133,7 +139,9 @@ export function makeCa(o: { host: string | null; now: number; key?: KeyObject })
         // keyCertSign (bit 5) and cRLSign (bit 6): 0b0000_0110, one unused bit.
         ext(OID.keyUsage, true, bits(Buffer.from([0x06]), 1)),
         ext(OID.subjectKeyId, false, octets(keyId(key))),
-        ext(OID.nameConstraints, true, seq(implicitConstructed(0, Buffer.concat(permitted)))),
+        // Permitted: the `.local` name and the private IPv4 ranges. Excluded: all of IPv6 (::/0), so a verifier that
+        // reads a missing IPv6 subtree as "anything goes" still refuses an IPv6 address.
+        ext(OID.nameConstraints, true, seq(implicitConstructed(0, Buffer.concat(permitted)), implicitConstructed(1, seq(implicit(7, Buffer.alloc(32)))))),
       ],
     }),
     key,
