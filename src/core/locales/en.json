@@ -13,6 +13,7 @@
     "phoneOn": "AI Chat Center: phone access on the local network is on (port {port}, network {network}, {devices} paired device(s)). To pair a phone, open ⚙ → Phone in the app on this computer. Phones need this computer's certificate installed once; on another network phone access pauses. To turn it off: /ai-chat-center:cc phone off",
     "phoneOff": "AI Chat Center: phone access is off. Paired phones keep their access and connect again after /ai-chat-center:cc phone on; to remove one, use ⚙ → Phone in the app.",
     "phoneNoNetwork": "AI Chat Center: phone access was not turned on: this computer is not on a local network (Wi-Fi or Ethernet with a private address).",
+    "phoneNoGateway": "The router of this network could not be identified: if this computer leaves this network, phone access stays paused until you type /ai-chat-center:cc phone on again.",
     "phoneWindows": "On Windows phone access is experimental: allow Node.js on private networks when Windows Defender Firewall asks.",
     "windowOn": "AI Chat Center: the app will open in its own window when you connect. To turn off: /ai-chat-center:cc window off",
     "windowOff": "AI Chat Center: the app will no longer open in its own window.",

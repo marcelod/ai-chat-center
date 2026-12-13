@@ -1,7 +1,7 @@
 import { paths } from './paths.js';
 import { readJson, writeJsonAtomic } from './fsAtomic.js';
 import { normalizeWindowSize, type WindowSize } from '../shared/windowSize.js';
-import { validNetwork, type PhoneNetwork } from './lan.js';
+import { normalizeNetwork, type PhoneNetwork } from './lan.js';
 
 export type Lang = 'en' | 'pt-BR';
 export interface Config {
@@ -27,7 +27,7 @@ export interface Config {
    * only by /cc (never by the app); turned off by /cc or from the app on the computer.
    */
   phoneAccess: boolean;
-  /** The network phone access was turned on in: on another one, phone access pauses. */
+  /** The network phone access was turned on in (its range, interface and router): on another one, phone access pauses. */
   phoneNetwork?: PhoneNetwork;
 }
 
@@ -37,7 +37,7 @@ export async function loadConfig(): Promise<Config> {
   const c = await readJson<Partial<Config>>(paths().config);
   const language = LANGS.includes(c?.language as Lang) ? (c!.language as Lang) : 'en';
   const windowSize = normalizeWindowSize(c?.windowSize);
-  const phoneNetwork = validNetwork(c?.phoneNetwork) ? { cidr: c!.phoneNetwork!.cidr } : undefined;
+  const phoneNetwork = normalizeNetwork(c?.phoneNetwork) ?? undefined;
   return {
     language,
     answersFromApp: c?.answersFromApp === true,

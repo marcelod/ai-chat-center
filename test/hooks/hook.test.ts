@@ -904,13 +904,23 @@ describe('answers command and turn origin', () => {
       docker0: [{ address: '172.17.0.1', netmask: '255.255.0.0', family: 'IPv4' as const, mac: '', internal: false, cidr: '172.17.0.1/16' }],
       wlp2s0: [{ address: '192.168.1.23', netmask: '255.255.255.0', family: 'IPv4' as const, mac: '', internal: false, cidr: '192.168.1.23/24' }],
     });
-    const on = await handleHook('prompt-submit', inp({ prompt: '/ai-chat-center:cc phone on' }), { ...ctx(), networkInterfaces: lanIfaces, platform: 'linux' as const });
+    const asked: string[] = [];
+    const readGateway = async (iface: string) => (asked.push(iface), { ip: '192.168.1.1', mac: 'A4-2B-B0-11-22-33' });
+    const on = await handleHook('prompt-submit', inp({ prompt: '/ai-chat-center:cc phone on' }), { ...ctx(), networkInterfaces: lanIfaces, readGateway, platform: 'linux' as const });
     expect(out(on).hookSpecificOutput.additionalContext).toBe(`${PHONE_ON} (port 7800)`);
     expect(out(on).systemMessage).toContain('192.168.1.0/24');
     expect(out(on).systemMessage).toContain('/ai-chat-center:cc phone off');
     expect(out(on).systemMessage).not.toMatch(/https?:\/\//);
-    expect(await loadConfig()).toMatchObject({ phoneAccess: true, phoneNetwork: { cidr: '192.168.1.0/24' } });
-    const win = await handleHook('prompt-submit', inp({ prompt: '/cc phone on' }), { ...ctx(), networkInterfaces: lanIfaces, platform: 'win32' as const });
+    expect(out(on).systemMessage).not.toContain('router');
+    // The range, its interface and its router: a café on the same range has another router.
+    expect(asked).toEqual(['wlp2s0']);
+    expect((await loadConfig()).phoneNetwork).toEqual({ cidr: '192.168.1.0/24', iface: 'wlp2s0', gateway: '192.168.1.1', gatewayMac: 'a4:2b:b0:11:22:33' });
+    expect((await loadConfig()).phoneAccess).toBe(true);
+    // No router readable: saved without it, and the reply says leaving the network needs /cc phone on again.
+    const blind = await handleHook('prompt-submit', inp({ prompt: '/cc phone on' }), { ...ctx(), networkInterfaces: lanIfaces, readGateway: async () => null, platform: 'linux' as const });
+    expect(out(blind).systemMessage).toContain('router of this network could not be identified');
+    expect((await loadConfig()).phoneNetwork).toEqual({ cidr: '192.168.1.0/24', iface: 'wlp2s0' });
+    const win = await handleHook('prompt-submit', inp({ prompt: '/cc phone on' }), { ...ctx(), networkInterfaces: lanIfaces, readGateway, platform: 'win32' as const });
     expect(out(win).systemMessage).toContain('experimental');
     const off = await handleHook('prompt-submit', inp({ prompt: '/cc phone off' }), ctx());
     expect(out(off).hookSpecificOutput.additionalContext).toBe(PHONE_OFF);

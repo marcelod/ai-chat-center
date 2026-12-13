@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cidrOf, currentNetwork, inCidr, isPrivateIPv4, lanAddresses, phonePort, plainIPv4, validNetwork, type Interfaces } from '../../src/core/lan.js';
+import { cidrOf, currentLan, identified, inCidr, isPrivateIPv4, lanAddresses, networkOf, normalizeNetwork, phonePort, plainIPv4, prefixOf, validNetwork, type Interfaces } from '../../src/core/lan.js';
 
 const v4 = (address: string, netmask: string, internal = false) => ({ address, netmask, family: 'IPv4' as const, mac: '', internal, cidr: `${address}/24` });
 
@@ -30,8 +30,8 @@ describe('local network addresses (phone access)', () => {
       wlp2s0: [v4('192.168.1.23', '255.255.255.0'), { address: 'fe80::1', netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', mac: '', internal: false, cidr: 'fe80::1/64', scopeid: 2 }],
     };
     expect(lanAddresses(ifaces)).toEqual([{ address: '192.168.1.23', netmask: '255.255.255.0', cidr: '192.168.1.0/24', iface: 'wlp2s0' }]);
-    expect(currentNetwork(ifaces)).toEqual({ cidr: '192.168.1.0/24' });
-    expect(currentNetwork({ lo: [v4('127.0.0.1', '255.0.0.0', true)] })).toBeNull();
+    expect(currentLan(ifaces)).toEqual({ address: '192.168.1.23', netmask: '255.255.255.0', cidr: '192.168.1.0/24', iface: 'wlp2s0' });
+    expect(currentLan({ lo: [v4('127.0.0.1', '255.0.0.0', true)] })).toBeNull();
   });
 
   it('a saved network must be private', () => {
@@ -39,6 +39,25 @@ describe('local network addresses (phone access)', () => {
     expect(validNetwork({ cidr: '8.8.8.0/24' })).toBe(false);
     expect(validNetwork({ cidr: '192.168.1.0/4' })).toBe(false);
     expect(validNetwork('x')).toBe(false);
+  });
+
+  it('saves the range with its interface and router; identified only with the router hardware address', () => {
+    const lan = { address: '192.168.1.23', netmask: '255.255.255.0', cidr: '192.168.1.0/24', iface: 'wlp2s0' };
+    const full = networkOf(lan, { ip: '192.168.1.1', mac: 'A4-2B-B0-01-02-03' });
+    expect(full).toEqual({ cidr: '192.168.1.0/24', iface: 'wlp2s0', gateway: '192.168.1.1', gatewayMac: 'a4:2b:b0:01:02:03' });
+    expect(identified(full)).toBe(true);
+    expect(identified(networkOf(lan, { ip: '192.168.1.1' }))).toBe(false);
+    expect(networkOf(lan, null)).toEqual({ cidr: '192.168.1.0/24', iface: 'wlp2s0' });
+    expect(identified(networkOf(lan, null))).toBe(false);
+    expect(prefixOf('10.0.0.0/8')).toBe(8);
+  });
+
+  it('cleans a saved network: keeps the known fields, drops broken ones', () => {
+    expect(normalizeNetwork({ cidr: '192.168.1.0/24', iface: 'en0', gateway: '192.168.1.1', gatewayMac: 'A4:2B:B0:1:2:3', left: true, extra: 1 })).toEqual({ cidr: '192.168.1.0/24', iface: 'en0', gateway: '192.168.1.1', gatewayMac: 'a4:2b:b0:01:02:03', left: true });
+    expect(normalizeNetwork({ cidr: '192.168.1.0/24', iface: 'a\nb', gateway: 'x', gatewayMac: 'zz', left: 'yes' })).toEqual({ cidr: '192.168.1.0/24' });
+    // A hardware address without the router address means nothing.
+    expect(normalizeNetwork({ cidr: '192.168.1.0/24', gatewayMac: 'a4:2b:b0:01:02:03' })).toEqual({ cidr: '192.168.1.0/24' });
+    expect(normalizeNetwork({ cidr: '8.8.8.0/24' })).toBeNull();
   });
 
   it('the phone port is 7800 unless the environment says otherwise', () => {

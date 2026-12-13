@@ -5,10 +5,11 @@ import os from 'node:os';
 import type { AddressInfo } from 'node:net';
 import { loadConfig, saveConfig, type Config } from '../../core/config.js';
 export { PHONE_PORT, phonePort } from '../../core/lan.js';
-import { inCidr, lanAddresses, plainIPv4, type LanAddress, type PhoneNetwork } from '../../core/lan.js';
+import { identified, inCidr, lanAddresses, networkOf, plainIPv4, type LanAddress, type PhoneNetwork } from '../../core/lan.js';
+import { readGateway, type Gateway } from '../../core/gateway.js';
 import { HttpError, readJsonBody, sendJson } from '../http.js';
 import { phoneAllowed, tagPhoneRequest } from './allowList.js';
-import { cleanName, DeviceStore, TOTAL_LIMIT_MS, type PushSubscription } from './devices.js';
+import { cleanName, DeviceStore, MAX_DEVICES, TOTAL_LIMIT_MS, type PushSubscription } from './devices.js';
 import { createPhonePairing, type IssuedCode, type PairRequest, type PhonePairing } from './phonePairing.js';
 import { ensureTls, removeTls, type TlsMaterial } from './tlsStore.js';
 import { dnsLabel } from './x509.js';
@@ -26,6 +27,11 @@ export const MAX_FAILS = 10;
 export const FAIL_WINDOW_MS = 10 * 60_000;
 /** The certificates are looked at again this often (renewal 30 days before the end). */
 const TLS_RECHECK_MS = 12 * 3600_000;
+/**
+ * The router is read again this often while the computer's addresses stay the same (at once when they change). It
+ * costs two small commands on macOS and one PowerShell on Windows, so not on every 3-second tick.
+ */
+export const GATEWAY_RECHECK_MS = 15_000;
 
 export type PhoneState = 'off' | 'on' | 'paused' | 'error';
 
@@ -36,6 +42,8 @@ export interface PhoneStatus {
   port: number;
   /** The network phone access was turned on in (CIDR). */
   network?: string;
+  /** Why it is paused: `network`, another network (or its router differs); `left`, it left a network whose router could not be identified (a new `/cc phone on` is needed). */
+  paused?: 'network' | 'left';
   /** The computer's addresses in that network, now. */
   addresses: string[];
   /** The `.local` name the phones may use (null: addresses only). */
@@ -56,6 +64,8 @@ export interface PhoneAccessOptions {
   bindHost?: string;
   /** The computer's private addresses (default: the real interfaces). */
   lan?: () => LanAddress[];
+  /** The router of an interface (default: readGateway, from /proc, `route`/`arp` or PowerShell). */
+  gateway?: (iface: string) => Promise<Gateway | null>;
   /** The computer's name (default os.hostname()). */
   hostname?: () => string;
   /** The phone access settings (default: config.json). */
@@ -98,11 +108,15 @@ export class PhoneAccess {
   private tlsCheckedAt = 0;
   private state: PhoneState = 'off';
   private error: PhoneStatus['error'];
+  private pausedWhy: PhoneStatus['paused'];
+  /** The last router check: for which network and addresses, when, and its verdict. */
+  private gatewayCheck: { key: string; at: number; ok: boolean } | null = null;
   private network: PhoneNetwork | undefined;
   private addresses: LanAddress[] = [];
   private boundPort: number;
   private rawSockets = new Set<net.Socket>();
-  private deviceSockets = new Map<net.Socket, string>();
+  /** The devices each socket carried a request for (a keep-alive socket carries many requests). */
+  private deviceSockets = new Map<net.Socket, Set<string>>();
   private fails = new Map<string, { at: number[]; until: number }>();
   private timer: NodeJS.Timeout | null = null;
   private ticking = false;
@@ -142,12 +156,18 @@ export class PhoneAccess {
       if (!network) {
         // Turned on by an older /cc or by hand: the network it is in now.
         if (!lan[0]) return this.settle('error', 'no-network');
-        network = { cidr: lan[0].cidr };
+        network = networkOf(lan[0], await this.readGateway(lan[0].iface));
         await (this.o.saveConfig ?? saveConfig)({ phoneNetwork: network });
       }
       this.network = network;
-      const here = lan.filter((a) => inCidr(a.address, network!.cidr));
-      if (here.length === 0) return this.settle('paused');
+      if (network.left) return this.settle('paused', undefined, 'left');
+      const here = lan.filter((a) => inCidr(a.address, network!.cidr) && (!network!.iface || a.iface === network!.iface));
+      if (here.length === 0) {
+        this.gatewayCheck = null;
+        if (!identified(network)) await this.markLeft(network);
+        return this.settle('paused', undefined, this.network?.left ? 'left' : 'network');
+      }
+      if (!(await this.sameRouter(network, here))) return this.settle('paused', undefined, 'network');
       const ips = [...new Set(here.map((a) => a.address))].sort();
       const changed = ips.join(',') !== this.addresses.map((a) => a.address).sort().join(',');
       this.addresses = here;
@@ -162,6 +182,7 @@ export class PhoneAccess {
       }
       if (!this.server) await this.listen();
       else this.settle('on');
+      if (this.server) await this.closeInvalidDevices();
     } catch (e) {
       this.o.log(`phone access: ${(e as Error).message}`);
       this.settle('error', 'failed');
@@ -170,16 +191,81 @@ export class PhoneAccess {
     }
   }
 
-  private settle(state: PhoneState, error?: PhoneStatus['error']): void {
+  private async readGateway(iface: string): Promise<Gateway | null> {
+    return (this.o.gateway ?? ((i: string) => readGateway(i)))(iface).catch(() => null);
+  }
+
+  /**
+   * True when the router is the one saved with the network (spec 3.3: the range plus the router stand in for the
+   * Wi-Fi name). A different address or hardware address pauses. One that cannot be read never confirms new
+   * addresses; it only keeps a verdict already confirmed for the same ones (an ARP entry can come and go).
+   */
+  private async sameRouter(network: PhoneNetwork, here: LanAddress[]): Promise<boolean> {
+    // Nothing saved to compare with: leaving the network (no address in it) pauses for good instead.
+    if (!network.gateway) return true;
+    const key = JSON.stringify([network, here.map((a) => `${a.iface}/${a.address}`).sort()]);
+    const prev = this.gatewayCheck?.key === key ? this.gatewayCheck : null;
+    const t = this.now();
+    if (prev && t - prev.at < GATEWAY_RECHECK_MS) return prev.ok;
+    const g = await this.readGateway(network.iface ?? here[0].iface);
+    const confirmed = prev?.ok === true;
+    let ok: boolean;
+    if (!g) ok = confirmed;
+    else if (g.ip !== network.gateway) ok = false;
+    else if (!network.gatewayMac) ok = true;
+    else ok = g.mac ? g.mac === network.gatewayMac : confirmed;
+    if (!ok && (prev?.ok ?? true)) this.o.log(g ? 'phone access: the router is not the one of the network phone access was turned on in' : 'phone access: the router could not be read');
+    this.gatewayCheck = { key, at: t, ok };
+    return ok;
+  }
+
+  /**
+   * The computer left a network whose router is unknown: nothing would tell it from another network with the same
+   * range, so phone access stays paused until a new `/cc phone on` (which saves the network again).
+   */
+  private async markLeft(network: PhoneNetwork): Promise<void> {
+    const fresh = (await (this.o.readConfig ?? loadConfig)()).phoneNetwork;
+    // A /cc phone on in between saved another network: leave that one alone.
+    if (JSON.stringify(fresh) !== JSON.stringify(network)) return;
+    const left: PhoneNetwork = { ...network, left: true };
+    await (this.o.saveConfig ?? saveConfig)({ phoneNetwork: left });
+    this.network = left;
+    this.o.log('phone access: left a network whose router is unknown; /cc phone on is needed to turn it on again');
+  }
+
+  /** Closes the connections of devices that are no longer valid (expired, revoked or dropped for a newer one). */
+  private async closeInvalidDevices(): Promise<void> {
+    const ids = new Set<string>();
+    for (const set of this.deviceSockets.values()) for (const id of set) ids.add(id);
+    for (const id of ids) {
+      if (await this.o.devices.get(id)) continue;
+      if (this.dropSockets(id)) this.o.log(`phone access: device ${id.slice(0, 8)} is no longer valid; its connections were closed`);
+    }
+  }
+
+  /** Destroys every socket that carried a request of the device, except `keep`. True when one was closed. */
+  private dropSockets(id: string, keep?: net.Socket): boolean {
+    let any = false;
+    for (const [sock, set] of this.deviceSockets) {
+      if (!set.has(id) || sock === keep) continue;
+      sock.destroy();
+      this.deviceSockets.delete(sock);
+      any = true;
+    }
+    return any;
+  }
+
+  private settle(state: PhoneState, error?: PhoneStatus['error'], paused?: PhoneStatus['paused']): void {
     if (state !== 'on') this.closeListener();
-    const key = `${state}:${error ?? ''}`;
-    const changed = this.state !== state || this.error !== error;
+    const key = `${state}:${error ?? paused ?? ''}`;
+    const changed = this.state !== state || this.error !== error || this.pausedWhy !== paused;
     this.state = state;
     this.error = error;
+    this.pausedWhy = paused;
     if (state === 'off') this.addresses = [];
     if (key !== this.lastLogged) {
       this.lastLogged = key;
-      this.o.log(`phone access: ${state}${error ? ` (${error})` : ''}`);
+      this.o.log(`phone access: ${state}${error || paused ? ` (${error ?? paused})` : ''}`);
     }
     if (changed) this.o.onChange?.();
   }
@@ -308,8 +394,7 @@ export class PhoneAccess {
         res.setHeader('Set-Cookie', clearCookie);
         return void sendJson(res, 401, { error: 'unauthorized', code: 'phone-unpaired' });
       }
-      this.deviceSockets.set(req.socket, device.id);
-      req.socket.once('close', () => this.deviceSockets.delete(req.socket));
+      this.trackSocket(req.socket, device.id);
       tagPhoneRequest(req, device.id);
 
       if (p === '/api/phone/me' && method === 'GET') {
@@ -318,10 +403,12 @@ export class PhoneAccess {
       }
       if (p === '/api/phone/forget' && method === 'POST') {
         req.resume();
-        await this.o.devices.revoke(device.id);
         this.o.log(`phone access: device ${device.id.slice(0, 8)} forgot this computer`);
-        this.o.onChange?.();
+        // Like Revoke on the computer: its other connections (its event stream) close now; this one after the answer.
+        await this.revoke(device.id, req.socket);
+        this.deviceSockets.delete(req.socket);
         res.setHeader('Set-Cookie', clearCookie);
+        res.setHeader('Connection', 'close');
         return void sendJson(res, 200, { ok: true });
       }
       if (p === '/api/phone/push' && method === 'PUT') {
@@ -361,6 +448,14 @@ export class PhoneAccess {
     } catch (e) {
       this.o.answerError(res, e);
     }
+  }
+
+  /** Remembers that `sock` carried a request of the device (one close listener per socket, however many requests). */
+  private trackSocket(sock: net.Socket, id: string): void {
+    const set = this.deviceSockets.get(sock);
+    if (set) return void set.add(id);
+    this.deviceSockets.set(sock, new Set([id]));
+    sock.once('close', () => this.deviceSockets.delete(sock));
   }
 
   /** The app, and the CA certificate a phone installs (public: both hold no secret). */
@@ -429,6 +524,7 @@ export class PhoneAccess {
       ...(this.error ? { error: this.error } : {}),
       port: this.server ? this.boundPort : this.o.port,
       ...(this.network ? { network: this.network.cidr } : {}),
+      ...(this.state === 'paused' && this.pausedWhy ? { paused: this.pausedWhy } : {}),
       addresses: this.addresses.map((a) => a.address),
       host: this.host(),
       ...(this.material ? { fingerprint: this.material.fingerprint, caNotAfter: this.material.caNotAfter } : {}),
@@ -449,18 +545,23 @@ export class PhoneAccess {
 
   async decide(id: string, allow: boolean): Promise<boolean> {
     const ok = await this.pairing.decide(id, allow, async (r) => {
-      const { device, credential } = await this.o.devices.create({ name: r.name, address: r.address });
+      const { device, credential, removed } = await this.o.devices.create({ name: r.name, address: r.address });
       this.o.log(`phone access: device ${device.id.slice(0, 8)} paired from ${r.address}`);
+      // Devices it pushed out (expired, or the oldest past 20) lose their open connections too.
+      for (const gone of removed) {
+        this.dropSockets(gone);
+        this.o.log(`phone access: device ${gone.slice(0, 8)} removed (expired or over the ${MAX_DEVICES}-device limit)`);
+      }
       return credential;
     });
     if (ok) this.o.onChange?.();
     return ok;
   }
 
-  /** Revokes a device and closes its connections (its event stream included) at once. */
-  async revoke(id: string): Promise<boolean> {
+  /** Revokes a device and closes its connections (its event stream included) at once, but `keep` (the one answering). */
+  async revoke(id: string, keep?: net.Socket): Promise<boolean> {
     const ok = await this.o.devices.revoke(id);
-    for (const [sock, dev] of this.deviceSockets) if (dev === id) sock.destroy();
+    this.dropSockets(id, keep);
     if (ok) {
       this.o.log(`phone access: device ${id.slice(0, 8)} revoked`);
       this.o.onChange?.();

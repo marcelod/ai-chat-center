@@ -13,6 +13,7 @@
     "phoneOn": "AI Chat Center: acesso pelo celular na rede local ligado (porta {port}, rede {network}, {devices} aparelho(s) pareado(s)). Para parear um celular, abra ⚙ → Celular no app deste computador. O celular precisa instalar uma vez o certificado deste computador; em outra rede o acesso fica pausado. Para desligar: /ai-chat-center:cc phone off",
     "phoneOff": "AI Chat Center: acesso pelo celular desligado. Os celulares pareados mantêm o acesso e voltam a conectar depois de /ai-chat-center:cc phone on; para tirar um, use ⚙ → Celular no app.",
     "phoneNoNetwork": "AI Chat Center: o acesso pelo celular não foi ligado: este computador não está numa rede local (Wi-Fi ou cabo com endereço privado).",
+    "phoneNoGateway": "Não deu para identificar o roteador desta rede: se este computador sair desta rede, o acesso pelo celular fica pausado até você digitar /ai-chat-center:cc phone on de novo.",
     "phoneWindows": "No Windows o acesso pelo celular é experimental: libere o Node.js em redes privadas quando o Firewall do Windows Defender perguntar.",
     "windowOn": "AI Chat Center: o app vai abrir em janela própria ao conectar. Para desligar: /ai-chat-center:cc window off",
     "windowOff": "AI Chat Center: o app não abre mais em janela própria.",

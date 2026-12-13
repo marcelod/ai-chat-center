@@ -119,17 +119,22 @@ export class DeviceStore {
     return d && this.valid(d, t) ? d : null;
   }
 
-  /** A new device and its credential (given once). The oldest device goes when there are already 20. */
-  async create(o: { name: unknown; address: string }): Promise<{ device: DeviceView; credential: string }> {
+  /**
+   * A new device and its credential (given once). The oldest device goes when there are already 20. `removed`: the
+   * ids it dropped (expired ones and the oldest), whose open connections the caller closes.
+   */
+  async create(o: { name: unknown; address: string }): Promise<{ device: DeviceView; credential: string; removed: string[] }> {
     return this.serial(async () => {
       const t = this.now();
-      const list = (await this.load()).filter((d) => this.valid(d, t));
+      const all = await this.load();
+      const list = all.filter((d) => this.valid(d, t));
       while (list.length >= MAX_DEVICES) list.shift();
+      const removed = all.filter((d) => !list.includes(d)).map((d) => d.id);
       const id = crypto.randomBytes(16).toString('hex');
       const secret = crypto.randomBytes(32).toString('base64url');
       const d: Device = { id, name: cleanName(o.name), createdAt: t, lastSeenAt: t, lastAddress: o.address, expiresAt: t + TOTAL_LIMIT_MS, hash: hashOf(secret) };
       await this.save([...list, d]);
-      return { device: { id, name: d.name, createdAt: t, lastSeenAt: t, lastAddress: o.address, expiresAt: d.expiresAt, push: false }, credential: `${id}.${secret}` };
+      return { device: { id, name: d.name, createdAt: t, lastSeenAt: t, lastAddress: o.address, expiresAt: d.expiresAt, push: false }, credential: `${id}.${secret}`, removed };
     });
   }
 

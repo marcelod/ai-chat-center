@@ -235,6 +235,7 @@ function createPhone(
     now,
     ...(o.bindHost ? { bindHost: o.bindHost } : {}),
     ...(o.lan ? { lan: o.lan } : {}),
+    ...(o.gateway ? { gateway: o.gateway } : {}),
     ...(o.hostname ? { hostname: o.hostname } : {}),
     ...(o.readConfig ? { readConfig: o.readConfig } : {}),
     ...(o.saveConfig ? { saveConfig: o.saveConfig } : {}),

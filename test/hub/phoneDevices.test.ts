@@ -87,7 +87,11 @@ describe('paired devices', () => {
   it('keeps at most 20 devices (the oldest goes) and cleans names', async () => {
     const { s } = store();
     const first = await s.create({ name: 'first', address: '192.168.1.2' });
-    for (let i = 0; i < MAX_DEVICES; i++) await s.create({ name: `d${i}`, address: '192.168.1.2' });
+    expect(first.removed).toEqual([]);
+    const removed: string[] = [];
+    for (let i = 0; i < MAX_DEVICES; i++) removed.push(...(await s.create({ name: `d${i}`, address: '192.168.1.2' })).removed);
+    // The caller gets the ids it dropped, to close their open connections.
+    expect(removed).toEqual([first.device.id]);
     const list = await s.list();
     expect(list).toHaveLength(MAX_DEVICES);
     expect(list.some((d) => d.id === first.device.id)).toBe(false);

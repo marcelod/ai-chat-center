@@ -43,7 +43,8 @@ import { resolveClaudePid } from './claudePid.js';
 import { parentClaudePid } from './parentClaude.js';
 import { findBrowser, findDefaultOpener, hasDisplay, launchAppWindow, type DefaultOpener } from './openWindow.js';
 import { installLauncher, removeLauncher } from './launcher.js';
-import { currentNetwork, phonePort, type Interfaces } from '../core/lan.js';
+import { currentLan, identified, networkOf, phonePort, type Interfaces } from '../core/lan.js';
+import { readGateway, type Gateway } from '../core/gateway.js';
 
 export type HookEvent = 'prompt-submit' | 'notification';
 export type HookInput = {
@@ -70,6 +71,8 @@ export interface HookContext {
   findDefaultOpener?: () => DefaultOpener | null;
   /** For tests: the network interfaces `/cc phone on` reads. Default: os.networkInterfaces(). */
   networkInterfaces?: () => Interfaces;
+  /** For tests: the router of an interface `/cc phone on` saves with the network. Default: readGateway. */
+  readGateway?: (iface: string) => Promise<Gateway | null>;
   /** For tests: the platform the /cc tips are for. Default: process.platform. */
   platform?: NodeJS.Platform;
   /** For tests: the environment that tells whether a window can show (hasDisplay). Default: process.env. */
@@ -296,13 +299,16 @@ async function phoneCommand(on: boolean, ctx: HookContext): Promise<HookResult> 
     const { language } = await saveConfig({ phoneAccess: false });
     return output(PHONE_OFF, t(language, 'hook.phoneOff'));
   }
-  const network = currentNetwork(ctx.networkInterfaces?.());
-  if (!network) return output(PHONE_NO_NETWORK, t((await loadConfig()).language, 'hook.phoneNoNetwork'));
+  const lan = currentLan(ctx.networkInterfaces?.());
+  if (!lan) return output(PHONE_NO_NETWORK, t((await loadConfig()).language, 'hook.phoneNoNetwork'));
+  // The router too: the range alone matches many networks (a café on 192.168.1.0/24 too).
+  const network = networkOf(lan, await (ctx.readGateway ?? ((i: string) => readGateway(i)))(lan.iface).catch(() => null));
   const { language } = await saveConfig({ phoneAccess: true, phoneNetwork: network });
   const devices = await readJson<{ devices?: unknown[] }>(paths().devicesFile);
   const n = Array.isArray(devices?.devices) ? devices!.devices.length : 0;
   const port = String(phonePort());
   let msg = t(language, 'hook.phoneOn', { port, network: network.cidr, devices: String(n) });
+  if (!identified(network)) msg += `\n${t(language, 'hook.phoneNoGateway')}`;
   if ((ctx.platform ?? process.platform) === 'win32') msg += `\n${t(language, 'hook.phoneWindows')}`;
   return output(`${PHONE_ON} (port ${port})`, msg);
 }

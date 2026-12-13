@@ -1,4 +1,5 @@
 import os from 'node:os';
+import { normalizeMac, type Gateway } from './gateway.js';
 
 // The computer's addresses on the local network, for phone access (spec 2026-12-13-phone-access, 3.3 and 3.5).
 // Only private IPv4 addresses (RFC 1918) on what looks like Wi-Fi or Ethernet: Docker and VM bridges, VPN tunnels
@@ -15,9 +16,22 @@ export interface LanAddress {
   iface: string;
 }
 
-/** The network phone access was turned on in (saved by `/cc phone on`). */
+/**
+ * The network phone access was turned on in (saved by `/cc phone on`). The range alone is not enough (the same
+ * 192.168.x.0/24 is in many homes, cafés and offices): the interface and its router are saved with it.
+ */
 export interface PhoneNetwork {
   cidr: string;
+  /** The interface it was on (`wlp2s0`, `en0`, `Wi-Fi`). */
+  iface?: string;
+  /** The router's address and hardware address, when they could be read. */
+  gateway?: string;
+  gatewayMac?: string;
+  /**
+   * Set by the hub when the computer left a network whose router could not be identified: it cannot tell that
+   * network from another one with the same range, so it stays paused until a new `/cc phone on`.
+   */
+  left?: true;
 }
 
 const VIRTUAL = /^(lo|docker|br-|veth|virbr|vboxnet|vmnet|vnet|lxcbr|lxdbr|cni|flannel|cali|weave|kube|podman|tun|tap|wg|tailscale|zt|utun|ppp|ipsec|gif|stf|awdl|llw|anpi|bridge|vEthernet|VirtualBox|VMware|Hyper-V)/i;
@@ -82,19 +96,42 @@ export function lanAddresses(ifaces: Interfaces = os.networkInterfaces()): LanAd
   return out;
 }
 
-/** The network phone access is turned on in: the first real private network (null: none). */
-export function currentNetwork(ifaces?: Interfaces): PhoneNetwork | null {
-  const first = lanAddresses(ifaces)[0];
-  return first ? { cidr: first.cidr } : null;
+/** The first real private network (null: none): the one `/cc phone on` turns phone access on in. */
+export function currentLan(ifaces?: Interfaces): LanAddress | null {
+  return lanAddresses(ifaces)[0] ?? null;
 }
 
-export function validNetwork(v: unknown): v is PhoneNetwork {
-  if (!v || typeof v !== 'object') return false;
-  const cidr = (v as { cidr?: unknown }).cidr;
-  if (typeof cidr !== 'string') return false;
-  const [net, len] = cidr.split('/');
-  return isPrivateIPv4(net) && /^\d{1,2}$/.test(len) && Number(len) >= 8 && Number(len) <= 32;
+/** What is saved for a network: its range, its interface and, when it could be read, its router. */
+export function networkOf(lan: LanAddress, gw: Gateway | null): PhoneNetwork {
+  const mac = normalizeMac(gw?.mac);
+  return { cidr: lan.cidr, iface: lan.iface, ...(gw && toInt(gw.ip) !== null ? { gateway: gw.ip, ...(mac ? { gatewayMac: mac } : {}) } : {}) };
 }
+
+/** True when the saved network has a router to recognize it by (address and hardware address). */
+export const identified = (n: PhoneNetwork): boolean => !!n.gateway && !!n.gatewayMac;
+
+/** The prefix length of a CIDR (`192.168.0.0/16` is 16). */
+export const prefixOf = (cidr: string): number => Number(cidr.split('/')[1]);
+
+/** A saved network, cleaned (null: not a valid one). */
+export function normalizeNetwork(v: unknown): PhoneNetwork | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as { cidr?: unknown; iface?: unknown; gateway?: unknown; gatewayMac?: unknown; left?: unknown };
+  if (typeof o.cidr !== 'string') return null;
+  const [net, len] = o.cidr.split('/');
+  if (!isPrivateIPv4(net) || !/^\d{1,2}$/.test(len ?? '') || Number(len) < 8 || Number(len) > 32) return null;
+  const n: PhoneNetwork = { cidr: o.cidr };
+  if (typeof o.iface === 'string' && o.iface.length > 0 && o.iface.length <= 64 && !/[\p{C}]/u.test(o.iface)) n.iface = o.iface;
+  if (typeof o.gateway === 'string' && toInt(o.gateway) !== null) {
+    n.gateway = o.gateway;
+    const mac = typeof o.gatewayMac === 'string' ? normalizeMac(o.gatewayMac) : null;
+    if (mac) n.gatewayMac = mac;
+  }
+  if (o.left === true) n.left = true;
+  return n;
+}
+
+export const validNetwork = (v: unknown): v is PhoneNetwork => normalizeNetwork(v) !== null;
 
 /**
  * The phone listener's port: fixed, because the port is part of the phone's origin (its cookie, installed app and push

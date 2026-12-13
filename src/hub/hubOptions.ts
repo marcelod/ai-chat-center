@@ -11,6 +11,7 @@ import type { DraftModel } from './scheduler/draftChat.js';
 import type { LanAddress } from '../core/lan.js';
 import type { Config } from '../core/config.js';
 import type { PushSender } from './phone/webpush.js';
+import type { Gateway } from '../core/gateway.js';
 
 export interface HubOptions {
   provider: Provider;
@@ -59,6 +60,8 @@ export interface HubOptions {
     devicesFile?: string;
     bindHost?: string;
     lan?: () => LanAddress[];
+    /** The router of an interface (default: readGateway). */
+    gateway?: (iface: string) => Promise<Gateway | null>;
     hostname?: () => string;
     readConfig?: () => Promise<Pick<Config, 'phoneAccess' | 'phoneNetwork'>>;
     saveConfig?: (patch: Partial<Pick<Config, 'phoneAccess' | 'phoneNetwork'>>) => Promise<unknown>;

@@ -7,7 +7,9 @@ import path from 'node:path';
 import { createHub } from '../../src/hub/server.js';
 import type { Provider } from '../../src/hub/provider.js';
 import type { LanAddress, PhoneNetwork } from '../../src/core/lan.js';
-import { MAX_FAILS } from '../../src/hub/phone/access.js';
+import type { Gateway } from '../../src/core/gateway.js';
+import { GATEWAY_RECHECK_MS, MAX_FAILS } from '../../src/hub/phone/access.js';
+import { IDLE_LIMIT_MS, MAX_DEVICES } from '../../src/hub/phone/devices.js';
 import { phoneAllowed } from '../../src/hub/phone/allowList.js';
 import { tmpDir } from '../helpers/tmp.js';
 
@@ -27,11 +29,17 @@ function provider(): Provider {
   } as unknown as Provider;
 }
 
-async function start(o: { lan?: LanAddress[]; cfg?: { phoneAccess: boolean; phoneNetwork?: PhoneNetwork } } = {}) {
+let clock = Date.now();
+
+async function start(o: { lan?: LanAddress[]; cfg?: { phoneAccess: boolean; phoneNetwork?: PhoneNetwork }; gateway?: Gateway | null } = {}) {
   const cfg = o.cfg ?? { phoneAccess: true, phoneNetwork: { cidr: '127.0.0.0/8' } };
   const lan = o.lan ?? [{ address: '127.0.0.1', netmask: '255.0.0.0', cidr: '127.0.0.0/8', iface: 'eth0' }];
   const tlsDir = path.join(home, 'tls');
+  // The router the hub reads (never the machine's own): tests change it to move the "computer" between networks.
+  const router = { now: o.gateway === undefined ? null : o.gateway, reads: [] as string[] };
+  clock = Date.now();
   hub = await createHub({
+    now: () => clock,
     provider: provider(),
     token: TOKEN,
     port: 0,
@@ -43,6 +51,7 @@ async function start(o: { lan?: LanAddress[]; cfg?: { phoneAccess: boolean; phon
       tlsDir,
       devicesFile: path.join(home, 'devices.json'),
       lan: () => lan,
+      gateway: async (iface) => (router.reads.push(iface), router.now),
       hostname: () => 'testhost',
       readConfig: async () => cfg,
       saveConfig: async (p) => Object.assign(cfg, p),
@@ -51,7 +60,7 @@ async function start(o: { lan?: LanAddress[]; cfg?: { phoneAccess: boolean; phon
   });
   await hub.phone!.tick();
   const local = new URL(hub.url);
-  return { cfg, lan, tlsDir, localPort: Number(local.port), phonePort: hub.phone!.status().port };
+  return { cfg, lan, router, tlsDir, localPort: Number(local.port), phonePort: hub.phone!.status().port };
 }
 
 function phone(port: number, p: string, o: { method?: string; headers?: Record<string, string>; body?: unknown; host?: string } = {}): Promise<Res> {
@@ -100,6 +109,33 @@ function local(port: number, p: string, o: { method?: string; headers?: Record<s
 }
 
 const cookieOf = (r: Res) => /__Host-acc_device=([^;]+)/.exec(String(r.headers['set-cookie'] ?? ''))?.[1];
+
+/** Opens the phone's event stream; `closed` resolves when the hub ends it (rejects if it stays open 5 s). */
+async function openStream(port: number, cookie: string): Promise<{ closed: Promise<void>; isClosed: () => boolean }> {
+  let done = false;
+  let opened!: () => void;
+  const ready = new Promise<void>((r) => (opened = r));
+  const closed = new Promise<void>((resolve, reject) => {
+    const end = () => ((done = true), resolve());
+    const r = https.request({ host: '127.0.0.1', port, path: '/api/stream', rejectUnauthorized: false, headers: { host: `127.0.0.1:${port}`, cookie } }, (res) => {
+      expect(res.statusCode).toBe(200);
+      opened();
+      res.on('data', () => {});
+      res.on('close', end);
+      res.on('error', end);
+    });
+    r.on('error', end);
+    r.end();
+    setTimeout(() => reject(new Error('stream stayed open')), 5000).unref();
+  });
+  closed.catch(() => {});
+  await ready;
+  await new Promise((r) => setTimeout(r, 50));
+  return { closed, isClosed: () => done };
+}
+
+const HOME: PhoneNetwork = { cidr: '127.0.0.0/8', iface: 'eth0', gateway: '127.0.0.254', gatewayMac: 'a4:2b:b0:11:22:33' };
+const HOME_ROUTER: Gateway = { ip: '127.0.0.254', mac: 'a4:2b:b0:11:22:33' };
 
 /** Pairs a phone through the computer's confirmation; returns the cookie header. */
 async function pair(ports: { localPort: number; phonePort: number }): Promise<string> {
@@ -367,6 +403,156 @@ describe('phone listener', () => {
     const s = await start({ cfg: { phoneAccess: false } });
     expect((await local(s.localPort, '/api/phone/pair-code', { method: 'POST' })).status).toBe(409);
     expect((await local(s.localPort, '/api/phone', { headers: { authorization: '' } })).status).toBe(401);
+  });
+});
+
+describe('phone access network pause (the router and the interface, not only the range)', () => {
+  it('opens on the router saved by /cc phone on; another router on the same range pauses and closes the port', async () => {
+    const s = await start({ cfg: { phoneAccess: true, phoneNetwork: { ...HOME } }, gateway: { ...HOME_ROUTER } });
+    expect(hub!.phone!.status()).toMatchObject({ state: 'on' });
+    expect(s.router.reads).toEqual(['eth0']);
+    expect((await phone(s.phonePort, '/api/phone/hello')).status).toBe(200);
+    // A café on the same range: same router address, another hardware address. Seen at the next re-read.
+    s.router.now = { ip: '127.0.0.254', mac: 'de:ad:be:ef:00:01' };
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status().state).toBe('on');
+    clock += GATEWAY_RECHECK_MS;
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status()).toMatchObject({ state: 'paused', paused: 'network' });
+    await expect(phone(s.phonePort, '/api/phone/hello')).rejects.toThrow();
+    // Another router address too.
+    s.router.now = { ip: '127.0.0.1', mac: 'a4:2b:b0:11:22:33' };
+    clock += GATEWAY_RECHECK_MS;
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status().state).toBe('paused');
+    // Back home: on again by itself.
+    s.router.now = { ...HOME_ROUTER };
+    clock += GATEWAY_RECHECK_MS;
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status().state).toBe('on');
+  });
+
+  it('new addresses are checked against the router at once, and a router it cannot read never opens them', async () => {
+    const s = await start({ cfg: { phoneAccess: true, phoneNetwork: { ...HOME } }, gateway: null });
+    expect(hub!.phone!.status()).toMatchObject({ state: 'paused', paused: 'network' });
+    s.router.now = { ...HOME_ROUTER };
+    clock += GATEWAY_RECHECK_MS;
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status().state).toBe('on');
+    // Once confirmed for these addresses, an ARP entry that comes and goes does not close it.
+    s.router.now = { ip: '127.0.0.254' };
+    clock += GATEWAY_RECHECK_MS;
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status().state).toBe('on');
+    s.router.now = null;
+    clock += GATEWAY_RECHECK_MS;
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status().state).toBe('on');
+    // The Wi-Fi goes down and comes back with the same address on another network: read again at once, unreadable
+    // is not enough to open.
+    const saved = s.lan.splice(0);
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status().state).toBe('paused');
+    s.lan.push(...saved);
+    const reads = s.router.reads.length;
+    await hub!.phone!.tick();
+    expect(s.router.reads.length).toBe(reads + 1);
+    expect(hub!.phone!.status().state).toBe('paused');
+    s.router.now = { ip: '127.0.0.254', mac: 'de:ad:be:ef:00:01' };
+    clock += GATEWAY_RECHECK_MS;
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status().state).toBe('paused');
+  });
+
+  it('the range on another interface than the saved one pauses', async () => {
+    const s = await start({ cfg: { phoneAccess: true, phoneNetwork: { ...HOME } }, gateway: { ...HOME_ROUTER } });
+    expect(hub!.phone!.status().state).toBe('on');
+    s.lan[0] = { ...s.lan[0], iface: 'eth1' };
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status()).toMatchObject({ state: 'paused', paused: 'network' });
+  });
+
+  it('without a known router, leaving the network pauses until a new /cc phone on', async () => {
+    const network: PhoneNetwork = { cidr: '127.0.0.0/8', iface: 'eth0' };
+    const s = await start({ cfg: { phoneAccess: true, phoneNetwork: { ...network } } });
+    expect(hub!.phone!.status().state).toBe('on');
+    const saved = s.lan.splice(0);
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status()).toMatchObject({ state: 'paused', paused: 'left' });
+    expect(s.cfg.phoneNetwork).toEqual({ ...network, left: true });
+    // Back on a network with the same range: it cannot tell it is home, so it stays paused.
+    s.lan.push(...saved);
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status()).toMatchObject({ state: 'paused', paused: 'left' });
+    await expect(phone(s.phonePort, '/api/phone/hello')).rejects.toThrow();
+    // /cc phone on here saves the network again.
+    s.cfg.phoneNetwork = { ...network };
+    await hub!.phone!.tick();
+    expect(hub!.phone!.status().state).toBe('on');
+  });
+
+  it('a network saved without one (an older /cc) is saved with its interface and router', async () => {
+    const s = await start({ cfg: { phoneAccess: true }, gateway: { ...HOME_ROUTER } });
+    expect(s.cfg.phoneNetwork).toEqual({ cidr: '127.0.0.0/8', iface: 'eth0', gateway: '127.0.0.254', gatewayMac: 'a4:2b:b0:11:22:33' });
+    expect(hub!.phone!.status().state).toBe('on');
+  });
+});
+
+describe('phone connections of devices that lose their access', () => {
+  it('one close listener per keep-alive socket, however many requests it carries', async () => {
+    const s = await start();
+    const cookie = await pair(s);
+    const agent = new https.Agent({ keepAlive: true, maxSockets: 1, rejectUnauthorized: false });
+    const get = () =>
+      new Promise<number>((resolve, reject) => {
+        const r = https.request({ host: '127.0.0.1', port: s.phonePort, path: '/api/phone/me', agent, headers: { host: `127.0.0.1:${s.phonePort}`, cookie } }, (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode!));
+        });
+        r.on('error', reject);
+        r.end();
+      });
+    const sockets = () => [...(hub!.phone!['deviceSockets'] as Map<import('node:net').Socket, Set<string>>).keys()];
+    expect(await get()).toBe(200);
+    expect(sockets()).toHaveLength(1);
+    const after1 = sockets()[0].listenerCount('close');
+    for (let i = 0; i < 15; i++) expect(await get()).toBe(200);
+    expect(sockets()).toHaveLength(1);
+    expect(sockets()[0].listenerCount('close')).toBe(after1);
+    agent.destroy();
+  });
+
+  it('an expired device loses its open event stream at the next check', async () => {
+    const s = await start();
+    const cookie = await pair(s);
+    const stream = await openStream(s.phonePort, cookie);
+    await hub!.phone!.tick();
+    expect(stream.isClosed()).toBe(false);
+    clock += IDLE_LIMIT_MS + 1000;
+    await hub!.phone!.tick();
+    await stream.closed;
+  });
+
+  it('the oldest device, dropped when a 21st pairs, loses its open event stream', async () => {
+    const s = await start();
+    const cookie = await pair(s);
+    const stream = await openStream(s.phonePort, cookie);
+    const store = hub!.phone!['o'].devices;
+    for (let i = 1; i < MAX_DEVICES; i++) await store.create({ name: `p${i}`, address: '127.0.0.1' });
+    expect(stream.isClosed()).toBe(false);
+    await pair(s);
+    await stream.closed;
+    expect((await phone(s.phonePort, '/api/sessions', { headers: { cookie } })).status).toBe(401);
+  });
+
+  it('"Forget this computer" closes the phone\'s other connections, and still answers', async () => {
+    const s = await start();
+    const cookie = await pair(s);
+    const stream = await openStream(s.phonePort, cookie);
+    const r = await phone(s.phonePort, '/api/phone/forget', { method: 'POST', headers: { cookie } });
+    expect(r.status).toBe(200);
+    expect(String(r.headers['set-cookie'])).toContain('Max-Age=0');
+    await stream.closed;
   });
 });
 
