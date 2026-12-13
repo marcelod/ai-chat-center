@@ -762,6 +762,8 @@ export type PhoneState = {
   error?: 'port-busy' | 'no-network' | 'failed';
   port: number;
   network?: string;
+  /** Why it is paused: another network (or another router), or it left a network whose router is unknown. */
+  paused?: 'network' | 'left';
   addresses: string[];
   host: string | null;
   fingerprint?: string;

@@ -35,8 +35,24 @@ describe('⚙ → Phone on the computer', () => {
   });
 
   it('paused on another network: says so and how to turn it on here', async () => {
-    show(actions({ state: 'paused' }));
+    show(actions({ state: 'paused', paused: 'network' }));
     expect(await screen.findByTestId('phone-state')).toHaveTextContent(/another network/);
+  });
+
+  it('paused after leaving a network whose router is unknown: asks for /cc phone on again', async () => {
+    show(actions({ state: 'paused', paused: 'left' }));
+    const state = await screen.findByTestId('phone-state');
+    expect(state).toHaveTextContent(/router could not be identified/);
+    expect(state).toHaveTextContent('/ai-chat-center:cc phone on');
+  });
+
+  it('warns when the network is larger than a /24 (everyone in it counts as the same network)', async () => {
+    const { unmount } = show(actions({ network: '10.0.0.0/16' }));
+    expect(await screen.findByTestId('phone-large-network')).toHaveTextContent('10.0.0.0/16 is a large network');
+    unmount();
+    show(actions());
+    await screen.findByTestId('phone-state');
+    expect(screen.queryByTestId('phone-large-network')).not.toBeInTheDocument();
   });
 
   it('on: shows the QR, the short code, the fingerprint and the address without the code', async () => {

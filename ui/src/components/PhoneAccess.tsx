@@ -165,7 +165,11 @@ export function PhoneSettingsDialog({ actions, onClose, windows = false }: { act
       ? t('ui.phone.state.on', { port: String(s.port), network: s.network ?? '' })
       : s.state === 'error'
         ? t(`ui.phone.state.${s.error ?? 'failed'}`, { port: String(s.port) })
-        : t(`ui.phone.state.${s.state}`);
+        : s.state === 'paused' && s.paused === 'left'
+          ? t('ui.phone.state.pausedLeft')
+          : t(`ui.phone.state.${s.state}`);
+  // Shorter than /24: more than 254 other devices count as "the same network" (an office or campus network).
+  const large = s && s.state !== 'off' && s.network && Number(s.network.split('/')[1]) < 24 ? s.network : null;
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
@@ -189,6 +193,11 @@ export function PhoneSettingsDialog({ actions, onClose, windows = false }: { act
         {s && (
           <p data-testid="phone-state" className={`rounded-lg p-2 text-sm ${s.state === 'on' ? 'bg-field text-ink' : s.state === 'off' ? 'bg-field text-muted' : 'bg-warn-bg text-waiting-text'}`}>
             {stateText}
+          </p>
+        )}
+        {large && (
+          <p data-testid="phone-large-network" className="rounded-lg bg-warn-bg p-2 text-xs text-waiting-text">
+            {t('ui.phone.largeNetwork', { network: large })}
           </p>
         )}
         {s?.lockouts.map((l) => (
