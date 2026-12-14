@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.2
+
+- AI Chat Center now declares that it needs Claude Code 2.1.333 or newer: Claude Code 2.1.323 and later won't install, update or load it on an older version, instead of letting parts of it fail
+- The Update button now says when the new version needs a newer Claude Code, instead of reporting it as updated
+- A failed action can be opened to see the last lines of its output, so you can tell a real error from a stumble; this works for agents' actions too
+- Action outputs shown in the app now have the app's token and keys masked
+
 ## 0.10.1
 
 - Configure with Claude no longer blanks the app when you send a message, choose Fill it in myself or Open in the form

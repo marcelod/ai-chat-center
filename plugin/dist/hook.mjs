@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.10.1";
+var VERSION = "0.10.2";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1514,6 +1514,8 @@ var en_default = {
       diffShow: "Show changes (+{added} -{removed})",
       diffHide: "Hide changes",
       diffMore: "Show more ({n} lines)",
+      output: "output",
+      outputCut: "Only the last lines of the output are shown.",
       diffCut: "Diff cut for size",
       diffOpenPanel: "Open in the panel",
       showLess: "Show less",
@@ -1980,6 +1982,8 @@ var pt_BR_default = {
       diffShow: "Ver altera\xE7\xF5es (+{added} -{removed})",
       diffHide: "Ocultar altera\xE7\xF5es",
       diffMore: "Ver mais ({n} linhas)",
+      output: "sa\xEDda",
+      outputCut: "Mostrando s\xF3 as \xFAltimas linhas da sa\xEDda.",
       diffCut: "Diff cortado por tamanho",
       diffOpenPanel: "Abrir no painel",
       showLess: "Ver menos",

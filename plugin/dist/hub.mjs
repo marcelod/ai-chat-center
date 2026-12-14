@@ -8050,7 +8050,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.10.1";
+var VERSION = "0.10.2";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -8420,6 +8420,14 @@ function endsTurn(entry) {
 var tag = (content, name) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(content)?.[1];
 var SUMMARY_MAX = 120;
 var truncate = (s, max) => s.length > max ? s.slice(0, max) : s;
+function actionResult(full, isError, secrets = []) {
+  const clean2 = redactAppSecrets(full, [...secrets]);
+  if (!isError || clean2.length <= RESULT_MAX) return { result: truncate(clean2, RESULT_MAX) };
+  let end = clean2.slice(clean2.length - RESULT_MAX);
+  const nl = end.indexOf("\n");
+  if (nl !== -1 && nl < end.length - 1) end = end.slice(nl + 1);
+  return { result: end, resultTruncated: true };
+}
 var WRAPPER_TAGS = /<\/?(?:pasted_content|teammate-message)(?:\s+[\w-]+="[^"]*")*\s*>/g;
 var unwrapPrompt = (text) => text.replace(WRAPPER_TAGS, "");
 function body(text) {
@@ -8633,6 +8641,10 @@ var TranscriptParser = class {
    * may know the name: a reader of the end of the file reads more when this grows (see tail.ts).
    */
   agentNameMisses = 0;
+  /** The values hidden in action outputs: the session's trusted keys and the hub's secrets (opts.secrets). */
+  secrets() {
+    return [...this.keys ?? [], ...this.opts.secrets?.() ?? []];
+  }
   /** Returns new or updated events (same id = replace). */
   push(entry) {
     if (!isRecord(entry)) return [];
@@ -8828,7 +8840,7 @@ var TranscriptParser = class {
     if (stdout !== void 0 || stderr !== void 0) {
       const err = (stderr ?? "").trim();
       const result = [stdout ?? "", stderr ?? ""].filter((x) => x.trim()).join("\n");
-      const item = { toolUseId: uuid, name: "Shell", summary: truncate(this.lastShell ?? "", SUMMARY_MAX), result: truncate(result, RESULT_MAX) };
+      const item = { toolUseId: uuid, name: "Shell", summary: truncate(this.lastShell ?? "", SUMMARY_MAX), ...actionResult(result, !!err, this.secrets()) };
       if (err) item.isError = true;
       this.lastShell = null;
       this.open = null;
@@ -8927,8 +8939,9 @@ var TranscriptParser = class {
         const id = /agentId:\s*([\w-]+)/.exec(full)?.[1];
         if (id && item.summary) this.agentNames.set(id, item.summary);
       }
-      item.result = truncate(full, RESULT_MAX);
-      if (block.is_error === true) item.isError = true;
+      const failed = block.is_error === true;
+      Object.assign(item, actionResult(full, failed, this.secrets()));
+      if (failed) item.isError = true;
       this.byToolUse.delete(block.tool_use_id);
       out.set(ev.id, snapshot(ev));
     }
@@ -8951,7 +8964,7 @@ function syncs(ev) {
   return ev.kind === "assistant" || ev.kind === "recap" || ev.kind === "question" || ev.kind === "toAgent";
 }
 var MAX_TAIL_BYTES = 4 * 1024 * 1024;
-async function scanTail(file, keys, first, max = Infinity, everyEvent = false) {
+async function scanTail(file, keys, first, max = Infinity, everyEvent = false, secrets) {
   let fh;
   try {
     fh = await open(file, "r");
@@ -8971,15 +8984,15 @@ async function scanTail(file, keys, first, max = Infinity, everyEvent = false) {
         if (bytesRead === 0) break;
         got += bytesRead;
       }
-      const r = parseTail(buf.subarray(0, got), start === 0, keys, everyEvent);
+      const r = parseTail(buf.subarray(0, got), start === 0, keys, everyEvent, secrets);
       if (r.settled || start === 0) return { r, start: start + r.from, bytes: got };
     }
   } finally {
     await fh.close();
   }
 }
-async function readTranscriptTail(file, keys, first = TAIL_BYTES) {
-  const found = await scanTail(file, keys, first);
+async function readTranscriptTail(file, keys, first = TAIL_BYTES, secrets) {
+  const found = await scanTail(file, keys, first, Infinity, false, secrets);
   if (!found) return { bytes: 0 };
   const { r, bytes } = found;
   const cache2 = r.cache && Object.keys(r.cache).length > 0 ? { cache: r.cache } : {};
@@ -8990,7 +9003,7 @@ async function findTailStart(file, keys, first = TAIL_BYTES, max = MAX_TAIL_BYTE
   if (!found) return null;
   return found.start === 0 ? { start: 0, hidden: /* @__PURE__ */ new Set(), firstTs: NaN } : { start: found.start, hidden: found.r.hidden, firstTs: found.r.firstTs };
 }
-function parseTail(buf, whole, keys, everyEvent = false) {
+function parseTail(buf, whole, keys, everyEvent = false, secrets) {
   let from = 0;
   if (!whole) {
     const nl = buf.indexOf(10);
@@ -8999,7 +9012,7 @@ function parseTail(buf, whole, keys, everyEvent = false) {
   }
   const end = buf.lastIndexOf(10) + 1;
   const lines2 = end > from ? buf.toString("utf8", from, end).split("\n") : [];
-  const parser = new TranscriptParser(keys);
+  const parser = new TranscriptParser(keys, secrets ? { secrets } : {});
   const events = /* @__PURE__ */ new Map();
   const createdAt = /* @__PURE__ */ new Map();
   let sync = -1;
@@ -9112,7 +9125,7 @@ var TranscriptReader = class _TranscriptReader {
   }
   async doReadAll() {
     if (this.headEnd === 0) return;
-    const fresh = new _TranscriptReader(this.path, this.keys, { diffs: this.opts.diffs, sidechain: this.opts.sidechain });
+    const fresh = new _TranscriptReader(this.path, this.keys, { diffs: this.opts.diffs, sidechain: this.opts.sidechain, secrets: this.opts.secrets });
     await fresh.doRead(this.offset);
     if (fresh.offset !== this.offset) return;
     this.partial = fresh.partial;
@@ -10009,6 +10022,11 @@ var TranscriptLocator = class {
 
 // src/hub/transcriptState.ts
 var TranscriptState = class {
+  /** @param secrets the hub's secrets hidden in action outputs by value (the token, the install secret). */
+  constructor(secrets) {
+    this.secrets = secrets;
+  }
+  secrets;
   readers = /* @__PURE__ */ new Map();
   // active sessions only
   pending = /* @__PURE__ */ new Map();
@@ -10036,7 +10054,7 @@ var TranscriptState = class {
       e = void 0;
     }
     if (!e) {
-      e = { reader: new TranscriptReader(reg.transcriptPath, keys, { tail: TAIL_BYTES }), read: false, ...seen ? { seen } : {} };
+      e = { reader: new TranscriptReader(reg.transcriptPath, keys, { tail: TAIL_BYTES, ...this.secrets ? { secrets: this.secrets } : {} }), read: false, ...seen ? { seen } : {} };
       this.readers.set(sid, e);
     }
     return e;
@@ -10061,7 +10079,7 @@ var TranscriptState = class {
       await this.refresh(sid, existing);
       return existing.reader.all().at(-1);
     }
-    const { last, model, title, cache: cache2, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
+    const { last, model, title, cache: cache2, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg), void 0, this.secrets);
     this.lastEvents.set(sid, last);
     this.lastModels.set(sid, model);
     this.lastTitles.set(sid, title);
@@ -10523,7 +10541,7 @@ async function runningSubagents(dir, now = Date.now) {
   }
   return n;
 }
-async function subagentEvents(dir, id) {
+async function subagentEvents(dir, id, secrets) {
   if (!isAgentId(id)) throw new Error("invalid agent id");
   const file = path14.join(dir, `agent-${id}.jsonl`);
   try {
@@ -10531,7 +10549,7 @@ async function subagentEvents(dir, id) {
   } catch {
     return null;
   }
-  const r = new TranscriptReader(file, void 0, { diffs: false, sidechain: true });
+  const r = new TranscriptReader(file, void 0, { diffs: false, sidechain: true, ...secrets ? { secrets } : {} });
   await r.readNew();
   return r.all();
 }
@@ -10815,7 +10833,8 @@ async function currentSuggestion(q, read) {
 var SNAPSHOT_MS = 1e3;
 var ClaudeCodeProvider = class {
   /** The transcripts read so far. */
-  transcripts = new TranscriptState();
+  transcripts;
+  secrets;
   /** Sessions being restarted (`claude respawn`): until when their absence is not an exit (kept by `exits`). */
   restarting = /* @__PURE__ */ new Map();
   exits;
@@ -10845,6 +10864,8 @@ var ClaudeCodeProvider = class {
   constructor(listLive = queryLiveSessions, opts = {}) {
     this.now = opts.now ?? Date.now;
     this.alive = opts.isAlive ?? createClaudeProcessCheck();
+    this.secrets = opts.secrets;
+    this.transcripts = new TranscriptState(opts.secrets);
     this.lives = new LiveCache(listLive, this.now);
     this.exits = new ExitTracker(this.now, this.alive, this.restarting);
     this.locator = new TranscriptLocator(this.now);
@@ -11107,7 +11128,7 @@ var ClaudeCodeProvider = class {
     if (!found) return [];
     const reg = await this.locator.relocated(found);
     if (!isActive(reg)) {
-      const tmp = new TranscriptReader(reg.transcriptPath, trustedKeys(reg), opts);
+      const tmp = new TranscriptReader(reg.transcriptPath, trustedKeys(reg), { ...opts, ...this.secrets ? { secrets: this.secrets } : {} });
       await tmp.readNew();
       return tmp.all();
     }
@@ -13236,6 +13257,7 @@ async function updatePlugin(configDir, deps = {}) {
   const update = await runClaudeProcess(["plugin", "update", PLUGIN_ID, "--json"], home, configDir, deps, timeout);
   const uj = "error" in update ? null : resultLine(update.stdout);
   if ("error" in update || update.code !== 0 || uj?.outcome === "failed") return failure(update, uj);
+  if (uj?.updateOutcome === "skipped") return failure(update, uj);
   const from = str2(uj?.oldVersion);
   const to = str2(uj?.newVersion);
   if (uj?.updateOutcome === "updated" || from && to && from !== to) return { outcome: "updated", ...from ? { from } : {}, ...to ? { to } : {} };
@@ -14780,7 +14802,9 @@ function createSidePanelRoutes(ctx) {
           throw new HttpError(404, "not found");
         }
         if (!isAgentId(id)) throw new HttpError(404, "not found");
-        const events = await subagentEvents(subagentsDir(reg.transcriptPath, sid), id);
+        const secret = await loadSecret({ tries: 1 });
+        const secrets = [token, ...trustedKeys(reg), ...secret.ok ? [secret.secret] : []];
+        const events = await subagentEvents(subagentsDir(reg.transcriptPath, sid), id, () => secrets);
         if (!events) throw new HttpError(404, "no such subagent");
         return sendJson(res, 200, events);
       }
@@ -17238,7 +17262,11 @@ async function startHub(opts = {}) {
     }
     const listLive = opts.listLive ?? loggedLiveLookup(log);
     let scheduler;
-    const provider = new ClaudeCodeProvider(listLive, { log, scheduled: () => scheduler?.scheduled() ?? { bySession: /* @__PURE__ */ new Map(), byBg: /* @__PURE__ */ new Map() } });
+    const provider = new ClaudeCodeProvider(listLive, {
+      log,
+      secrets: () => known,
+      scheduled: () => scheduler?.scheduled() ?? { bySession: /* @__PURE__ */ new Map(), byBg: /* @__PURE__ */ new Map() }
+    });
     const checker = opts.updateChecker ? opts.updateChecker(log) : null;
     const updates = checker ? {
       newVersion: () => checker.newVersion(),
