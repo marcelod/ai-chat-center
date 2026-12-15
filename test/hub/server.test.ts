@@ -455,6 +455,13 @@ describe('answers endpoint', () => {
     expect((await put({ openWindow: true, checkUpdates: true, language: 'pt-BR' })).status).toBe(200);
     expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true });
   });
+  it('PUT /api/config saves requests that come at once one after the other, so none is lost', async () => {
+    const u = await start(fakeProvider());
+    const put = (body: unknown, p = '/api/config') => req(u, p, { method: 'PUT', headers: json, body: JSON.stringify(body) });
+    const rs = await Promise.all([put({ openWindow: false }), put({ checkUpdates: false }), put({ language: 'pt-BR' }), put({ width: 1400, height: 900 }, '/api/window-size')]);
+    expect(rs.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, terminalMode: true, checkUpdates: false, windowSize: { width: 1400, height: 900 } });
+  });
   it('PUT /api/config only saves checkUpdates: the update check cache is left alone', async () => {
     const u = await start(fakeProvider());
     const cache = path.join(home, 'update-check.json');

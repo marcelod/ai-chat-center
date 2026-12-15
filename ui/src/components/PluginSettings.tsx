@@ -69,6 +69,8 @@ export function PluginSettings({ source }: { source: PluginSource }) {
   sourceRef.current = source;
   /** A load that started before a save must not undo what the save shows. */
   const seq = useRef(0);
+  /** One save at a time, checked synchronously: two clicks in the same tick must not race on config.json. */
+  const busy = useRef(false);
 
   const apply = useCallback((c: UiConfig) => {
     if (!c.plugin) throw new Error('no plugin options');
@@ -104,7 +106,8 @@ export function PluginSettings({ source }: { source: PluginSource }) {
   }, [load]);
 
   const change = (key: 'window' | 'updates', on: boolean) => {
-    if (!opts || saving) return;
+    if (!opts || busy.current) return;
+    busy.current = true;
     const before = opts;
     const n = ++seq.current;
     setOpts({ ...opts, [key]: on });
@@ -121,7 +124,10 @@ export function PluginSettings({ source }: { source: PluginSource }) {
         setSaveFailed(true);
         load(); // the lock may have changed (409): show what the hub says now
       })
-      .finally(() => setSaving(false));
+      .finally(() => {
+        busy.current = false;
+        setSaving(false);
+      });
   };
 
   if (!opts) {

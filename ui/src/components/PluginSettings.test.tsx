@@ -98,6 +98,21 @@ describe('Settings → Plugin', () => {
     expect(src.save).toHaveBeenCalledTimes(3);
   });
 
+  it('one save at a time: a second switch flipped in the same tick is not sent', async () => {
+    const src = fakeSource();
+    const sec = setup(src);
+    const win = await within(sec).findByRole('switch', { name: 'Open the app in its own window' });
+    const upd = within(sec).getByRole('switch', { name: 'Look for a new version' });
+    act(() => {
+      win.click();
+      upd.click();
+    });
+    await waitFor(() => expect(win).toHaveAttribute('aria-checked', 'false'));
+    expect(src.save).toHaveBeenCalledTimes(1);
+    expect(src.save).toHaveBeenCalledWith({ openWindow: false });
+    expect(upd).toHaveAttribute('aria-checked', 'true');
+  });
+
   it('a failed save puts the switch back and says so', async () => {
     const user = userEvent.setup();
     const src = fakeSource();

@@ -48,6 +48,14 @@ export function createConfigRoutes(ctx: HubContext): Route {
     const c = await loadConfig();
     return { ...c, terminal: c.terminalMode && bgPlatform !== 'win32', platform: bgPlatform, plugin: await pluginOptions(c, opts.pluginOptions) };
   };
+  // The app's writes to config.json, one at a time: saveConfig reads then writes the whole file, so two requests at
+  // once (two switches flipped quickly, a window resize) would otherwise lose one of the changes.
+  let writes: Promise<unknown> = Promise.resolve();
+  const serialized = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = writes.then(fn, fn);
+    writes = run.catch(() => {});
+    return run;
+  };
   return async (req, res, url) => {
     const p = url.pathname;
     const method = req.method ?? 'GET';
@@ -74,14 +82,14 @@ export function createConfigRoutes(ctx: HubContext): Route {
       }
       // Only the update check's setting changes: its schedule and update-check.json stay as they are, and the
       // checker reads the setting again at its next tick (within the hour).
-      await saveConfig(patch);
+      await serialized(() => saveConfig(patch));
       return sendJson(res, 200, await view());
     }
     if (p === '/api/window-size' && method === 'PUT') {
       // The app window reports its size after a resize (spec 2026-11-26-window-size); the next window opens with it.
       const windowSize = normalizeWindowSize(await readJsonBody(req));
       if (!windowSize) throw new HttpError(400, 'invalid window size');
-      await saveConfig({ windowSize });
+      await serialized(() => saveConfig({ windowSize }));
       return sendJson(res, 200, { windowSize });
     }
     return false;
