@@ -1,7 +1,7 @@
 # Switching the permission mode from the app
 
 Date: 2026-12-15. Backlog item "Trocar o modo de permissão pelo app" (asked 2026-12-11). Reference: the author's
-screenshot of the Claude Desktop "Permission mode" menu (2026-12-15). Status: approved by the author on 2026-12-15 (see "Author's decisions"), implemented in 0.12.0.
+screenshot of the Claude Desktop "Permission mode" menu (2026-12-15). Status: approved by the author on 2026-12-15 (see "Author's decisions"), implemented in 0.11.2.
 
 ## Goal
 
