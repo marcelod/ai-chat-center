@@ -1,37 +1,27 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ScheduleDraft } from '@shared/schedules';
 import { useLang, useT } from '../i18n';
 import { frequencyText, scheduleErrorText, whenText, type MissedItem } from '../schedules';
-import { useBackdropClose } from './useBackdropClose';
-import { useDialogKeys } from './useDialogKeys';
+import { Dialog as SharedDialog, btnDanger, btnPrimary, btnSecondary } from './Dialog';
 
 // The dialogs of the scheduled tasks (spec 2026-12-12-scheduled-tasks, screen 9): A, confirm on save; B, the missed
 // runs when the app opens; C, the Windows notice; and the delete confirmation.
 
-function Dialog({ title, children, onClose, closable = true, testId }: { title: ReactNode; children: ReactNode; onClose: () => void; closable?: boolean; testId?: string }) {
-  const titleId = useId();
-  const box = useRef<HTMLDivElement>(null);
-  useDialogKeys(box, () => {
-    if (closable) onClose();
-  });
-  const backdropDown = useBackdropClose(onClose, closable);
+/** The shared dialog (design round 0.12.0), with the focus on the button marked `data-autofocus` when it opens. */
+function Dialog({ title, children, footer, onClose, closable = true, testId }: { title: ReactNode; children: ReactNode; footer: ReactNode; onClose: () => void; closable?: boolean; testId?: string }) {
+  const box = useRef<HTMLElement | null>(null);
   useEffect(() => {
     box.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
   }, []);
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4" onMouseDown={backdropDown}>
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} ref={box} data-testid={testId} className="flex max-h-full w-full max-w-md flex-col gap-3.5 overflow-y-auto rounded-xl border border-line bg-surface p-5 text-ink shadow-lg">
-        <h3 id={titleId} className="flex items-center gap-2 text-lg font-semibold">
-          {title}
-        </h3>
-        {children}
-      </div>
-    </div>
+    <SharedDialog title={title} footer={footer} onClose={onClose} closable={closable} testId={testId} boxRef={box}>
+      {children}
+    </SharedDialog>
   );
 }
 
-const primary = 'min-h-10 rounded-[10px] bg-accent px-4 text-sm font-semibold text-accent-contrast hover:opacity-90 disabled:opacity-50';
-const secondary = 'min-h-10 rounded-[10px] border border-line bg-surface px-4 text-sm font-semibold hover:bg-field disabled:opacity-50';
+const primary = btnPrimary;
+const secondary = btnSecondary;
 
 /** A: what will run, where, in which mode, and the system scheduler entry. */
 export function ConfirmActivate({ draft, osName, editing, onBack, onConfirm }: { draft: ScheduleDraft; osName: string | null; editing: boolean; onBack: () => void; onConfirm: () => Promise<void> }) {
@@ -50,7 +40,22 @@ export function ConfirmActivate({ draft, osName, editing, onBack, onConfirm }: {
     }
   };
   return (
-    <Dialog title={t(editing ? 'ui.schedules.confirm.titleEdit' : 'ui.schedules.confirm.title', { name: draft.name })} onClose={onBack} closable={!busy} testId="schedule-confirm">
+    <Dialog
+      footer={
+        <>
+          <button type="button" className={secondary} disabled={busy} onClick={onBack}>
+            {t('ui.schedules.confirm.back')}
+          </button>
+          <button type="button" data-autofocus className={primary} disabled={busy} onClick={() => void go()}>
+            {busy ? t('ui.schedules.form.saving') : t(editing ? 'ui.schedules.confirm.save' : 'ui.schedules.confirm.activate')}
+          </button>
+        </>
+      }
+      title={t(editing ? 'ui.schedules.confirm.titleEdit' : 'ui.schedules.confirm.title', { name: draft.name })}
+      onClose={onBack}
+      closable={!busy}
+      testId="schedule-confirm"
+    >
       <p className="text-[13px] leading-relaxed">
         {t('ui.schedules.confirm.body', { when: frequencyText(draft.frequency, draft.time, lang, t) })} <span className="break-all font-mono text-xs">{draft.cwd}</span>
         {t(draft.mode === 'auto' ? 'ui.schedules.confirm.auto' : 'ui.schedules.confirm.manual')}
@@ -61,14 +66,6 @@ export function ConfirmActivate({ draft, osName, editing, onBack, onConfirm }: {
           {error}
         </p>
       )}
-      <div className="flex justify-end gap-2">
-        <button type="button" className={secondary} disabled={busy} onClick={onBack}>
-          {t('ui.schedules.confirm.back')}
-        </button>
-        <button type="button" data-autofocus className={primary} disabled={busy} onClick={() => void go()}>
-          {busy ? t('ui.schedules.form.saving') : t(editing ? 'ui.schedules.confirm.save' : 'ui.schedules.confirm.activate')}
-        </button>
-      </div>
     </Dialog>
   );
 }
@@ -91,7 +88,18 @@ export function MissedDialog({ items, onDecide, onLater }: { items: MissedItem[]
     }
   };
   return (
-    <Dialog title={t(items.length === 1 ? 'ui.schedules.missedDialog.titleOne' : 'ui.schedules.missedDialog.title', { n: items.length })} onClose={onLater} testId="missed-dialog">
+    <Dialog
+      footer={
+        <>
+          <button type="button" data-autofocus className={secondary} onClick={onLater}>
+            {t('ui.schedules.missedDialog.later')}
+          </button>
+        </>
+      }
+      title={t(items.length === 1 ? 'ui.schedules.missedDialog.titleOne' : 'ui.schedules.missedDialog.title', { n: items.length })}
+      onClose={onLater}
+      testId="missed-dialog"
+    >
       <p className="text-[13px] text-muted">{t('ui.schedules.missedDialog.body')}</p>
       <ul className="overflow-hidden rounded-xl border border-line">
         {items.map((item, i) => (
@@ -119,11 +127,6 @@ export function MissedDialog({ items, onDecide, onLater }: { items: MissedItem[]
           {error}
         </p>
       )}
-      <div className="flex justify-end">
-        <button type="button" data-autofocus className={secondary} onClick={onLater}>
-          {t('ui.schedules.missedDialog.later')}
-        </button>
-      </div>
     </Dialog>
   );
 }
@@ -134,6 +137,13 @@ export function WindowsNotice({ onClose }: { onClose: (dontShow: boolean) => voi
   const [dontShow, setDontShow] = useState(true);
   return (
     <Dialog
+      footer={
+        <>
+          <button type="button" data-autofocus className={primary} onClick={() => onClose(dontShow)}>
+            {t('ui.schedules.windows.ok')}
+          </button>
+        </>
+      }
       title={
         <>
           {t('ui.schedules.title')}
@@ -148,11 +158,6 @@ export function WindowsNotice({ onClose }: { onClose: (dontShow: boolean) => voi
         <input type="checkbox" checked={dontShow} onChange={(e) => setDontShow(e.target.checked)} className="h-4 w-4 accent-accent" />
         {t('ui.schedules.windows.dontShow')}
       </label>
-      <div className="flex justify-end">
-        <button type="button" data-autofocus className={primary} onClick={() => onClose(dontShow)}>
-          {t('ui.schedules.windows.ok')}
-        </button>
-      </div>
     </Dialog>
   );
 }
@@ -162,34 +167,40 @@ export function ConfirmDelete({ name, onCancel, onConfirm }: { name: string; onC
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <Dialog title={t('ui.schedules.delete.title', { name })} onClose={onCancel} closable={!busy}>
+    <Dialog
+      footer={
+        <>
+          <button type="button" data-autofocus className={secondary} disabled={busy} onClick={onCancel}>
+            {t('ui.schedules.delete.cancel')}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onConfirm();
+              } catch (e) {
+                setError(scheduleErrorText(e, t));
+                setBusy(false);
+              }
+            }}
+            className={btnDanger}
+          >
+            {t('ui.schedules.delete.confirm')}
+          </button>
+        </>
+      }
+      title={t('ui.schedules.delete.title', { name })}
+      onClose={onCancel}
+      closable={!busy}
+    >
       <p className="text-[13px] leading-relaxed">{t('ui.schedules.delete.body')}</p>
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
-      <div className="flex justify-end gap-2">
-        <button type="button" data-autofocus className={secondary} disabled={busy} onClick={onCancel}>
-          {t('ui.schedules.delete.cancel')}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              await onConfirm();
-            } catch (e) {
-              setError(scheduleErrorText(e, t));
-              setBusy(false);
-            }
-          }}
-          className="min-h-10 rounded-[10px] bg-danger px-4 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
-        >
-          {t('ui.schedules.delete.confirm')}
-        </button>
-      </div>
     </Dialog>
   );
 }
