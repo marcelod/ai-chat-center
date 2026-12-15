@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0
+
+- The permission mode chip opens a menu to switch the mode of a background session: Manual, Accept edits, Plan, Automatic or Bypass permissions, each with one line on what it does; the app waits until the session shows the new mode, and says so if it could not switch
+- In terminal mode the permission mode chip sits in the conversation header; Bypass permissions can be chosen there, after a confirmation, in a session started with it allowed
+- The mode chip uses Claude Desktop's names (Manual, Accept edits, Plan, Automatic, Bypass permissions)
+- New sessions can start in a chosen permission mode (Initial mode in the + dialog)
+
 ## 0.11.1
 
 - Scrolling a subagent's long list of actions in the side panel no longer pushes the whole app up and leaves the window empty below it
