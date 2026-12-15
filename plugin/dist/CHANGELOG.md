@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.1
+
+- Scrolling a subagent's long list of actions in the side panel no longer pushes the whole app up and leaves the window empty below it
+- A subagent's actions fit the side panel: long commands are cut with "…" (the whole command shows on hover) instead of making the panel scroll sideways
+
 ## 0.11.0
 
 - The conversation header keeps its buttons in place: search and the Chat/Terminal switch no longer move when you change mode, so a click after switching lands where you expect; in terminal mode search is only dimmed
