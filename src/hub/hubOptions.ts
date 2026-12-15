@@ -34,6 +34,11 @@ export interface HubOptions {
    */
   updates?: HubUpdates;
   /**
+   * For tests: where Settings → Plugin reads the `usage` state and the update check lock (default: the hub's Claude
+   * config dir settings.json and process.env).
+   */
+  pluginOptions?: { settingsFile?: string; env?: Record<string, string | undefined> };
+  /**
    * Scheduled tasks (spec 2026-12-12-scheduled-tasks). Absent: no scheduler and no schedule routes (tests that do not
    * ask for them never touch a system scheduler). main() passes the real system scheduler and wake script. The
    * scheduler's checks start only once the hub owns hub.json (startHub): a hub that defers to another never fires.

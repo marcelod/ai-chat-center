@@ -277,6 +277,27 @@ export type Usage = {
   detached?: boolean;
 };
 
+/**
+ * Whether the 5-hour usage reaches the app (`/cc usage on`): `on` only when settings.json runs the wrapper and the
+ * signed record of `usage on` is there; `unknown` when the hub cannot tell (see src/hub/pluginOptions.ts).
+ */
+export type UsageState = 'on' | 'off' | 'unknown';
+
+/**
+ * The `/ai-chat-center:cc` options in Settings → Plugin (GET /api/config). Only `window` and `updates` can be changed
+ * by the app; `answers`, `terminal` and `usage` give it more power, so only a command typed in a session changes them.
+ */
+export type PluginOptions = {
+  answers: boolean;
+  window: boolean;
+  terminal: boolean;
+  usage: UsageState;
+  /** The check that runs: off when the config says so or when AI_CHAT_CENTER_NO_UPDATE_CHECK is set. */
+  updates: boolean;
+  /** AI_CHAT_CENTER_NO_UPDATE_CHECK is set where the hub runs: `updates` is off and the app cannot change it. */
+  updatesLocked: boolean;
+};
+
 /** `hubVersion`: the AI Chat Center version the hub (and so the app) runs. */
 export type SessionsResponse = {
   connected: SessionView[];

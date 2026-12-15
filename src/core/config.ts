@@ -5,9 +5,15 @@ import { normalizeWindowSize, type WindowSize } from '../shared/windowSize.js';
 export type Lang = 'en' | 'pt-BR';
 export interface Config {
   language: Lang;
-  /** The app may answer Claude Code's multiple-choice dialogs (/cc answers on|off). */
+  /**
+   * The app may answer Claude Code's multiple-choice dialogs, confirmations included (/cc answers on|off). Never set
+   * by the app: it would give the page that holds the token the power to answer for the user.
+   */
   answersFromApp: boolean;
-  /** Opening the app in its own browser window (/cc window on|off). On unless `window off` saved false. */
+  /**
+   * Opening the app in its own browser window (/cc window on|off). On unless `window off` saved false. The app may
+   * set it too (Settings → Plugin, PUT /api/config).
+   */
   openWindow: boolean;
   /** The last size of the app window, reported by the app (PUT /api/window-size). Absent until then. */
   windowSize?: WindowSize;
@@ -18,7 +24,8 @@ export interface Config {
   terminalMode: boolean;
   /**
    * The hub looks for a new plugin version once a day (/cc updates on|off). On unless a saved false turns it off;
-   * AI_CHAT_CENTER_NO_UPDATE_CHECK=1 also turns it off (read by the hub, not saved here). Never set by the app.
+   * AI_CHAT_CENTER_NO_UPDATE_CHECK=1 also turns it off (read by the hub, not saved here). The app may set it too
+   * (Settings → Plugin, PUT /api/config), except while that variable is set.
    */
   checkUpdates: boolean;
 }

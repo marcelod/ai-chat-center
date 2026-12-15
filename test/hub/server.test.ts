@@ -19,6 +19,7 @@ import { putPending, readAnswer, verifyAnswer } from '../../src/core/questions.j
 import { setBusy, clearBusy } from '../../src/core/busy.js';
 import { installSecret } from '../../src/core/secret.js';
 import { paths } from '../../src/core/paths.js';
+import { writeStatuslineState } from '../../src/core/statuslineState.js';
 import { getDisplayName } from '../../src/core/names.js';
 import { isPinned } from '../../src/core/pins.js';
 import { register, markDisconnected, markRemoved, getRegistration, isActive, isRemoved, updateRegistration } from '../../src/core/registry.js';
@@ -55,8 +56,10 @@ function fakeProvider(over: Partial<Provider> = {}): Provider & { pollCalls: num
   return p;
 }
 
-async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string; log?: (m: string) => void; updates?: HubOptions['updates'] } = {}) {
-  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg, changelogFile: extra.changelogFile, log: extra.log, updates: extra.updates });
+async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string; log?: (m: string) => void; updates?: HubOptions['updates']; pluginOptions?: HubOptions['pluginOptions'] } = {}) {
+  // Settings → Plugin never reads the real ~/.claude/settings.json nor the test runner's environment.
+  const pluginOptions = { settingsFile: path.join(home, 'claude', 'settings.json'), env: {}, ...extra.pluginOptions };
+  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg, changelogFile: extra.changelogFile, log: extra.log, updates: extra.updates, pluginOptions });
   return new URL(hub.url);
 }
 
@@ -258,10 +261,11 @@ describe('api', () => {
   });
   it('config roundtrip', async () => {
     const u = await start(fakeProvider());
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true, terminal: process.platform !== 'win32', platform: process.platform });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true, terminal: process.platform !== 'win32', platform: process.platform, plugin: { answers: false, window: true, terminal: true, usage: 'off', updates: true, updatesLocked: false } });
     const put = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR' }) });
     expect(put.status).toBe(200);
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true, terminal: process.platform !== 'win32', platform: process.platform });
+    expect(JSON.parse(put.body)).toMatchObject({ language: 'pt-BR' });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true, terminal: process.platform !== 'win32', platform: process.platform, plugin: { answers: false, window: true, terminal: true, usage: 'off', updates: true, updatesLocked: false } });
   });
   it('invalid language returns 400', async () => {
     const u = await start(fakeProvider());
@@ -289,10 +293,13 @@ describe('api', () => {
     await req(u, '/api/window-size', { method: 'PUT', headers: json, body });
     expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, terminalMode: true, checkUpdates: true, windowSize: { width: 1400, height: 900 } });
   });
-  it('PUT /api/config keeps the saved window size', async () => {
+  it('PUT /api/config refuses a window size and keeps the saved one', async () => {
     const u = await start(fakeProvider());
     await saveConfig({ windowSize: { width: 1400, height: 900 } });
-    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', windowSize: { width: 600, height: 600 } }) });
+    const r = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', windowSize: { width: 600, height: 600 } }) });
+    expect(r.status).toBe(400);
+    expect(await loadConfig()).toMatchObject({ language: 'en', windowSize: { width: 1400, height: 900 } });
+    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR' }) });
     expect((await loadConfig()).windowSize).toEqual({ width: 1400, height: 900 });
   });
   it('unknown api route returns 404', async () => {
@@ -415,45 +422,140 @@ describe('answers endpoint', () => {
     const w = await start(fakeProvider(), { bg: { platform: 'win32' } });
     expect(JSON.parse((await req(w, '/api/config', { headers: auth })).body).platform).toBe('win32');
   });
-  it('PUT /api/config never turns terminal mode on', async () => {
-    await saveConfig({ terminalMode: false });
-    const u = await start(fakeProvider());
-    const r = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'en', terminalMode: true }) });
-    expect(r.status).toBe(200);
-    expect((await loadConfig()).terminalMode).toBe(false);
-  });
-  it('PUT /api/config ignores terminalMode and terminal in the body, either way (only /cc terminal on|off changes it)', async () => {
+  it('PUT /api/config refuses terminalMode and terminal in the body, either way (only /cc terminal on|off changes it)', async () => {
     await saveConfig({ terminalMode: false });
     const u = await start(fakeProvider(), { bg: { platform: 'linux' } });
     const put = (body: unknown) => req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify(body) });
-    const r = await put({ language: 'pt-BR', terminal: true });
-    expect(r.status).toBe(200);
-    expect(JSON.parse(r.body)).toEqual({ language: 'pt-BR' });
-    expect((await loadConfig()).terminalMode).toBe(false);
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ terminalMode: false, terminal: false });
+    expect((await put({ language: 'pt-BR', terminalMode: true })).status).toBe(400);
+    expect((await put({ language: 'pt-BR', terminal: true })).status).toBe(400);
+    expect(await loadConfig()).toMatchObject({ language: 'en', terminalMode: false });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ terminalMode: false, terminal: false, plugin: { terminal: false } });
     await saveConfig({ terminalMode: true });
-    expect((await put({ language: 'en', terminalMode: false, terminal: false })).status).toBe(200);
+    expect((await put({ language: 'en', terminalMode: false, terminal: false })).status).toBe(400);
     expect((await loadConfig()).terminalMode).toBe(true);
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ language: 'en', terminalMode: true, terminal: true });
   });
-  it('PUT /api/config ignores answersFromApp in the body', async () => {
+  it('PUT /api/config refuses answersFromApp in the body, either way', async () => {
     const u = await start(fakeProvider());
-    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', answersFromApp: true }) });
+    const put = (body: unknown) => req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify(body) });
+    expect((await put({ language: 'pt-BR', answersFromApp: true })).status).toBe(400);
     expect((await loadConfig()).answersFromApp).toBe(false);
     await saveConfig({ answersFromApp: true });
-    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'en', answersFromApp: false }) });
+    expect((await put({ language: 'en', answersFromApp: false })).status).toBe(400);
     expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: true, openWindow: true, terminalMode: true, checkUpdates: true });
   });
-  it('PUT /api/config ignores checkUpdates in the body (only /cc updates on|off changes it)', async () => {
+  it('PUT /api/config turns the app window and the update check on and off, and GET shows them', async () => {
     const u = await start(fakeProvider());
-    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'en', checkUpdates: false }) });
-    expect((await loadConfig()).checkUpdates).toBe(true);
+    const put = (body: unknown) => req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify(body) });
+    const off = await put({ openWindow: false });
+    expect(off.status).toBe(200);
+    expect(JSON.parse(off.body)).toMatchObject({ openWindow: false, plugin: { window: false } });
+    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: false, openWindow: false, terminalMode: true, checkUpdates: true });
+    expect((await put({ checkUpdates: false })).status).toBe(200);
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body).plugin).toEqual({ answers: false, window: false, terminal: true, usage: 'off', updates: false, updatesLocked: false });
+    expect((await put({ openWindow: true, checkUpdates: true, language: 'pt-BR' })).status).toBe(200);
+    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true });
   });
-  it('PUT /api/config preserves openWindow', async () => {
+  it('PUT /api/config only saves checkUpdates: the update check cache is left alone', async () => {
     const u = await start(fakeProvider());
-    await saveConfig({ openWindow: false });
-    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', openWindow: true, terminalMode: false }) });
-    expect(await loadConfig()).toMatchObject({ language: 'pt-BR', openWindow: false });
+    const cache = path.join(home, 'update-check.json');
+    const raw = '{"checkedAt": 1, "kind":"marketplace", "current":"0.11.3"}';
+    fs.writeFileSync(cache, raw);
+    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ checkUpdates: false }) });
+    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ checkUpdates: true }) });
+    expect(fs.readFileSync(cache, 'utf8')).toBe(raw);
+  });
+  it('PUT /api/config needs strict booleans and a known language, and checks the whole body before saving', async () => {
+    const u = await start(fakeProvider());
+    const put = (body: string) => req(u, '/api/config', { method: 'PUT', headers: json, body });
+    for (const v of ['"true"', '1', '0', 'null', '"on"', '{}', '[]']) {
+      expect((await put(`{"openWindow":${v}}`)).status).toBe(400);
+      expect((await put(`{"checkUpdates":${v}}`)).status).toBe(400);
+    }
+    for (const body of ['{}', '[]', 'null', '"x"', '1', 'true', '{"language":"pt-BR","openWindow":"false"}', '{"openWindow":false,"language":"xx"}']) {
+      expect((await put(body)).status).toBe(400);
+    }
+    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true });
+  });
+  it('the new settings keep the token and Host/Origin checks', async () => {
+    const u = await start(fakeProvider());
+    const body = JSON.stringify({ openWindow: false, checkUpdates: false });
+    expect((await req(u, '/api/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body })).status).toBe(401);
+    expect((await req(u, '/api/config', { method: 'PUT', headers: { authorization: `Bearer ${'b'.repeat(64)}`, 'content-type': 'application/json' }, body })).status).toBe(401);
+    expect((await req(u, '/api/config', { method: 'PUT', headers: { ...json, origin: 'http://evil.example' }, body })).status).toBe(403);
+    expect((await req(u, '/api/config', { method: 'PUT', headers: { ...json, host: 'evil.example' }, body })).status).toBe(403);
+    expect((await req(u, '/api/config')).status).toBe(401);
+    expect((await req(u, '/api/config', { method: 'PUT', headers: { ...auth, 'content-type': 'text/plain' }, body })).status).toBe(415);
+    expect(await loadConfig()).toMatchObject({ openWindow: true, checkUpdates: true });
+  });
+  it('with AI_CHAT_CENTER_NO_UPDATE_CHECK set, updates shows off and locked and the app cannot change it', async () => {
+    const u = await start(fakeProvider(), { pluginOptions: { env: { AI_CHAT_CENTER_NO_UPDATE_CHECK: '1' } } });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ checkUpdates: true, plugin: { updates: false, updatesLocked: true } });
+    for (const v of [true, false]) {
+      const r = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ checkUpdates: v }) });
+      expect(r.status).toBe(409);
+      expect(JSON.parse(r.body).code).toBe('updates-locked');
+    }
+    expect((await loadConfig()).checkUpdates).toBe(true);
+    expect((await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ openWindow: false }) })).status).toBe(200);
+  });
+});
+
+// Settings → Plugin (backlog item of 2026-12-15): the app may change `window` and `updates`, never `answers`,
+// `terminal` or `usage`. A refused body leaves config.json, the status line record and Claude's settings.json as
+// they were, byte for byte.
+describe('PUT /api/config never writes what gives the app more power', () => {
+  const FORBIDDEN: Record<string, unknown>[] = [
+    { answersFromApp: true },
+    { answersFromApp: false },
+    { terminalMode: true },
+    { terminalMode: false },
+    { terminal: true },
+    { usage: 'on' },
+    { usage: true },
+    { statusLine: { type: 'command', command: 'echo pwned' } },
+    { off: true },
+    { windowSize: { width: 800, height: 600 } },
+    { __proto__: { answersFromApp: true } },
+    { openWindow: false, answersFromApp: true },
+    { checkUpdates: true, terminalMode: true },
+    { language: 'pt-BR', usage: 'on' },
+  ];
+  it.each([true, false])('refuses each one with 400 and leaves every file byte-identical (config.json present: %s)', async (present) => {
+    const settingsFile = path.join(home, 'claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+    const settings = '{ "statusLine": {"type":"command","command":"my-line"},\n  "model": "x" }\n';
+    fs.writeFileSync(settingsFile, settings);
+    const statusline = '{"original":null,"sig":"00"}';
+    fs.writeFileSync(paths().statuslineFile, statusline);
+    // Hand-written, so a rewrite by saveConfig (even of the same values) would show.
+    const config = '{"terminalMode":false,  "answersFromApp":false,\n"language":"en"}';
+    if (present) fs.writeFileSync(paths().config, config);
+    const u = await start(fakeProvider(), { pluginOptions: { settingsFile } });
+    // JSON.stringify drops a literal __proto__ key, so the bodies are written by hand where needed.
+    const bodies = FORBIDDEN.map((b) => JSON.stringify(b)).concat(['{"__proto__":{"answersFromApp":true}}', '{"constructor":{"prototype":{"answersFromApp":true}}}']);
+    for (const body of bodies) {
+      const r = await req(u, '/api/config', { method: 'PUT', headers: json, body });
+      expect(r.status, body).toBe(400);
+    }
+    if (present) expect(fs.readFileSync(paths().config, 'utf8')).toBe(config);
+    else expect(fs.existsSync(paths().config)).toBe(false);
+    expect(fs.readFileSync(settingsFile, 'utf8')).toBe(settings);
+    expect(fs.readFileSync(paths().statuslineFile, 'utf8')).toBe(statusline);
+    expect(await loadConfig()).toMatchObject({ answersFromApp: false, terminalMode: !present });
+  });
+});
+
+describe('GET /api/config: the usage state', () => {
+  const ourLine = () => ({ type: 'command', command: `"/usr/bin/node" "${paths().statuslineScript.replace(/\\/g, '/')}"` });
+  it('is on only with the wrapper in settings.json and a signed record; the record never reaches the app', async () => {
+    const settingsFile = path.join(home, 'claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+    fs.writeFileSync(settingsFile, JSON.stringify({ statusLine: ourLine() }));
+    await writeStatuslineState({ type: 'command', command: 'my-secret-line' });
+    const u = await start(fakeProvider(), { pluginOptions: { settingsFile } });
+    const r = await req(u, '/api/config', { headers: auth });
+    expect(JSON.parse(r.body).plugin.usage).toBe('on');
+    expect(r.body).not.toContain('my-secret-line');
   });
 });
 
