@@ -19,6 +19,8 @@ import { paths } from '../core/paths.js';
  * Whether a file under the state folder exists comes from its folder's listing, cached the same way (adding,
  * removing or renaming an entry changes the folder's times) and checked once per build (LISTING_MS): a
  * missing name file costs no call at all, instead of a failed open (or stat) per session per build.
+ * On Windows a folder's times may not move for a long while after an entry is added (seen on NTFS in CI), so
+ * there the stat of a folder is not trusted: its listing is read again on every check, at most every LISTING_MS.
  *
  * Safety net: a file system that keeps times when content changes (a network mount caching attributes, a
  * folder whose time does not move) would show a stale state for good. Every VERIFY_MS one build reads
@@ -74,6 +76,8 @@ export class FileCache implements StateReader {
     private readonly home: () => string = () => paths().home,
     /** Told once when the cache turns itself off (see disabled). */
     private readonly onStale?: (file: string) => void,
+    /** win32: folder listings are read again on every check, never trusted from the folder's stat. */
+    private readonly platform: NodeJS.Platform = process.platform,
   ) {
     this.verifiedAt = now();
   }
@@ -82,7 +86,8 @@ export class FileCache implements StateReader {
     return p.startsWith(this.home() + path.sep);
   }
 
-  private async cached<T>(k: string, file: string, read: () => Promise<T>, missing: T): Promise<T> {
+  /** `trustStat` false: read on every lookup, whatever the stat says (a folder on Windows). */
+  private async cached<T>(k: string, file: string, read: () => Promise<T>, missing: T, trustStat = true): Promise<T> {
     let st: Stats;
     try {
       st = await fs.stat(file);
@@ -92,7 +97,7 @@ export class FileCache implements StateReader {
     }
     const key = keyOf(st);
     const hit = this.entries.get(k);
-    const trusted = !!hit && hit.key === key && hit.readAt - hit.mtimeMs > SETTLE_MS;
+    const trusted = trustStat && !!hit && hit.key === key && hit.readAt - hit.mtimeMs > SETTLE_MS;
     if (trusted && !this.verifying && !this.disabled) {
       hit!.gen = this.gen;
       return hit!.value as T;
@@ -131,7 +136,7 @@ export class FileCache implements StateReader {
           return null;
         }
       }
-      return this.cached<Listing>(`dir:${dir}`, dir, async () => new Set(await fs.readdir(dir)), null);
+      return this.cached<Listing>(`dir:${dir}`, dir, async () => new Set(await fs.readdir(dir)), null, this.platform !== 'win32');
     })();
     this.listings.set(dir, { at: t, value });
     return value;
