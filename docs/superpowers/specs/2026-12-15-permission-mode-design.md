@@ -80,7 +80,8 @@ From this design:
    "Change it in the terminal (Shift+Tab)". A hub on Windows: disabled, "Not available on Windows yet: change it in
    the terminal", as the model chip does.
 6. **`dontAsk`** is shown as the current row only when the session is in it (started with `--permission-mode
-   dontAsk`). It is never offered as a target (not in the cycle).
+   dontAsk`). It is never offered as a target (not in the cycle), and the other rows are disabled with "Started in
+   Don't ask: change it in the terminal": leaving it is one-way (the app could never bring it back).
 7. **New session (`+`)**: an "Initial mode" field with Default (Claude Code's setting: no flag), Manual, Accept
    edits, Plan, Automatic. No bypass (open question D). Schedules keep their own two-mode list.
 
@@ -102,39 +103,53 @@ C. **Passing through other modes.** The cycle goes one way only, so Plan → Man
    prompt, but an app message delivered by the waiter in that instant would start its turn in the passing mode (the
    hub's "typing" marker is in the hub's memory; the waiter does not read it). Recommendation: accept it (the same
    window exists today for `/model`), keep the presses fast (about 300 ms each), and have the app not send messages
-   while the chip says "Switching…". In chat mode, passing through Bypass on the way to another mode is allowed: it
-   is not a choice of Bypass, and it can only happen in a session the person started with Bypass allowed.
+   while the chip says "Switching…".
+
+F. **Passing through Bypass in chat mode.** This bends decision 2, so it is a question of its own. In a session
+   started by hand with Bypass allowed, Plan → Manual (or → Automatic) from chat mode passes through Bypass for a
+   moment. If the attach dies right there (rare), the session stays in Bypass, switched from chat mode; the chip
+   shows it (the hub stores the mode it read last) and the error says so. Options: (1) allow the transit, as an
+   intermediate step and not a choice; (2) in chat mode, stop before pressing into Bypass and answer "switch in
+   terminal mode" (the hub sees Bypass is next only after landing on it, so in practice: on landing on Bypass in
+   chat mode, press once more at once and never stop there). Recommendation: (2) in the "press again at once" form:
+   the transit stays possible but never ends in Bypass unless the attach dies in that instant, which is then
+   reported. Sessions the app starts never have Bypass, so this only touches sessions started by hand.
 
 D. **Should `+` offer "Allow Bypass permissions" (`--allow-dangerously-skip-permissions`)?** Without it, the Bypass
    row will be disabled in every session the app starts, so the author will only see it work in a session started
    by hand. Recommendation: **not now**. It would add a flag that lowers a safety default to an app-started
-   session, and the first start with it asks the person to accept responsibility, a dialog that a session started
-   from the app cannot show. Revisit if the author wants it.
+   session, and the first interactive start with Bypass enabled asks the person to accept responsibility (documented
+   for interactive starts; what a background session started by the app does with that dialog is not verified, and
+   it was not probed, because accepting it writes `skipDangerousModePermissionPrompt` to `~/.claude/settings.json`).
+   Revisit if the author wants it.
 
-E. **Mode names.** The menu uses Claude Desktop's names: Manual, Accept edits, Plan, Automatic, Bypass permissions
+E. **Mode names** (departs from the brief, which said to reuse the schedules' names). The menu uses Claude Desktop's names: Manual, Accept edits, Plan, Automatic, Bypass permissions
    (pt-BR: Manual, Aceitar edições, Planejamento, Automático, Ignorar permissões). Schedules call Manual "Ask
    everything" ("Pergunta tudo"). Recommendation: keep the schedules' wording (it says what a run does) and use the
    new names everywhere else, the chip included (today it shows "default", "auto mode", …).
 
 ## Hub
 
-### Route
+### Routes
 
-`POST /api/sessions/<sid>/permission-mode`, body `{ mode, lease? }`, behind the same Host/Origin and token checks as
-every session route (`SessionRoute` in `routes/background.ts`, next to `command`).
+Two routes, one per transport, both behind the same Host/Origin and token checks as every session route:
+
+- **Chat mode:** `POST /api/sessions/<sid>/permission-mode`, body `{ mode }` (`SessionRoute` in
+  `routes/background.ts`, next to `command`). Attach path.
+- **Terminal mode:** `POST /api/sessions/<sid>/terminal/mode`, body `{ mode }`, with the `x-terminal-ticket` header
+  of the open terminal, checked with `ticketOk` like `terminal/input` (`routes/terminal.ts`). Terminal path. The
+  ticket already lets that view send any key, Shift+Tab included, so this route adds no authority; it only does the
+  presses and the reading for the person.
 
 - `mode` must be one of `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions` (`PERMISSION_TARGETS`,
   `src/shared/`). Anything else: 400 `invalid-mode`. `manual` is accepted and read as `default`.
 - Session checks, in order, with the existing helpers: registered and active (404); not on Windows (501); listed by
   `claude agents` as a background session with a short id (else 409 `not-background`, the window case); not busy
   (`typeBlocked` minus the terminal check: 409 `busy`); not already being typed into (409 `busy`).
-- **Which path:** an app terminal open for that session (`terminals.isOpen(bgId)`) → terminal path; otherwise →
-  attach path. A terminal open in another tab is the same session's screen: keys sent through it are what a
-  second attach would send, without the two attaches fighting.
-- **Bypass rule:** `bypassPermissions` is accepted only on the terminal path **and** with a `lease` that belongs to
-  that open terminal (`TerminalManager` gains `leaseOk(sid, lease)`, constant-time like `ticketOk`). The terminal
-  view holds that lease; the chat view never sends one. Otherwise 403 `bypass-terminal-only`. The hub decides, not
-  the UI.
+- **Chat route with a terminal open** (in another tab): 409 `terminal-open`, as `command` does; the app's chat view
+  in that case shows the rows disabled with "Open in terminal mode to switch".
+- **Bypass rule:** `bypassPermissions` is accepted only by the terminal route (valid ticket). The chat route answers
+  403 `bypass-terminal-only`. The hub decides, not the UI.
 - Already in the target mode (screen shows it): 200 with no key sent.
 - Answers: 200 `{ ok: true, mode }` (the mode read on screen); 409 `mode-unavailable` (a full cycle never showed the
   target; the session is back where it started); 409 `not-at-prompt` (no free prompt on screen: a dialog, the agents
@@ -164,15 +179,25 @@ switchMode(screen, target, { maxPresses: 6, settleMs: 300, timeoutMs: 1500 }): P
    ask) on/`). An unknown or cut footer (the terminal can be 20 columns wide on a phone) fails closed: `not-confirmed`,
    nothing pressed.
 3. Current = target → done. Otherwise press, wait until the footer changes (poll every 100 ms, up to `timeoutMs`),
-   check again that the prompt is free, parse, repeat. Back at the starting mode → `mode-unavailable`. More than
-   `maxPresses` → `not-confirmed`.
+   check again that the prompt is free, parse, repeat. **Any mode seen twice** → `mode-unavailable` (stop: a full
+   cycle without the target; covers a start outside the cycle too). More than `maxPresses` → `not-confirmed`. On
+   the chat route, landing on Bypass when it is not the target presses again at once (question F).
+
+**The free-prompt signature is provisional.** The probe printed only the last non-blank rows (the footer), so the
+rows around `❯` and what a dialog draws were not seen. Phase 2 starts by capturing full screens on a test session
+(idle prompt in each mode, a permission prompt, a plan approval, the `/model` picker open, a turn running) and
+saving them as test fixtures; the signature is written from those, before the loop.
 
 Attach path: a new `withAttach(bgId, fn)` in `bgSessions.ts`, built from `typeCommand`'s spawn of `script … claude
 attach` (same env, same `❯` wait, same kill at the end), feeding the output into a headless xterm (as
 `sessionScreen.ts` does) for `rows()`, and writing `\x1b[Z` for `shiftTab()`. It never writes anything else.
-Terminal path: `TerminalManager.modeScreen(sid)`: `rows()` from the session's `TerminalMirror`, `shiftTab()` through
-`input()` (which already drops keys while the agents view shows). `typing` holds the session during either path, as
-for commands, so a terminal cannot open (and an attach cannot start) in the middle.
+`typing` holds the session during the attach path, as for commands, so a terminal cannot open in the middle
+(`terminal` POST answers `command-typing`).
+Terminal path: `TerminalManager.switchMode(sid, …)`: `rows()` from the session's `TerminalMirror`, `shiftTab()`
+written to the attach directly. It does not use `typing` (no second attach, so another tab may still join). While
+it runs (about 2 s at most) the person's own keys are held back: `input()` returns false, which the app already
+handles by sending the same keys again shortly (the 429 `terminal-busy` path). So text and Enter typed meanwhile
+cannot start a turn in a passing mode, and a Shift+Tab of their own cannot confuse the loop.
 
 After the loop, when a mode was read: `setMode(sid, mode)` and `fanOut({ type: 'sessions' })`. Logs: the session,
 the target and the result, never screen content.
@@ -225,11 +250,12 @@ window, use Shift+Tab". CHANGELOG: one line for the menu, one for the initial mo
 
 Hub (`test/hub`): the switching loop against a fake screen (target reached in 1 to 4 presses; already there; not in
 the cycle → back at start, `mode-unavailable`; a dialog on screen → nothing pressed; unknown or cut footer →
-nothing pressed; footer stops changing mid-cycle → `not-confirmed` with the last mode stored); the route (invalid
-mode, `manual` read as `default`, window session 409, busy 409, Windows 501, bypass refused in chat mode, refused
-with a wrong lease, accepted with the terminal's lease, `setMode` and fan-out after success); `POST /api/sessions`
-with each initial mode and an invalid one; schedules still refuse plan. Footer parsing against the four screens
-captured live (fixtures).
+nothing pressed; a start outside the cycle (`dontAsk`) stops at the first repeat; footer stops changing mid-cycle →
+`not-confirmed` with the last mode stored; chat route landing on Bypass presses again); the chat route (invalid
+mode, `manual` read as `default`, window session 409, busy 409, terminal open 409, Windows 501, bypass refused 403,
+`setMode` and fan-out after success); the terminal route (bad ticket 403, bypass accepted, input held while
+switching); `POST /api/sessions` with each initial mode and an invalid one; schedules still refuse plan. Footer and
+free-prompt parsing against the screens captured at the start of phase 2 (fixtures).
 
 UI (`ui/src`): the menu opens from the chip; ✓ on the current mode; disabled rows with their reasons (bypass in chat
 mode, window session, busy); "Switching…" while the request runs; the error line and the old mode on failure; the
