@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.347
+▝▜██████▀  Opus 5.5 with medium effort · Claude Pro
+ ▝▝   ▝▝   ~/project
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ❯ /help                                           Show help and available commands
+    /learn                                          Use this skill when the user wants intellectual understanding —
+                                                    learning how or why something works, not getting a task done or s…
+    /debug                                          Turn on debug logging and investigate problems
+    /team-onboarding                                Help teammates ramp on Claude Code with a guide from your usage
+──────────────────────────────────────────────────────────────────────────────────────────────────── mode-fixture ─
+❯ /help
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  user@host:~/project
+  project (main) | 🤖 Opus 5.5 | ⏱ 0m | 🧠 medium
+  ⏸ manual mode on
+
+
+
+
+
+
+
+
+
+

@@ -457,6 +457,15 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
             onOpenSession={select}
             nameOf={(sid) => data.connected.find((s) => s.sessionId === sid)?.name}
             onCommand={windowsHub ? undefined : (text) => api.sendCommand(selected.sessionId, text)}
+            onSwitchMode={windowsHub ? undefined : async (mode, ticket) => {
+              const sid = selected.sessionId;
+              try {
+                return ticket ? await api.terminalSwitchMode(sid, ticket, mode) : await api.switchPermissionMode(sid, mode);
+              } finally {
+                // The hub stored the mode it read on screen, on success and on failure alike.
+                void live.refresh();
+              }
+            }}
             onOpenTerminal={() => api.openTerminal(selected.sessionId)}
             onUpdatePlugin={async () => {
               const r = await api.updatePlugin(selected.sessionId);

@@ -9,6 +9,7 @@ O app mostra o que o Claude Code grava e responde. Quando a Anthropic muda um fo
   - a transcrição com `queued_command` (prompt e `task-notification`), `promptSource: "suggestion_accepted"`, mensagem do app, pergunta, recap, compactação e Esc, da 2.1.336;
   - `jobs/<id>/state.json` com `suggestedReply`, da 2.1.336;
   - `/model`, `/effort` e erro de API, da 2.1.332.
+  - as telas de `claude attach` paradas no prompt em cada modo (rodapé `⏸ manual mode on`, `⏵⏵ accept edits on`…), com texto digitado, com a lista de comandos e com a ajuda aberta, da 2.1.347 (`mode-screens/`, lidas em `test/hub/permissionMode.test.ts`). Se o rodapé ou a caixa do prompt mudarem, a troca de modo pelo app para sem apertar nada; capture as telas de novo numa sessão de teste sem `/cc`.
 - Amostras novas: copie linhas de uma sessão de teste da versão nova para uma pasta `test/fixtures/claude-code/<versão>/`. Mantenha as chaves, os tipos e os valores de estrutura (`type`, `subtype`, `commandMode`, `promptSource`, `version`, modelo, `kind`, `status`, `state`, `tempo`). Troque todo o resto por valores neutros: ids por `00000000-0000-4000-8000-…`, bgIds por `a000000N`, horários por `2026-01-15T10:MM`, pastas por `/home/user/project`, textos por frases de exemplo e `CLAUDE_BG_SESSION_CREDENTIAL` por `redacted`. Nada de nomes, caminhos, prompts, tokens, chaves ou links das suas sessões. Leia cada byte antes do commit e acrescente o que o app deve ler da amostra ao teste.
 
 ## 2. Ao vivo

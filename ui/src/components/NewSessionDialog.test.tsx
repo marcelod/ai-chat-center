@@ -82,6 +82,20 @@ describe('NewSessionDialog', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('the initial mode (spec 2026-12-15-permission-mode): Default sends nothing; the four modes, never Bypass', async () => {
+    const { onStart } = open();
+    const user = userEvent.setup();
+    await screen.findByRole('combobox', { name: 'Folder' });
+    const mode = screen.getByRole('combobox', { name: 'Initial mode' });
+    const options = [...(mode as HTMLSelectElement).options].map((o) => o.textContent);
+    expect(options).toEqual(["Default (Claude Code's setting)", 'Automatic', 'Manual', 'Accept edits', 'Plan']);
+    expect(screen.getByText(/Bypass permissions is not offered here/)).toBeInTheDocument();
+    await user.selectOptions(mode, 'plan');
+    expect(screen.getByText('Reads and plans; changes nothing until you approve the plan.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/billing', permissionMode: 'plan' });
+  });
+
   it('defaults send only the folder', async () => {
     const { onStart } = open();
     await screen.findByRole('combobox', { name: 'Folder' });

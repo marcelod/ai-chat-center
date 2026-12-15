@@ -29,7 +29,7 @@ const CLOSED_REASONS = ['exited', 'detached', 'error', 'hub-stopped', 'disabled'
 /** The terminal pane is dark in both themes, as Claude Code's own screen (mock-up of 2026-12-04). */
 const THEME = { background: '#14161c', foreground: '#e8eaf0', cursor: '#e8eaf0', cursorAccent: '#14161c', selectionBackground: 'rgba(123, 147, 255, 0.35)' };
 
-export default function TerminalView({ sessionId, onBackToChat }: { sessionId: string; onBackToChat(): void }) {
+export default function TerminalView({ sessionId, onBackToChat, onTicket }: { sessionId: string; onBackToChat(): void; onTicket?: (ticket: string | null) => void }) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<ViewState>({ kind: 'opening' });
@@ -37,6 +37,9 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
   const [attempt, setAttempt] = useState(0);
   const onBackRef = useRef(onBackToChat);
   onBackRef.current = onBackToChat;
+  /** Tells the conversation the ticket of the open terminal (the permission mode menu switches through it). */
+  const onTicketRef = useRef(onTicket);
+  onTicketRef.current = onTicket;
 
   useEffect(() => {
     const term = new Terminal({ scrollback: 0, allowProposedApi: true, cursorBlink: false, fontFamily: '"JetBrains Mono", ui-monospace, monospace', fontSize: 13, theme: THEME });
@@ -152,11 +155,13 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
         }
         ticket = tk;
         lease = ls;
+        onTicketRef.current?.(tk);
         setState({ kind: 'open' });
         closeStream = terminalStream(sessionId, tk, ls, {
           frame: (ansi) => term.write(ansi),
           notice: () => showNotice('agentView'),
           closed: (reason) => {
+            onTicketRef.current?.(null);
             // `/exit` or `/quit` typed in the terminal: the person wanted out, so back to chat (the session keeps running).
             if (reason === 'left') return onBackRef.current();
             setState({ kind: 'closed', reason: CLOSED_REASONS.includes(reason) ? reason : 'error' });
@@ -175,6 +180,7 @@ export default function TerminalView({ sessionId, onBackToChat }: { sessionId: s
 
     return () => {
       disposed = true;
+      onTicketRef.current?.(null);
       closeStream();
       if (ticket) closeTerminalSession(sessionId, ticket, lease).catch(() => {});
       for (const timer of [inputTimer, resizeTimer, noticeTimer]) if (timer) clearTimeout(timer);

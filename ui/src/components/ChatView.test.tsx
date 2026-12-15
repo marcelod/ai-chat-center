@@ -144,10 +144,10 @@ describe('ChatView', () => {
     expect(screen.getByTitle('Branch')).not.toHaveTextContent('⎇');
     expect(screen.getByTitle('Branch').querySelector('svg')).not.toBeNull();
     expect(header).not.toHaveTextContent('Opus 5.5');
-    expect(header).not.toHaveTextContent('auto mode');
+    expect(header).not.toHaveTextContent('Automatic');
     const bar = screen.getByTestId('session-bar');
     expect(bar).toHaveTextContent('Opus 5.5 · high');
-    expect(bar).toHaveTextContent('auto mode');
+    expect(bar).toHaveTextContent('Automatic');
   });
   it('header info parts have aria-labels, are truncatable and wrap under the cwd on narrow screens', () => {
     setup({ session: session({ branch: 'feat/x' }) });
@@ -179,17 +179,17 @@ describe('ChatView', () => {
   it('the permission mode chip has an icon, not the text glyph, and the same chip look as context and model', () => {
     setup({ session: session({ mode: 'auto' }) });
     const chip = screen.getByTitle('Permission mode');
-    expect(chip).toHaveTextContent(/^auto mode$/);
+    expect(chip).toHaveTextContent(/^Automatic$/);
     expect(chip.querySelector('svg')).not.toBeNull();
     expect(chip.className).toContain('h-[26px]');
     expect(chip.className).toContain('border-line');
   });
-  it('header shows plan mode and the default mode by name, and an unknown mode as it came', () => {
+  it('the chip shows the mode by its Claude Desktop name (Manual for default), and an unknown mode as it came', () => {
     const { unmount } = setup({ session: session({ mode: 'plan' }) });
-    expect(screen.getByLabelText('Permission mode: plan mode')).toHaveTextContent(/^plan mode$/);
+    expect(screen.getByTitle('Permission mode')).toHaveTextContent(/^Plan$/);
     unmount();
     const r = setup({ session: session({ mode: 'default' }) });
-    expect(screen.getByTitle('Permission mode')).toHaveTextContent('default');
+    expect(screen.getByTitle('Permission mode')).toHaveTextContent(/^Manual$/);
     r.unmount();
     setup({ session: session({ mode: 'newMode' }) });
     expect(screen.getByTitle('Permission mode')).toHaveTextContent('newMode');

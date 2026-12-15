@@ -5,6 +5,11 @@ import { useT } from '../i18n';
 import { readLastTemplate, saveLastTemplate } from '../prefs';
 import { FolderBrowser, folderErrorKey, type Browse } from './FolderBrowser';
 import { Dialog, btnPrimary, btnSecondary } from './Dialog';
+import { MODE_ROWS, modeName } from './ModeMenu';
+import { NEW_SESSION_MODES } from '@shared/permissionModes';
+
+/** The initial modes, in the menu's order: never Bypass permissions (author's decision D). */
+const START_MODES = MODE_ROWS.filter((m) => (NEW_SESSION_MODES as readonly string[]).includes(m));
 
 // A new background session from the app (spec 2026-11-25-app-batch): a recent folder or any folder inside the
 // home folder picked in the browser (spec 2026-11-25-any-folder), an optional name, model, effort and start template
@@ -43,6 +48,7 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
   const [name, setName] = useState('');
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
+  const [mode, setMode] = useState('');
   const [isolated, setIsolated] = useState(false);
   const [worktree, setWorktree] = useState('');
   const [templates, setTemplates] = useState<StartTemplatesResponse | null>(null);
@@ -120,6 +126,7 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
         ...(useWorktree ? { worktree: wt } : {}),
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
+        ...(mode ? { permissionMode: mode } : {}),
         ...(chosen ? { template: { kind: chosen.kind, name: chosen.name } } : {}),
       });
       // Remembered only when the list was there to choose from: a start before it loaded keeps the last choice.
@@ -264,6 +271,22 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
         </label>
       </div>
       <p className="-mt-2 text-xs text-muted">{t('ui.newSession.chosenApply')}</p>
+      <div>
+        <label className="block text-[13px] font-semibold text-ink">
+          {t('ui.newSession.mode')}
+          <select value={mode} onChange={(e) => setMode(e.target.value)} disabled={busy} aria-describedby={`${titleId}-mode`} className={`${field} mt-1`}>
+            <option value="">{t('ui.newSession.modeDefault')}</option>
+            {START_MODES.map((m) => (
+              <option key={m} value={m}>
+                {modeName(m, t)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p id={`${titleId}-mode`} className="mt-1 text-xs text-muted">
+          {mode ? t(`ui.modeMenu.hints.${mode}`) : t('ui.newSession.modeHint')}
+        </p>
+      </div>
       {loadTemplates && (
         <div>
           <label className="block text-[13px] font-semibold text-ink">

@@ -45,7 +45,7 @@ export function createSessionRoutes(ctx: HubContext, more: SessionRoute[]): Rout
       const newVersion = opts.updates?.newVersion();
       return sendJson(res, 200, newVersion ? { ...list, newVersion } : list);
     }
-    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|plugin-update|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
+    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|permission-mode|plugin-update|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
     if (m) {
       let sid: string;
       try {

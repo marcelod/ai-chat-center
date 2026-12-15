@@ -7,8 +7,9 @@ import type { PendingMessage } from '../useLiveSessions';
 import { ActionsGroup } from './ActionsGroup';
 import { QuestionCard } from './QuestionCard';
 import { Composer } from './Composer';
-import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CopyIcon, SearchIcon, ShieldIcon, TerminalModeIcon, WarningIcon } from './icons';
-import { CHIP } from './chip';
+import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CopyIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
+import { ModeMenu, type ModeBlock } from './ModeMenu';
+import type { PermissionTarget } from '@shared/permissionModes';
 import { lastReplyAsksForTerminal } from '../terminalAsk';
 import { useTerminalMode } from '../prefs';
 
@@ -82,6 +83,11 @@ type Props = {
   onCommand?: (text: string) => Promise<void>;
   /** Opens the system terminal on a background session (`claude attach`); rejects with ApiError. */
   onOpenTerminal?: () => Promise<void>;
+  /**
+   * Switches the permission mode (spec 2026-12-15-permission-mode) and resolves to the mode read on screen;
+   * `ticket`: through the open terminal (terminal mode). Absent: the mode is only shown (a hub on Windows).
+   */
+  onSwitchMode?: (mode: PermissionTarget, ticket?: string) => Promise<string>;
   /** The Update button where the session's plugin is older than the hub (backlog idea 29). */
   onUpdatePlugin?: () => Promise<PluginUpdateResponse>;
   /** Terminal mode is on in the hub (`/cc terminal on`) and the platform has it: the Chat/Terminal toggle shows. */
@@ -126,11 +132,6 @@ const NOTICE_KEY = {
   compacted: 'ui.chat.compacted',
 } as const;
 
-const KNOWN_MODES = new Set(['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions', 'dontAsk']);
-/** A mode Claude Code adds later is shown as it came. */
-function modeLabel(mode: string, t: ReturnType<typeof useT>): string {
-  return KNOWN_MODES.has(mode) ? t(`ui.chat.modes.${mode}`) : mode;
-}
 
 function InfoPart({ label, value, icon, cls }: { label: string; value: string; icon?: ReactNode; cls: string }) {
   return (
@@ -197,11 +198,15 @@ function SessionBar({
   hubVersion,
   runCommand,
   onUpdatePlugin,
+  onSwitchMode,
+  onSwitching,
 }: {
   session: SessionView;
   hubVersion?: string;
   runCommand?: (line: string) => Promise<void>;
   onUpdatePlugin?: () => Promise<PluginUpdateResponse>;
+  onSwitchMode?: (mode: PermissionTarget) => Promise<string>;
+  onSwitching?: (on: boolean) => void;
 }) {
   const t = useT();
   const live = session.state !== 'disconnected';
@@ -216,19 +221,27 @@ function SessionBar({
       {live && session.bgId && !runCommand && (
         <SessionControls onCommand={async () => {}} working={false} unavailable unavailableHint="ui.chat.controlsWindows" model={session.model} effort={session.effort} />
       )}
-      {session.mode && (
-        <span
-          title={t('ui.chat.mode')}
-          aria-label={`${t('ui.chat.mode')}: ${modeLabel(session.mode, t)}`}
-          className={`${CHIP} max-w-[10rem] border-line text-muted`}
-        >
-          <ShieldIcon width={12} height={12} className="shrink-0" />
-          <span className="truncate">{modeLabel(session.mode, t)}</span>
-        </span>
+      {(session.mode || (live && session.bgId && onSwitchMode)) && (
+        <ModeMenu
+          key={`mode-${session.sessionId}`}
+          mode={session.mode}
+          where="chat"
+          onSwitch={live && session.bgId ? onSwitchMode : undefined}
+          block={modeBlock(session, Boolean(onSwitchMode))}
+          onSwitching={onSwitching}
+        />
       )}
       <VersionInfo session={session} hubVersion={hubVersion} onUpdate={live ? onUpdatePlugin : undefined} />
     </div>
   );
+}
+
+/** Why the permission mode menu cannot switch now: a window session, a hub on Windows, a turn running. */
+function modeBlock(session: SessionView, canSwitch: boolean): ModeBlock {
+  if (session.state === 'disconnected') return null;
+  if (!session.bgId) return 'window';
+  if (!canSwitch) return 'windows';
+  return session.state === 'idle' ? null : 'busy';
 }
 
 /** The session state; a button that opens the subagents in the side panel when `onOpen` is given. */
@@ -660,7 +673,7 @@ export const EventRow = memo(function EventRow({ event: e, pendingQuestion, answ
   }
 });
 
-export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, onOpenTerminal, onUpdatePlugin, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, onOpenTerminal, onSwitchMode, onUpdatePlugin, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
@@ -824,8 +837,22 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
     setRange({ first: f, end: e >= count || count - f <= MAX_SPAN ? null : e });
   };
   /** A message sent while an old part is shown: back to the latest, where it appears. */
-  const send = (text: string, opts?: { now?: boolean }) => {
+  // While the permission mode is being switched, a message waits (author's decision C): delivered in the middle,
+  // it would start its turn in a mode the switch only passes through.
+  const modeSwitch = useRef<{ wait: Promise<void>; done: () => void } | null>(null);
+  const onSwitching = useCallback((on: boolean) => {
+    if (on) {
+      let done!: () => void;
+      const wait = new Promise<void>((r) => (done = r));
+      modeSwitch.current = { wait, done };
+    } else {
+      modeSwitch.current?.done();
+      modeSwitch.current = null;
+    }
+  }, []);
+  const send = async (text: string, opts?: { now?: boolean }) => {
     if (!following) goLatest();
+    if (modeSwitch.current) await modeSwitch.current.wait;
     return opts?.now ? onSend(text, opts) : onSend(text);
   };
 
@@ -866,6 +893,8 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
   const liveBg = Boolean(session.bgId) && state !== 'disconnected';
   // Terminal mode: offered for a live session; only a background one can open it.
   const [terminalChosen, setTerminalChosen] = useTerminalMode(session.sessionId);
+  /** The open terminal's ticket (terminal mode): the permission mode is switched through it. */
+  const [termTicket, setTermTicket] = useState<string | null>(null);
   const canTerminal = terminalAvailable && state !== 'disconnected';
   const inTerminal = canTerminal && liveBg && terminalChosen;
   // Terminal mode chosen for a session in a terminal window: it opens once the session runs in the background
@@ -1012,6 +1041,20 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
             mode, so no button moves when the mode changes (design round 0.11.0: back from the terminal, search used
             to land where the Terminal button was). In terminal mode search is only dimmed. */}
         <div data-testid="header-tools" className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+          {/* Terminal mode has no message field, so the permission mode chip moves here: first in the group, so the
+              buttons after it keep their place (spec 2026-12-15-permission-mode). */}
+          {inTerminal && (
+            <ModeMenu
+              key={`mode-${session.sessionId}`}
+              mode={session.mode}
+              where="terminal"
+              onSwitch={onSwitchMode && termTicket ? (m) => onSwitchMode(m, termTicket) : undefined}
+              block={state === 'idle' ? null : 'busy'}
+              onSwitching={onSwitching}
+              placement="down"
+              compact
+            />
+          )}
           <button
             type="button"
             aria-label={t('ui.chat.search')}
@@ -1082,7 +1125,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
       )}
       {inTerminal ? (
         <Suspense fallback={<div className="flex-1 bg-[#14161c]" />}>
-          <TerminalView key={session.sessionId} sessionId={session.sessionId} onBackToChat={() => setTerminalChosen(false)} />
+          <TerminalView key={session.sessionId} sessionId={session.sessionId} onBackToChat={() => setTerminalChosen(false)} onTicket={setTermTicket} />
         </Suspense>
       ) : (
       <>
@@ -1372,7 +1415,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
         blockedByQuestion={Boolean(session.pendingQuestion)} onSend={send} onUpload={onUpload}
         onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={state === 'disconnected' ? false : !session.bgId ? true : runCommand ? false : 'ui.composer.commandWindows'}
-        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} onUpdatePlugin={onUpdatePlugin} />}
+        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} onUpdatePlugin={onUpdatePlugin} onSwitchMode={onSwitchMode ? (m) => onSwitchMode(m) : undefined} onSwitching={onSwitching} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
         onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history}
         suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined}

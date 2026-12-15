@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Registration } from '../core/registry.js';
 import { assertSessionId } from '../core/paths.js';
+import { toNewSessionMode, type NewSessionMode } from '../shared/permissionModes.js';
 
 export type Spawn = (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess;
 
@@ -265,6 +266,8 @@ export interface NewSession {
   configDir?: string;
   /** `--permission-mode`: only the two a scheduled task may use (spec 2026-12-12-scheduled-tasks). */
   permissionMode?: PermissionMode;
+  /** `--permission-mode` from the "+" dialog (spec 2026-12-15-permission-mode): never Bypass. */
+  initialMode?: NewSessionMode;
 }
 
 /** The permission modes the app may start a session in: ask everything, or Claude Code's automatic mode. */
@@ -290,6 +293,9 @@ export async function startInBackground(s: NewSession, deps: BgDeps = {}): Promi
   if (s.worktree !== undefined && !isWorktreeName(s.worktree)) throw new Error('invalid worktree name');
   if (s.agent !== undefined && !isAgentName(s.agent)) throw new Error('invalid agent');
   if (s.permissionMode !== undefined && !isPermissionMode(s.permissionMode)) throw new Error('invalid permission mode');
+  if (s.initialMode !== undefined && toNewSessionMode(s.initialMode) === null) throw new Error('invalid permission mode');
+  // The CLI takes `manual` for Manual; the app (and the hooks) call it `default`.
+  const mode = s.permissionMode ?? (s.initialMode === 'default' ? 'manual' : s.initialMode);
   const args = [
     ...(s.name ? ['-n', s.name] : []),
     // One argument with `=`: `--worktree` takes an optional value, so a separate one could be read otherwise.
@@ -297,7 +303,7 @@ export async function startInBackground(s: NewSession, deps: BgDeps = {}): Promi
     ...(s.model ? ['--model', s.model] : []),
     ...(s.effort ? ['--effort', s.effort] : []),
     ...(s.agent ? ['--agent', s.agent] : []),
-    ...(s.permissionMode ? ['--permission-mode', s.permissionMode] : []),
+    ...(mode ? ['--permission-mode', mode] : []),
     RESUME_PROMPT,
   ];
   const r = await runBg(args, s.cwd, s.configDir, deps);

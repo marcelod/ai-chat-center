@@ -306,6 +306,20 @@ describe('startInBackground', () => {
     expect(r.calls).toHaveLength(2);
   });
 
+  it('the initial mode of the "+" dialog: the four modes, Manual passed as manual, never Bypass (spec 2026-12-15-permission-mode)', async () => {
+    const r = recorder((c) => c.emit('close', 0));
+    await startInBackground({ cwd: '/p', initialMode: 'plan' }, { spawn: r.spawn, platform: 'linux', env: {} });
+    expect(r.calls[0].args).toEqual(['--bg', '--permission-mode', 'plan', RESUME_PROMPT]);
+    await startInBackground({ cwd: '/p', initialMode: 'default' }, { spawn: r.spawn, platform: 'linux', env: {} });
+    expect(r.calls[1].args).toEqual(['--bg', '--permission-mode', 'manual', RESUME_PROMPT]);
+    await startInBackground({ cwd: '/p', initialMode: 'acceptEdits' }, { spawn: r.spawn, platform: 'linux', env: {} });
+    expect(r.calls[2].args).toEqual(['--bg', '--permission-mode', 'acceptEdits', RESUME_PROMPT]);
+    for (const mode of ['bypassPermissions', 'dontAsk', 'plan; x']) {
+      await expect(startInBackground({ cwd: '/p', initialMode: mode as never }, { spawn: r.spawn, platform: 'linux', env: {} })).rejects.toThrow('invalid permission mode');
+    }
+    expect(r.calls).toHaveLength(3);
+  });
+
   it('an isolated session runs claude --bg --worktree=<name> (idea 8), quoted on Windows', async () => {
     const r = recorder((c) => c.emit('close', 0));
     await startInBackground({ cwd: '/p', name: 'fix', worktree: 'billing-fix' }, { spawn: r.spawn, platform: 'linux', env: {} });
