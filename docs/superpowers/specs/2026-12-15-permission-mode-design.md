@@ -203,6 +203,12 @@ rows around `❯` and what a dialog draws were not seen. Phase 2 starts by captu
 (idle prompt in each mode, a permission prompt, a plan approval, the `/model` picker open, a turn running) and
 saving them as test fixtures; the signature is written from those, before the loop.
 
+Done in phase 2: the idle prompt in each of the four modes, with text typed, with the slash suggestions open and
+with the help dialog open (`test/fixtures/claude-code/2.1.347/mode-screens/`). A permission prompt, a plan approval
+and a running turn could not be captured: sending a prompt to the test session was refused by the automatic
+permission check of the session doing the work. The signature therefore also refuses any `❯` cursor drawn after an
+indent near the prompt box (the shape of every selection list seen), and the dialog case stays a live check.
+
 Attach path: a new `withAttach(bgId, fn)` in `bgSessions.ts`, built from `typeCommand`'s spawn of `script … claude
 attach` (same env, same `❯` wait, same kill at the end), feeding the output into a headless xterm (as
 `sessionScreen.ts` does) for `rows()`, and writing `\x1b[Z` for `shiftTab()`. It never writes anything else.
