@@ -264,6 +264,18 @@ Seis pontos feitos na 0.9.0. Sobrou:
 
 Achado ao corrigir a 0.10.2: o Retomar roda `claude --resume` com o `cwd` gravado na inscrição (`src/hub/bgSessions.ts:221`), a pasta onde o `/cc` rodou por último. Numa sessão que reconectou dentro de um worktree depois apagado (como a `12ba146b` hoje), essa pasta não existe mais, então o Retomar provavelmente falha. Não testado. Investigar: confirmar ao vivo e ver se o Retomar deve usar a pasta do projeto (o repositório do worktree) ou avisar que a pasta foi apagada.
 
+### Marca do "ritmo" nas barras de uso (pedido em 2026-12-14)
+
+O que se viu: a página de uso do Claude mostra, em cada barra (sessão de 5 horas e semana), um tracinho vertical na posição do tempo já passado da janela, com a legenda "Agora: 1 h 48 min de 5 h" ou "Agora: dia 3 de 7". Se a barra passa do tracinho, o uso está mais rápido que o ritmo que dura até o reinício. Se fica antes, sobra folga. O autor quer o mesmo no app.
+
+Dados: o app já tem tudo, com `usage on`. A status line traz `rate_limits.five_hour` e `rate_limits.seven_day` com `used_percentage` e `resets_at` (`src/core/usage.ts`), e o medidor do rodapé da lista (`ui/src/components/UsageMeter.tsx`) já mostra as duas janelas e o horário do reinício. A posição do tracinho = tempo passado ÷ tamanho da janela, com início = `resets_at` − 5 h (ou − 7 dias).
+
+Sugestão:
+- Tracinho nas duas barras do medidor, com a legenda "Agora: 1 h 48 min de 5 h" e "Agora: dia 3 de 7", nos dois idiomas.
+- A barra muda de cor quando o uso passa do tracinho (acima do ritmo), sem alarde.
+- Conferir nos temas claro e escuro, no celular e com o medidor sem atualização recente (sem `usage on` não há nada a mostrar).
+- Depois, se fizer sentido: o mesmo sinal nas cenas (o recurso de cada cena) ou no painel geral.
+
 ### Revisão de todas as cenas de fundo (pedido em 2026-12-11)
 
 Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escritório e Mina, com os sinais da sessão da 0.9.15). Conferir nos temas claro e escuro, no celular, em conversa longa e com a lista de sessões aberta e fechada: legibilidade das mensagens por cima, desempenho (CPU com o app parado), consistência de estilo entre as cenas e se os sinais (contexto, agentes, uso de 5 h, cache frio, fila) são entendidos sem explicação. Detalhar com o autor o que mais o incomoda antes de mandar para o dev.
