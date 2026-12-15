@@ -8063,7 +8063,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.11.2";
+var VERSION = "0.11.3";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -9313,15 +9313,17 @@ var FileCache = class {
    * `now`: the wall clock, compared with file times (never a test's fake clock). `home`: the state folder,
    * whose files are looked up in their folder's listing first.
    */
-  constructor(now = Date.now, home = () => paths().home, onStale) {
+  constructor(now = Date.now, home = () => paths().home, onStale, platform = process.platform) {
     this.now = now;
     this.home = home;
     this.onStale = onStale;
+    this.platform = platform;
     this.verifiedAt = now();
   }
   now;
   home;
   onStale;
+  platform;
   entries = /* @__PURE__ */ new Map();
   listings = /* @__PURE__ */ new Map();
   gen = 0;
@@ -9335,7 +9337,8 @@ var FileCache = class {
   underHome(p) {
     return p.startsWith(this.home() + path9.sep);
   }
-  async cached(k, file, read, missing) {
+  /** `trustStat` false: read on every lookup, whatever the stat says (a folder on Windows). */
+  async cached(k, file, read, missing, trustStat = true) {
     let st;
     try {
       st = await fs11.stat(file);
@@ -9345,7 +9348,7 @@ var FileCache = class {
     }
     const key = keyOf(st);
     const hit = this.entries.get(k);
-    const trusted = !!hit && hit.key === key && hit.readAt - hit.mtimeMs > SETTLE_MS;
+    const trusted = trustStat && !!hit && hit.key === key && hit.readAt - hit.mtimeMs > SETTLE_MS;
     if (trusted && !this.verifying && !this.disabled) {
       hit.gen = this.gen;
       return hit.value;
@@ -9382,7 +9385,7 @@ var FileCache = class {
           return null;
         }
       }
-      return this.cached(`dir:${dir}`, dir, async () => new Set(await fs11.readdir(dir)), null);
+      return this.cached(`dir:${dir}`, dir, async () => new Set(await fs11.readdir(dir)), null, this.platform !== "win32");
     })();
     this.listings.set(dir, { at: t, value });
     return value;
@@ -10288,6 +10291,7 @@ function sessionsSignature({ connected, others, usage }) {
       s.context ?? null,
       s.resuming ?? false,
       s.resumeError ?? null,
+      s.resumeErrorCode ?? null,
       s.continuedAs ?? null,
       s.continuedFrom ?? null,
       s.agentsWorking ?? 0,
@@ -10734,9 +10738,9 @@ var states = /* @__PURE__ */ new Map();
 function startResume(sid, now = Date.now()) {
   states.set(sid, { at: now });
 }
-function failResume(sid, error, now = Date.now()) {
+function failResume(sid, error, now = Date.now(), code2) {
   const s = states.get(sid);
-  if (s) states.set(sid, { ...s, error, errorAt: now });
+  if (s) states.set(sid, { ...s, error, errorAt: now, ...code2 ? { errorCode: code2 } : {} });
 }
 function noteResumeCopy(sid, copy) {
   const s = states.get(sid);
@@ -10765,7 +10769,7 @@ function resumeView(sid, connectedAt, now = Date.now()) {
       states.delete(sid);
       return {};
     }
-    return { resumeError: s.error };
+    return { resumeError: s.error, ...s.errorCode ? { resumeErrorCode: s.errorCode } : {} };
   }
   return { resuming: true };
 }
@@ -14085,6 +14089,8 @@ async function openTerminal(t, deps = {}) {
 
 // src/hub/routes/background.ts
 var isUntrustedError = (error) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
+var isHomeTrustError = (error) => /home (directory|folder) is trusted one session at a time/i.test(error);
+var bgRefusalCode = (error) => isHomeTrustError(error) ? "home-folder" : isUntrustedError(error) ? "untrusted" : void 0;
 var CONNECT_COOLDOWN_MS = 15e3;
 function createBackgroundRoutes(ctx, terminals) {
   const { opts, provider, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing } = ctx;
@@ -14259,7 +14265,8 @@ function createBackgroundRoutes(ctx, terminals) {
       });
       if (!r.ok) {
         log(`new session in ${dir} failed: ${r.error}`);
-        return sendJson(res, 502, isUntrustedError(r.error) ? { error: r.error, code: "untrusted" } : { error: r.error });
+        const code2 = bgRefusalCode(r.error);
+        return sendJson(res, 502, code2 ? { error: r.error, code: code2 } : { error: r.error });
       }
       fanOut({ type: "sessions" });
       if (chosen?.kind === "skill") {
@@ -15390,7 +15397,7 @@ function createSessionRoutes(ctx, more) {
         void resume(reg).then(async (r) => {
           if (!r.ok) {
             log(`resume of ${sid} failed: ${r.error}`);
-            failResume(sid, r.error, now());
+            failResume(sid, r.error, now(), isHomeTrustError(r.error) ? "home-folder" : void 0);
             fanOut({ type: "sessions" });
           } else if (r.copyId) {
             log(`resume of ${sid} started a copy as ${r.copyId}`);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.3
+
+- When Claude Code refuses a background session in your home folder ("trusted one session at a time"), the app now explains it in your language and suggests a subfolder or a terminal there, instead of asking you to trust the folder
+- When Claude Code refuses to resume a session for that reason, the ended panel shows the `claude --resume` command to copy and run in a terminal in your home folder, instead of Claude Code's message
+- Windows: a newly queued message and other changes show in the app right away, instead of up to 10 seconds later
+
 ## 0.11.2
 
 - The permission mode chip opens a menu to switch the mode of a background session: Manual, Accept edits, Plan, Automatic or Bypass permissions, each with one line on what it does; the app waits until the session shows the new mode, and says so if it could not switch
