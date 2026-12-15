@@ -18,8 +18,11 @@ export type ToolAction = {
   toolUseId: string;
   name: string;
   summary: string;
+  /** The output, with the app's secrets hidden; at most 2000 characters (the start, or the end of a failed action). */
   result?: string;
   isError?: boolean;
+  /** A failed action's output was longer: `result` holds its last lines only. */
+  resultTruncated?: true;
   /** Edit, MultiEdit and Write: what changed. */
   diff?: ToolDiff;
 };

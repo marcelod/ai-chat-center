@@ -54,12 +54,15 @@ export type ProviderOptions = {
    * (before /cc connects): marked `scheduleId` so the app keeps them out of the conversation list.
    */
   scheduled?: () => { bySession: ReadonlyMap<string, string>; byBg: ReadonlyMap<string, string> };
+  /** The hub's secrets (the token, the install secret once read), hidden by value in action outputs. Read lazily. */
+  secrets?: () => readonly string[];
 };
 
 
 export class ClaudeCodeProvider implements Provider {
   /** The transcripts read so far. */
-  private readonly transcripts = new TranscriptState();
+  private readonly transcripts: TranscriptState;
+  private readonly secrets?: () => readonly string[];
   /** Sessions being restarted (`claude respawn`): until when their absence is not an exit (kept by `exits`). */
   private readonly restarting = new Map<string, number>();
   private readonly exits: ExitTracker;
@@ -90,6 +93,8 @@ export class ClaudeCodeProvider implements Provider {
   constructor(listLive: () => Promise<LiveList | null> = queryLiveSessions, opts: ProviderOptions = {}) {
     this.now = opts.now ?? Date.now;
     this.alive = opts.isAlive ?? createClaudeProcessCheck();
+    this.secrets = opts.secrets;
+    this.transcripts = new TranscriptState(opts.secrets);
     this.lives = new LiveCache(listLive, this.now);
     this.exits = new ExitTracker(this.now, this.alive, this.restarting);
     this.locator = new TranscriptLocator(this.now);
@@ -390,7 +395,7 @@ export class ClaudeCodeProvider implements Provider {
     if (!found) return [];
     const reg = await this.locator.relocated(found);
     if (!isActive(reg)) {
-      const tmp = new TranscriptReader(reg.transcriptPath, trustedKeys(reg), opts); // not cached: bounded memory
+      const tmp = new TranscriptReader(reg.transcriptPath, trustedKeys(reg), { ...opts, ...(this.secrets ? { secrets: this.secrets } : {}) }); // not cached: bounded memory
       await tmp.readNew();
       return tmp.all();
     }

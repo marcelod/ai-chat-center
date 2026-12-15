@@ -16,6 +16,8 @@ const UPDATED =
   '{"command":"update","outcome":"ok","plugin":"ai-chat-center@ai-chat-center","pluginId":"ai-chat-center@ai-chat-center","scope":"user","message":"Plugin \\"ai-chat-center\\" updated from 0.9.9 to 0.9.10 for scope user. Restart to apply changes.","updateOutcome":"updated","oldVersion":"0.9.9","newVersion":"0.9.10"}\n';
 const UP_TO_DATE =
   '{"command":"update","outcome":"ok","plugin":"ai-chat-center@ai-chat-center","pluginId":"ai-chat-center@ai-chat-center","scope":"user","message":"ai-chat-center is already at the latest version (0.9.10).","updateOutcome":"up_to_date","oldVersion":"0.9.10","newVersion":"0.9.10"}\n';
+const SKIPPED =
+  '{"command":"update","outcome":"ok","plugin":"ai-chat-center@ai-chat-center","pluginId":"ai-chat-center@ai-chat-center","scope":"user","message":"Skipped — ai-chat-center stays at 0.9.98. Version 0.9.99 needs Claude Code >=99.0.0, this is 2.1.346. Run `claude update`.","updateOutcome":"skipped","oldVersion":"0.9.98","newVersion":"0.9.99","skipReason":"engine_range"}\n';
 const NOT_INSTALLED = '{"command":"update","outcome":"failed","plugin":"ai-chat-center@ai-chat-center","pluginId":"ai-chat-center@ai-chat-center","message":"Plugin \\"ai-chat-center\\" not found","failureCode":"not_found"}\n';
 
 type Step = { stdout?: string; stderr?: string; code?: number | null; hang?: boolean; error?: NodeJS.ErrnoException };
@@ -88,6 +90,14 @@ describe('updatePlugin', () => {
     expect(await updatePlugin('/cfg', deps(a.spawn))).toEqual({ outcome: 'failed', error: "Marketplace 'ai-chat-center' not found. Available marketplaces: claude-plugins-official" });
     const b = fakeSpawn([{ stdout: MKT_OK }, { stdout: NOT_INSTALLED, stderr: '✘ Failed to update plugin\n', code: 1 }]);
     expect(await updatePlugin('/cfg', deps(b.spawn))).toEqual({ outcome: 'failed', error: 'Plugin "ai-chat-center" not found' });
+  });
+
+  it('a newer version that needs a newer Claude Code (engines) is skipped: a failure with claude\'s message, not "updated"', async () => {
+    const { spawn } = fakeSpawn([{ stdout: MKT_OK }, { stdout: SKIPPED }]);
+    expect(await updatePlugin('/cfg', deps(spawn))).toEqual({
+      outcome: 'failed',
+      error: 'Skipped — ai-chat-center stays at 0.9.98. Version 0.9.99 needs Claude Code >=99.0.0, this is 2.1.346. Run `claude update`.',
+    });
   });
 
   it('without a JSON line: exit 0 passes, another exit gives the first lines of the output', async () => {

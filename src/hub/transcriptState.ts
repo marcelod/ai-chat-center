@@ -20,6 +20,9 @@ export class TranscriptState {
   /** Disconnected sessions whose transcript gave nothing and has lines the hub cannot read. */
   private unrecognizedEnded = new Map<string, boolean>();
 
+  /** @param secrets the hub's secrets hidden in action outputs by value (the token, the install secret). */
+  constructor(private readonly secrets?: () => readonly string[]) {}
+
   /** Cached reader of an active session; replaced when its transcript (resume) or keys change. */
   entry(reg: Registration): Entry {
     const sid = reg.sessionId;
@@ -36,7 +39,7 @@ export class TranscriptState {
     }
     if (!e) {
       // Only the end of a large transcript until the conversation is opened (events): the list needs little.
-      e = { reader: new TranscriptReader(reg.transcriptPath, keys, { tail: TAIL_BYTES }), read: false, ...(seen ? { seen } : {}) };
+      e = { reader: new TranscriptReader(reg.transcriptPath, keys, { tail: TAIL_BYTES, ...(this.secrets ? { secrets: this.secrets } : {}) }), read: false, ...(seen ? { seen } : {}) };
       this.readers.set(sid, e);
     }
     return e;
@@ -64,7 +67,7 @@ export class TranscriptState {
       return existing.reader.all().at(-1); // poll evicts and caches it
     }
     // An ended conversation: only its last event and model, from the end of the file (spec 2026-12-01-perf-hub).
-    const { last, model, title, cache, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg));
+    const { last, model, title, cache, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg), undefined, this.secrets);
     this.lastEvents.set(sid, last);
     this.lastModels.set(sid, model);
     this.lastTitles.set(sid, title);

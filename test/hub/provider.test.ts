@@ -1642,3 +1642,45 @@ describe('provider: overview panel fields (spec 2026-12-02-overview-panel)', () 
     expect((await p2.listSessions()).connected[0].busySince).toBeUndefined();
   });
 });
+
+// Backlog idea 33: action outputs leave the hub with the app's secrets hidden, whichever way they leave.
+describe('provider: action outputs without secrets', () => {
+  const TOKEN = 'ab'.repeat(32);
+  const SECRET = 'cd'.repeat(32);
+  const KEY = '1234567890abcdef'.repeat(2);
+  const toolLines = (out: string) =>
+    JSON.stringify({ type: 'assistant', uuid: 'a1', timestamp: '2026-01-01T00:00:00Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'cat x' } }] } }) +
+    '\n' +
+    JSON.stringify({ type: 'user', uuid: 'r1', timestamp: '2026-01-01T00:00:01Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: out, is_error: true }] } }) +
+    '\n';
+  const out = `token ${TOKEN}\nsecret ${SECRET}\nkey ${KEY}\nfailed`;
+  const result = (evs: { kind: string; items?: { result?: string }[] }[] | undefined) => evs?.find((e) => e.kind === 'actions')?.items?.[0]?.result ?? '';
+
+  it('events, the poll changes and the list preview hide the token, the install secret and the session key', async () => {
+    await register({ sessionId: 's1', transcriptPath: transcript, cwd: '/c', pid: 1, key: KEY, version: VERSION, protocol: PROTOCOL });
+    fs.appendFileSync(transcript, toolLines(out));
+    const known: string[] = [TOKEN];
+    const p = new ClaudeCodeProvider(async () => [live()], { secrets: () => known });
+    known.push(SECRET); // read lazily: the install secret is known only after the hub binds
+    const polled = (await p.poll()).find((c) => c.type === 'events') as { events: never[] } | undefined;
+    const preview = (await p.listSessions()).connected[0].lastEvent;
+    for (const r of [result(await p.events('s1')), result(polled?.events), result(preview ? [preview as never] : [])]) {
+      expect(r).toContain('failed');
+      for (const bad of [TOKEN, SECRET, KEY]) expect(r).not.toContain(bad);
+    }
+  });
+
+  it('an ended session (read once, not cached) hides them too', async () => {
+    await register({ sessionId: 's1', transcriptPath: transcript, cwd: '/c', pid: 1, key: KEY, version: VERSION, protocol: PROTOCOL });
+    await markDisconnected('s1', 'off');
+    fs.appendFileSync(transcript, toolLines(out));
+    const p = new ClaudeCodeProvider(async () => [], { secrets: () => [TOKEN, SECRET] });
+    const r = result(await p.events('s1'));
+    expect(r).toContain('failed');
+    for (const bad of [TOKEN, SECRET, KEY]) expect(r).not.toContain(bad);
+    const preview = (await p.listSessions()).connected[0]?.lastEvent ?? (await readTranscriptTail(transcript, [KEY], undefined, () => [TOKEN, SECRET])).last;
+    const shown = result(preview ? [preview as never] : []);
+    expect(shown).toContain('failed');
+    for (const bad of [TOKEN, SECRET, KEY]) expect(shown).not.toContain(bad);
+  });
+});

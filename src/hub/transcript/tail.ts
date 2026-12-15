@@ -57,7 +57,7 @@ export const MAX_TAIL_BYTES = 4 * 1024 * 1024;
  * Reads windows of the end of `file`, four times larger each time, until one settles or the whole file is read.
  * With `max`, a window larger than it is not parsed: `start` 0 and `r` unsettled (the caller reads the file).
  */
-async function scanTail(file: string, keys: string[] | undefined, first: number, max = Infinity, everyEvent = false): Promise<{ r: Parsed; start: number; bytes: number } | null> {
+async function scanTail(file: string, keys: string[] | undefined, first: number, max = Infinity, everyEvent = false, secrets?: () => readonly string[]): Promise<{ r: Parsed; start: number; bytes: number } | null> {
   let fh;
   try {
     fh = await open(file, 'r');
@@ -77,7 +77,7 @@ async function scanTail(file: string, keys: string[] | undefined, first: number,
         if (bytesRead === 0) break;
         got += bytesRead;
       }
-      const r = parseTail(buf.subarray(0, got), start === 0, keys, everyEvent);
+      const r = parseTail(buf.subarray(0, got), start === 0, keys, everyEvent, secrets);
       if (r.settled || start === 0) return { r, start: start + r.from, bytes: got };
     }
   } finally {
@@ -92,8 +92,8 @@ async function scanTail(file: string, keys: string[] | undefined, first: number,
  * point (see syncs) and does not depend on older entries, and it holds a model; otherwise four times as much
  * is read, up to the whole file.
  */
-export async function readTranscriptTail(file: string, keys?: string[], first = TAIL_BYTES): Promise<TranscriptTail> {
-  const found = await scanTail(file, keys, first);
+export async function readTranscriptTail(file: string, keys?: string[], first = TAIL_BYTES, secrets?: () => readonly string[]): Promise<TranscriptTail> {
+  const found = await scanTail(file, keys, first, Infinity, false, secrets);
   if (!found) return { bytes: 0 };
   const { r, bytes } = found;
   const cache = r.cache && Object.keys(r.cache).length > 0 ? { cache: r.cache } : {};
@@ -124,7 +124,7 @@ export async function findTailStart(file: string, keys?: string[], first = TAIL_
 }
 
 /** @param everyEvent every event after the sync point must be the full read's (a reader keeps them all), not only the last. */
-function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = false): Parsed {
+function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = false, secrets?: () => readonly string[]): Parsed {
   // A cut first line is not an entry; a last line with no newline yet is left out, as TranscriptReader does.
   let from = 0;
   if (!whole) {
@@ -134,7 +134,7 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = fa
   }
   const end = buf.lastIndexOf(0x0a) + 1;
   const lines = end > from ? buf.toString('utf8', from, end).split('\n') : [];
-  const parser = new TranscriptParser(keys);
+  const parser = new TranscriptParser(keys, secrets ? { secrets } : {});
   const events = new Map<string, ChatEvent>(); // insertion order = first appearance, as TranscriptReader
   const createdAt = new Map<string, number>(); // event id -> index of the entry that created it
   let sync = -1;

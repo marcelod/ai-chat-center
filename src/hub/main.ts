@@ -228,7 +228,12 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     const listLive = opts.listLive ?? loggedLiveLookup(log);
     // The scheduler is made with the HTTP server (it uses its routes' helpers); the provider asks it through this.
     let scheduler: Scheduler | undefined;
-    const provider = new ClaudeCodeProvider(listLive, { log, scheduled: () => scheduler?.scheduled() ?? { bySession: new Map(), byBg: new Map() } });
+    // Action outputs leave the hub with the token and the install secret hidden (`known`, filled as they are read).
+    const provider = new ClaudeCodeProvider(listLive, {
+      log,
+      secrets: () => known,
+      scheduled: () => scheduler?.scheduled() ?? { bySession: new Map(), byBg: new Map() },
+    });
     // The new version notice (spec 2026-12-10-new-version-notice): started once this hub owns hub.json.
     const checker = opts.updateChecker ? opts.updateChecker(log) : null;
     const updates: HubUpdates | undefined = checker

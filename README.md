@@ -22,7 +22,7 @@ A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep 
 
 ## Requirements
 
-- **Claude Code 2.1.139 or newer** (background sessions use `claude --bg`, `claude agents` and `claude attach`).
+- **Claude Code 2.1.333 or newer** (background sessions use `claude --bg`, `claude agents` and `claude attach`; Claude Code's suggested next message reaches the app through a mod).
 - **Node.js 18 or newer on the PATH that Claude Code sees.** Without it, every prompt shows a hook error. On Windows, the native Claude Code installer does not install Node: install it (`winget install OpenJS.NodeJS.LTS`), then reopen every terminal and editor.
 - **A browser** (Safari 16.4 or newer, or any current browser). Chrome, Chromium or Edge open the app in its own window; any other browser opens a tab.
 

@@ -138,7 +138,10 @@ export function createSidePanelRoutes(ctx: HubContext): Route {
           throw new HttpError(404, 'not found');
         }
         if (!isAgentId(id)) throw new HttpError(404, 'not found');
-        const events = await subagentEvents(subagentsDir(reg.transcriptPath, sid), id);
+        // Action outputs leave with the token, the session's keys and the install secret hidden (as the screen).
+        const secret = await loadSecret({ tries: 1 });
+        const secrets = [token, ...trustedKeys(reg), ...(secret.ok ? [secret.secret] : [])];
+        const events = await subagentEvents(subagentsDir(reg.transcriptPath, sid), id, () => secrets);
         if (!events) throw new HttpError(404, 'no such subagent');
         return sendJson(res, 200, events);
       }
