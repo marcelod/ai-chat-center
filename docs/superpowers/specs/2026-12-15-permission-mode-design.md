@@ -89,7 +89,9 @@ From this design:
 
 The open questions below were answered by the author on 2026-12-15:
 
-- **A. No confirmation for any mode**, Bypass permissions included (still terminal mode only).
+- **A. No confirmation for Accept edits and Automatic.** Bypass permissions (terminal mode only) gets an inline
+  confirmation in its menu row: "Runs everything without asking. Switch?" with Switch / Cancel. (First answered
+  "no confirmation at all", then corrected by the author to the recommendation.)
 - **B. Busy session: refused.** The rows are disabled until the turn ends, and the routes answer 409 `busy`.
 - **C. Passing through other modes is accepted.** The app sends no message while the chip shows "Switching…".
 - **D. The "+" does not offer "allow Bypass permissions"** for now.
