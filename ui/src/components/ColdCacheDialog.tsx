@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import type { Usage } from '@shared/types';
 import { useLang, useT } from '../i18n';
 import { formatTokens } from './ContextMeter';
-import { useDialogKeys } from './useDialogKeys';
+import { Dialog, btnPrimary, btnSecondary } from './Dialog';
 
 /**
  * The account's 5-hour usage now, as the usage meter shows it, or null when the app has none that is current
@@ -31,33 +31,23 @@ export function ColdCacheDialog({ tokens, usage, now = Date.now, onConfirm, onCa
   const t = useT();
   const lang = useLang();
   const box = useRef<HTMLDivElement>(null);
-  const titleId = useId();
   const bodyId = useId();
-  useDialogKeys(box, onCancel);
   const [openedAt] = useState(() => performance.now());
   const pct = fiveHourPct(usage, now());
+  // No dismissal on the backdrop: Resume is pressed outside the panel, so a double click (or a second click on
+  // an app that answered slowly) landed there and cancelled the question the moment it opened.
   return (
-    // No dismissal on the backdrop: Resume is pressed outside the panel, so a double click (or a second click on
-    // an app that answered slowly) landed there and cancelled the question the moment it opened.
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4">
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={bodyId}
-        ref={box}
-        data-testid="cold-cache-dialog"
-        className="flex w-full max-w-md flex-col rounded-xl border border-line bg-surface p-4 text-ink shadow-lg"
-      >
-        <h3 id={titleId} className="mb-1 text-base font-semibold">
-          {t('ui.coldCache.resumeTitle', { tokens: formatTokens(tokens, lang) })}
-        </h3>
-        <div id={bodyId}>
-          <p className="text-sm text-muted">{t('ui.coldCache.resumeBody')}</p>
-          {pct !== null && <p className="mt-2 text-sm font-semibold">{t('ui.coldCache.usage', { pct })}</p>}
-        </div>
-        <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="min-h-11 rounded-lg px-4 text-sm hover:bg-field">
+    <Dialog
+      role="alertdialog"
+      title={t('ui.coldCache.resumeTitle', { tokens: formatTokens(tokens, lang) })}
+      onClose={onCancel}
+      backdropCloses={false}
+      boxRef={box}
+      describedBy={bodyId}
+      testId="cold-cache-dialog"
+      footer={
+        <>
+          <button type="button" onClick={onCancel} className={btnSecondary}>
             {t('ui.coldCache.cancel')}
           </button>
           <button
@@ -69,12 +59,17 @@ export function ColdCacheDialog({ tokens, usage, now = Date.now, onConfirm, onCa
               if (e.detail === 0 && performance.now() - openedAt < CONFIRM_GRACE_MS) return;
               onConfirm();
             }}
-            className="min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-contrast"
+            className={btnPrimary}
           >
             {t('ui.coldCache.resumeAnyway')}
           </button>
-        </div>
+        </>
+      }
+    >
+      <div id={bodyId}>
+        <p className="text-sm text-muted">{t('ui.coldCache.resumeBody')}</p>
+        {pct !== null && <p className="mt-2 text-sm font-semibold">{t('ui.coldCache.usage', { pct })}</p>}
       </div>
-    </div>
+    </Dialog>
   );
 }

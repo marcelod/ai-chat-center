@@ -79,7 +79,7 @@ describe('search across conversations', () => {
     const onOpenHit = vi.fn();
     render(
       <LangProvider lang="en">
-        <SessionList connected={[session()]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onLanguage={() => {}} onSearch={onSearch} onOpenHit={onOpenHit} />
+        <SessionList connected={[session()]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onSearch={onSearch} onOpenHit={onOpenHit} />
       </LangProvider>,
     );
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -105,7 +105,7 @@ describe('search across conversations', () => {
     });
     render(
       <LangProvider lang="en">
-        <SessionList connected={[session()]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onLanguage={() => {}} onSearch={onSearch} onOpenHit={() => {}} />
+        <SessionList connected={[session()]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onSearch={onSearch} onOpenHit={() => {}} />
       </LangProvider>,
     );
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

@@ -229,6 +229,25 @@ describe('Form (screen 8) and confirmation (dialog A)', () => {
   });
 });
 
+describe('Quick fixes of the design round 0.11.0', () => {
+  it('the summary says "1 paused" and "1 active" in Portuguese with the singular', () => {
+    render(
+      <LangProvider lang="pt-BR">
+        <SchedulesPanel data={resp([sched(), sched({ id: 'def456abc123', paused: true })])} view={{ kind: 'list' }} onView={() => {}} onClose={() => {}} onOpenRun={() => {}} actions={actions()} refresh={async () => {}} />
+      </LangProvider>,
+    );
+    const summary = screen.getByTestId('schedules-summary');
+    expect(summary).toHaveTextContent(/^1 ativo · 1 pausado/);
+    expect(summary).not.toHaveTextContent('pausados');
+  });
+  it('the form names the models as the cards do (Opus, not opus)', async () => {
+    render(<Harness data={resp([])} a={actions()} start={{ kind: 'form', seed: { name: 'N', prompt: 'P', cwd: '/home/u/proj', model: 'opus' } }} />);
+    const select = screen.getByLabelText('Model') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Default', 'Opus', 'Sonnet', 'Haiku', 'Fable']);
+    expect(select).toHaveValue('opus');
+  });
+});
+
 describe('Missed runs on open (dialog B)', () => {
   it('lists each schedule once, runs or skips one, and Decide later closes', async () => {
     const user = userEvent.setup();

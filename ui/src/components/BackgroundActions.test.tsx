@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -5,7 +6,21 @@ import type { SessionView, StoppedBackground } from '@shared/types';
 import { LangProvider } from '../i18n';
 import { ChatView } from './ChatView';
 import { StoppedSessionsDialog } from './StoppedSessionsDialog';
-import { SettingsMenu } from './SettingsMenu';
+import { SettingsPage } from './SettingsMenu';
+
+/** The ⚙ button and the Settings page it opens, as App wires them (design round 0.11.0). */
+function OpenSettings(props: Omit<Parameters<typeof SettingsPage>[0], 'onClose' | 'onLanguage'> & { onLanguage?: Parameters<typeof SettingsPage>[0]['onLanguage'] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen((o) => !o)}>
+        Settings
+      </button>
+      {open && <SettingsPage onLanguage={() => {}} {...props} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 
 // Stop, restart and remove a background session (spec 2026-11-26-stop-respawn-rm).
 
@@ -222,7 +237,7 @@ describe('Settings: clean up stopped sessions', () => {
     const onCleanup = vi.fn();
     render(
       <LangProvider lang="en">
-        <SettingsMenu onLanguage={() => {}} onCleanup={onCleanup} />
+        <OpenSettings onCleanup={onCleanup} />
       </LangProvider>,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));

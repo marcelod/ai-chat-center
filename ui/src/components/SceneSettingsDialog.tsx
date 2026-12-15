@@ -16,8 +16,7 @@ import {
   type SceneDriver,
   type StageLimits,
 } from './sceneSettings';
-import { useBackdropClose } from './useBackdropClose';
-import { useDialogKeys } from './useDialogKeys';
+import { Dialog } from './Dialog';
 import { previewSceneStage, useScenePreview } from './useSceneView';
 
 // Opening the dialog from anywhere (Settings → Scenes, the background picker): one host in App draws it.
@@ -116,24 +115,17 @@ function LimitFields({ driver, limits, onSave }: { driver: LimitDriver; limits: 
 
 /**
  * The scene settings (spec 2026-12-10-scene-signals): the same settings in every scene or one per scene, what
- * moves the scene (at least one driver), the stage limits of context and 5-hour usage, the reactions, and a stage
- * preview. A modal dialog: Escape or the close button closes it, Tab stays inside. Changes apply at once.
+ * moves the scene (at least one driver), the stage limits of context and 5-hour usage, the reactions, and (in the
+ * dialog only, over the conversation) a stage preview. Changes apply at once. Drawn inline on the Settings page
+ * (design round 0.11.0) and in the dialog opened by the background picker.
  */
-export function SceneSettingsDialog({ initialScene, onClose }: { initialScene: BackgroundScene; onClose: () => void }) {
+export function SceneSettingsFields({ initialScene = BACKGROUND_SCENES[0], preview = false }: { initialScene?: BackgroundScene; preview?: boolean }) {
   const t = useT();
-  const titleId = useId();
-  const panel = useRef<HTMLDivElement>(null);
   const settings = useSceneSettings();
   const [scene, setScene] = useState<BackgroundScene>(initialScene);
   const previewing = useScenePreview();
   const tuning = tuningOf(settings, scene);
   const onCount = SCENE_DRIVERS.filter((d) => tuning.drivers[d]).length;
-
-  useLayoutEffect(() => {
-    panel.current?.querySelector<HTMLElement>('button')?.focus();
-  }, []);
-  useDialogKeys(panel, onClose);
-  const backdropDown = useBackdropClose(onClose);
 
   const save = (next: typeof tuning) => saveSceneSettings(withTuning(settings, scene, next));
   const setDriver = (d: SceneDriver, on: boolean) => {
@@ -142,108 +134,108 @@ export function SceneSettingsDialog({ initialScene, onClose }: { initialScene: B
   };
 
   return (
-    <div
-      className={`fixed inset-0 z-30 flex items-center justify-center p-4 transition-colors ${previewing === null ? 'bg-black/40' : 'bg-black/5'}`}
-      onMouseDown={backdropDown}
-    >
-      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} className="flex max-h-full w-full max-w-md flex-col rounded-xl border border-line bg-surface text-ink shadow-lg">
-        <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
-          <h3 id={titleId} className="text-base font-semibold">
-            {t('ui.sceneSettings.title')}
-          </h3>
-          <button type="button" aria-label={t('ui.sceneSettings.close')} onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-xl text-muted hover:bg-field">
-            <span aria-hidden="true" className="text-xl leading-none">
-              ×
+    <div className="flex flex-col gap-5">
+      <Switch label={t('ui.sceneSettings.same')} hint={t('ui.sceneSettings.sameHint')} on={settings.same} onChange={(on) => saveSceneSettings(withSame(settings, on, scene))} />
+
+      {!settings.same && (
+        <div role="group" aria-label={t('ui.sceneSettings.tabs')} className="flex flex-wrap gap-1.5">
+          {BACKGROUND_SCENES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={s === scene}
+              onClick={() => setScene(s)}
+              className="min-h-9 rounded-full border border-field-border px-3 text-sm aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-accent-contrast"
+            >
+              {t(`ui.background.scene.${s}`)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <section className="flex flex-col gap-1.5">
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">{t('ui.sceneSettings.drivers')}</h4>
+        {SCENE_DRIVERS.map((d) => (
+          <label key={d} className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-[10px] border border-line px-3 py-2">
+            <input
+              type="checkbox"
+              checked={tuning.drivers[d]}
+              disabled={tuning.drivers[d] && onCount === 1}
+              onChange={(e) => setDriver(d, e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[var(--color-accent)]"
+            />
+            <span>
+              <span className="block text-sm">{t(`ui.sceneSettings.driver.${d}`)}</span>
+              <span className="block text-xs text-muted">{t(`ui.sceneSettings.driverHint.${d}`)}</span>
             </span>
-          </button>
-        </div>
-        <div className="flex flex-col gap-5 overflow-y-auto px-4 py-3">
-          <Switch label={t('ui.sceneSettings.same')} hint={t('ui.sceneSettings.sameHint')} on={settings.same} onChange={(on) => saveSceneSettings(withSame(settings, on, scene))} />
+          </label>
+        ))}
+        <p className="text-xs text-muted">{t('ui.sceneSettings.driversHint')}</p>
+      </section>
 
-          {!settings.same && (
-            <div role="group" aria-label={t('ui.sceneSettings.tabs')} className="flex flex-wrap gap-1.5">
-              {BACKGROUND_SCENES.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  aria-pressed={s === scene}
-                  onClick={() => setScene(s)}
-                  className="min-h-9 rounded-full border border-field-border px-3 text-sm aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-accent-contrast"
-                >
-                  {t(`ui.background.scene.${s}`)}
-                </button>
-              ))}
-            </div>
-          )}
+      {LIMIT_DRIVERS.some((d) => tuning.drivers[d]) && (
+        <section className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">{t('ui.sceneSettings.limits')}</h4>
+            <button type="button" onClick={() => save({ ...tuning, context: [...DEFAULTS.context], usage: [...DEFAULTS.usage] })} className="min-h-9 px-1 text-sm text-accent">
+              {t('ui.sceneSettings.reset')}
+            </button>
+          </div>
+          {LIMIT_DRIVERS.filter((d) => tuning.drivers[d]).map((d) => (
+            <LimitFields key={`${scene}-${d}`} driver={d} limits={tuning[d]} onSave={(l) => save({ ...tuning, [d]: l })} />
+          ))}
+          <p className="text-xs text-muted">{t('ui.sceneSettings.pieNote')}</p>
+        </section>
+      )}
 
-          <section className="flex flex-col gap-1.5">
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">{t('ui.sceneSettings.drivers')}</h4>
-            {SCENE_DRIVERS.map((d) => (
-              <label key={d} className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-[10px] border border-line px-3 py-2">
-                <input
-                  type="checkbox"
-                  checked={tuning.drivers[d]}
-                  disabled={tuning.drivers[d] && onCount === 1}
-                  onChange={(e) => setDriver(d, e.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-[var(--color-accent)]"
-                />
-                <span>
-                  <span className="block text-sm">{t(`ui.sceneSettings.driver.${d}`)}</span>
-                  <span className="block text-xs text-muted">{t(`ui.sceneSettings.driverHint.${d}`)}</span>
-                </span>
-              </label>
+      <section className="flex flex-col">
+        <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{t('ui.sceneSettings.reactions')}</h4>
+        {SCENE_REACTIONS.map((r) => (
+          <Switch
+            key={r}
+            label={t(`ui.sceneSettings.reaction.${r}`)}
+            hint={t(`ui.sceneSettings.reactionHint.${r}`)}
+            on={settings.reactions[r]}
+            onChange={(on) => saveSceneSettings({ ...settings, reactions: { ...settings.reactions, [r]: on } })}
+          />
+        ))}
+      </section>
+
+      {preview && (
+        <section className="flex flex-col gap-1.5 pb-1">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">{t('ui.sceneSettings.preview')}</h4>
+          <div className="flex gap-1.5">
+            {([0, 1, 2, 3, 4] as SceneStage[]).map((s) => (
+              <button
+                key={s}
+                type="button"
+                aria-label={t('ui.sceneSettings.previewStage', { n: s })}
+                aria-pressed={previewing === s}
+                onClick={() => previewSceneStage(previewing === s ? null : s)}
+                className="min-h-11 flex-1 rounded-lg border border-field-border text-sm aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-accent-contrast"
+              >
+                {s}
+              </button>
             ))}
-            <p className="text-xs text-muted">{t('ui.sceneSettings.driversHint')}</p>
-          </section>
-
-          {LIMIT_DRIVERS.some((d) => tuning.drivers[d]) && (
-            <section className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">{t('ui.sceneSettings.limits')}</h4>
-                <button type="button" onClick={() => save({ ...tuning, context: [...DEFAULTS.context], usage: [...DEFAULTS.usage] })} className="min-h-9 px-1 text-sm text-accent">
-                  {t('ui.sceneSettings.reset')}
-                </button>
-              </div>
-              {LIMIT_DRIVERS.filter((d) => tuning.drivers[d]).map((d) => (
-                <LimitFields key={`${scene}-${d}`} driver={d} limits={tuning[d]} onSave={(l) => save({ ...tuning, [d]: l })} />
-              ))}
-              <p className="text-xs text-muted">{t('ui.sceneSettings.pieNote')}</p>
-            </section>
-          )}
-
-          <section className="flex flex-col">
-            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{t('ui.sceneSettings.reactions')}</h4>
-            {SCENE_REACTIONS.map((r) => (
-              <Switch
-                key={r}
-                label={t(`ui.sceneSettings.reaction.${r}`)}
-                hint={t(`ui.sceneSettings.reactionHint.${r}`)}
-                on={settings.reactions[r]}
-                onChange={(on) => saveSceneSettings({ ...settings, reactions: { ...settings.reactions, [r]: on } })}
-              />
-            ))}
-          </section>
-
-          <section className="flex flex-col gap-1.5 pb-1">
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">{t('ui.sceneSettings.preview')}</h4>
-            <div className="flex gap-1.5">
-              {([0, 1, 2, 3, 4] as SceneStage[]).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  aria-label={t('ui.sceneSettings.previewStage', { n: s })}
-                  aria-pressed={previewing === s}
-                  onClick={() => previewSceneStage(previewing === s ? null : s)}
-                  className="min-h-11 flex-1 rounded-lg border border-field-border text-sm aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-accent-contrast"
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-muted">{t('ui.sceneSettings.previewHint')}</p>
-          </section>
-        </div>
-      </div>
+          </div>
+          <p className="text-xs text-muted">{t('ui.sceneSettings.previewHint')}</p>
+        </section>
+      )}
     </div>
+  );
+}
+
+/** The scene settings as a dialog over the conversation, so the stage preview shows on it (the backdrop fades). */
+export function SceneSettingsDialog({ initialScene, onClose }: { initialScene: BackgroundScene; onClose: () => void }) {
+  const t = useT();
+  const panel = useRef<HTMLElement | null>(null);
+  const previewing = useScenePreview();
+  useLayoutEffect(() => {
+    panel.current?.querySelector<HTMLElement>('button')?.focus();
+  }, []);
+  return (
+    <Dialog title={t('ui.sceneSettings.title')} onClose={onClose} closeLabel={t('ui.sceneSettings.close')} boxRef={panel} faint={previewing !== null}>
+      <SceneSettingsFields initialScene={initialScene} preview />
+    </Dialog>
   );
 }

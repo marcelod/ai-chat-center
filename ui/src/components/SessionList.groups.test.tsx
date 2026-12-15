@@ -27,7 +27,6 @@ function setup(props: { collapsed?: boolean; unread?: Record<string, number> } =
         unread={props.unread ?? {}}
         selectedId={null}
         onSelect={() => {}}
-        onLanguage={() => {}}
         collapsed={props.collapsed}
       />
     </LangProvider>,
@@ -73,7 +72,6 @@ describe('group by project', () => {
           unread={{}}
           selectedId={null}
           onSelect={() => {}}
-          onLanguage={() => {}}
         />
       </LangProvider>,
     );
@@ -93,7 +91,7 @@ describe('group by project', () => {
     const root = '/home/me/p';
     render(
       <LangProvider lang="en">
-        <SessionList connected={[s('sub', 'Back', `${root}/backend`, { projectRoot: root })]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onLanguage={() => {}} />
+        <SessionList connected={[s('sub', 'Back', `${root}/backend`, { projectRoot: root })]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} />
       </LangProvider>,
     );
     expect(document.querySelector('[data-place]')).toBeNull();

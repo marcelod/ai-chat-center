@@ -11,13 +11,13 @@ describe('claude not found by the hub', () => {
   it('the list says so', () => {
     const { rerender } = render(
       <LangProvider lang="en">
-        <SessionList connected={[]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onLanguage={() => {}} claudeMissing />
+        <SessionList connected={[]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} claudeMissing />
       </LangProvider>,
     );
     expect(screen.getByTestId('claude-missing').textContent).toContain("can't find the claude command");
     rerender(
       <LangProvider lang="en">
-        <SessionList connected={[]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onLanguage={() => {}} />
+        <SessionList connected={[]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} />
       </LangProvider>,
     );
     expect(screen.queryByTestId('claude-missing')).toBeNull();

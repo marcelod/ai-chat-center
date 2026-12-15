@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
+import { BoltIcon } from './icons';
 import { DEFAULT_QUICK_REPLY_KEYS, MAX_QUICK_REPLIES, MAX_QUICK_REPLY_LENGTH, dismissSuggestion, saveQuickReplies, useDismissed, useQuickReplies } from '../quickReplies';
 import { quickReplySuggestions } from '../api';
 import { normalizeReply, type SuggestedReply } from '@shared/quickReplies';
@@ -69,9 +70,12 @@ export function QuickReplies({ onPick, disabled = false }: { onPick: (text: stri
         aria-expanded={open}
         disabled={disabled}
         onClick={() => (open ? close() : setOpen(true))}
-        className={`flex h-7 w-7 items-center justify-center rounded-full text-sm hover:bg-field disabled:opacity-40 ${open ? 'bg-field' : ''}`}
+        className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs text-muted hover:bg-field disabled:opacity-40 ${open ? 'bg-field' : ''}`}
       >
-        <span aria-hidden="true">⚡</span>
+        <BoltIcon width={15} height={15} className="shrink-0" />
+        <span aria-hidden="true" className="hidden sm:inline">
+          {t('ui.quickReplies.short')}
+        </span>
       </button>
       {open && (
         <div

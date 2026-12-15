@@ -6,10 +6,8 @@ import { formatTime, initials, previewText } from '../format';
 import { useLang, useT, type T } from '../i18n';
 import { Logo } from './Logo';
 import { avatarStyle } from './backgrounds';
-import { AlarmIcon, ChevronIcon, GridIcon, PanelIcon, PinIcon, SearchIcon } from './icons';
-import { SettingsMenu, type HubUpdate } from './SettingsMenu';
+import { AlarmIcon, ChevronIcon, GearIcon, GridIcon, PanelIcon, PinIcon, SearchIcon, WarningIcon } from './icons';
 import { UsageMeter } from './UsageMeter';
-import type { Language } from '../api';
 import { groupActivity, groupByProject, placeLabel, type SessionGroup } from '../groups';
 import { toggleClosedGroup, useClosedGroups, useGroupByProject, useTerminalModeIds } from '../prefs';
 
@@ -20,12 +18,9 @@ type Props = {
   others: OtherSession[];
   /** The account's rate-limit usage, when `/cc usage on` records it. */
   usage?: Usage;
-  /** Version of the hub, shown in the settings menu. */
-  hubVersion?: string;
   unread: Record<string, number>;
   selectedId: string | null;
   onSelect: (id: string) => void;
-  onLanguage: (l: Language) => void;
   error?: boolean;
   /** The hub cannot find the `claude` command (SessionsResponse.claudeMissing). */
   claudeMissing?: boolean;
@@ -33,8 +28,6 @@ type Props = {
   onToggleCollapsed?: () => void;
   /** Opens the new session dialog (spec 2026-11-25-app-batch). */
   onNewSession?: () => void;
-  /** Opens the cleanup of stopped background sessions (spec 2026-11-26-stop-respawn-rm). */
-  onCleanup?: () => void;
   /** Searches the messages of every conversation (same spec); without it the box filters names only. */
   /** The signal aborts the request when the query changes (spec 2026-12-01-perf-search). */
   onSearch?: (q: string, signal?: AbortSignal) => Promise<SearchHit[]>;
@@ -51,10 +44,9 @@ type Props = {
   schedulesCount?: number;
   /** The "What's new" card, above the footer (hidden in the collapsed list). */
   whatsNew?: ReactNode;
-  /** Opens the whole changelog (the link in the settings menu). */
-  onWhatsNew?: () => void;
-  /** A newer version than the one installed, for the settings menu line (spec 2026-12-10-new-version-notice). */
-  hubUpdate?: HubUpdate;
+  /** Opens or closes the Settings page (design round 0.11.0); absent: no ⚙ button. */
+  onSettings?: () => void;
+  settingsOpen?: boolean;
 };
 
 /** Pause after the last key before searching the messages. */
@@ -191,7 +183,7 @@ function SchedulesButton({ open, count, collapsed, onClick }: { open: boolean; c
   );
 }
 
-export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, onSchedules, schedulesOpen = false, schedulesCount = 0, terminalAvailable = false, whatsNew, onWhatsNew, hubUpdate }: Props) {
+export function SessionList({ connected, others: allOthers, usage, unread, selectedId, onSelect, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, onSchedules, schedulesOpen = false, schedulesCount = 0, terminalAvailable = false, whatsNew, onSettings, settingsOpen = false }: Props) {
   const t = useT();
   const terminalIds = useTerminalModeIds();
   // The hub also lists background sessions not connected (for the overview panel); this section keeps the
@@ -252,7 +244,21 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                 <span aria-hidden="true">+</span>
               </button>
             )}
-            <SettingsMenu onLanguage={onLanguage} usageHint={!usage?.fiveHour} version={hubVersion} onCleanup={onCleanup} onWhatsNew={onWhatsNew} update={hubUpdate} />
+            {onSettings && (
+              <button
+                type="button"
+                data-testid="settings-button"
+                aria-label={t('ui.settings')}
+                title={t('ui.settings')}
+                aria-pressed={settingsOpen}
+                onClick={onSettings}
+                className={`flex h-11 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  settingsOpen ? 'bg-selected text-accent ring-2 ring-inset ring-accent' : 'text-muted hover:bg-field'
+                }`}
+              >
+                <GearIcon />
+              </button>
+            )}
           </>
         )}
         {onToggleCollapsed && (
@@ -299,6 +305,7 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
           const n = unread[s.sessionId] ?? 0;
           // Inside a project group: the worktree or subfolder the conversation runs in (none at the root).
           const place = grouped && !s.pinned ? placeLabel(s) : null;
+          const agents = s.state === 'disconnected' ? 0 : (s.agentsWorking ?? 0);
           return (
             <li key={s.sessionId}>
               <button
@@ -320,12 +327,20 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                   style={avatarStyle(s.background)}
                 >
                   <span aria-hidden="true">{initials(s.name)}</span>
-                  <span
-                    aria-hidden="true"
-                    className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 ${
-                      s.state === 'idle' && (s.agentsWorking ?? 0) > 0 ? 'border-busy bg-surface' : `border-surface ${dotColor[s.state]}`
-                    }`}
-                  />
+                  {/* What belongs to the session sits on the avatar: its state dot, or the count of subagents working in
+                      its place; what is for the person (unread) stays on the right (design round 0.11.0). */}
+                  {agents > 0 ? (
+                    <span
+                      aria-hidden="true"
+                      data-agents
+                      title={agentsWorking(t, agents)}
+                      className="absolute -bottom-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-surface bg-busy px-1 text-[10px] font-bold leading-none text-[#14161c]"
+                    >
+                      {agents > 99 ? '99+' : agents}
+                    </span>
+                  ) : (
+                    <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-surface ${dotColor[s.state]}`} />
+                  )}
                   {collapsed && <span className="sr-only">{s.name}. </span>}
                   {collapsed && n > 0 && (
                     <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-contrast">
@@ -358,25 +373,18 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                       </>
                     )}
                     {s.lastEvent && (
-                      <time dateTime={s.lastEvent.ts} className="shrink-0 text-xs text-muted">{formatTime(s.lastEvent.ts, lang, t)}</time>
+                      <time dateTime={s.lastEvent.ts} className={`shrink-0 text-xs ${n > 0 ? 'font-semibold text-accent' : 'text-muted'}`}>
+                        {formatTime(s.lastEvent.ts, lang, t)}
+                      </time>
                     )}
                   </span>
                   <span className="flex items-center gap-2">
+                    {s.state === 'waiting' && <WarningIcon data-waiting-icon width={14} height={14} className="-mr-1 shrink-0 text-waiting-text" />}
                     <span
                       className={`flex-1 truncate text-sm ${s.state === 'waiting' ? 'text-waiting-text' : 'text-muted'}`}
                     >
                       {terminalAvailable && s.bgId && s.state !== 'disconnected' && terminalIds.includes(s.sessionId) ? t('ui.terminal.inList') : previewText(s, t)}
                     </span>
-                    {(s.agentsWorking ?? 0) > 0 && s.state !== 'disconnected' && (
-                      <span
-                        aria-hidden="true"
-                        title={agentsWorking(t, s.agentsWorking!)}
-                        className="flex h-5 shrink-0 items-center gap-1 rounded-full border border-busy px-1.5 text-[11px] font-semibold text-busy-text"
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full bg-busy" />
-                        {s.agentsWorking}
-                      </span>
-                    )}
                     {n > 0 && (
                       <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-accent-contrast">
                         <span aria-hidden="true">{n}</span>

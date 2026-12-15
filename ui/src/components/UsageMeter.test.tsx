@@ -37,13 +37,40 @@ describe('UsageMeter', () => {
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
     show(usage({ sevenDay: { usedPercentage: 12, resetsAt: at(3 * 1440) } }));
     const button = screen.getByRole('button', { name: '5-hour usage: 37% · resets in 2h38' });
-    expect(button).toHaveTextContent('37% · resets in 2h38');
+    expect(screen.getByTestId('usage-pct')).toHaveTextContent('37%');
+    expect(button).toHaveTextContent('resets in 2h38');
     await userEvent.click(button);
     const dialog = screen.getByRole('dialog', { name: '5-hour usage' });
     expect(dialog).toHaveTextContent('37% used');
     expect(dialog).toHaveTextContent('(in 2h38)');
     expect(dialog).toHaveTextContent('7-day window');
     expect(dialog).toHaveTextContent('12% used');
+  });
+  it('three lines that never wrap: the name and the percentage, the bar, then the reset time', () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    show(usage());
+    const lines = screen.getByTestId('usage-lines');
+    const [top, , bottom] = [...lines.children] as HTMLElement[];
+    expect(top).toHaveClass('whitespace-nowrap');
+    expect(top).toHaveTextContent('5-hour usage37%');
+    expect(bottom).toHaveClass('whitespace-nowrap', 'truncate');
+    expect(bottom).toHaveTextContent('resets in 2h38');
+    expect(screen.getByTestId('usage-pct')).toHaveClass('text-ink');
+  });
+  it('from 80% the percentage turns the warning colour, as the bar', () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    show(usage({ fiveHour: { usedPercentage: 85, resetsAt: at(30) } }));
+    expect(screen.getByTestId('usage-pct')).toHaveClass('text-waiting-text');
+    expect(screen.getByTestId('usage-lines')).toHaveTextContent('resets in 30 min');
+  });
+  it('restarted and detached say so on the third line', () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    const r = show(usage({ fiveHour: { usedPercentage: 90, resetsAt: at(-3) } }));
+    expect(screen.getByTestId('usage-pct')).toHaveTextContent('0%');
+    expect(screen.getByTestId('usage-lines')).toHaveTextContent('Window restarted');
+    r.unmount();
+    show(usage({ detached: true }));
+    expect(screen.getByTestId('usage-lines')).toHaveTextContent('Not updating');
   });
   it('a window past its reset shows as restarted', () => {
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });

@@ -137,8 +137,8 @@ function summary(d: SchedulesResponse, t: ReturnType<typeof useT>, lang: ReturnT
   const missed = missedRuns(d).length;
   const next = valid.map((s) => s.nextRunAt).filter((x): x is string => !!x).sort()[0];
   const parts: string[] = [];
-  if (active) parts.push(t('ui.schedules.summary.active', { n: active }));
-  if (paused) parts.push(t('ui.schedules.summary.paused', { n: paused }));
+  if (active) parts.push(t(active === 1 ? 'ui.schedules.summary.activeOne' : 'ui.schedules.summary.active', { n: active }));
+  if (paused) parts.push(t(paused === 1 ? 'ui.schedules.summary.pausedOne' : 'ui.schedules.summary.paused', { n: paused }));
   if (missed) parts.push(t(missed === 1 ? 'ui.schedules.summary.missedOne' : 'ui.schedules.summary.missed', { n: missed }));
   if (next) parts.push(t('ui.schedules.summary.next', { when: whenText(next, lang, t) }));
   return parts.length ? parts.join(' · ') : t('ui.schedules.summary.empty');

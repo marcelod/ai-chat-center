@@ -65,18 +65,25 @@ export function UsageMeter({ usage, collapsed = false, embedded = false }: { usa
         aria-label={`${t('ui.usage.label')}: ${summary}`}
         title={collapsed ? `${t('ui.usage.label')}: ${summary}` : undefined}
         onClick={() => setOpen((o) => !o)}
-        className={`flex min-h-11 w-full flex-col justify-center gap-1 py-2 text-left hover:bg-field ${collapsed ? 'items-center px-2' : 'px-4'}`}
+        className={`flex min-h-11 w-full flex-col justify-center gap-1 py-2 text-left hover:bg-field ${collapsed ? 'items-center px-2' : embedded ? 'pl-2 pr-4' : 'px-4'}`}
       >
         {collapsed ? (
           <span aria-hidden="true" className="text-xs font-semibold text-muted">{pct}%</span>
         ) : (
-          <>
-            <span aria-hidden="true" className="flex w-full items-baseline justify-between gap-2 text-xs">
-              <span className="font-semibold text-muted">{t('ui.usage.label')}</span>
-              <span className="text-muted">{summary}</span>
+          // Three lines that never wrap (design round 0.11.0): next to the footer buttons the meter has about
+          // 216 px, where "5-hour usage" and "30% · resets in 2 min" side by side each broke onto two lines.
+          <span data-testid="usage-lines" aria-hidden="true" className="flex w-full min-w-0 flex-col gap-1">
+            <span className="flex w-full min-w-0 items-baseline justify-between gap-2 whitespace-nowrap text-xs">
+              <span className="min-w-0 truncate font-semibold text-muted">{t('ui.usage.label')}</span>
+              <span data-testid="usage-pct" className={`shrink-0 font-bold ${pct >= 80 ? 'text-waiting-text' : 'text-ink'}`}>
+                {pct}%
+              </span>
             </span>
             <Bar pct={pct} />
-          </>
+            <span className="truncate whitespace-nowrap text-[11px] text-muted">
+              {usage.detached ? t('ui.usage.detached') : five && left ? t('ui.usage.resetsIn', { left }) : t('ui.usage.restarted')}
+            </span>
+          </span>
         )}
       </button>
       {open && (

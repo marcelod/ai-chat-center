@@ -1,4 +1,5 @@
 import { SceneSettingsHost } from './components/SceneSettingsDialog';
+import { SettingsPage } from './components/SettingsMenu';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from './api';
 import type { Language } from './api';
@@ -98,11 +99,14 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const [schedules, setSchedules] = useState<{ returnTo: string | null } | null>(null);
   const [schedulesView, setSchedulesView] = useState<SchedulesView>(INITIAL_SCHEDULES_VIEW);
   const runBack = useRef<SchedulesView | null>(null);
+  /** The Settings page (design round 0.11.0), in place of the conversation like the overview panel. */
+  const [settings, setSettings] = useState<{ returnTo: string | null } | null>(null);
   /** Any selection (list, search hit, notification, /cc, a new session) shows a conversation: the panel closes. */
   const select = useCallback(
     (id: string | null) => {
       setOverview(null);
       setSchedules(null);
+      setSettings(null);
       setFocusRequest(null);
       runBack.current = null;
       selectSession(id);
@@ -112,13 +116,15 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const openOverview = () => {
     overviewButton.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSchedules(null);
-    setOverview({ returnTo: selectedId });
+    setSettings(null);
+    setOverview({ returnTo: settings?.returnTo ?? selectedId });
     selectSession(null);
   };
   const openSchedules = (view: SchedulesView = INITIAL_SCHEDULES_VIEW) => {
     setOverview(null);
+    setSettings(null);
     setSchedulesView(view);
-    setSchedules({ returnTo: schedules?.returnTo ?? overview?.returnTo ?? selectedId });
+    setSchedules({ returnTo: schedules?.returnTo ?? overview?.returnTo ?? settings?.returnTo ?? selectedId });
     selectSession(null);
   };
   const closeSchedules = () => {
@@ -127,11 +133,24 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
     selectSession(back && data.connected.some((s) => s.sessionId === back && !s.scheduleId) ? back : null);
     setTimeout(() => document.querySelector<HTMLElement>('[data-testid="schedules-button"]')?.focus(), 0);
   };
+  const openSettings = () => {
+    setOverview(null);
+    setSchedules(null);
+    setSettings({ returnTo: overview?.returnTo ?? schedules?.returnTo ?? selectedId });
+    selectSession(null);
+  };
+  const closeSettings = () => {
+    const back = settings?.returnTo;
+    setSettings(null);
+    selectSession(back && data.connected.some((s) => s.sessionId === back && !s.scheduleId) ? back : null);
+    setTimeout(() => document.querySelector<HTMLElement>('[data-testid="settings-button"]')?.focus(), 0);
+  };
   /** A run's conversation, from the Schedules page: its Back returns to the page it was opened from. */
   const openRun = (sid: string) => {
     const view = schedulesView;
     setSchedules(null);
     setOverview(null);
+    setSettings(null);
     setFocusRequest(null);
     selectSession(sid);
     runBack.current = view;
@@ -309,7 +328,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
         className={`h-full w-full shrink-0 border-r border-line md:block ${
           collapsed ? 'md:w-[72px]' : 'md:w-[360px]'
         } ${
-          selectedId || overview || schedules ? 'hidden' : 'block'
+          selectedId || overview || schedules || settings ? 'hidden' : 'block'
         }`}
       >
         <SessionList
@@ -317,17 +336,14 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
           terminalAvailable={terminalAvailable}
           others={listedOthers}
           usage={data.usage}
-          hubVersion={data.hubVersion}
           unread={unread.counts}
           selectedId={selectedId}
           onSelect={select}
-          onLanguage={onLanguage}
           error={error}
           claudeMissing={data.claudeMissing === true}
           collapsed={collapsed}
           onToggleCollapsed={toggleCollapsed}
           onNewSession={() => setNewOpen(true)}
-          onCleanup={() => setCleanupOpen(true)}
           onSearch={api.searchAll}
           onOpenHit={(hit, q) => {
             setHitSearch((h) => ({ sid: hit.sessionId, q, n: (h?.n ?? 0) + 1 }));
@@ -344,12 +360,22 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
           schedulesOpen={schedules !== null}
           schedulesCount={scheduleAttention}
           whatsNew={newVersion.footer(whatsNew.card && <WhatsNewCard version={whatsNew.card.version} onOpen={openWhatsNew} onDismiss={whatsNew.dismiss} />)}
-          hubUpdate={newVersion.menu}
-          onWhatsNew={data.hubVersion ? openHistory : undefined}
+          onSettings={() => (settings ? closeSettings() : openSettings())}
+          settingsOpen={settings !== null}
         />
       </aside>
-      <main className={`min-w-0 flex-1 flex-col ${selectedId || overview || schedules ? 'flex' : 'hidden md:flex'}`}>
-        {schedules ? (
+      <main className={`min-w-0 flex-1 flex-col ${selectedId || overview || schedules || settings ? 'flex' : 'hidden md:flex'}`}>
+        {settings ? (
+          <SettingsPage
+            onLanguage={onLanguage}
+            onClose={closeSettings}
+            usageHint={!data.usage?.fiveHour}
+            version={data.hubVersion}
+            onCleanup={() => setCleanupOpen(true)}
+            onWhatsNew={data.hubVersion ? openHistory : undefined}
+            update={newVersion.menu}
+          />
+        ) : schedules ? (
           <SchedulesPanel
             data={sched.data}
             failed={sched.failed}

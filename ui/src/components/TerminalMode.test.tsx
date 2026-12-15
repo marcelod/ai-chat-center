@@ -61,7 +61,7 @@ describe('Chat/Terminal toggle', () => {
     expect(screen.queryByRole('group', { name: 'Conversation mode' })).toBeNull();
   });
 
-  it('a live background session: two icon buttons, chat pressed, no visible words', () => {
+  it('a live background session: two buttons with icon and name (the name only in a wide header), chat pressed', () => {
     setup();
     const group = screen.getByRole('group', { name: 'Conversation mode' });
     const chat = within(group).getByRole('button', { name: 'Chat mode' });
@@ -69,7 +69,33 @@ describe('Chat/Terminal toggle', () => {
     expect(chat).toHaveAttribute('aria-pressed', 'true');
     expect(term).toHaveAttribute('aria-pressed', 'false');
     expect(chat).toHaveAttribute('title', 'Chat mode');
-    expect(group.textContent?.trim()).toBe('');
+    expect(chat).toHaveTextContent('Chat');
+    expect(term).toHaveTextContent('Terminal');
+    expect(within(chat).getByText('Chat')).toHaveClass('hidden', '@2xl:inline');
+    // A fixed width each, so the bold name of the pressed one never changes the group's width.
+    expect(chat.className).toContain('@2xl:w-[5.25rem]');
+    expect(term.className).toContain('@2xl:w-[6.75rem]');
+  });
+
+  it('the header tools never move between modes: search stays (dimmed in the terminal) before the toggle', async () => {
+    setup();
+    const tools = screen.getByTestId('header-tools');
+    const order = () => [...tools.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
+    const before = order();
+    expect(before).toEqual(['Search in this conversation', 'Chat mode', 'Terminal mode']);
+    await userEvent.click(screen.getByRole('button', { name: 'Terminal mode' }));
+    await screen.findByTestId('terminal-view-stub');
+    expect(order()).toEqual(before);
+    const search = within(tools).getByRole('button', { name: 'Search in this conversation' });
+    expect(search).toHaveAttribute('aria-disabled', 'true');
+    expect(search).toHaveAttribute('title', 'Search works in chat mode');
+    await userEvent.click(search);
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    // Nothing else sits in the header between the title and the tools in terminal mode (the old badge is gone).
+    expect(screen.queryByText('terminal open')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Chat mode' }));
+    expect(order()).toEqual(before);
+    expect(within(tools).getByRole('button', { name: 'Search in this conversation' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('a session in a terminal window: the terminal button explains how to get there, and stays in chat', async () => {
@@ -109,9 +135,9 @@ describe('Chat/Terminal toggle', () => {
     expect(await screen.findByTestId('terminal-view-stub')).toHaveTextContent('terminal of s1');
     expect(screen.queryByRole('log')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Search in this conversation' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Search in this conversation' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByTestId('session-bar')).toBeNull();
-    expect(screen.getByText('terminal open')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Terminal mode' })).toHaveAttribute('aria-pressed', 'true');
     expect(readTerminalMode('s1')).toBe(true);
     expect(readTerminalMode('s2')).toBe(false);
   });
@@ -172,7 +198,7 @@ describe('session list', () => {
     saveTerminalMode('s1', true);
     render(
       <LangProvider lang="en">
-        <SessionList connected={[session(), session({ sessionId: 's2', name: 'other' })]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onLanguage={() => {}} terminalAvailable />
+        <SessionList connected={[session(), session({ sessionId: 's2', name: 'other' })]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} terminalAvailable />
       </LangProvider>,
     );
     expect(screen.getAllByText('in terminal mode')).toHaveLength(1);

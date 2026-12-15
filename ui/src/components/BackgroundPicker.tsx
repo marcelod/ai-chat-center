@@ -10,8 +10,7 @@ import {
 import { useT } from '../i18n';
 import { ApiError } from '../api';
 import { COLOR_CSS, GRADIENT_CSS, IMAGE_TYPES, SCENE_CSS } from './backgrounds';
-import { useBackdropClose } from './useBackdropClose';
-import { useDialogKeys } from './useDialogKeys';
+import { Dialog } from './Dialog';
 import { openSceneSettings } from './SceneSettingsDialog';
 
 type Props = {
@@ -34,18 +33,16 @@ const errorOf = (e: unknown): ErrorKey =>
 export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props) {
   const t = useT();
   const titleId = useId();
-  const panel = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<ErrorKey | null>(null);
   const [busy, setBusy] = useState(false);
 
   useLayoutEffect(() => {
     const pressed = panel.current?.querySelector<HTMLElement>('button[aria-pressed="true"]');
-    (pressed ?? panel.current?.querySelector<HTMLElement>('button'))?.focus();
+    (pressed ?? panel.current?.querySelector<HTMLElement>('[role="group"] button'))?.focus();
   }, []);
 
-  useDialogKeys(panel, onClose);
-  const backdropDown = useBackdropClose(onClose);
 
   const run = async (op: () => Promise<void>) => {
     if (busy) return;
@@ -76,33 +73,8 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
   const action = 'flex min-h-11 flex-1 items-center justify-center rounded-lg border border-line px-3 text-sm hover:bg-field';
 
   return (
-    <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4"
-      onMouseDown={backdropDown}
-    >
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-busy={busy || undefined}
-        className="w-full max-w-sm rounded-xl border border-line bg-surface p-4 text-ink shadow-lg"
-      >
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 id={titleId} className="text-base font-semibold">
-            {t('ui.background.title')}
-          </h3>
-          <button
-            type="button"
-            aria-label={t('ui.background.close')}
-            onClick={onClose}
-            className="flex h-11 w-11 items-center justify-center rounded-xl text-muted hover:bg-field"
-          >
-            <span aria-hidden="true" className="text-xl leading-none">
-              ×
-            </span>
-          </button>
-        </div>
+    <Dialog title={t('ui.background.title')} onClose={onClose} closeLabel={t('ui.background.close')} busy={busy} boxRef={panel} width="sm">
+      <div>
         <p id={`${titleId}-c`} className="mb-1.5 text-xs font-semibold text-muted">
           {t('ui.background.colors')}
         </p>
@@ -188,6 +160,6 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
           </p>
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }
