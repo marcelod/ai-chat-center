@@ -9,6 +9,7 @@ import { getRegistration, isActive, isRemoved, markDisconnected, markRemoved, up
 import { resumeInBackground } from '../bgSessions.js';
 import { failResume, isResuming, noteResumeCopy, startResume } from '../resumeState.js';
 import { isPendingCopy } from '../continuations.js';
+import { isHomeTrustError } from './background.js';
 import { HttpError, readJsonBody, readRawBody, sendJson } from '../http.js';
 import type { HubContext, Route, SessionRoute } from './context.js';
 
@@ -118,7 +119,9 @@ export function createSessionRoutes(ctx: HubContext, more: SessionRoute[]): Rout
           .then(async (r) => {
             if (!r.ok) {
               log(`resume of ${sid} failed: ${r.error}`);
-              failResume(sid, r.error, now());
+              // Claude Code refused the home folder (it may trust it one interactive session at a time): the app
+              // explains it and shows `claude --resume <id>` for a terminal there.
+              failResume(sid, r.error, now(), isHomeTrustError(r.error) ? 'home-folder' : undefined);
               fanOut({ type: 'sessions' });
             } else if (r.copyId) {
               // Claude Code started a copy instead: the provider links it once its /cc registers (continuations.ts).

@@ -213,6 +213,12 @@ export type SessionView = {
   /** Why the last resume from the app failed (output of `claude --bg`, or a timeout). */
   resumeError?: string;
   /**
+   * What the failure means, when the hub recognises it: `home-folder`, Claude Code refused a background session in
+   * the home folder ("trusted one session at a time"); the app explains it and shows `claude --resume <id>` instead of
+   * `resumeError`.
+   */
+  resumeErrorCode?: 'home-folder';
+  /**
    * A resume from the app continued this ended conversation in a copy (Claude Code made one because a live
    * process still held it): the copy's session id, set while the app lists the copy.
    */

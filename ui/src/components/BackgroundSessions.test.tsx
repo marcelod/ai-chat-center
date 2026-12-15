@@ -67,6 +67,55 @@ describe('resume panel', () => {
   });
 });
 
+describe('a Resume Claude Code refused because of the home folder', () => {
+  const raw = 'Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory.';
+  const refused = (over: Partial<SessionView> = {}) => session({ cwd: '/home/me', state: 'disconnected', resumeError: raw, resumeErrorCode: 'home-folder', ...over });
+
+  it('a session in the home folder with no refusal still offers Resume in the background (Claude Code decides)', () => {
+    chat(session({ cwd: '/home/me', state: 'disconnected' }), { onResume: async () => {} });
+    expect(screen.getByRole('button', { name: 'Resume in the background' })).toBeTruthy();
+  });
+
+  it('the panel explains it in place of the raw message, with claude --resume <id> to copy and no Resume button', async () => {
+    const user = userEvent.setup();
+    // After setup, which puts its own clipboard in place.
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    chat(refused(), { onResume: async () => {} });
+    const panel = screen.getByTestId('resume-panel');
+    expect(panel.textContent).not.toContain('Workspace not trusted');
+    expect(panel.textContent).toContain('Claude Code refused to resume this session in the background');
+    expect(within(panel).getByTestId('resume-command').textContent).toContain('claude --resume s1');
+    expect(within(panel).queryByRole('button', { name: 'Resume in the background' })).toBeNull();
+    await user.click(within(panel).getByRole('button', { name: 'Copy claude --resume s1' }));
+    expect(writeText).toHaveBeenCalledWith('claude --resume s1');
+  });
+
+  it('in that state the conversation menu offers no Resume in the background; otherwise it does', async () => {
+    const menu = (s: SessionView) =>
+      render(
+        <LangProvider lang="en">
+          <ChatView session={s} events={[]} pending={[]} loading={false} onSend={async () => {}} onBack={() => {}} onResume={vi.fn(async () => {})} onRemove={vi.fn(async () => {})} />
+        </LangProvider>,
+      );
+    const user = userEvent.setup();
+    const other = menu(session({ cwd: '/home/me', state: 'disconnected' }));
+    await user.click(screen.getByRole('button', { name: 'Conversation actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Resume in the background' })).toBeTruthy();
+    other.unmount();
+    menu(refused());
+    await user.click(screen.getByRole('button', { name: 'Conversation actions' }));
+    expect(screen.getByRole('menuitem', { name: /Remove/ })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Resume in the background' })).toBeNull();
+  });
+
+  it('another failure still shows the message and the Resume button', () => {
+    chat(session({ state: 'disconnected', resumeError: 'Workspace not trusted.' }), { onResume: async () => {} });
+    expect(screen.getByRole('alert').textContent).toContain('Workspace not trusted.');
+    expect(screen.getByRole('button', { name: 'Resume in the background' })).toBeTruthy();
+  });
+});
+
 describe('a Resume that continued in a copy', () => {
   const COPY = '12d07505-0000-4000-8000-000000000002';
   const names: Record<string, string> = { [COPY]: 'SKY Coletor Nice', s1: 'billing-api' };

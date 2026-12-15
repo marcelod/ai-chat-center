@@ -44,6 +44,18 @@ import type { HubContext, Route, SessionRoute } from './context.js';
 export const isUntrustedError = (error: string) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
 
 /**
+ * `claude --bg` refused the home folder: some Claude Code versions trust it one interactive session at a time ("The
+ * home directory is trusted one session at a time"), so accepting the trust dialog there does not help. Only this
+ * answer counts: the hub never refuses the home folder by itself (2.1.347 runs background sessions there). Checked
+ * first: the same message also says "not trusted".
+ */
+export const isHomeTrustError = (error: string) => /home (directory|folder) is trusted one session at a time/i.test(error);
+
+/** The code the app gets for a refused `claude --bg`: the home folder, a folder never trusted, or none. */
+export const bgRefusalCode = (error: string): 'home-folder' | 'untrusted' | undefined =>
+  isHomeTrustError(error) ? 'home-folder' : isUntrustedError(error) ? 'untrusted' : undefined;
+
+/**
  * After a connect typed into a background session, how long another one for the same session is refused: the
  * session needs a few seconds to run /cc and register, and a second /cc typed meanwhile would only repeat it.
  */
@@ -286,7 +298,8 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       });
       if (!r.ok) {
         log(`new session in ${dir} failed: ${r.error}`);
-        return sendJson(res, 502, isUntrustedError(r.error) ? { error: r.error, code: 'untrusted' } : { error: r.error });
+        const code = bgRefusalCode(r.error);
+        return sendJson(res, 502, code ? { error: r.error, code } : { error: r.error });
       }
       fanOut({ type: 'sessions' });
       if (chosen?.kind === 'skill') {

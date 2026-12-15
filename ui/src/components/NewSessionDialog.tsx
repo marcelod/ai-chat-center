@@ -134,7 +134,8 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
       onClose();
     } catch (err) {
       const { detail, code } = (err ?? {}) as { detail?: unknown; code?: unknown };
-      if (code === 'untrusted') setError(t('ui.newSession.untrusted', { folder: cwd }));
+      if (code === 'home-folder') setError(t('ui.newSession.homeFolder'));
+      else if (code === 'untrusted') setError(t('ui.newSession.untrusted', { folder: cwd }));
       else if (code === 'not-git') setError(t('ui.newSession.notGit'));
       else if (code === 'unknown-template') setError(t('ui.newSession.templateGone'));
       else if (code === 'template-unavailable') setError(t('ui.newSession.templateNoSkillsWindows'));

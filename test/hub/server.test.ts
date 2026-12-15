@@ -1285,6 +1285,13 @@ describe('resume endpoint (background sessions)', () => {
     const u = await start(fakeProvider(), { bg: { listLive: async () => [live({ sessionId: 'c7aea875-0000-4000-8000-000000000003', kind: 'background', bgId: '12d07505' })], resume } });
     expect((await post(u)).status).toBe(202);
   });
+  it('Claude Code refusing the home folder in the background gives the code home-folder (the app explains it)', async () => {
+    await markDisconnected('s1', 'exited');
+    const msg = 'Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory.';
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: false as const, error: msg }) } });
+    expect((await post(u)).status).toBe(202);
+    await vi.waitFor(() => expect(resumeView('s1', null)).toEqual({ resumeError: msg, resumeErrorCode: 'home-folder' }), { timeout: 5000 });
+  });
   it('404 for unknown or removed sessions; 401 without token', async () => {
     const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: true as const }) } });
     expect((await post(u, 'nope')).status).toBe(404);
@@ -1981,6 +1988,21 @@ describe('folder browser and any folder (spec 2026-11-25-any-folder)', () => {
       expect(r.body).not.toContain(root);
     }
     expect(startFn).not.toHaveBeenCalled();
+  });
+
+  it('the home folder itself is left to Claude Code: the hub does not refuse it (2.1.347 runs background sessions there)', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: 'abcd1234' }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, home: me } });
+    expect((await post(u, { cwd: me })).status).toBe(201);
+    expect(startFn).toHaveBeenCalledWith(expect.objectContaining({ cwd: me }));
+  });
+
+  it('502 with code "home-folder" when claude --bg refuses with the home folder message (not "untrusted")', async () => {
+    const msg = 'Error: Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory.';
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => ({ ok: false as const, error: msg }), home: me } });
+    const r = await post(u, { cwd: path.join(me, 'new-proj') });
+    expect(r.status).toBe(502);
+    expect(JSON.parse(r.body)).toEqual({ error: msg, code: 'home-folder' });
   });
 
   it('502 with code "untrusted" when claude --bg refuses the folder as not trusted', async () => {

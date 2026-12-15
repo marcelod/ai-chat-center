@@ -259,7 +259,8 @@ export async function listTemplates(cwd: string): Promise<StartTemplatesResponse
 /**
  * Starts a new background session that connects to the app at once. Resolves to its short id when
  * `claude --bg` showed one. Rejects with ApiError (`detail`: the output of `claude --bg` on a 502; `code`
- * `untrusted` when the folder was never trusted in Claude Code; `not-git` on a 400 for a worktree outside git).
+ * `untrusted` when the folder was never trusted in Claude Code; `home-folder` when Claude Code refused a background
+ * session in the home folder ("trusted one session at a time"); `not-git` on a 400 for a worktree outside git).
  */
 export async function newSession(input: NewSessionInput): Promise<{ bgId?: string }> {
   const check = await verifyHub();

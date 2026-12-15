@@ -309,7 +309,21 @@ const statusOf = (e: unknown): number | undefined => {
 /** `claude attach <id>` for a background session, with a copy button (spec 2026-11-24-background-sessions). */
 export function AttachCommand({ id, bullet = true }: { id: string; bullet?: boolean }) {
   const t = useT();
-  const cmd = `claude attach ${id}`;
+  return <CopyCommand cmd={`claude attach ${id}`} title={t('ui.chat.attach')} bullet={bullet} testId="attach-command" />;
+}
+
+/**
+ * `claude --resume <id>`, after Claude Code refused to resume the session in the background in the home folder: the
+ * conversation goes on in a terminal opened there.
+ */
+function ResumeCommand({ sessionId }: { sessionId: string }) {
+  const t = useT();
+  return <CopyCommand cmd={`claude --resume ${sessionId}`} title={t('ui.chat.resume.homeCommand')} bullet={false} testId="resume-command" />;
+}
+
+/** A command to run in a terminal, with a copy button. */
+function CopyCommand({ cmd, title, bullet, testId }: { cmd: string; title: string; bullet: boolean; testId: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -321,13 +335,13 @@ export function AttachCommand({ id, bullet = true }: { id: string; bullet?: bool
     }
   };
   return (
-    <span className="flex min-w-0 items-baseline gap-1 font-mono" data-testid="attach-command">
+    <span className="flex min-w-0 items-baseline gap-1 font-mono" data-testid={testId}>
       {bullet && (
         <span aria-hidden="true" className="hidden md:inline">
           {'· '}
         </span>
       )}
-      <span title={t('ui.chat.attach')} className="truncate">
+      <span title={title} className="truncate">
         {cmd}
       </span>
       <button
@@ -342,6 +356,9 @@ export function AttachCommand({ id, bullet = true }: { id: string; bullet?: bool
     </span>
   );
 }
+
+/** The last Resume was refused by Claude Code because of the home folder (SessionView.resumeErrorCode). */
+const homeRefused = (s: SessionView) => s.resumeErrorCode === 'home-folder';
 
 type TerminalOutcome = 'opened' | 'noTerminal' | 'failed' | 'notBackground' | 'folderMissing';
 
@@ -367,13 +384,28 @@ function OpenTerminalButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-/** Offers to resume an ended session in the background; shows the hub's progress and failures. */
-/** `asking`: the cold cache question is open (ColdCacheDialog): the button does not say "Resuming…" yet. */
+/**
+ * Offers to resume an ended session in the background; shows the hub's progress and failures. `asking`: the cold
+ * cache question is open (ColdCacheDialog): the button does not say "Resuming…" yet. After Claude Code refused the
+ * resume because of the home folder ("trusted one session at a time"), no button: the panel explains it and says to
+ * run `claude --resume <id>` in a terminal opened there.
+ */
 function ResumePanel({ session, onResume, asking = false }: { session: SessionView; onResume: () => Promise<void>; asking?: boolean }) {
   const t = useT();
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<'running' | 'copyRunning' | 'claudeMissing' | 'error' | null>(null);
   const resuming = (sending && !asking) || !!session.resuming;
+  if (homeRefused(session) && !resuming) {
+    return (
+      <div data-testid="resume-panel" data-home-folder className="flex flex-col gap-2 self-stretch rounded-xl border border-line bg-surface p-3.5">
+        <p className="text-sm font-semibold">{t('ui.chat.resume.title')}</p>
+        <p className="text-[13px] text-muted">{t('ui.chat.resume.homeBody')}</p>
+        <div className="text-[13px] text-ink">
+          <ResumeCommand sessionId={session.sessionId} />
+        </div>
+      </div>
+    );
+  }
   const click = async () => {
     if (resuming) return;
     setSending(true);
@@ -1009,7 +1041,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
             onDisconnect={onDisconnect}
             onSetBackground={bg.onSetBackground}
             onUploadBackground={bg.onUploadBackground}
-            onResume={continuedTo ? undefined : resume}
+            onResume={continuedTo || (homeRefused(session) && !session.resuming) ? undefined : resume}
             onOpenTerminal={openTerminal}
             onStop={liveBg ? onStop : undefined}
             onRespawn={liveBg ? respawn : undefined}

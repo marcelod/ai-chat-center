@@ -183,6 +183,19 @@ describe('NewSessionDialog', () => {
       expect(await screen.findByText('Only the first 1 folders are shown.')).toBeTruthy();
     });
 
+    it('Claude Code refusing the home folder is explained, with no advice to trust it (no raw message)', async () => {
+      const raw = 'Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory.';
+      const onStart = vi.fn(async () => Promise.reject(Object.assign(new ApiError(502, 'home-folder'), { detail: raw })));
+      open(onStart);
+      await screen.findByRole('combobox', { name: 'Folder' });
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Start' }));
+      const msg = (await screen.findByRole('alert')).textContent;
+      expect(msg).toContain('Claude Code refused a background session in this folder');
+      expect(msg).toContain('Choose a subfolder');
+      expect(msg).not.toContain('Yes, I trust this folder');
+      expect(msg).not.toContain('Workspace not trusted');
+    });
+
     it('an untrusted folder says how to trust it, in both languages', async () => {
       const onStart = vi.fn(async () => Promise.reject(Object.assign(new ApiError(502, 'untrusted'), { detail: 'Workspace not trusted' })));
       open(onStart, undefined, { lang: 'pt-BR' });
