@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useT } from '../i18n';
 import { isKnownMode, type PermissionTarget } from '@shared/permissionModes';
 import { CHIP } from './chip';
@@ -50,6 +50,19 @@ export function ModeMenu({ mode, where, onSwitch, block = null, onSwitching, pla
   /** Modes this session turned out not to have (409 mode-unavailable), until the page reloads. */
   const [missing, setMissing] = useState<Set<string>>(() => new Set());
   const [confirmBypass, setConfirmBypass] = useState(false);
+  /**
+   * The header chip sits left of the other tools: on a phone a menu anchored to its right edge would run off the
+   * left of the screen, so it is placed under the chip, kept inside the window.
+   */
+  const [pos, setPos] = useState<CSSProperties | undefined>(undefined);
+  const openMenu = () => {
+    if (placement === 'down' && chip.current) {
+      const r = chip.current.getBoundingClientRect();
+      const w = Math.min(304, window.innerWidth - 16);
+      setPos({ position: 'fixed', top: r.bottom + 6, left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), right: 'auto', width: w });
+    } else setPos(undefined);
+    setOpen(true);
+  };
   const box = useRef<HTMLSpanElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const sending = useRef(false);
@@ -73,16 +86,26 @@ export function ModeMenu({ mode, where, onSwitch, block = null, onSwitching, pla
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
 
-  const reasonOf = (m: PermissionTarget): string | null => {
-    if (block === 'window') return t('ui.modeMenu.reason.window');
-    if (block === 'windows') return t('ui.modeMenu.reason.windows');
-    if (block === 'terminalOpen') return t('ui.modeMenu.reason.terminalOpen');
-    if (current === 'dontAsk') return t('ui.modeMenu.reason.dontAsk');
-    if (block === 'busy') return t(where === 'terminal' ? 'ui.modeMenu.reason.busyTerminal' : 'ui.modeMenu.reason.busy');
+  /** Why no row can be chosen now: said once, under the menu's title. */
+  const menuReason =
+    block === 'window'
+      ? t('ui.modeMenu.reason.window')
+      : block === 'windows'
+        ? t('ui.modeMenu.reason.windows')
+        : block === 'terminalOpen'
+          ? t('ui.modeMenu.reason.terminalOpen')
+          : current === 'dontAsk'
+            ? t('ui.modeMenu.reason.dontAsk')
+            : block === 'busy'
+              ? t(where === 'terminal' ? 'ui.modeMenu.reason.busyTerminal' : 'ui.modeMenu.reason.busy')
+              : null;
+  /** Why one row cannot be chosen: said in that row. */
+  const rowReason = (m: PermissionTarget): string | null => {
     if (m === 'bypassPermissions' && where !== 'terminal') return t('ui.modeMenu.reason.terminalOnly');
     if (missing.has(m)) return t('ui.modeMenu.reason.unavailable');
     return null;
   };
+  const blocked = (m: PermissionTarget) => Boolean(menuReason || rowReason(m));
 
   const run = async (m: PermissionTarget) => {
     if (!onSwitch || sending.current) return;
@@ -113,7 +136,7 @@ export function ModeMenu({ mode, where, onSwitch, block = null, onSwitching, pla
     }
   };
   const choose = (m: PermissionTarget) => {
-    if (reasonOf(m)) return;
+    if (blocked(m)) return;
     if (m === current) return close(true);
     // The only confirmation (author's decision A): Bypass permissions, in its own row.
     if (m === 'bypassPermissions' && !confirmBypass) return setConfirmBypass(true);
@@ -141,7 +164,7 @@ export function ModeMenu({ mode, where, onSwitch, block = null, onSwitching, pla
           aria-label={`${t('ui.modeMenu.switch')}: ${label}`}
           title={t('ui.modeMenu.title')}
           disabled={switching}
-          onClick={() => (open ? close() : setOpen(true))}
+          onClick={() => (open ? close() : openMenu())}
           className={`${CHIP} max-w-[12rem] text-ink hover:bg-field disabled:opacity-60 ${open ? 'border-accent' : 'border-line'}`}
         >
           {switching ? (
@@ -162,6 +185,7 @@ export function ModeMenu({ mode, where, onSwitch, block = null, onSwitching, pla
         <div
           role="menu"
           aria-label={t('ui.modeMenu.title')}
+          style={pos}
           className={`absolute right-0 z-30 w-[19rem] max-w-[calc(100vw-1rem)] rounded-xl border border-line bg-surface p-1.5 shadow-lg ${placement === 'up' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
@@ -185,13 +209,19 @@ export function ModeMenu({ mode, where, onSwitch, block = null, onSwitching, pla
           }}
         >
           <div className="px-2.5 pb-1 pt-1 text-[11.5px] font-semibold uppercase tracking-wide text-muted">{t('ui.modeMenu.title')}</div>
+          {menuReason && (
+            <p data-testid="mode-menu-reason" className="mx-1 mb-1 rounded-lg bg-field px-2.5 py-1.5 text-xs leading-snug text-ink">
+              {menuReason}
+            </p>
+          )}
           {current === 'dontAsk' && (
             <div role="menuitemradio" aria-checked="true" aria-disabled="true" className={`${item} cursor-default`}>
               <ModeRow name={modeName('dontAsk', t)} hint={t('ui.modeMenu.hints.dontAsk')} checked />
             </div>
           )}
           {MODE_ROWS.map((m, i) => {
-            const reason = reasonOf(m);
+            const reason = rowReason(m);
+            const off = blocked(m);
             const checked = current === m;
             return (
               <div key={m}>
@@ -199,16 +229,17 @@ export function ModeMenu({ mode, where, onSwitch, block = null, onSwitching, pla
                   type="button"
                   role="menuitemradio"
                   aria-checked={checked}
-                  aria-disabled={reason ? true : undefined}
+                  aria-disabled={off || undefined}
                   autoFocus={checked || (!isKnownMode(current) && i === 0)}
                   onClick={() => choose(m)}
-                  className={`${item} ${reason ? 'opacity-55' : ''}`}
+                  className={`${item} ${off ? 'opacity-55' : ''}`}
                 >
                   <ModeRow name={modeName(m, t)} hint={t(`ui.modeMenu.hints.${m}`)} reason={reason} checked={checked} shortcut={i + 1} />
                 </button>
                 {m === 'bypassPermissions' && confirmBypass && (
                   <div role="group" aria-label={modeName(m, t)} className="mx-2.5 mb-1.5 mt-0.5 flex flex-wrap items-center gap-2 rounded-lg border border-banner-border bg-banner-bg px-2.5 py-2 text-xs text-waiting-text">
-                    <span className="min-w-0 flex-1">{t('ui.modeMenu.confirmBypass')}</span>
+                    <span className="w-full">{t('ui.modeMenu.confirmBypass')}</span>
+                    <span className="flex-1" />
                     <button type="button" autoFocus onClick={() => void run('bypassPermissions')} className="h-8 rounded-lg bg-accent px-3 font-semibold text-accent-contrast">
                       {t('ui.modeMenu.confirm')}
                     </button>

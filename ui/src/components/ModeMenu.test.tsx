@@ -104,7 +104,7 @@ describe('permission mode menu', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /^Switch the permission mode/ }));
     for (const r of screen.getAllByRole('menuitemradio')) expect(r).toHaveAttribute('aria-disabled', 'true');
-    expect(row(/^Plan/)).toHaveTextContent('Available when the session finishes the turn');
+    expect(screen.getByTestId('mode-menu-reason')).toHaveTextContent('Available when the session finishes the turn');
     await user.click(row(/^Plan/));
     expect(onSwitchMode).not.toHaveBeenCalled();
   });
@@ -115,7 +115,8 @@ describe('permission mode menu', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /^Switch the permission mode/ }));
     expect(row(/^Plan/)).toHaveAttribute('aria-disabled', 'true');
-    expect(row(/^Manual/)).toHaveTextContent('This session runs in a terminal window: change it there (Shift+Tab)');
+    expect(screen.getByTestId('mode-menu-reason')).toHaveTextContent('This session runs in a terminal window: change it there (Shift+Tab)');
+    expect(row(/^Manual/)).toHaveTextContent('Asks before editing files or running commands.');
     await user.click(row(/^Manual/));
     expect(onSwitchMode).not.toHaveBeenCalled();
   });
@@ -164,7 +165,8 @@ describe('permission mode menu', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: "Switch the permission mode: Don't ask" }));
     expect(row(/^Don't ask/)).toHaveAttribute('aria-checked', 'true');
-    expect(row(/^Manual/)).toHaveTextContent("Started in Don't ask: change it in the terminal");
+    expect(row(/^Manual/)).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('mode-menu-reason')).toHaveTextContent("Started in Don't ask: change it in the terminal");
     await user.click(row(/^Manual/));
     expect(onSwitch).not.toHaveBeenCalled();
   });

@@ -234,6 +234,7 @@ describe('permission mode in terminal mode (spec 2026-12-15-permission-mode)', (
     await user.click(screen.getByRole('button', { name: 'Terminal mode' }));
     await user.click(await screen.findByRole('button', { name: 'stub open' }));
     await user.click(screen.getByRole('button', { name: 'Switch the permission mode: Automatic' }));
-    expect(screen.getByRole('menuitemradio', { name: /^Plan/ })).toHaveTextContent('or press Shift+Tab in the terminal');
+    expect(screen.getByRole('menuitemradio', { name: /^Plan/ })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('mode-menu-reason')).toHaveTextContent('or press Shift+Tab in the terminal');
   });
 });
