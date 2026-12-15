@@ -85,7 +85,7 @@
       "failed": "Couldn't rename"
     },
     "pinned": "Pinned",
-    "settingsPage": {"close": "Close settings", "back": "Back to the list", "appearance": "Appearance", "scenes": "Scenes", "scenesHint": "The stage preview is in ⋮ → Background → Adjust scenes…, over the conversation.", "conversations": "Conversations", "notifications": "Notifications", "sessions": "Sessions", "about": "About"},
+    "settingsPage": {"close": "Close settings", "back": "Back to the list", "appearance": "Appearance", "scenes": "Scenes", "scenesHint": "The stage preview is in ⋮ → Background → Adjust scenes…, over the conversation.", "conversations": "Conversations", "notifications": "Notifications", "sessions": "Sessions", "plugin": "Plugin", "about": "About"},
     "dialog": {"close": "Close this window"},
     "chatMenu": {"label": "Conversation actions", "rename": "Rename", "remove": "Remove from app", "confirmRemove": "Remove? Confirm", "removeFailed": "Couldn't remove", "pin": "Pin to top", "unpin": "Unpin", "disconnect": "Disconnect", "confirmDisconnect": "Disconnect? Confirm", "pinFailed": "Couldn't change the pin", "disconnectFailed": "Couldn't disconnect", "resume": "Resume in the background", "openTerminal": "Open in a terminal", "stop": "Stop session", "confirmStop": "Stop? Confirm", "stopFailed": "Couldn't stop", "respawn": "Restart session", "respawnFailed": "Couldn't restart", "rm": "Remove from Claude Code", "confirmRm": "Remove from Claude Code? Confirm", "rmFailed": "Couldn't remove from Claude Code"},
     "export": {"menu": "Export conversation", "markdown": "Markdown (.md)", "pdf": "PDF", "failed": "Couldn't export", "folder": "Folder", "branch": "Branch", "exportedAt": "Exported", "claude": "Claude", "toAgent": "Claude → {name}", "attachments": "Attachments", "images": "Images: {n}", "untitled": "conversation"},
@@ -389,6 +389,7 @@
       "reply": "Cold cache · the next message reloads ~{tokens} tokens",
       "replyTitle": "The conversation has been idle longer than its prompt cache lasts: the next request processes the whole context again, which counts toward your usage limits."
     },
+    "pluginOptions": {"window": "Open the app in its own window", "windowHelp": "On every /cc. A change counts from the next /cc.", "updates": "Look for a new version", "updatesHelp": "Once a day. A change counts from the next check, within the hour.", "updatesLocked": "Off: AI_CHAT_CENTER_NO_UPDATE_CHECK is set where the app's server runs. Remove it to change this here.", "answers": "Answer questions from the app", "answersHelp": "The app can answer Claude's multiple-choice questions, confirmations included.", "terminal": "Terminal mode", "terminalHelp": "The app can show a background session's real terminal and send it every key, approvals included.", "terminalWindows": "Not available on Windows yet.", "usage": "5-hour usage", "usageHelp": "Shows your 5-hour usage in the app, through Claude Code's status line.", "usageUnknown": "The app can't tell whether the status line goes through AI Chat Center. The command below sets it up again.", "commandTitle": "Type it in a Claude Code session", "terminalOnly": "Answers, terminal mode and 5-hour usage give the app more power or change Claude Code's status line, so only a command typed in a Claude Code session changes them.", "state": {"on": "On", "off": "Off", "unknown": "Unknown"}, "loadFailed": "Couldn't read the plugin options.", "saveFailed": "Couldn't save. Try again."},
     "usage": {
       "label": "5-hour usage",
       "fiveHour": "5-hour window",
@@ -403,8 +404,7 @@
       "detachedHelp": "The status line no longer goes through AI Chat Center, so these numbers stopped updating. Type /ai-chat-center:cc usage on in a session to fix it.",
       "updated": "Updated at {time} (from a session's status line)",
       "hours": "{h}h{m}",
-      "minutes": "{m} min",
-      "hint": "5-hour usage: turn it on with /ai-chat-center:cc usage on"
+      "minutes": "{m} min"
     },
     "notifications": {
       "enable": "System notifications",

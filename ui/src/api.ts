@@ -1,4 +1,4 @@
-import type { ChatEvent, PluginUpdateResponse, ProviderChange, SessionsResponse, StartTemplateKind, StartTemplatesResponse, StoppedBackground, SubagentInfo } from '@shared/types';
+import type { ChatEvent, PluginOptions, PluginUpdateResponse, ProviderChange, SessionsResponse, StartTemplateKind, StartTemplatesResponse, StoppedBackground, SubagentInfo } from '@shared/types';
 import type { BackgroundPreset } from '@shared/background';
 import type { SearchHit } from '@shared/search';
 import type { SuggestedReply } from '@shared/quickReplies';
@@ -8,8 +8,13 @@ import type { FolderEntries } from '@shared/fileTypes';
 import type { Run, Schedule, ScheduleDraft, SchedulesResponse } from '@shared/schedules';
 
 export type Language = 'en' | 'pt-BR';
-/** `platform`: the hub's (`win32`, `linux`, `darwin`…); absent from an older hub. */
-export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize; terminal?: boolean; platform?: string };
+/**
+ * `platform`: the hub's (`win32`, `linux`, `darwin`…); absent from an older hub. `plugin`: the `/cc` options for
+ * Settings → Plugin (absent from a hub before 0.11.4).
+ */
+export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize; terminal?: boolean; platform?: string; plugin?: PluginOptions };
+/** What the app may change in the config: the hub refuses any other key (400). */
+export type ConfigPatch = { language?: Language; openWindow?: boolean; checkUpdates?: boolean };
 
 const TOKEN_KEY = 'acc.token';
 
@@ -601,7 +606,7 @@ export const checkScheduleFolder = (cwd: string) => request<{ cwd: string; trust
 /** The changelog the hub ships with ("What's new"), in file order. */
 export const getChangelog = () => request<ChangelogEntry[]>('/api/changelog');
 export const getConfig = () => request<UiConfig>('/api/config');
-export const setConfig = (c: Pick<UiConfig, 'language'>) =>
+export const setConfig = (c: ConfigPatch) =>
   request<UiConfig>('/api/config', { method: 'PUT', body: JSON.stringify(c) });
 
 /** Reports the app window's size; the next window /cc opens takes it (see useWindowSize). */

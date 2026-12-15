@@ -85,7 +85,7 @@
       "failed": "Não foi possível renomear"
     },
     "pinned": "Fixada",
-    "settingsPage": {"close": "Fechar as configurações", "back": "Voltar para a lista", "appearance": "Aparência", "scenes": "Cenas", "scenesHint": "A prévia dos estágios fica em ⋮ → Fundo → Ajustar cenas…, por cima da conversa.", "conversations": "Conversas", "notifications": "Avisos", "sessions": "Sessões", "about": "Sobre"},
+    "settingsPage": {"close": "Fechar as configurações", "back": "Voltar para a lista", "appearance": "Aparência", "scenes": "Cenas", "scenesHint": "A prévia dos estágios fica em ⋮ → Fundo → Ajustar cenas…, por cima da conversa.", "conversations": "Conversas", "notifications": "Avisos", "sessions": "Sessões", "plugin": "Plugin", "about": "Sobre"},
     "dialog": {"close": "Fechar esta janela"},
     "chatMenu": {"label": "Ações da conversa", "rename": "Renomear", "remove": "Remover do app", "confirmRemove": "Remover? Confirmar", "removeFailed": "Não foi possível remover", "pin": "Fixar no topo", "unpin": "Desafixar", "disconnect": "Desconectar", "confirmDisconnect": "Desconectar? Confirmar", "pinFailed": "Não foi possível alterar a fixação", "disconnectFailed": "Não foi possível desconectar", "resume": "Retomar em segundo plano", "openTerminal": "Abrir no terminal", "stop": "Parar sessão", "confirmStop": "Parar? Confirmar", "stopFailed": "Não foi possível parar", "respawn": "Reiniciar sessão", "respawnFailed": "Não foi possível reiniciar", "rm": "Remover do Claude Code", "confirmRm": "Remover do Claude Code? Confirmar", "rmFailed": "Não foi possível remover do Claude Code"},
     "export": {"menu": "Exportar conversa", "markdown": "Markdown (.md)", "pdf": "PDF", "failed": "Não foi possível exportar", "folder": "Pasta", "branch": "Branch", "exportedAt": "Exportada em", "claude": "Claude", "toAgent": "Claude → {name}", "attachments": "Anexos", "images": "Imagens: {n}", "untitled": "conversa"},
@@ -389,6 +389,7 @@
       "reply": "Cache frio · a próxima mensagem recarrega ~{tokens} tokens",
       "replyTitle": "A conversa ficou parada mais tempo do que dura o cache do prompt: a próxima requisição processa todo o contexto de novo, o que conta nos seus limites de uso."
     },
+    "pluginOptions": {"window": "Abrir o app numa janela própria", "windowHelp": "A cada /cc. A mudança vale a partir do próximo /cc.", "updates": "Procurar versão nova", "updatesHelp": "Uma vez por dia. A mudança vale a partir da próxima verificação, em até uma hora.", "updatesLocked": "Desligado: AI_CHAT_CENTER_NO_UPDATE_CHECK está definido onde o servidor do app roda. Tire a variável para mudar aqui.", "answers": "Responder perguntas pelo app", "answersHelp": "O app pode responder às perguntas de múltipla escolha do Claude, inclusive confirmações.", "terminal": "Modo terminal", "terminalHelp": "O app pode mostrar o terminal de verdade de uma sessão em segundo plano e mandar cada tecla para ele, inclusive aprovações.", "terminalWindows": "Ainda não disponível no Windows.", "usage": "Uso de 5 horas", "usageHelp": "Mostra o seu uso de 5 horas no app, pela status line do Claude Code.", "usageUnknown": "O app não consegue saber se a status line passa pelo AI Chat Center. O comando abaixo configura de novo.", "commandTitle": "Digite numa sessão do Claude Code", "terminalOnly": "Respostas, modo terminal e uso de 5 horas dão mais poder ao app ou mudam a status line do Claude Code, então só um comando digitado numa sessão do Claude Code muda essas opções.", "state": {"on": "Ligado", "off": "Desligado", "unknown": "Desconhecido"}, "loadFailed": "Não foi possível ler as opções do plugin.", "saveFailed": "Não foi possível salvar. Tente de novo."},
     "usage": {
       "label": "Uso de 5 horas",
       "fiveHour": "Período de 5 horas",
@@ -403,8 +404,7 @@
       "detachedHelp": "A status line não passa mais pelo AI Chat Center, então estes números pararam de atualizar. Digite /ai-chat-center:cc usage on numa sessão para corrigir.",
       "updated": "Atualizado às {time} (pela status line de uma sessão)",
       "hours": "{h}h{m}",
-      "minutes": "{m} min",
-      "hint": "Uso de 5 horas: ative com /ai-chat-center:cc usage on"
+      "minutes": "{m} min"
     },
     "notifications": {
       "enable": "Notificações do sistema",

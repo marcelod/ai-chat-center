@@ -7,7 +7,8 @@ import type { PendingMessage } from '../useLiveSessions';
 import { ActionsGroup } from './ActionsGroup';
 import { QuestionCard } from './QuestionCard';
 import { Composer } from './Composer';
-import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CopyIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
+import { CopyCommand } from './CopyCommand';
+import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
 import { ModeMenu, type ModeBlock } from './ModeMenu';
 import type { PermissionTarget } from '@shared/permissionModes';
 import { lastReplyAsksForTerminal } from '../terminalAsk';
@@ -319,42 +320,6 @@ export function AttachCommand({ id, bullet = true }: { id: string; bullet?: bool
 function ResumeCommand({ sessionId }: { sessionId: string }) {
   const t = useT();
   return <CopyCommand cmd={`claude --resume ${sessionId}`} title={t('ui.chat.resume.homeCommand')} bullet={false} testId="resume-command" />;
-}
-
-/** A command to run in a terminal, with a copy button. */
-function CopyCommand({ cmd, title, bullet, testId }: { cmd: string; title: string; bullet: boolean; testId: string }) {
-  const t = useT();
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard?.writeText(cmd);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* no clipboard: the command is on screen */
-    }
-  };
-  return (
-    <span className="flex min-w-0 items-baseline gap-1 font-mono" data-testid={testId}>
-      {bullet && (
-        <span aria-hidden="true" className="hidden md:inline">
-          {'· '}
-        </span>
-      )}
-      <span title={title} className="truncate">
-        {cmd}
-      </span>
-      <button
-        type="button"
-        onClick={() => void copy()}
-        aria-label={t('ui.chat.attachCopy', { cmd })}
-        title={t('ui.chat.attachCopy', { cmd })}
-        className="inline-flex items-center self-center rounded px-1 text-accent hover:bg-field"
-      >
-        {copied ? <span className="underline">{t('ui.chat.attachCopied')}</span> : <CopyIcon width={13} height={13} />}
-      </button>
-    </span>
-  );
 }
 
 /** The last Resume was refused by Claude Code because of the home folder (SessionView.resumeErrorCode). */

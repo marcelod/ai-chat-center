@@ -149,17 +149,17 @@ describe('Settings page switches', () => {
 });
 
 describe('Settings page sessions and about', () => {
-  it('clean up stopped sessions opens its dialog; About shows the version, What\'s new and the usage hint', async () => {
+  it('clean up stopped sessions opens its dialog; About shows the version and What\'s new, no longer the usage hint', async () => {
     const user = userEvent.setup();
     const onCleanup = vi.fn();
     const onWhatsNew = vi.fn();
-    setup('en', { onCleanup, version: '0.11.0', onWhatsNew, usageHint: true });
+    setup('en', { onCleanup, version: '0.11.0', onWhatsNew });
     await user.click(screen.getByRole('button', { name: 'Clean up stopped sessions' }));
     expect(onCleanup).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('app-version')).toHaveTextContent('AI Chat Center 0.11.0');
     await user.click(within(section('About')).getByRole('button', { name: "What's new" }));
     expect(onWhatsNew).toHaveBeenCalledTimes(1);
-    expect(section('About')).toHaveTextContent('/ai-chat-center:cc usage on');
+    expect(section('About')).not.toHaveTextContent('/ai-chat-center:cc');
   });
 
   it('no Sessions section when the app cannot clean up', () => {

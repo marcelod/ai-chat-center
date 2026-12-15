@@ -1,5 +1,6 @@
 import { SceneSettingsHost } from './components/SceneSettingsDialog';
 import { SettingsPage } from './components/SettingsMenu';
+import type { PluginSource } from './components/PluginSettings';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from './api';
 import type { Language } from './api';
@@ -70,6 +71,8 @@ function Ended() {
 }
 
 /** The same empty lists every render, so what ChatView memoizes on them holds. */
+/** Settings → Plugin reads and saves the /cc options through the hub's config route. */
+const PLUGIN_SOURCE: PluginSource = { load: api.getConfig, save: api.setConfig };
 const NO_EVENTS: ChatEvent[] = [];
 const NO_PENDING: PendingMessage[] = [];
 
@@ -369,7 +372,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
           <SettingsPage
             onLanguage={onLanguage}
             onClose={closeSettings}
-            usageHint={!data.usage?.fiveHour}
+            plugin={PLUGIN_SOURCE}
             version={data.hubVersion}
             onCleanup={() => setCleanupOpen(true)}
             onWhatsNew={data.hubVersion ? openHistory : undefined}

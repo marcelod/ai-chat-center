@@ -7,6 +7,8 @@ import { notificationStatus, setNotificationsEnabled, type NotificationStatus } 
 import { readTheme, saveTheme, THEMES, type Theme } from '../theme';
 import { SceneSettingsFields } from './SceneSettingsDialog';
 import { UpdateStatusPanel, type UpdateState } from './PluginUpdate';
+import { RowIcon, SwitchRow } from './SettingsRows';
+import { PluginSettings, type PluginSource } from './PluginSettings';
 
 /** The new version notice in the menu (spec 2026-12-10-new-version-notice): never hidden, unlike the footer card. */
 export type HubUpdate = { version: string; state: UpdateState; running: boolean; run: () => void; dismiss: () => void };
@@ -27,66 +29,6 @@ const LANGUAGES: { value: Language; name: string }[] = [
   { value: 'pt-BR', name: 'Português (Brasil)' },
 ];
 
-/** A tinted square with a line icon, at the start of each settings row. */
-export function RowIcon({ tint, children }: { tint: string; children: ReactNode }) {
-  return (
-    <span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] ${tint}`}>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        {children}
-      </svg>
-    </span>
-  );
-}
-
-/** A setting turned on and off: the whole row is the switch. */
-export function SwitchRow({
-  icon,
-  label,
-  on,
-  disabled = false,
-  describedBy,
-  onChange,
-}: {
-  icon: ReactNode;
-  label: string;
-  on: boolean;
-  disabled?: boolean;
-  describedBy?: string;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-describedby={describedBy}
-      disabled={disabled}
-      onClick={() => onChange(!on)}
-      className="flex min-h-12 w-full items-center gap-3 rounded-[10px] px-2 text-left text-sm text-ink hover:bg-field disabled:text-muted disabled:hover:bg-transparent"
-    >
-      {icon}
-      <span className="min-w-0 flex-1">{label}</span>
-      <span aria-hidden="true" className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${on ? 'bg-accent' : 'bg-field-border'}`}>
-        <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] ${on ? 'left-[18px]' : 'left-0.5'}`} />
-      </span>
-    </button>
-  );
-}
-
-/** A row that opens another view, showing the current value. */
-export function NavRow({ icon, label, value, onOpen }: { icon: ReactNode; label: string; value?: string; onOpen: () => void }) {
-  return (
-    <button type="button" onClick={onOpen} aria-label={value ? `${label}, ${value}` : label} className="flex min-h-12 w-full items-center gap-3 rounded-[10px] px-2 text-left text-sm text-ink hover:bg-field">
-      {icon}
-      <span className="min-w-0 flex-1">{label}</span>
-      {value && <span className="truncate text-muted">{value}</span>}
-      <span aria-hidden="true" className="text-muted">
-        ›
-      </span>
-    </button>
-  );
-}
-
 /** One block of the page: a small title over a card. */
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -102,16 +44,16 @@ function Section({ id, title, children }: { id: string; title: string; children:
 /**
  * Settings as a page in the main area, like the overview and the schedules (design round 0.11.0, spec
  * 2026-12-14-design-round, P6): Appearance (theme previews, language, the scene settings), Conversations,
- * Notifications, Sessions and About. Escape closes it, unless it belongs to a field, a menu or a dialog.
+ * Notifications, Sessions, Plugin (the /cc options) and About. Escape closes it, unless it belongs to a field, a menu or a dialog.
  */
 export function SettingsPage({
   onLanguage,
   onClose,
-  usageHint = false,
   version,
   onCleanup,
   onWhatsNew,
   update,
+  plugin,
 }: {
   onLanguage: (l: Language) => void;
   onClose: () => void;
@@ -119,8 +61,8 @@ export function SettingsPage({
   update?: HubUpdate;
   /** Opens the cleanup of stopped background sessions (absent: no row). */
   onCleanup?: () => void;
-  /** No usage recorded: say how to turn it on. */
-  usageHint?: boolean;
+  /** The `/cc` options of Settings → Plugin, read and saved through the hub (absent: no Plugin section). */
+  plugin?: PluginSource;
   /** Version of AI Chat Center running (the hub's). */
   version?: string;
   /** Opens the whole changelog in the side panel (absent: no button). */
@@ -308,7 +250,13 @@ export function SettingsPage({
               </Section>
             )}
 
-            {(version || update || usageHint) && (
+            {plugin && (
+              <Section id="settings-plugin" title={t('ui.settingsPage.plugin')}>
+                <PluginSettings source={plugin} />
+              </Section>
+            )}
+
+            {(version || update) && (
               <Section id="settings-about" title={t('ui.settingsPage.about')}>
                 {version && (
                   <div className="flex flex-wrap items-center gap-2 p-2">
@@ -340,7 +288,6 @@ export function SettingsPage({
                   </div>
                 )}
                 {update?.state && <UpdateStatusPanel state={update.state} onDismiss={update.dismiss} placement="inline" testId="menu-update-status" />}
-                {usageHint && <p className="m-2 rounded-[10px] bg-field p-2 text-xs text-muted">{t('ui.usage.hint')}</p>}
               </Section>
             )}
           </div>
