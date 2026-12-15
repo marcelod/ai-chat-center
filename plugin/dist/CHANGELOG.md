@@ -1,7 +1,21 @@
 # Changelog
 
+## 0.11.0
+
+- The conversation header keeps its buttons in place: search and the Chat/Terminal switch no longer move when you change mode, so a click after switching lands where you expect; in terminal mode search is only dimmed
+- The Chat/Terminal switch shows its names, the session state sits next to the conversation name, and the "terminal open" badge is gone
+- The 5-hour usage at the bottom of the list no longer wraps onto two lines: name and percentage, the bar, then when it resets
+- In the conversation list, working subagents show as a count on the avatar, and unread messages are the only badge on the right; the time is highlighted when there is something new
+- Under the message field: a short keyboard hint (the full one on hover), one look for the context, model and permission mode chips, quick replies with an icon, and the plugin version only when it differs from the app's
+- All dialogs share one look: title with a close button, and the buttons at the bottom
+- Settings open as a page in place of the conversation, with Appearance, Scenes, Conversations, Notifications, Sessions and About
+- Schedules say "1 active" and "1 paused" in Portuguese, and the schedule form names the models as the cards do
+
 ## 0.10.2
 
+- Files in the side panel list the folder the session is in now, the same one shown at the top, not the folder where `/cc` was first run
+- When a session's folder was deleted (a removed worktree), Files says which folder it was instead of "Folder not found"
+- Files says so when the session no longer exists
 - AI Chat Center now declares that it needs Claude Code 2.1.333 or newer: Claude Code 2.1.323 and later won't install, update or load it on an older version, instead of letting parts of it fail
 - The Update button now says when the new version needs a newer Claude Code, instead of reporting it as updated
 - A failed action can be opened to see the last lines of its output, so you can tell a real error from a stumble; this works for agents' actions too
