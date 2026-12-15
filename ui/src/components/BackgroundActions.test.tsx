@@ -8,7 +8,7 @@ import { ChatView } from './ChatView';
 import { StoppedSessionsDialog } from './StoppedSessionsDialog';
 import { SettingsPage } from './SettingsMenu';
 
-/** The ⚙ button and the Settings page it opens, as App wires them (design round 0.12.0). */
+/** The ⚙ button and the Settings page it opens, as App wires them (design round 0.11.0). */
 function OpenSettings(props: Omit<Parameters<typeof SettingsPage>[0], 'onClose' | 'onLanguage'> & { onLanguage?: Parameters<typeof SettingsPage>[0]['onLanguage'] }) {
   const [open, setOpen] = useState(false);
   return (

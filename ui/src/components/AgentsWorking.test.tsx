@@ -68,7 +68,7 @@ describe('agents working', () => {
     expect(within(other).queryByTitle(/subagents working/)).toBeNull();
   });
 
-  it('the count sits on the avatar corner in place of the state dot; unread stays alone on the right (0.12.0)', () => {
+  it('the count sits on the avatar corner in place of the state dot; unread stays alone on the right (0.11.0)', () => {
     render(
       <LangProvider lang="en">
         <SessionList

@@ -6,7 +6,7 @@ import { saveGroupByProject, saveShowDiffs, saveSystemNotifications } from '../p
 import { SettingsPage } from './SettingsMenu';
 import { readSceneSettings } from './sceneSettings';
 
-// Settings as a page in the main area (design round 0.12.0, spec 2026-12-14-design-round, P6).
+// Settings as a page in the main area (design round 0.11.0, spec 2026-12-14-design-round, P6).
 
 afterEach(() => {
   saveShowDiffs(false);
@@ -28,7 +28,7 @@ const section = (name: string | RegExp) => screen.getByRole('region', { name });
 
 describe('Settings page', () => {
   it('a page with its title focused and five sections; the narrow layout is one column, two from @3xl', () => {
-    setup('en', { version: '0.12.0', onCleanup: () => {} });
+    setup('en', { version: '0.11.0', onCleanup: () => {} });
     const page = screen.getByTestId('settings');
     expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toHaveFocus();
     for (const name of ['Appearance', 'Scenes', 'Conversations', 'Notifications', 'Sessions', 'About']) expect(section(name)).toBeInTheDocument();
@@ -50,7 +50,7 @@ describe('Settings page', () => {
   });
 
   it('has the Portuguese names', () => {
-    setup('pt-BR', { version: '0.12.0' });
+    setup('pt-BR', { version: '0.11.0' });
     expect(screen.getByRole('heading', { level: 2, name: 'Configurações' })).toBeInTheDocument();
     for (const name of ['Aparência', 'Cenas', 'Conversas', 'Avisos', 'Sobre']) expect(section(name)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Fechar as configurações' })).toBeInTheDocument();
@@ -153,10 +153,10 @@ describe('Settings page sessions and about', () => {
     const user = userEvent.setup();
     const onCleanup = vi.fn();
     const onWhatsNew = vi.fn();
-    setup('en', { onCleanup, version: '0.12.0', onWhatsNew, usageHint: true });
+    setup('en', { onCleanup, version: '0.11.0', onWhatsNew, usageHint: true });
     await user.click(screen.getByRole('button', { name: 'Clean up stopped sessions' }));
     expect(onCleanup).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('app-version')).toHaveTextContent('AI Chat Center 0.12.0');
+    expect(screen.getByTestId('app-version')).toHaveTextContent('AI Chat Center 0.11.0');
     await user.click(within(section('About')).getByRole('button', { name: "What's new" }));
     expect(onWhatsNew).toHaveBeenCalledTimes(1);
     expect(section('About')).toHaveTextContent('/ai-chat-center:cc usage on');

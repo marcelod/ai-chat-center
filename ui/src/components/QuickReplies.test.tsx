@@ -226,7 +226,7 @@ describe('dismissed suggestions storage', () => {
   });
 });
 
-describe('design round 0.12.0', () => {
+describe('design round 0.11.0', () => {
   it('the button is an SVG bolt with the word Replies, no emoji', () => {
     setup();
     const button = screen.getByRole('button', { name: 'Quick replies' });

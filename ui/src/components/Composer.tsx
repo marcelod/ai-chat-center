@@ -682,7 +682,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
               {t('ui.composer.suggestionHint')}
             </p>
           ) : (
-            // A short hint that fits; the whole sentence is in the title and read by screen readers (design round 0.12.0).
+            // A short hint that fits; the whole sentence is in the title and read by screen readers (design round 0.11.0).
             <p data-testid="composer-hint" className="flex min-w-0 flex-1 items-center gap-1.5 text-[11.5px] text-muted" title={t('ui.composer.hint')}>
               <span aria-hidden="true" className="min-w-0 truncate">
                 {t('ui.composer.hintShort')}

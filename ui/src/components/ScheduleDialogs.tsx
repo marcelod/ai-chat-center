@@ -7,7 +7,7 @@ import { Dialog as SharedDialog, btnDanger, btnPrimary, btnSecondary } from './D
 // The dialogs of the scheduled tasks (spec 2026-12-12-scheduled-tasks, screen 9): A, confirm on save; B, the missed
 // runs when the app opens; C, the Windows notice; and the delete confirmation.
 
-/** The shared dialog (design round 0.12.0), with the focus on the button marked `data-autofocus` when it opens. */
+/** The shared dialog (design round 0.11.0), with the focus on the button marked `data-autofocus` when it opens. */
 function Dialog({ title, children, footer, onClose, closable = true, testId }: { title: ReactNode; children: ReactNode; footer: ReactNode; onClose: () => void; closable?: boolean; testId?: string }) {
   const box = useRef<HTMLElement | null>(null);
   useEffect(() => {

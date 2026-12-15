@@ -100,7 +100,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
 }
 
 /**
- * Settings as a page in the main area, like the overview and the schedules (design round 0.12.0, spec
+ * Settings as a page in the main area, like the overview and the schedules (design round 0.11.0, spec
  * 2026-12-14-design-round, P6): Appearance (theme previews, language, the scene settings), Conversations,
  * Notifications, Sessions and About. Escape closes it, unless it belongs to a field, a menu or a dialog.
  */

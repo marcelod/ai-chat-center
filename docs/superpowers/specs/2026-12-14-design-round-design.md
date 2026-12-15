@@ -1,4 +1,4 @@
-# Design round 0.12.0: stable header, usage footer, row badges, composer footer, one dialog, settings page
+# Design round 0.11.0: stable header, usage footer, row badges, composer footer, one dialog, settings page
 
 Proposals drawn in the screens canvas "AI Chat Center — telas do app" (section "Fase 2 — propostas de melhoria
 (2026-12-14)") and approved by the author on 2026-12-14. Each item names its board.

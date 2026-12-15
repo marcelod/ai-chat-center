@@ -44,7 +44,7 @@ type Props = {
   schedulesCount?: number;
   /** The "What's new" card, above the footer (hidden in the collapsed list). */
   whatsNew?: ReactNode;
-  /** Opens or closes the Settings page (design round 0.12.0); absent: no ⚙ button. */
+  /** Opens or closes the Settings page (design round 0.11.0); absent: no ⚙ button. */
   onSettings?: () => void;
   settingsOpen?: boolean;
 };
@@ -328,7 +328,7 @@ export function SessionList({ connected, others: allOthers, usage, unread, selec
                 >
                   <span aria-hidden="true">{initials(s.name)}</span>
                   {/* What belongs to the session sits on the avatar: its state dot, or the count of subagents working in
-                      its place; what is for the person (unread) stays on the right (design round 0.12.0). */}
+                      its place; what is for the person (unread) stays on the right (design round 0.11.0). */}
                   {agents > 0 ? (
                     <span
                       aria-hidden="true"

@@ -5,7 +5,7 @@ import { useBackdropClose } from './useBackdropClose';
 import { useDialogKeys } from './useDialogKeys';
 
 /**
- * The one dialog of the app (design round 0.12.0, spec 2026-12-14-design-round, P5): a title of 18 px with an
+ * The one dialog of the app (design round 0.11.0, spec 2026-12-14-design-round, P5): a title of 18 px with an
  * optional subtitle and a × in the corner, a body, and a footer with a top line and 40 px buttons (secondary with a
  * border on the left, primary on the right, red only to delete). Escape closes, Tab stays inside, a click on the
  * backdrop closes (not a drag that ends there, nor the second click of a double click).

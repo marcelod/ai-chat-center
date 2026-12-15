@@ -229,7 +229,7 @@ describe('Form (screen 8) and confirmation (dialog A)', () => {
   });
 });
 
-describe('Quick fixes of the design round 0.12.0', () => {
+describe('Quick fixes of the design round 0.11.0', () => {
   it('the summary says "1 paused" and "1 active" in Portuguese with the singular', () => {
     render(
       <LangProvider lang="pt-BR">

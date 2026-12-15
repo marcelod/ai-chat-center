@@ -8,7 +8,7 @@ import { ChatView } from './ChatView';
 import { SettingsPage } from './SettingsMenu';
 import { SessionList } from './SessionList';
 
-/** The ⚙ button and the Settings page it opens, as App wires them (design round 0.12.0). */
+/** The ⚙ button and the Settings page it opens, as App wires them (design round 0.11.0). */
 function OpenSettings(props: Omit<Parameters<typeof SettingsPage>[0], 'onClose' | 'onLanguage'> & { onLanguage?: Parameters<typeof SettingsPage>[0]['onLanguage'] }) {
   const [open, setOpen] = useState(false);
   return (
@@ -33,7 +33,7 @@ const chat = (s: SessionView, hubVersion?: string, lang: 'en' | 'pt-BR' = 'en') 
   );
 
 describe('versions in the bar under the message field', () => {
-  it('the same version as the hub is not shown (design round 0.12.0); a different one is, with Claude Code in its title', () => {
+  it('the same version as the hub is not shown (design round 0.11.0); a different one is, with Claude Code in its title', () => {
     const { unmount } = chat(session({ pluginVersion: '0.6.1', claudeVersion: '2.1.332' }), '0.6.1');
     expect(screen.queryByTestId('version-info')).toBeNull();
     unmount();

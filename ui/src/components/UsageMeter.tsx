@@ -70,7 +70,7 @@ export function UsageMeter({ usage, collapsed = false, embedded = false }: { usa
         {collapsed ? (
           <span aria-hidden="true" className="text-xs font-semibold text-muted">{pct}%</span>
         ) : (
-          // Three lines that never wrap (design round 0.12.0): next to the footer buttons the meter has about
+          // Three lines that never wrap (design round 0.11.0): next to the footer buttons the meter has about
           // 216 px, where "5-hour usage" and "30% · resets in 2 min" side by side each broke onto two lines.
           <span data-testid="usage-lines" aria-hidden="true" className="flex w-full min-w-0 flex-col gap-1">
             <span className="flex w-full min-w-0 items-baseline justify-between gap-2 whitespace-nowrap text-xs">

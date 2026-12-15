@@ -117,7 +117,7 @@ function LimitFields({ driver, limits, onSave }: { driver: LimitDriver; limits: 
  * The scene settings (spec 2026-12-10-scene-signals): the same settings in every scene or one per scene, what
  * moves the scene (at least one driver), the stage limits of context and 5-hour usage, the reactions, and (in the
  * dialog only, over the conversation) a stage preview. Changes apply at once. Drawn inline on the Settings page
- * (design round 0.12.0) and in the dialog opened by the background picker.
+ * (design round 0.11.0) and in the dialog opened by the background picker.
  */
 export function SceneSettingsFields({ initialScene = BACKGROUND_SCENES[0], preview = false }: { initialScene?: BackgroundScene; preview?: boolean }) {
   const t = useT();

@@ -162,7 +162,7 @@ export const TerminalModeIcon =(p: SVGProps<SVGSVGElement>) => (
   </svg>
 );
 
-/** Design round 0.12.0 (spec 2026-12-14-design-round): SVG icons in place of the text glyphs ⎇ ⧉ ⚡ ⏵⏵ ⓘ. */
+/** Design round 0.11.0 (spec 2026-12-14-design-round): SVG icons in place of the text glyphs ⎇ ⧉ ⚡ ⏵⏵ ⓘ. */
 export const BranchIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base} {...p}>
     <circle cx="6" cy="6" r="2.5" />

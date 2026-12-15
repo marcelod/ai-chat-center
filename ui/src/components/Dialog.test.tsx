@@ -5,7 +5,7 @@ import { LangProvider } from '../i18n';
 import { Dialog, btnDanger, btnPrimary, btnSecondary } from './Dialog';
 import { BACKDROP_GRACE_MS } from './useBackdropClose';
 
-// Design round 0.12.0 (spec 2026-12-14-design-round, P5): one dialog for the whole app.
+// Design round 0.11.0 (spec 2026-12-14-design-round, P5): one dialog for the whole app.
 
 afterEach(() => vi.restoreAllMocks());
 

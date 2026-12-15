@@ -154,7 +154,7 @@ function VersionInfo({ session, hubVersion, onUpdate }: { session: SessionView; 
   const { pluginVersion, claudeVersion } = session;
   const update = useUpdateRunner(onUpdate, session.sessionId);
   const order = pluginVersion && hubVersion ? compareVersions(pluginVersion, hubVersion) : 0;
-  // Shown only when it differs from the hub's (design round 0.12.0): the same version says nothing worth the room;
+  // Shown only when it differs from the hub's (design round 0.11.0): the same version says nothing worth the room;
   // the hub's own version is in Settings → About. An update in progress keeps its panel.
   if (!pluginVersion || (order === 0 && !update.state)) return null;
   const stale = order < 0;
@@ -251,7 +251,7 @@ function StatusPill({ state, asking, agents = 0, continued = false, onOpen }: { 
   };
   // On a phone a long label ("continued in another conversation") would leave the name no room: it is cut
   // there, whole in the title (live test 2026-12-08).
-  // Next to the name (design round 0.12.0): the right side of the header holds only the tools, which never move.
+  // Next to the name (design round 0.11.0): the right side of the header holds only the tools, which never move.
   const cls = `inline-flex h-7 min-w-0 max-w-[30%] shrink items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold sm:max-w-[14rem] ${agentsOnly ? 'bg-busy-bg text-busy-text' : style[state]}`;
   const dot: Record<SessionView['state'], string> = { busy: 'bg-busy', idle: 'bg-idle', waiting: '', disconnected: 'bg-disconnected' };
   const inner = (
@@ -1009,7 +1009,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
           </div>
         </div>
         {/* The tools, in one group on the right: search, then the Chat/Terminal toggle. Nothing in it depends on the
-            mode, so no button moves when the mode changes (design round 0.12.0: back from the terminal, search used
+            mode, so no button moves when the mode changes (design round 0.11.0: back from the terminal, search used
             to land where the Terminal button was). In terminal mode search is only dimmed. */}
         <div data-testid="header-tools" className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <button

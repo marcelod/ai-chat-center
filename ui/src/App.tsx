@@ -99,7 +99,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
   const [schedules, setSchedules] = useState<{ returnTo: string | null } | null>(null);
   const [schedulesView, setSchedulesView] = useState<SchedulesView>(INITIAL_SCHEDULES_VIEW);
   const runBack = useRef<SchedulesView | null>(null);
-  /** The Settings page (design round 0.12.0), in place of the conversation like the overview panel. */
+  /** The Settings page (design round 0.11.0), in place of the conversation like the overview panel. */
   const [settings, setSettings] = useState<{ returnTo: string | null } | null>(null);
   /** Any selection (list, search hit, notification, /cc, a new session) shows a conversation: the panel closes. */
   const select = useCallback(
