@@ -17,7 +17,7 @@ import {
 } from '@shared/schedules';
 import type { Folder } from '../api';
 import { useLang, useT } from '../i18n';
-import { errorFields, scheduleErrorText, weekdayNames } from '../schedules';
+import { errorFields, modelName, scheduleErrorText, weekdayNames } from '../schedules';
 import { BackIcon } from './icons';
 import { FolderBrowser } from './FolderBrowser';
 import { ConfirmActivate } from './ScheduleDialogs';
@@ -343,7 +343,7 @@ export function ScheduleForm({ editing, seed, review, osName, actions, onCancel,
               <select id={`${ids}-model`} value={d.model} onChange={(e) => set('model', e.target.value)} className={field}>
                 {[...SCHEDULE_MODELS, ...(d.model && !(SCHEDULE_MODELS as readonly string[]).includes(d.model) ? [d.model] : [])].map((m) => (
                   <option key={m} value={m}>
-                    {m || t('ui.schedules.form.default')}
+                    {m ? modelName(m) : t('ui.schedules.form.default')}
                   </option>
                 ))}
               </select>

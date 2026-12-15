@@ -143,8 +143,11 @@ export function frequencyText(f: Frequency, time: string, lang: Language, t: T):
   return t('ui.schedules.freq.weekdays', { days: days.map((d) => names[d]).join(', '), time });
 }
 
+/** A model id as people read it: "opus" → "Opus" (the cards, the detail and the form show the same name). */
+export const modelName = (m: string): string => m.charAt(0).toUpperCase() + m.slice(1);
+
 export function modelText(s: Pick<ScheduleView, 'model' | 'effort'>, t: T): string {
-  const model = s.model ? s.model.charAt(0).toUpperCase() + s.model.slice(1) : t('ui.schedules.defaultModel');
+  const model = s.model ? modelName(s.model) : t('ui.schedules.defaultModel');
   return s.effort ? `${model} · ${t(`ui.schedules.effort.${s.effort}`)}` : model;
 }
 
