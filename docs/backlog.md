@@ -274,6 +274,7 @@ Hoje o app só mostra o modo (ex.: "auto mode"), lido do `permission_mode` que o
 - Sugestão: um menu no chip do modo. Em sessão em segundo plano e no modo terminal, o hub manda o atalho (Shift+Tab) ou o comando equivalente pela tela da sessão, como já faz com `/model` e `/effort`, e confere o modo novo no próximo hook. No "+" (nova sessão), um campo de modo inicial (`--permission-mode`).
 - Investigar antes: se existe comando de barra para cada modo (ex.: `/plan`) ou só o ciclo do Shift+Tab; se o ciclo depende das configurações (modos liberados, `bypassPermissions` desligado); o que dá para fazer numa sessão de janela (provavelmente só mostrar "troque no terminal").
 - Segurança: trocar o modo muda o que o Claude faz sem perguntar. Decidir com o autor se fica só no modo terminal (como responder permissões) e se `bypassPermissions` fica de fora do app.
+- Referência do autor (2026-12-15, print do Claude Desktop): o chip do modo no rodapé ("Automático") abre um menu "Modo de permissão" com Automático (marcado "Padrão"), Manual, Aceitar edições, Planejamento e Ignorar permissões, cada um com uma linha de explicação, o atual com ✓ e um atalho numérico (2 a 5) à direita. O autor gostou da ideia de ter essas opções explicadas; não é para copiar.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
