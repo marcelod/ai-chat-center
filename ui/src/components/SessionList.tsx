@@ -6,10 +6,8 @@ import { formatTime, initials, previewText } from '../format';
 import { useLang, useT, type T } from '../i18n';
 import { Logo } from './Logo';
 import { avatarStyle } from './backgrounds';
-import { AlarmIcon, ChevronIcon, GridIcon, PanelIcon, PinIcon, SearchIcon, WarningIcon } from './icons';
-import { SettingsMenu, type HubUpdate } from './SettingsMenu';
+import { AlarmIcon, ChevronIcon, GearIcon, GridIcon, PanelIcon, PinIcon, SearchIcon, WarningIcon } from './icons';
 import { UsageMeter } from './UsageMeter';
-import type { Language } from '../api';
 import { groupActivity, groupByProject, placeLabel, type SessionGroup } from '../groups';
 import { toggleClosedGroup, useClosedGroups, useGroupByProject, useTerminalModeIds } from '../prefs';
 
@@ -20,12 +18,9 @@ type Props = {
   others: OtherSession[];
   /** The account's rate-limit usage, when `/cc usage on` records it. */
   usage?: Usage;
-  /** Version of the hub, shown in the settings menu. */
-  hubVersion?: string;
   unread: Record<string, number>;
   selectedId: string | null;
   onSelect: (id: string) => void;
-  onLanguage: (l: Language) => void;
   error?: boolean;
   /** The hub cannot find the `claude` command (SessionsResponse.claudeMissing). */
   claudeMissing?: boolean;
@@ -33,8 +28,6 @@ type Props = {
   onToggleCollapsed?: () => void;
   /** Opens the new session dialog (spec 2026-11-25-app-batch). */
   onNewSession?: () => void;
-  /** Opens the cleanup of stopped background sessions (spec 2026-11-26-stop-respawn-rm). */
-  onCleanup?: () => void;
   /** Searches the messages of every conversation (same spec); without it the box filters names only. */
   /** The signal aborts the request when the query changes (spec 2026-12-01-perf-search). */
   onSearch?: (q: string, signal?: AbortSignal) => Promise<SearchHit[]>;
@@ -51,10 +44,9 @@ type Props = {
   schedulesCount?: number;
   /** The "What's new" card, above the footer (hidden in the collapsed list). */
   whatsNew?: ReactNode;
-  /** Opens the whole changelog (the link in the settings menu). */
-  onWhatsNew?: () => void;
-  /** A newer version than the one installed, for the settings menu line (spec 2026-12-10-new-version-notice). */
-  hubUpdate?: HubUpdate;
+  /** Opens or closes the Settings page (design round 0.12.0); absent: no ⚙ button. */
+  onSettings?: () => void;
+  settingsOpen?: boolean;
 };
 
 /** Pause after the last key before searching the messages. */
@@ -191,7 +183,7 @@ function SchedulesButton({ open, count, collapsed, onClick }: { open: boolean; c
   );
 }
 
-export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, onSchedules, schedulesOpen = false, schedulesCount = 0, terminalAvailable = false, whatsNew, onWhatsNew, hubUpdate }: Props) {
+export function SessionList({ connected, others: allOthers, usage, unread, selectedId, onSelect, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, onSchedules, schedulesOpen = false, schedulesCount = 0, terminalAvailable = false, whatsNew, onSettings, settingsOpen = false }: Props) {
   const t = useT();
   const terminalIds = useTerminalModeIds();
   // The hub also lists background sessions not connected (for the overview panel); this section keeps the
@@ -252,7 +244,21 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                 <span aria-hidden="true">+</span>
               </button>
             )}
-            <SettingsMenu onLanguage={onLanguage} usageHint={!usage?.fiveHour} version={hubVersion} onCleanup={onCleanup} onWhatsNew={onWhatsNew} update={hubUpdate} />
+            {onSettings && (
+              <button
+                type="button"
+                data-testid="settings-button"
+                aria-label={t('ui.settings')}
+                title={t('ui.settings')}
+                aria-pressed={settingsOpen}
+                onClick={onSettings}
+                className={`flex h-11 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  settingsOpen ? 'bg-selected text-accent ring-2 ring-inset ring-accent' : 'text-muted hover:bg-field'
+                }`}
+              >
+                <GearIcon />
+              </button>
+            )}
           </>
         )}
         {onToggleCollapsed && (

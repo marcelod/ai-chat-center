@@ -58,7 +58,6 @@ describe('agents working', () => {
           unread={{}}
           selectedId={null}
           onSelect={() => {}}
-          onLanguage={() => {}}
         />
       </LangProvider>,
     );
@@ -82,7 +81,6 @@ describe('agents working', () => {
           unread={{ s1: 3 }}
           selectedId={null}
           onSelect={() => {}}
-          onLanguage={() => {}}
         />
       </LangProvider>,
     );
@@ -104,7 +102,7 @@ describe('agents working', () => {
   it('one subagent is said in the singular', () => {
     render(
       <LangProvider lang="en">
-        <SessionList connected={[session({ agentsWorking: 1 })]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onLanguage={() => {}} />
+        <SessionList connected={[session({ agentsWorking: 1 })]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} />
       </LangProvider>,
     );
     const row = document.querySelector('[data-session="s1"]') as HTMLElement;

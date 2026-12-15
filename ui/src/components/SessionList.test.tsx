@@ -20,7 +20,6 @@ function Harness({ onSelect = () => {} }: { onSelect?: (id: string) => void }) {
           unread={{ b: 3 }}
           selectedId={null}
           onSelect={onSelect}
-          onLanguage={() => {}}
           collapsed={collapsed}
           onToggleCollapsed={toggle}
         />
@@ -73,7 +72,7 @@ describe('collapsible session list', () => {
     render(
       <LangProvider lang="en">
         <SessionList connected={[s('a', 'Alpha', 'waiting'), s('b', 'Beta')]} others={[]} unread={{ a: 150 }} selectedId={null}
-          onSelect={() => {}} onLanguage={() => {}} collapsed onToggleCollapsed={() => {}} />
+          onSelect={() => {}} collapsed onToggleCollapsed={() => {}} />
       </LangProvider>,
     );
     const btn = screen.getByRole('button', { name: /^Alpha/ });
@@ -90,7 +89,7 @@ describe('collapsible session list', () => {
       return (
         <LangProvider lang="en">
           <SessionList connected={[s('a', 'Alpha'), s('b', 'Beta')]} others={[]} unread={{ b: 3 }} selectedId="a"
-            onSelect={() => {}} onLanguage={() => {}} collapsed={collapsed} onToggleCollapsed={toggle} />
+            onSelect={() => {}} collapsed={collapsed} onToggleCollapsed={toggle} />
         </LangProvider>
       );
     }
@@ -122,7 +121,6 @@ describe('pinned conversations', () => {
           unread={{}}
           selectedId={null}
           onSelect={() => {}}
-          onLanguage={() => {}}
         />
       </LangProvider>,
     );

@@ -62,23 +62,25 @@ Decision: a shared `Dialog` component (`ui/src/components/Dialog.tsx`): backdrop
 `rounded-xl`, title 18 px semibold with an optional subtitle and a × close button, body, and a footer with a top
 border and 40 px buttons (secondary with a border on the left, primary on the right, danger only to delete). It keeps
 the current behaviour: Escape closes, Tab stays inside, a click on the backdrop closes (not a drag that ends there),
-focus goes back where it was. Used by New session, Stopped sessions, Cold cache, Scenes (its own layout keeps the
-header bar look) and the Schedules dialogs. Shared button classes `btnPrimary`, `btnSecondary`, `btnDanger`.
+focus goes back where it was. Used by New session, Stopped sessions, Cold cache, the background picker, Scenes and the Schedules dialogs; a
+`faint` backdrop lets the Scenes stage preview show the conversation behind. Shared button classes `btnPrimary`, `btnSecondary`, `btnDanger`.
 
 ## P6 · Settings as a page (board "P6 · PROPOSTA (opção)")
 
 Decision: the ⚙ button opens Settings in the main area, like Overview and Schedules (and shows pressed while open).
 Sections:
-- Appearance: theme previews (the grid of today), language, and the Scenes settings inline (same content as the
-  Scenes dialog). "Adjust scenes…" in the background picker opens this page at Scenes.
+- Appearance: theme previews (the grid of today) and language as two buttons.
+- Scenes: the scene settings inline (same fields as the Scenes dialog), without the stage preview: the preview
+  shows the conversation's own scene, which the page hides, so it stays in the Scenes dialog that "Adjust scenes…"
+  in the background picker opens over the conversation (the page says where to find it).
 - Conversations: show file changes, group by project.
 - Notifications: system notifications with its status line.
 - Sessions: clean up stopped sessions (opens its dialog).
 - About: version, What's new, the new version line with Update.
 - Usage hint when no usage is recorded.
 
-Escape closes the page (as Overview), a back button on phones, a close button on desktop. On a narrow window the two
-columns become one. Opening a conversation, Overview or Schedules closes Settings.
+Escape closes the page (as Overview) and gives the focus back to ⚙, a back button on phones, a close button on
+desktop. The page is a container: below 48 rem of its own width the two columns become one. Opening a conversation, Overview or Schedules closes Settings.
 
 ## Not in this round
 

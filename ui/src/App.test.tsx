@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderChange, SessionsResponse } from '@shared/types';
@@ -109,13 +109,35 @@ describe('App', () => {
     expect(within(row).getByText('Status: waiting for you in the terminal')).toBeInTheDocument();
   });
 
+  it('⚙ opens Settings in place of the conversation, pressed; Escape closes it and gives the focus back to ⚙', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText('billing-api');
+    const gear = screen.getByRole('button', { name: 'Settings' });
+    expect(gear).toHaveAttribute('aria-pressed', 'false');
+    await user.click(gear);
+    expect(screen.getByTestId('settings')).toBeInTheDocument();
+    expect(gear).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('settings')).toBeNull();
+    await waitFor(() => expect(gear).toHaveFocus());
+    // Opening a conversation, or the overview, leaves Settings.
+    await user.click(gear);
+    await user.click(screen.getByRole('button', { name: /^Overview/ }));
+    expect(screen.queryByTestId('settings')).toBeNull();
+    expect(screen.getByTestId('overview')).toBeInTheDocument();
+    await user.click(gear);
+    await user.click(screen.getByText('billing-api'));
+    expect(screen.queryByTestId('settings')).toBeNull();
+  });
+
   it('switching language re-renders labels', async () => {
     const user = userEvent.setup();
     render(<App />);
     await screen.findByText('billing-api');
     expect(screen.getByPlaceholderText('Search conversations and messages')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(screen.getByRole('button', { name: /^Language/ }));
     await user.click(screen.getByRole('button', { name: 'Português (Brasil)' }));
     expect(api.setConfig).toHaveBeenCalledWith({ language: 'pt-BR' });
     expect(await screen.findByPlaceholderText('Buscar conversas e mensagens')).toBeInTheDocument();

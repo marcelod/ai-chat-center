@@ -198,7 +198,7 @@ describe('session list', () => {
     saveTerminalMode('s1', true);
     render(
       <LangProvider lang="en">
-        <SessionList connected={[session(), session({ sessionId: 's2', name: 'other' })]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onLanguage={() => {}} terminalAvailable />
+        <SessionList connected={[session(), session({ sessionId: 's2', name: 'other' })]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} terminalAvailable />
       </LangProvider>,
     );
     expect(screen.getAllByText('in terminal mode')).toHaveLength(1);

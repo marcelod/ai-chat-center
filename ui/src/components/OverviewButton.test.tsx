@@ -21,7 +21,6 @@ function list(p: { usage?: Usage; count?: number; open?: boolean; collapsed?: bo
         unread={{}}
         selectedId={null}
         onSelect={() => {}}
-        onLanguage={() => {}}
         collapsed={p.collapsed}
         onOverview={p.onOverview ?? (() => {})}
         overviewOpen={p.open}

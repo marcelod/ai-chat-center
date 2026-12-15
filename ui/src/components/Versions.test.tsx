@@ -1,11 +1,26 @@
+import { useState } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { PluginUpdateResponse, SessionView } from '@shared/types';
 import { LangProvider } from '../i18n';
 import { ChatView } from './ChatView';
-import { SettingsMenu } from './SettingsMenu';
+import { SettingsPage } from './SettingsMenu';
 import { SessionList } from './SessionList';
+
+/** The ⚙ button and the Settings page it opens, as App wires them (design round 0.12.0). */
+function OpenSettings(props: Omit<Parameters<typeof SettingsPage>[0], 'onClose' | 'onLanguage'> & { onLanguage?: Parameters<typeof SettingsPage>[0]['onLanguage'] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen((o) => !o)}>
+        Settings
+      </button>
+      {open && <SettingsPage onLanguage={() => {}} {...props} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 
 // Versions in use: the hub's in the settings menu, the session's plugin and Claude Code in the conversation header.
 
@@ -74,7 +89,7 @@ describe('hub version in the list', () => {
   it('the settings menu shows it', async () => {
     render(
       <LangProvider lang="en">
-        <SettingsMenu onLanguage={() => {}} version="0.6.1" />
+        <OpenSettings version="0.6.1" />
       </LangProvider>,
     );
     await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));
@@ -86,7 +101,7 @@ describe('list title stays on one line', () => {
   it('has whitespace-nowrap, truncate and min-w-0', () => {
     render(
       <LangProvider lang="en">
-        <SessionList connected={[]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} onLanguage={() => {}} />
+        <SessionList connected={[]} others={[]} unread={{}} selectedId={null} onSelect={() => {}} />
       </LangProvider>,
     );
     const h1 = screen.getByRole('heading', { level: 1 });

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -5,9 +6,23 @@ import type { ReactNode } from 'react';
 import type { NewVersion, PluginUpdateResponse } from '@shared/types';
 import { LangProvider } from '../i18n';
 import { useNewVersionNotice } from './PluginUpdate';
-import { SettingsMenu } from './SettingsMenu';
+import { SettingsPage } from './SettingsMenu';
 import { WhatsNewCard } from './WhatsNew';
 import { DISMISSED_UPDATE_KEY } from '../newVersion';
+
+/** The ⚙ button and the Settings page it opens, as App wires them (design round 0.12.0). */
+function OpenSettings(props: Omit<Parameters<typeof SettingsPage>[0], 'onClose' | 'onLanguage'> & { onLanguage?: Parameters<typeof SettingsPage>[0]['onLanguage'] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen((o) => !o)}>
+        Settings
+      </button>
+      {open && <SettingsPage onLanguage={() => {}} {...props} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 
 // The new version notice (spec 2026-12-10-new-version-notice): the footer card and the ⚙ line.
 
@@ -17,7 +32,7 @@ function Notice({ newVersion, onUpdate, whatsNew }: { newVersion?: NewVersion; o
   return (
     <LangProvider lang="en">
       <div data-testid="footer">{n.footer(whatsNew ?? null)}</div>
-      <SettingsMenu onLanguage={() => {}} version="1.0.0" update={n.menu} />
+      <OpenSettings version="1.0.0" update={n.menu} />
     </LangProvider>
   );
 }

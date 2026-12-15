@@ -37,8 +37,10 @@ type Props = {
   boxRef?: RefObject<HTMLElement | null>;
   /** The id of the body text that describes the dialog. */
   describedBy?: string;
-  /** Wider than the default 448 px. */
+  /** Narrower than the default 448 px. */
   width?: 'md' | 'sm';
+  /** A light backdrop, to see what is behind (the scene stage preview). */
+  faint?: boolean;
 };
 
 export function Dialog({
@@ -57,6 +59,7 @@ export function Dialog({
   boxRef,
   describedBy,
   width = 'md',
+  faint = false,
 }: Props) {
   const t = useT();
   const titleId = useId();
@@ -107,7 +110,7 @@ export function Dialog({
     className: panelCls,
   } as const;
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4" onMouseDown={backdropDown}>
+    <div className={`fixed inset-0 z-30 flex items-center justify-center p-4 transition-colors ${faint ? 'bg-black/5' : 'bg-black/40'}`} onMouseDown={backdropDown}>
       {onSubmit ? (
         <form {...common} ref={box as RefObject<HTMLFormElement>} onSubmit={onSubmit}>
           {inner}
