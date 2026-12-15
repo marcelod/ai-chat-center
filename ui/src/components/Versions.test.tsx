@@ -18,13 +18,15 @@ const chat = (s: SessionView, hubVersion?: string, lang: 'en' | 'pt-BR' = 'en') 
   );
 
 describe('versions in the bar under the message field', () => {
-  it('shows only the plugin version; Claude Code is in its title', () => {
-    chat(session({ pluginVersion: '0.6.1', claudeVersion: '2.1.332' }), '0.6.1');
+  it('the same version as the hub is not shown (design round 0.12.0); a different one is, with Claude Code in its title', () => {
+    const { unmount } = chat(session({ pluginVersion: '0.6.1', claudeVersion: '2.1.332' }), '0.6.1');
+    expect(screen.queryByTestId('version-info')).toBeNull();
+    unmount();
+    chat(session({ pluginVersion: '0.6.0', claudeVersion: '2.1.332' }), '0.6.1');
     const box = screen.getByTestId('version-info');
     expect(box.closest('[data-testid="session-bar"]')).not.toBeNull();
     expect(box.getAttribute('title')).toContain('Claude Code 2.1.332');
-    expect(box).not.toHaveAttribute('data-stale');
-    expect(box.textContent).toContain('plugin 0.6.1');
+    expect(box.textContent).toContain('plugin 0.6.0');
   });
 
   it('flags a plugin older than the hub with the fix', () => {

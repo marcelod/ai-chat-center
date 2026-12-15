@@ -176,13 +176,17 @@ describe('ChatView', () => {
     expect(screen.queryByTitle('Model')).toBeNull();
     expect(screen.queryByTitle('Reasoning level')).toBeNull();
   });
-  it('header shows the permission mode with the glyph Claude Code uses', () => {
+  it('the permission mode chip has an icon, not the text glyph, and the same chip look as context and model', () => {
     setup({ session: session({ mode: 'auto' }) });
-    expect(screen.getByTitle('Permission mode')).toHaveTextContent('⏵⏵ auto mode');
+    const chip = screen.getByTitle('Permission mode');
+    expect(chip).toHaveTextContent(/^auto mode$/);
+    expect(chip.querySelector('svg')).not.toBeNull();
+    expect(chip.className).toContain('h-[26px]');
+    expect(chip.className).toContain('border-line');
   });
   it('header shows plan mode and the default mode by name, and an unknown mode as it came', () => {
     const { unmount } = setup({ session: session({ mode: 'plan' }) });
-    expect(screen.getByLabelText('Permission mode: plan mode')).toHaveTextContent('⏸ plan mode');
+    expect(screen.getByLabelText('Permission mode: plan mode')).toHaveTextContent(/^plan mode$/);
     unmount();
     const r = setup({ session: session({ mode: 'default' }) });
     expect(screen.getByTitle('Permission mode')).toHaveTextContent('default');

@@ -350,6 +350,7 @@
       "placeholder": "Mensagem para {name}…",
       "answerPlaceholder": "Responda a pergunta acima",
       "disconnectedPlaceholder": "Sessão desconectada",
+      "hintShort": "Enter envia · Shift+Enter nova linha · Ctrl+Enter entra no turno",
       "hint": "Enter envia · Shift+Enter quebra a linha · enquanto o Claude trabalha, as mensagens ficam na fila · Ctrl+Enter (⌘+Enter no Mac) envia agora, no turno em andamento",
       "disconnectedHint": "Esta sessão está desconectada. Digite /cc no terminal dela para reconectar.",
       "continuedHint": "Esta conversa segue em “{name}”: escreva lá.",
@@ -443,6 +444,7 @@
     },
     "quickReplies": {
       "label": "Respostas rápidas",
+      "short": "Respostas",
       "use": "Usar: {text}",
       "remove": "Remover: {text}",
       "edit": "Editar",

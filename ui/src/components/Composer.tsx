@@ -3,7 +3,7 @@ import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, withAttachments } from '@shared/
 import { MAX_MESSAGE_TEXT } from '@shared/limits';
 import { useLang, useT } from '../i18n';
 import { loadDraft, saveDraft } from '../drafts';
-import { PaperclipIcon, SendIcon } from './icons';
+import { InfoIcon, PaperclipIcon, SendIcon } from './icons';
 import { PendingAttachments, type PendingFile } from './Attachments';
 import { classify, suggestions } from '../commands';
 import { QuickReplies } from './QuickReplies';
@@ -682,8 +682,13 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
               {t('ui.composer.suggestionHint')}
             </p>
           ) : (
-            <p className="min-w-0 flex-1 truncate text-[11.5px] text-muted" title={t('ui.composer.hint')}>
-              {t('ui.composer.hint')}
+            // A short hint that fits; the whole sentence is in the title and read by screen readers (design round 0.12.0).
+            <p data-testid="composer-hint" className="flex min-w-0 flex-1 items-center gap-1.5 text-[11.5px] text-muted" title={t('ui.composer.hint')}>
+              <span aria-hidden="true" className="min-w-0 truncate">
+                {t('ui.composer.hintShort')}
+              </span>
+              <InfoIcon aria-hidden="true" width={14} height={14} className="shrink-0" />
+              <span className="sr-only">{t('ui.composer.hint')}</span>
             </p>
           )}
           {controls}

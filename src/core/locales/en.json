@@ -350,6 +350,7 @@
       "placeholder": "Message {name}…",
       "answerPlaceholder": "Answer the question above",
       "disconnectedPlaceholder": "Session disconnected",
+      "hintShort": "Enter sends · Shift+Enter new line · Ctrl+Enter joins the turn",
       "hint": "Enter sends · Shift+Enter adds a line · while Claude is busy, messages are queued · Ctrl+Enter (⌘+Enter on Mac) sends now, into the running turn",
       "disconnectedHint": "This session is disconnected. Type /cc in its terminal to reconnect.",
       "continuedHint": "This conversation goes on in “{name}”: write there.",
@@ -443,6 +444,7 @@
     },
     "quickReplies": {
       "label": "Quick replies",
+      "short": "Replies",
       "use": "Use: {text}",
       "remove": "Remove: {text}",
       "edit": "Edit",

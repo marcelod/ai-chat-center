@@ -7,7 +7,8 @@ import type { PendingMessage } from '../useLiveSessions';
 import { ActionsGroup } from './ActionsGroup';
 import { QuestionCard } from './QuestionCard';
 import { Composer } from './Composer';
-import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CopyIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
+import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CopyIcon, SearchIcon, ShieldIcon, TerminalModeIcon, WarningIcon } from './icons';
+import { CHIP } from './chip';
 import { lastReplyAsksForTerminal } from '../terminalAsk';
 import { useTerminalMode } from '../prefs';
 
@@ -126,8 +127,6 @@ const NOTICE_KEY = {
 } as const;
 
 const KNOWN_MODES = new Set(['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions', 'dontAsk']);
-/** The glyphs Claude Code shows in its own footer for these modes. */
-const MODE_GLYPH: Record<string, string> = { auto: '⏵⏵ ', acceptEdits: '⏵⏵ ', bypassPermissions: '⏵⏵ ', plan: '⏸ ' };
 /** A mode Claude Code adds later is shown as it came. */
 function modeLabel(mode: string, t: ReturnType<typeof useT>): string {
   return KNOWN_MODES.has(mode) ? t(`ui.chat.modes.${mode}`) : mode;
@@ -154,8 +153,10 @@ function VersionInfo({ session, hubVersion, onUpdate }: { session: SessionView; 
   const t = useT();
   const { pluginVersion, claudeVersion } = session;
   const update = useUpdateRunner(onUpdate, session.sessionId);
-  if (!pluginVersion) return null;
-  const order = hubVersion ? compareVersions(pluginVersion, hubVersion) : 0;
+  const order = pluginVersion && hubVersion ? compareVersions(pluginVersion, hubVersion) : 0;
+  // Shown only when it differs from the hub's (design round 0.12.0): the same version says nothing worth the room;
+  // the hub's own version is in Settings → About. An update in progress keeps its panel.
+  if (!pluginVersion || (order === 0 && !update.state)) return null;
   const stale = order < 0;
   const hubOld = order > 0;
   const hint = stale ? t('ui.chat.versionOld') : hubOld ? t('ui.chat.versionHubOld') : '';
@@ -219,12 +220,10 @@ function SessionBar({
         <span
           title={t('ui.chat.mode')}
           aria-label={`${t('ui.chat.mode')}: ${modeLabel(session.mode, t)}`}
-          className="inline-flex h-6 min-w-0 max-w-[10rem] items-center rounded-full border border-line px-2 text-[11px] text-muted"
+          className={`${CHIP} max-w-[10rem] border-line text-muted`}
         >
-          <span className="truncate">
-            {MODE_GLYPH[session.mode] && <span aria-hidden="true">{MODE_GLYPH[session.mode]}</span>}
-            {modeLabel(session.mode, t)}
-          </span>
+          <ShieldIcon width={12} height={12} className="shrink-0" />
+          <span className="truncate">{modeLabel(session.mode, t)}</span>
         </span>
       )}
       <VersionInfo session={session} hubVersion={hubVersion} onUpdate={live ? onUpdatePlugin : undefined} />
