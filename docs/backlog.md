@@ -70,6 +70,18 @@ Pode quebrar o app:
 
 Sem efeito: 80 linhas.
 
+#### 2.1.347 (analisada em 2026-12-15)
+
+Pode quebrar o app:
+- Novo pedido para liberar uma ação que o modo auto bloqueou, mostrado quando o Claude para sem ela (`ctrl+x y` libera sempre, `ctrl+x o` uma vez). A sessão fica parada esperando esse pedido, mas o hook de notificação só marca "esperando" para `permission_prompt`, `elicitation_*` e `agent_needs_input` (`src/hooks/hook.ts:375`): conferir ao vivo se esse pedido gera uma notificação e de que tipo, se o app mostra a sessão como parada em vez de esperando e se o waiter do `Stop` (`src/hooks/waiter.ts`) entrega uma mensagem do app com o pedido aberto. No modo terminal (`src/hub/terminalScreen.ts`) o pedido aparece na tela; ligado ao item "Trocar o modo de permissão pelo app".
+- Sessões em segundo plano passam a perguntar antes de uma conversa continuar em outra conta ou organização (em liberação gradual). Uma sessão retomada pelo app (`src/hub/bgSessions.ts`) pode ficar parada nessa pergunta; conferir o `state` que `claude agents --json` mostra nesse caso (`src/hub/provider.ts`).
+- Mensagens de hooks `SessionStart` voltam a aparecer depois de `/clear`. O app tem waiter `async` no `SessionStart` de `clear|fork` (`plugin/hooks/hooks.json`): junto com a conferência da 2.1.345, ver se uma mensagem do app chega uma só vez depois de `/clear`.
+
+Vale trazer para o app:
+- A extensão do VS Code mostra os minutos que faltam para o cache do prompt expirar. O app já tem o `promptCache` com `expiresAt` (0.9.14, ideia 26; mais dados pela ideia 25): poderia mostrar a mesma contagem na conversa parada, antes de virar "cache frio".
+
+Sem efeito: 105 linhas.
+
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
 O Claude Code aposenta uma sessão em segundo plano parada há cerca de uma hora (`bg retire <id>: settled, idle 61m` no `~/.claude/daemon.log`). Hoje o app só diz "Sessão encerrada", e parece que algo deu errado.
