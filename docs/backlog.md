@@ -16,9 +16,9 @@ O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimen
 
 A tarefa agendada de análise escreve aqui o que achou em cada versão nova do Claude Code. O autor decide o que passa para "A fazer" ou para "Liberado para o dev agendado" e apaga o resto.
 
-Última versão analisada: 2.1.346 (analisada em 2026-12-13; a anterior era a 2.1.337, ponto de partida marcado em 2026-12-06)
+Última versão analisada: 2.1.347 (analisada em 2026-12-15; a anterior era a 2.1.346)
 
-Instalada em 2026-12-13: 2.1.346 (todas as versões abaixo já valem na máquina do autor).
+Instalada em 2026-12-15: 2.1.347 (todas as versões abaixo já valem na máquina do autor).
 
 #### 2.1.339 (analisada em 2026-12-13)
 
