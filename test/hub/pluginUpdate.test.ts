@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EventEmitter } from 'node:events';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import type { Spawn } from '../../src/hub/bgSessions.js';
@@ -74,7 +75,8 @@ describe('updatePlugin', () => {
     const r = await updatePlugin(undefined, deps(spawn, { readInstall: async (d: string) => (read.push(d), { kind: 'folder' as const }) }));
     expect(r).toEqual({ outcome: 'folder' });
     expect(calls).toHaveLength(0);
-    expect(read).toEqual(['/home/u/.claude']);
+    // The default config dir is built with the host's path.join (\home\u\.claude on Windows).
+    expect(read).toEqual([path.join('/home/u', '.claude')]);
   });
 
   it('a failed refresh stops there: the plugin update would wrongly say "already at the latest version"', async () => {

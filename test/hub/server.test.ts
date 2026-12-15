@@ -1819,16 +1819,20 @@ describe('start templates (backlog idea 32)', () => {
     fs.writeFileSync(file, text);
   };
   beforeEach(() => {
-    me = fs.realpathSync(tmpDir('acc-me-'));
+    // The native realpath, like the hub's: on Windows it also expands 8.3 short names (RUNNER~1).
+    me = fs.realpathSync.native(tmpDir('acc-me-'));
     proj = path.join(me, 'proj');
     write(path.join(me, '.claude', 'skills', 'coordinator', 'SKILL.md'), '---\nname: coordinator\ndescription: Coordinates developer agents.\n---\nTHE BODY\n');
     write(path.join(me, '.claude', 'agents', 'r.md'), '---\nname: code-reviewer\ndescription: Reviews code\n---\nTHE PROMPT\n');
     write(path.join(proj, '.claude', 'skills', 'release', 'SKILL.md'), '---\ndescription: Releases\n---\n');
   });
+  // Skills are not offered on Windows (0.9.13): the tests of skill templates pin a platform that has them, so
+  // they run the same on every host; the Windows tests below pin win32.
+  const SKILLS = 'linux' as const;
   const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: proj, kind: 'background', sessionId: SID, bgId: BG, name: 'n', status: 'idle', ...over });
 
   it('lists the user and folder templates (names and descriptions only) for a folder inside the home folder', async () => {
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me } });
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me, platform: SKILLS } });
     const r = await list(u, proj);
     expect(r.status).toBe(200);
     expect(JSON.parse(r.body)).toEqual({
@@ -1891,7 +1895,7 @@ describe('start templates (backlog idea 32)', () => {
       looks++;
       return looks < 3 ? [] : [bgLive()];
     };
-    const u = await start(fakeProvider(), { bg: { listLive, start: startFn, type, home: me, templateWatch: { intervalMs: 1, sleep: () => new Promise((res) => setTimeout(res, 1)) } } });
+    const u = await start(fakeProvider(), { bg: { listLive, start: startFn, type, home: me, platform: SKILLS, templateWatch: { intervalMs: 1, sleep: () => new Promise((res) => setTimeout(res, 1)) } } });
     const r = await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator' } });
     expect(r.status).toBe(201);
     expect(JSON.parse(r.body)).toEqual({ ok: true, bgId: BG, template: 'pending' });
@@ -1906,7 +1910,7 @@ describe('start templates (backlog idea 32)', () => {
 
   it('a skill template without a short id from claude --bg says it was not typed', async () => {
     const type = vi.fn(async () => {});
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => ({ ok: true as const }), type, home: me } });
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => ({ ok: true as const }), type, home: me, platform: SKILLS } });
     const r = await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator' } });
     expect(r.status).toBe(201);
     expect(JSON.parse(r.body)).toEqual({ ok: true, template: 'not-typed' });

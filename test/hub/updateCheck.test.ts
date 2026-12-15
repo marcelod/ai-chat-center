@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import fsp from 'node:fs/promises';
+import path from 'node:path';
 import { saveConfig } from '../../src/core/config.js';
 import { tmpDir } from '../helpers/tmp.js';
 import {
@@ -326,7 +327,7 @@ describe('hub swap after a folder update', () => {
     const spawnFn = vi.fn(() => child) as unknown as typeof import('node:child_process').spawn;
     const logs: string[] = [];
     startHubSwap({ kind: 'folder', root: '/r/plugin' }, (m) => logs.push(m), spawnFn);
-    expect(spawnFn).toHaveBeenCalledWith(process.execPath, ['/r/plugin/dist/hook.mjs', 'hub-upgrade'], expect.objectContaining({ detached: true, stdio: 'ignore' }));
+    expect(spawnFn).toHaveBeenCalledWith(process.execPath, [path.join('/r/plugin', 'dist', 'hook.mjs'), 'hub-upgrade'], expect.objectContaining({ detached: true, stdio: 'ignore' }));
     expect(child.unref).toHaveBeenCalled();
     handlers.error(new Error('ENOENT'));
     expect(logs[0]).toContain('could not start: ENOENT');
