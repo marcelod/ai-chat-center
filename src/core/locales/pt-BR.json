@@ -397,6 +397,7 @@
       "fiveHour": "Período de 5 horas",
       "sevenDay": "Período de 7 dias",
       "summary": "{pct}% · reinicia em {left}",
+      "resetsIn": "reinicia em {left}",
       "used": "{pct}% usado",
       "resetsAt": "Reinicia às {time} (em {left})",
       "resetsOn": "Reinicia {time}",
