@@ -445,7 +445,7 @@ Proposta:
 - O `off` não entra: ele vale para cada sessão, e o app já tem "Desconectar".
 - O hub expõe o estado só para leitura. O `usage` aparece ligado só se o hub conseguir saber que a status line passa pelo plugin (`statusline.json`).
 
-Falta o autor decidir: quais opções, se alguma, passam a ser trocadas pelo app (`window`? desligar `updates`?).
+**Decisão do autor (2026-12-15):** `window` e `updates` podem ser trocados pelo app, ligando e desligando. `answers`, `terminal` e `usage` ficam só para ver, com o comando para o terminal. Se `AI_CHAT_CENTER_NO_UPDATE_CHECK=1` estiver definido, o `updates` aparece desligado e travado, com o motivo.
 
 ### Revisão de todas as cenas de fundo (pedido em 2026-12-11)
 
