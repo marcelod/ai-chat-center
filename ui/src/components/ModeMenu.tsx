@@ -52,14 +52,22 @@ export function ModeMenu({ mode, where, onSwitch, block = null, onSwitching, pla
   const [confirmBypass, setConfirmBypass] = useState(false);
   /**
    * The header chip sits left of the other tools: on a phone a menu anchored to its right edge would run off the
-   * left of the screen, so it is placed under the chip, kept inside the window.
+   * left of the screen, so it is shifted to stay inside the window. Still positioned against the chip's own box (not
+   * `fixed`: the conversation is a size container, which would become its containing block). Its height is capped
+   * by the room left in the window, and it scrolls inside, since the page itself does not scroll.
    */
   const [pos, setPos] = useState<CSSProperties | undefined>(undefined);
   const openMenu = () => {
-    if (placement === 'down' && chip.current) {
-      const r = chip.current.getBoundingClientRect();
-      const w = Math.min(304, window.innerWidth - 16);
-      setPos({ position: 'fixed', top: r.bottom + 6, left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), right: 'auto', width: w });
+    const at = box.current?.getBoundingClientRect();
+    if (at) {
+      const room = placement === 'up' ? at.top - 12 : window.innerHeight - at.bottom - 12;
+      const next: CSSProperties = { maxHeight: Math.max(160, room) };
+      if (placement === 'down') {
+        const w = Math.min(304, window.innerWidth - 16);
+        const left = Math.max(8, Math.min(at.right - w, window.innerWidth - w - 8));
+        Object.assign(next, { left: left - at.left, right: 'auto', width: w });
+      }
+      setPos(next);
     } else setPos(undefined);
     setOpen(true);
   };
@@ -186,7 +194,7 @@ export function ModeMenu({ mode, where, onSwitch, block = null, onSwitching, pla
           role="menu"
           aria-label={t('ui.modeMenu.title')}
           style={pos}
-          className={`absolute right-0 z-30 w-[19rem] max-w-[calc(100vw-1rem)] rounded-xl border border-line bg-surface p-1.5 shadow-lg ${placement === 'up' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`}
+          className={`absolute right-0 z-30 w-[19rem] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-1.5 shadow-lg ${placement === 'up' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.stopPropagation();

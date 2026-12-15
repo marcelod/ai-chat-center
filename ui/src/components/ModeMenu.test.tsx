@@ -171,6 +171,28 @@ describe('permission mode menu', () => {
     expect(onSwitch).not.toHaveBeenCalled();
   });
 
+  it('the menu fits the room left in the window and scrolls inside; under the header chip it stays inside the window', async () => {
+    const at = (r: Partial<DOMRect>) => vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}), ...r } as DOMRect);
+    const spy = at({ top: 500, bottom: 530, left: 900, right: 1000 });
+    const user = userEvent.setup();
+    const up = menu({ mode: 'plan', where: 'chat', onSwitch: vi.fn(async (m: string) => m), placement: 'up' });
+    await user.click(screen.getByRole('button', { name: 'Switch the permission mode: Plan' }));
+    const m = screen.getByRole('menu', { name: 'Permission mode' });
+    expect(m.style.maxHeight).toBe('488px');
+    expect(m).toHaveClass('overflow-y-auto');
+    up.unmount();
+    spy.mockRestore();
+    // A narrow window (jsdom: 1024 wide, 768 high) with the chip at its left: the menu is moved right to stay inside.
+    at({ top: 10, bottom: 40, left: 20, right: 120 });
+    menu({ mode: 'plan', where: 'terminal', onSwitch: vi.fn(async (m: string) => m), placement: 'down', compact: true });
+    await user.click(screen.getByRole('button', { name: 'Switch the permission mode: Plan' }));
+    const d = screen.getByRole('menu', { name: 'Permission mode' });
+    expect(d.style.maxHeight).toBe('716px');
+    expect(d.style.left).toBe('-12px'); // 8px from the window's edge, against the chip's box at 20px
+    expect(d.style.width).toBe('304px');
+    vi.restoreAllMocks();
+  });
+
   it('without a way to switch (a disconnected session) the chip only shows the mode', () => {
     menu({ mode: 'acceptEdits', where: 'chat' });
     expect(screen.queryByRole('button')).toBeNull();
