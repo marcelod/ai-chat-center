@@ -276,12 +276,11 @@ Hoje o app só mostra o modo (ex.: "auto mode"), lido do `permission_mode` que o
 - Segurança: trocar o modo muda o que o Claude faz sem perguntar. Decidir com o autor se fica só no modo terminal (como responder permissões) e se `bypassPermissions` fica de fora do app.
 - Referência do autor (2026-12-15, print do Claude Desktop): o chip do modo no rodapé ("Automático") abre um menu "Modo de permissão" com Automático (marcado "Padrão"), Manual, Aceitar edições, Planejamento e Ignorar permissões, cada um com uma linha de explicação, o atual com ✓ e um atalho numérico (2 a 5) à direita. O autor gostou da ideia de ter essas opções explicadas; não é para copiar.
 
-### App ocupa só o topo da janela (visto em 2026-12-15, 0.11.0)
+### Painel do subagente empurra o app para cima e deixa a janela vazia embaixo (visto em 2026-12-15, 0.11.0)
 
-Print do autor: a janela do app (Chrome `--app`, maximizada, ~2000×1090) mostra a lista, a conversa e o painel lateral só nos ~450 px de cima; o resto da janela fica vazio, na cor de fundo. O painel lateral (ações Bash) aparece com barra de rolagem horizontal.
-- Causa provável (não confirmada): o CSS do app ocupa 100% da altura (`html, body, #root { height: 100% }` em `ui/src/index.css`), então o mais provável é a página não ter recebido a altura nova da janela ao maximizar ou restaurar: um problema de redimensionamento do Chrome no Linux (Wayland/X11), e não do layout. Também pode ser uma janela reaberta pela troca do hub (a 0.11.0 tinha acabado de entrar: "Atualizado para 0.11.0") com o tamanho antigo.
-- Perguntar ao autor: aconteceu logo depois da troca para 0.11.0? Some com F5, ao desmaximizar e maximizar de novo, ou ao redimensionar a janela?
-- Se for do Chrome: avaliar abrir a janela já com o tamanho certo (`--window-size`/`--start-maximized` no `openWindow.ts`) ou um `resize` forçado ao carregar. Se for do app (some só com F5), investigar o que fixa a altura.
+Prints do autor. Passos: abrir o painel de subagentes, clicar num subagente ("Permission mode menu: spec"), abrir o grupo "65 ações" (Bash · Read · ToolSearch · WebFetch) e rolar com a roda do mouse. A página inteira rola: a lista, a conversa e o painel sobem e ficam só nos ~450 px de cima da janela maximizada, com o resto vazio na cor de fundo. O painel mostra uma barra de rolagem horizontal embaixo (comandos Bash longos). F5 não resolve na hora (o estado volta igual); não é da troca de versão.
+- Causa provável (não confirmada): algo dentro do painel do subagente passa da altura da janela e faz o documento rolar. O `html, body, #root` têm `height: 100%`, mas sem `overflow: hidden`, então qualquer filho que vaze faz a página rolar. Suspeitos: a lista de ações aberta dentro da transcrição do subagente (`SubagentsPanel.tsx`, `ActionsGroup.tsx` com `max-h-96 overflow-auto`), as linhas largas das ações sem `min-w-0` (a barra horizontal) ou um `scrollIntoView` ao abrir o grupo que rola também o documento.
+- Correção sugerida: reproduzir; achar o elemento que vaza (largura e altura) e conter com `min-h-0`/`min-w-0`/`overflow` no lugar certo; como proteção, `overflow: hidden` em `html, body` (o app já rola por dentro de cada área), e `scrollIntoView({ block: 'nearest' })` só no contêiner. Conferir no celular e com o painel de arquivos e de diff também.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
