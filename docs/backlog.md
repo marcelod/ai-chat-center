@@ -434,6 +434,19 @@ Sugestão:
 - Conferir nos temas claro e escuro, no celular e com o medidor sem atualização recente (sem `usage on` não há nada a mostrar).
 - Depois, se fizer sentido: o mesmo sinal nas cenas (o recurso de cada cena) ou no painel geral.
 
+### Opções do `/cc` visíveis nas Configurações (pedido em 2026-12-15)
+
+Pergunta do autor: as opções do `/ai-chat-center:cc` (`off`, `answers`, `window`, `usage`, `terminal`, `updates`) existem na tela de Configurações? Hoje não: só o `/cc` digitado no terminal muda essas opções (`src/hooks/hook.ts` → `saveConfig`). A rota de config do hub grava só o idioma e o tamanho da janela, e a tela de Configurações só mostra a dica "Uso de 5 horas: ative com /ai-chat-center:cc usage on". Isso é de propósito: desde a 0.6.13 o app não consegue digitar essas opções numa sessão (o hub responde 403), e `terminalMode` e `checkUpdates` estão marcados no código como "never set by the app". Essas chaves aumentam o que o app pode fazer (aprovar permissões, responder confirmações), e uma página com o token não pode dar esse poder a si mesma.
+
+Proposta:
+- Uma seção "Plugin" nas Configurações mostra o estado de cada opção, com uma linha de explicação.
+- `answers`, `terminal` e `usage` ficam **só para ver**, com o comando a digitar no terminal e um botão de copiar.
+- `window`, e talvez desligar `updates`, poderiam ser trocados pelo app, porque não dão poder novo a ele. Ligar `updates` passa a usar a rede, então talvez fique só no terminal.
+- O `off` não entra: ele vale para cada sessão, e o app já tem "Desconectar".
+- O hub expõe o estado só para leitura. O `usage` aparece ligado só se o hub conseguir saber que a status line passa pelo plugin (`statusline.json`).
+
+Falta o autor decidir: quais opções, se alguma, passam a ser trocadas pelo app (`window`? desligar `updates`?).
+
 ### Revisão de todas as cenas de fundo (pedido em 2026-12-11)
 
 Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escritório e Mina, com os sinais da sessão da 0.9.15). Conferir nos temas claro e escuro, no celular, em conversa longa e com a lista de sessões aberta e fechada: legibilidade das mensagens por cima, desempenho (CPU com o app parado), consistência de estilo entre as cenas e se os sinais (contexto, agentes, uso de 5 h, cache frio, fila) são entendidos sem explicação. Detalhar com o autor o que mais o incomoda antes de mandar para o dev.
