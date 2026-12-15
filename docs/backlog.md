@@ -276,6 +276,13 @@ Hoje o app só mostra o modo (ex.: "auto mode"), lido do `permission_mode` que o
 - Segurança: trocar o modo muda o que o Claude faz sem perguntar. Decidir com o autor se fica só no modo terminal (como responder permissões) e se `bypassPermissions` fica de fora do app.
 - Referência do autor (2026-12-15, print do Claude Desktop): o chip do modo no rodapé ("Automático") abre um menu "Modo de permissão" com Automático (marcado "Padrão"), Manual, Aceitar edições, Planejamento e Ignorar permissões, cada um com uma linha de explicação, o atual com ✓ e um atalho numérico (2 a 5) à direita. O autor gostou da ideia de ter essas opções explicadas; não é para copiar.
 
+### App ocupa só o topo da janela (visto em 2026-12-15, 0.11.0)
+
+Print do autor: a janela do app (Chrome `--app`, maximizada, ~2000×1090) mostra a lista, a conversa e o painel lateral só nos ~450 px de cima; o resto da janela fica vazio, na cor de fundo. O painel lateral (ações Bash) aparece com barra de rolagem horizontal.
+- Causa provável (não confirmada): o CSS do app ocupa 100% da altura (`html, body, #root { height: 100% }` em `ui/src/index.css`), então o mais provável é a página não ter recebido a altura nova da janela ao maximizar ou restaurar: um problema de redimensionamento do Chrome no Linux (Wayland/X11), e não do layout. Também pode ser uma janela reaberta pela troca do hub (a 0.11.0 tinha acabado de entrar: "Atualizado para 0.11.0") com o tamanho antigo.
+- Perguntar ao autor: aconteceu logo depois da troca para 0.11.0? Some com F5, ao desmaximizar e maximizar de novo, ou ao redimensionar a janela?
+- Se for do Chrome: avaliar abrir a janela já com o tamanho certo (`--window-size`/`--start-maximized` no `openWindow.ts`) ou um `resize` forçado ao carregar. Se for do app (some só com F5), investigar o que fixa a altura.
+
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
 Itens 1 a 4 feitos na 0.6.19 (ver "Feito" e "A testar no uso"; specs `docs/superpowers/specs/2026-12-01-perf-{search,long-chat,hub}-design.md`). Sobrou:
