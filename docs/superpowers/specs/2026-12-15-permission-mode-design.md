@@ -1,7 +1,7 @@
 # Switching the permission mode from the app
 
 Date: 2026-12-15. Backlog item "Trocar o modo de permissão pelo app" (asked 2026-12-11). Reference: the author's
-screenshot of the Claude Desktop "Permission mode" menu (2026-12-15). Status: design, phase 1 (no code yet).
+screenshot of the Claude Desktop "Permission mode" menu (2026-12-15). Status: approved by the author on 2026-12-15 (see "Author's decisions"), implemented in 0.12.0.
 
 ## Goal
 
@@ -85,7 +85,20 @@ From this design:
 7. **New session (`+`)**: an "Initial mode" field with Default (Claude Code's setting: no flag), Manual, Accept
    edits, Plan, Automatic. No bypass (open question D). Schedules keep their own two-mode list.
 
-## Open questions (for the author)
+## Author's decisions (2026-12-15)
+
+The open questions below were answered by the author on 2026-12-15:
+
+- **A. No confirmation for any mode**, Bypass permissions included (still terminal mode only).
+- **B. Busy session: refused.** The rows are disabled until the turn ends, and the routes answer 409 `busy`.
+- **C. Passing through other modes is accepted.** The app sends no message while the chip shows "Switching…".
+- **D. The "+" does not offer "allow Bypass permissions"** for now.
+- **E. Claude Desktop's names** (Manual, Accept edits, Plan, Automatic, Bypass permissions; pt-BR Manual, Aceitar
+  edições, Planejamento, Automático, Ignorar permissões) everywhere, the chip included. Schedules keep their own.
+- **F. Chat mode never stops on Bypass:** landing on it when it is not the target presses again at once. If the
+  attach ends right there, the chip shows the real mode and an error.
+
+## Open questions (as asked, kept for the record)
 
 A. **Confirm before a mode that acts alone?** When leaving Plan or Manual for Accept edits, Automatic or Bypass
    permissions. Found: Claude Code switches to every mode with no confirmation, Shift+Tab included ("switches
