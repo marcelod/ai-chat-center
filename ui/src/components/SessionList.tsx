@@ -6,7 +6,7 @@ import { formatTime, initials, previewText } from '../format';
 import { useLang, useT, type T } from '../i18n';
 import { Logo } from './Logo';
 import { avatarStyle } from './backgrounds';
-import { AlarmIcon, ChevronIcon, GridIcon, PanelIcon, PinIcon, SearchIcon } from './icons';
+import { AlarmIcon, ChevronIcon, GridIcon, PanelIcon, PinIcon, SearchIcon, WarningIcon } from './icons';
 import { SettingsMenu, type HubUpdate } from './SettingsMenu';
 import { UsageMeter } from './UsageMeter';
 import type { Language } from '../api';
@@ -299,6 +299,7 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
           const n = unread[s.sessionId] ?? 0;
           // Inside a project group: the worktree or subfolder the conversation runs in (none at the root).
           const place = grouped && !s.pinned ? placeLabel(s) : null;
+          const agents = s.state === 'disconnected' ? 0 : (s.agentsWorking ?? 0);
           return (
             <li key={s.sessionId}>
               <button
@@ -320,12 +321,20 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                   style={avatarStyle(s.background)}
                 >
                   <span aria-hidden="true">{initials(s.name)}</span>
-                  <span
-                    aria-hidden="true"
-                    className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 ${
-                      s.state === 'idle' && (s.agentsWorking ?? 0) > 0 ? 'border-busy bg-surface' : `border-surface ${dotColor[s.state]}`
-                    }`}
-                  />
+                  {/* What belongs to the session sits on the avatar: its state dot, or the count of subagents working in
+                      its place; what is for the person (unread) stays on the right (design round 0.12.0). */}
+                  {agents > 0 ? (
+                    <span
+                      aria-hidden="true"
+                      data-agents
+                      title={agentsWorking(t, agents)}
+                      className="absolute -bottom-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-surface bg-busy px-1 text-[10px] font-bold leading-none text-[#14161c]"
+                    >
+                      {agents > 99 ? '99+' : agents}
+                    </span>
+                  ) : (
+                    <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-surface ${dotColor[s.state]}`} />
+                  )}
                   {collapsed && <span className="sr-only">{s.name}. </span>}
                   {collapsed && n > 0 && (
                     <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-contrast">
@@ -358,25 +367,18 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                       </>
                     )}
                     {s.lastEvent && (
-                      <time dateTime={s.lastEvent.ts} className="shrink-0 text-xs text-muted">{formatTime(s.lastEvent.ts, lang, t)}</time>
+                      <time dateTime={s.lastEvent.ts} className={`shrink-0 text-xs ${n > 0 ? 'font-semibold text-accent' : 'text-muted'}`}>
+                        {formatTime(s.lastEvent.ts, lang, t)}
+                      </time>
                     )}
                   </span>
                   <span className="flex items-center gap-2">
+                    {s.state === 'waiting' && <WarningIcon data-waiting-icon width={14} height={14} className="-mr-1 shrink-0 text-waiting-text" />}
                     <span
                       className={`flex-1 truncate text-sm ${s.state === 'waiting' ? 'text-waiting-text' : 'text-muted'}`}
                     >
                       {terminalAvailable && s.bgId && s.state !== 'disconnected' && terminalIds.includes(s.sessionId) ? t('ui.terminal.inList') : previewText(s, t)}
                     </span>
-                    {(s.agentsWorking ?? 0) > 0 && s.state !== 'disconnected' && (
-                      <span
-                        aria-hidden="true"
-                        title={agentsWorking(t, s.agentsWorking!)}
-                        className="flex h-5 shrink-0 items-center gap-1 rounded-full border border-busy px-1.5 text-[11px] font-semibold text-busy-text"
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full bg-busy" />
-                        {s.agentsWorking}
-                      </span>
-                    )}
                     {n > 0 && (
                       <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-accent-contrast">
                         <span aria-hidden="true">{n}</span>

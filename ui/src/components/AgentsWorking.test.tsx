@@ -69,6 +69,38 @@ describe('agents working', () => {
     expect(within(other).queryByTitle(/subagents working/)).toBeNull();
   });
 
+  it('the count sits on the avatar corner in place of the state dot; unread stays alone on the right (0.12.0)', () => {
+    render(
+      <LangProvider lang="en">
+        <SessionList
+          connected={[
+            session({ agentsWorking: 2, lastEvent: { kind: 'assistant', id: 'e1', ts: '2026-12-14T10:00:00Z', text: 'hi' } }),
+            session({ sessionId: 's2', name: 'waiting', state: 'waiting' }),
+            session({ sessionId: 's3', name: 'gone', state: 'disconnected', agentsWorking: 4 }),
+          ]}
+          others={[]}
+          unread={{ s1: 3 }}
+          selectedId={null}
+          onSelect={() => {}}
+          onLanguage={() => {}}
+        />
+      </LangProvider>,
+    );
+    const row = document.querySelector('[data-session="s1"]') as HTMLElement;
+    const avatar = row.querySelector('[data-avatar]') as HTMLElement;
+    expect(avatar.querySelector('[data-agents]')).toHaveTextContent('2');
+    expect(avatar.querySelector('.rounded-full.h-3')).toBeNull();
+    // The unread count is the only badge on the right, and the time turns the accent colour.
+    expect(row.querySelectorAll('[data-agents]')).toHaveLength(1);
+    expect(row.querySelector('time')).toHaveClass('text-accent', 'font-semibold');
+    const waiting = document.querySelector('[data-session="s2"]') as HTMLElement;
+    expect(waiting.querySelector('[data-waiting-icon]')).not.toBeNull();
+    expect(waiting.querySelector('time')).toBeNull();
+    const gone = document.querySelector('[data-session="s3"]') as HTMLElement;
+    expect(gone.querySelector('[data-agents]')).toBeNull();
+    expect(gone.querySelector('.bg-disconnected')).not.toBeNull();
+  });
+
   it('one subagent is said in the singular', () => {
     render(
       <LangProvider lang="en">
