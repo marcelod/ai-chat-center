@@ -140,7 +140,9 @@ describe('ChatView', () => {
     setup({ session: session({ branch: 'feat/x', model: 'Opus 5.5', effort: 'high', mode: 'auto' }) });
     const header = screen.getByTestId('session-info');
     expect(header).toHaveTextContent('/home/me/billing-api');
-    expect(screen.getByTitle('Branch')).toHaveTextContent('⎇ feat/x');
+    expect(screen.getByTitle('Branch')).toHaveTextContent('feat/x');
+    expect(screen.getByTitle('Branch')).not.toHaveTextContent('⎇');
+    expect(screen.getByTitle('Branch').querySelector('svg')).not.toBeNull();
     expect(header).not.toHaveTextContent('Opus 5.5');
     expect(header).not.toHaveTextContent('auto mode');
     const bar = screen.getByTestId('session-bar');
@@ -152,6 +154,20 @@ describe('ChatView', () => {
     expect(screen.getByLabelText('Branch: feat/x')).toHaveClass('truncate', 'min-w-0');
     const box = screen.getByTestId('session-info');
     expect(box).toHaveClass('flex-col', 'md:flex-row', 'overflow-hidden');
+  });
+  it('the status sits next to the name, before the ⋮ menu, with a dot; the attach copy button is an icon', () => {
+    setup({ session: session({ bgId: 'abcd1234' }) });
+    const title = screen.getByRole('heading', { level: 2 });
+    const row = title.parentElement as HTMLElement;
+    const pill = row.querySelector('[data-state="idle"]') as HTMLElement;
+    expect(pill).toHaveTextContent('idle');
+    expect(pill.className).not.toContain('ml-auto');
+    expect(pill.querySelector('.bg-idle')).not.toBeNull();
+    const kids = [...row.children];
+    expect(kids.indexOf(pill)).toBe(kids.indexOf(title) + 1);
+    const copy = screen.getByRole('button', { name: 'Copy claude attach abcd1234' });
+    expect(copy.querySelector('svg')).not.toBeNull();
+    expect(copy).not.toHaveTextContent('⧉');
   });
   it('header with only the cwd shows no extra parts', () => {
     setup();

@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ChatEvent, PluginUpdateResponse, SessionView, Usage } from '@shared/types';
 import { formatTime, initials } from '../format';
 import { avatarStyle } from './backgrounds';
@@ -7,7 +7,7 @@ import type { PendingMessage } from '../useLiveSessions';
 import { ActionsGroup } from './ActionsGroup';
 import { QuestionCard } from './QuestionCard';
 import { Composer } from './Composer';
-import { BackIcon, ChatModeIcon, ChevronIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
+import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CopyIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
 import { lastReplyAsksForTerminal } from '../terminalAsk';
 import { useTerminalMode } from '../prefs';
 
@@ -133,14 +133,14 @@ function modeLabel(mode: string, t: ReturnType<typeof useT>): string {
   return KNOWN_MODES.has(mode) ? t(`ui.chat.modes.${mode}`) : mode;
 }
 
-function InfoPart({ label, value, glyph, cls }: { label: string; value: string; glyph?: string; cls: string }) {
+function InfoPart({ label, value, icon, cls }: { label: string; value: string; icon?: ReactNode; cls: string }) {
   return (
-    <span title={label} aria-label={`${label}: ${value}`} className={`min-w-0 truncate ${cls}`}>
+    <span title={label} aria-label={`${label}: ${value}`} className={`inline-flex min-w-0 items-center gap-1 truncate ${cls}`}>
       <span aria-hidden="true" className="hidden md:inline">
         {'· '}
       </span>
-      {glyph && <span aria-hidden="true">{glyph}</span>}
-      {value}
+      {icon}
+      <span className="min-w-0 truncate">{value}</span>
     </span>
   );
 }
@@ -252,12 +252,18 @@ function StatusPill({ state, asking, agents = 0, continued = false, onOpen }: { 
   };
   // On a phone a long label ("continued in another conversation") would leave the name no room: it is cut
   // there, whole in the title (live test 2026-12-08).
-  const cls = `ml-auto flex min-w-0 max-w-[30%] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold sm:max-w-none ${agentsOnly ? 'bg-busy-bg text-busy-text' : style[state]}`;
+  // Next to the name (design round 0.12.0): the right side of the header holds only the tools, which never move.
+  const cls = `inline-flex h-7 min-w-0 max-w-[30%] shrink items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold sm:max-w-[14rem] ${agentsOnly ? 'bg-busy-bg text-busy-text' : style[state]}`;
+  const dot: Record<SessionView['state'], string> = { busy: 'bg-busy', idle: 'bg-idle', waiting: '', disconnected: 'bg-disconnected' };
   const inner = (
     <>
-      {state === 'busy' && <span className="h-2 w-2 rounded-full bg-busy" />}
-      {agentsOnly && <span aria-hidden="true" className="h-2 w-2 rounded-full border-2 border-busy" />}
-      {state === 'waiting' && <WarningIcon width={14} height={14} className="shrink-0" />}
+      {agentsOnly ? (
+        <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full border-2 border-busy" />
+      ) : state === 'waiting' ? (
+        <WarningIcon width={14} height={14} className="shrink-0" />
+      ) : (
+        <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dot[state]}`} />
+      )}
       <span className="truncate">{label}</span>
     </>
   );
@@ -270,7 +276,7 @@ function StatusPill({ state, asking, agents = 0, continued = false, onOpen }: { 
         // The state first (what is seen, and what a voice user says), then what the button does.
         aria-label={`${label}. ${t('ui.panel.showSubagents')}`}
         title={t('ui.panel.showSubagents')}
-        className={`${cls} min-h-9 hover:brightness-95`}
+        className={`${cls} hover:brightness-95`}
       >
         {inner}
       </button>
@@ -316,9 +322,10 @@ export function AttachCommand({ id, bullet = true }: { id: string; bullet?: bool
         type="button"
         onClick={() => void copy()}
         aria-label={t('ui.chat.attachCopy', { cmd })}
-        className="rounded px-1 text-accent underline hover:bg-field"
+        title={t('ui.chat.attachCopy', { cmd })}
+        className="inline-flex items-center self-center rounded px-1 text-accent hover:bg-field"
       >
-        {copied ? t('ui.chat.attachCopied') : '⧉'}
+        {copied ? <span className="underline">{t('ui.chat.attachCopied')}</span> : <CopyIcon width={13} height={13} />}
       </button>
     </span>
   );
@@ -463,9 +470,12 @@ function SessionTitle({
   onScreen,
   onFiles,
   onExport,
+  status,
 }: {
   session: SessionView;
   name: string;
+  /** The status pill, drawn between the name and the ⋮ menu. */
+  status?: ReactNode;
   onRename?: (name: string) => Promise<{ name: string } | void>;
   onRenamed: (name: string) => void;
   onRemove?: () => Promise<void>;
@@ -565,14 +575,15 @@ function SessionTitle({
     );
   }
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 items-center gap-2">
       <h2
         title={session.originalName}
         onClick={open}
-        className={`truncate text-base font-semibold ${onRename ? 'cursor-text' : ''}`}
+        className={`min-w-0 truncate text-base font-semibold ${onRename ? 'cursor-text' : ''}`}
       >
         {name}
       </h2>
+      {status}
       <ChatMenu
         ref={menuButton}
         onRename={onRename ? open : undefined}
@@ -941,7 +952,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
   };
 
   const view = (
-    <section ref={root} tabIndex={-1} className="flex h-full min-h-0 min-w-0 flex-1 flex-col outline-none" aria-label={shownName}>
+    <section ref={root} tabIndex={-1} className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col outline-none" aria-label={shownName}>
       <header className="flex items-center gap-2 border-b border-line bg-surface px-3 py-3 sm:gap-3 md:px-5">
         <button
           type="button"
@@ -959,7 +970,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
         >
           {initials(shownName)}
         </div>
-        <div className="min-w-0 flex-1 sm:flex-none">
+        <div className="min-w-0 flex-1">
           <SessionTitle
             session={session}
             name={shownName}
@@ -978,69 +989,78 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
             onScreen={panel?.screen && session.bgId && state !== 'disconnected' ? () => setPanelStack([{ kind: 'screen' }]) : undefined}
             onFiles={panel?.listFolder ? openFiles : undefined}
             onExport={onExport}
+            status={
+              <StatusPill
+                state={state}
+                asking={session.waitingKind === 'question'}
+                agents={session.agentsWorking}
+                continued={continuedTo !== null}
+                onOpen={panel?.subagents ? () => setPanelStack([{ kind: 'subagents' }]) : undefined}
+              />
+            }
           />
           <div data-testid="session-info" className="flex min-w-0 flex-col overflow-hidden font-mono text-xs text-muted md:flex-row md:items-baseline md:gap-1.5">
             <span className="min-w-0 truncate md:min-w-[6ch]">{session.cwd}</span>
             {session.bgId && state !== 'disconnected' && <AttachCommand id={session.bgId} />}
             {session.branch && (
               <span className="flex min-w-0 md:shrink-0">
-                <InfoPart label={t('ui.chat.branch')} value={session.branch} glyph="⎇ " cls="max-w-[14rem]" />
+                <InfoPart label={t('ui.chat.branch')} value={session.branch} icon={<BranchIcon width={13} height={13} className="shrink-0" />} cls="max-w-[14rem]" />
               </span>
             )}
           </div>
         </div>
-        {inTerminal && (
-          <span data-testid="terminal-badge" className="hidden shrink-0 items-center gap-1.5 rounded-full bg-field px-2 py-1 text-[11px] font-semibold text-ok sm:flex">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ok" />
-            {t('ui.terminal.badge')}
-          </span>
-        )}
-        {canTerminal && (
-          <div role="group" aria-label={t('ui.terminal.mode')} className="ml-auto flex shrink-0 rounded-xl border border-field-border bg-field p-[3px]">
-            <button
-              type="button"
-              aria-label={t('ui.terminal.modeChat')}
-              title={t('ui.terminal.modeChat')}
-              aria-pressed={!inTerminal}
-              onClick={() => {
-                setConfirmQueue(false);
-                setTerminalChosen(false);
-              }}
-              className="flex h-9 w-10 items-center justify-center rounded-[9px] text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm"
-            >
-              <ChatModeIcon width={16} height={16} />
-            </button>
-            <button
-              type="button"
-              aria-label={t('ui.terminal.modeTerminal')}
-              title={liveBg ? t('ui.terminal.modeTerminal') : t('ui.terminal.needsBackground')}
-              aria-pressed={inTerminal}
-              onClick={liveBg ? enterTerminal : () => setTerminalChosen(true)}
-              className={`flex h-9 w-10 items-center justify-center rounded-[9px] text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm ${liveBg ? '' : 'opacity-60'}`}
-            >
-              <TerminalModeIcon width={16} height={16} />
-            </button>
-          </div>
-        )}
-        {!inTerminal && (
-        <button
-          type="button"
-          aria-label={t('ui.chat.search')}
-          title={t('ui.chat.search')}
-          aria-pressed={search !== null}
-          onClick={() => setSearch((s) => (s === null ? '' : null))}
-          className={`${canTerminal ? '' : 'ml-auto '}flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-field aria-pressed:bg-field`}
-        >
-          <SearchIcon width={18} height={18} />
-        </button>
-        )}
-        <StatusPill
-          state={state}
-          asking={session.waitingKind === 'question'}
-          agents={session.agentsWorking}
-          continued={continuedTo !== null}
-          onOpen={panel?.subagents ? () => setPanelStack([{ kind: 'subagents' }]) : undefined}
-        />
+        {/* The tools, in one group on the right: search, then the Chat/Terminal toggle. Nothing in it depends on the
+            mode, so no button moves when the mode changes (design round 0.12.0: back from the terminal, search used
+            to land where the Terminal button was). In terminal mode search is only dimmed. */}
+        <div data-testid="header-tools" className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+          <button
+            type="button"
+            aria-label={t('ui.chat.search')}
+            title={inTerminal ? t('ui.chat.searchChatOnly') : t('ui.chat.search')}
+            aria-pressed={!inTerminal && search !== null}
+            aria-disabled={inTerminal || undefined}
+            onClick={inTerminal ? undefined : () => setSearch((s) => (s === null ? '' : null))}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted aria-pressed:bg-field ${inTerminal ? 'cursor-not-allowed opacity-40' : 'hover:bg-field'}`}
+          >
+            <SearchIcon width={18} height={18} />
+          </button>
+          {canTerminal && (
+            <>
+              <span aria-hidden="true" className="h-6 w-px bg-line" />
+              <div role="group" aria-label={t('ui.terminal.mode')} className="flex shrink-0 rounded-xl border border-field-border bg-field p-[3px]">
+                <button
+                  type="button"
+                  aria-label={t('ui.terminal.modeChat')}
+                  title={t('ui.terminal.modeChat')}
+                  aria-pressed={!inTerminal}
+                  onClick={() => {
+                    setConfirmQueue(false);
+                    setTerminalChosen(false);
+                  }}
+                  className="flex h-9 w-10 items-center justify-center gap-1.5 rounded-[9px] text-[13px] text-muted aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-sm @2xl:w-[5.25rem]"
+                >
+                  <ChatModeIcon width={16} height={16} className="shrink-0" />
+                  <span aria-hidden="true" className="hidden @2xl:inline">
+                    {t('ui.terminal.labelChat')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('ui.terminal.modeTerminal')}
+                  title={liveBg ? t('ui.terminal.modeTerminal') : t('ui.terminal.needsBackground')}
+                  aria-pressed={inTerminal}
+                  onClick={liveBg ? enterTerminal : () => setTerminalChosen(true)}
+                  className={`flex h-9 w-10 items-center justify-center gap-1.5 rounded-[9px] text-[13px] text-muted aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-sm @2xl:w-[6.75rem] ${liveBg ? '' : 'opacity-60'}`}
+                >
+                  <TerminalModeIcon width={16} height={16} className="shrink-0" />
+                  <span aria-hidden="true" className="hidden @2xl:inline">
+                    {t('ui.terminal.labelTerminal')}
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </header>
       {confirmQueue && !inTerminal && (
         <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-banner-border bg-banner-bg px-3 py-2.5 text-sm text-waiting-text md:px-5">
