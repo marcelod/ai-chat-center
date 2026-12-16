@@ -404,6 +404,11 @@
       "updated": "Atualizado às {time} (pela status line de uma sessão)",
       "hours": "{h}h{m}",
       "minutes": "{m} min",
+      "elapsedHours": "{h} h {m} min",
+      "elapsedWholeHours": "{h} h",
+      "paceNow": "Agora: {elapsed} de 5 h",
+      "paceDay": "Agora: dia {day} de 7",
+      "abovePace": "acima do ritmo",
       "hint": "Uso de 5 horas: ative com /ai-chat-center:cc usage on"
     },
     "notifications": {
