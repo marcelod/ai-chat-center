@@ -434,6 +434,21 @@ Sugestão:
 - Conferir nos temas claro e escuro, no celular e com o medidor sem atualização recente (sem `usage on` não há nada a mostrar).
 - Depois, se fizer sentido: o mesmo sinal nas cenas (o recurso de cada cena) ou no painel geral.
 
+### Execução perdida continua perguntando depois de uma execução manual (visto em 2026-12-16, 0.11.4)
+
+Depois que o app reiniciou, o diálogo "1 execução não rodou" perguntou de novo pelo "Resumo diário para começar o dia" das 07:06. O autor já tinha rodado esse agendamento à mão mais cedo.
+
+No histórico (`~/.ai-chat-center/schedules/runs/l995oig6waaj.json`):
+- 2026-12-16: o hub marcou a perdida às 09:11 (horário local), com a decisão ainda pendente. A execução manual veio às 09:12, terminou ("done") e a pergunta continuou pendente.
+- 2026-12-15: aconteceu o mesmo. A perdida foi marcada às 09:55, a execução manual veio às 10:01, e a perdida só saiu depois, com "Pular".
+
+Causa: no hub, o "Rodar agora" (`runNow` em `src/hub/scheduler/scheduler.ts`) só cria uma execução `manual` e não mexe na perdida pendente (`status: 'missed'`, `decision: 'pending'`). Só o diálogo resolve a perdida (`decideMissed`).
+
+Correção sugerida:
+- Uma execução manual que começa depois do horário perdido resolve a pergunta sozinha. A perdida vira "coberta pela execução manual das HH:MM" no histórico, como uma decisão nova (`decision: 'covered'`), e não aparece mais no diálogo nem no aviso laranja.
+- Vale também para uma execução manual que já tinha começado e ainda está rodando quando o hub acha a perdida: nesse caso não pergunta.
+- Ao apertar "Rodar agora" com uma perdida pendente, o app pode avisar numa linha que "isso também resolve a execução das 07:06 que não rodou".
+
 ### Revisão de todas as cenas de fundo (pedido em 2026-12-11)
 
 Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escritório e Mina, com os sinais da sessão da 0.9.15). Conferir nos temas claro e escuro, no celular, em conversa longa e com a lista de sessões aberta e fechada: legibilidade das mensagens por cima, desempenho (CPU com o app parado), consistência de estilo entre as cenas e se os sinais (contexto, agentes, uso de 5 h, cache frio, fila) são entendidos sem explicação. Detalhar com o autor o que mais o incomoda antes de mandar para o dev.
