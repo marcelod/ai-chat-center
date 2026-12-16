@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.3";
+var VERSION = "0.11.4";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1671,6 +1671,11 @@ var en_default = {
       updated: "Updated at {time} (from a session's status line)",
       hours: "{h}h{m}",
       minutes: "{m} min",
+      elapsedHours: "{h} h {m} min",
+      elapsedWholeHours: "{h} h",
+      paceNow: "Now: {elapsed} of 5 h",
+      paceDay: "Now: day {day} of 7",
+      abovePace: "above pace",
       hint: "5-hour usage: turn it on with /ai-chat-center:cc usage on"
     },
     notifications: {
@@ -2137,6 +2142,11 @@ var pt_BR_default = {
       updated: "Atualizado \xE0s {time} (pela status line de uma sess\xE3o)",
       hours: "{h}h{m}",
       minutes: "{m} min",
+      elapsedHours: "{h} h {m} min",
+      elapsedWholeHours: "{h} h",
+      paceNow: "Agora: {elapsed} de 5 h",
+      paceDay: "Agora: dia {day} de 7",
+      abovePace: "acima do ritmo",
       hint: "Uso de 5 horas: ative com /ai-chat-center:cc usage on"
     },
     notifications: {

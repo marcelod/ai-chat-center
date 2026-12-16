@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.4
+
+- The usage bars show a small mark for how much of the window has passed ("Now: 1 h 48 min of 5 h", "Now: day 3 of 7"), and a bar turns amber when your usage runs ahead of it
+
 ## 0.11.3
 
 - When Claude Code refuses a background session in your home folder ("trusted one session at a time"), the app now explains it in your language and suggests a subfolder or a terminal there, instead of asking you to trust the folder
