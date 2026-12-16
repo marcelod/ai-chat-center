@@ -462,6 +462,14 @@ describe('answers endpoint', () => {
     expect(rs.map((r) => r.status)).toEqual([200, 200, 200, 200]);
     expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, terminalMode: true, checkUpdates: false, windowSize: { width: 1400, height: 900 } });
   });
+  it('an accepted PUT keeps answersFromApp and terminalMode as they were saved, off their defaults', async () => {
+    await saveConfig({ answersFromApp: true, terminalMode: false });
+    const u = await start(fakeProvider());
+    const r = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', openWindow: false, checkUpdates: false }) });
+    expect(r.status).toBe(200);
+    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: true, openWindow: false, terminalMode: false, checkUpdates: false });
+    expect(JSON.parse(r.body).plugin).toMatchObject({ answers: true, terminal: false });
+  });
   it('PUT /api/config only saves checkUpdates: the update check cache is left alone', async () => {
     const u = await start(fakeProvider());
     const cache = path.join(home, 'update-check.json');
