@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.3";
+var VERSION = "0.11.4";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1352,7 +1352,7 @@ var en_default = {
       failed: "Couldn't rename"
     },
     pinned: "Pinned",
-    settingsPage: { close: "Close settings", back: "Back to the list", appearance: "Appearance", scenes: "Scenes", scenesHint: "The stage preview is in \u22EE \u2192 Background \u2192 Adjust scenes\u2026, over the conversation.", conversations: "Conversations", notifications: "Notifications", sessions: "Sessions", about: "About" },
+    settingsPage: { close: "Close settings", back: "Back to the list", appearance: "Appearance", scenes: "Scenes", scenesHint: "The stage preview is in \u22EE \u2192 Background \u2192 Adjust scenes\u2026, over the conversation.", conversations: "Conversations", notifications: "Notifications", sessions: "Sessions", plugin: "Plugin", about: "About" },
     dialog: { close: "Close this window" },
     chatMenu: { label: "Conversation actions", rename: "Rename", remove: "Remove from app", confirmRemove: "Remove? Confirm", removeFailed: "Couldn't remove", pin: "Pin to top", unpin: "Unpin", disconnect: "Disconnect", confirmDisconnect: "Disconnect? Confirm", pinFailed: "Couldn't change the pin", disconnectFailed: "Couldn't disconnect", resume: "Resume in the background", openTerminal: "Open in a terminal", stop: "Stop session", confirmStop: "Stop? Confirm", stopFailed: "Couldn't stop", respawn: "Restart session", respawnFailed: "Couldn't restart", rm: "Remove from Claude Code", confirmRm: "Remove from Claude Code? Confirm", rmFailed: "Couldn't remove from Claude Code" },
     export: { menu: "Export conversation", markdown: "Markdown (.md)", pdf: "PDF", failed: "Couldn't export", folder: "Folder", branch: "Branch", exportedAt: "Exported", claude: "Claude", toAgent: "Claude \u2192 {name}", attachments: "Attachments", images: "Images: {n}", untitled: "conversation" },
@@ -1656,6 +1656,7 @@ var en_default = {
       reply: "Cold cache \xB7 the next message reloads ~{tokens} tokens",
       replyTitle: "The conversation has been idle longer than its prompt cache lasts: the next request processes the whole context again, which counts toward your usage limits."
     },
+    pluginOptions: { window: "Open the app in its own window", windowHelp: "On every /cc. A change counts from the next /cc.", updates: "Look for a new version", updatesHelp: "Once a day. A change counts from the next check, within the hour.", updatesLocked: "Off: AI_CHAT_CENTER_NO_UPDATE_CHECK is set where the app's server runs. Remove it to change this here.", answers: "Answer questions from the app", answersHelp: "The app can answer Claude's multiple-choice questions, confirmations included.", terminal: "Terminal mode", terminalHelp: "The app can show a background session's real terminal and send it every key, approvals included.", terminalWindows: "Not available on Windows yet.", usage: "5-hour usage", usageHelp: "Shows your 5-hour usage in the app, through Claude Code's status line.", usageUnknown: "The app can't tell whether the status line goes through AI Chat Center. The command below sets it up again.", commandTitle: "Type it in a Claude Code session", terminalOnly: "Answers, terminal mode and 5-hour usage give the app more power or change Claude Code's status line, so only a command typed in a Claude Code session changes them.", state: { on: "On", off: "Off", unknown: "Unknown" }, loadFailed: "Couldn't read the plugin options.", saveFailed: "Couldn't save. Try again." },
     usage: {
       label: "5-hour usage",
       fiveHour: "5-hour window",
@@ -1670,8 +1671,7 @@ var en_default = {
       detachedHelp: "The status line no longer goes through AI Chat Center, so these numbers stopped updating. Type /ai-chat-center:cc usage on in a session to fix it.",
       updated: "Updated at {time} (from a session's status line)",
       hours: "{h}h{m}",
-      minutes: "{m} min",
-      hint: "5-hour usage: turn it on with /ai-chat-center:cc usage on"
+      minutes: "{m} min"
     },
     notifications: {
       enable: "System notifications",
@@ -1818,7 +1818,7 @@ var pt_BR_default = {
       failed: "N\xE3o foi poss\xEDvel renomear"
     },
     pinned: "Fixada",
-    settingsPage: { close: "Fechar as configura\xE7\xF5es", back: "Voltar para a lista", appearance: "Apar\xEAncia", scenes: "Cenas", scenesHint: "A pr\xE9via dos est\xE1gios fica em \u22EE \u2192 Fundo \u2192 Ajustar cenas\u2026, por cima da conversa.", conversations: "Conversas", notifications: "Avisos", sessions: "Sess\xF5es", about: "Sobre" },
+    settingsPage: { close: "Fechar as configura\xE7\xF5es", back: "Voltar para a lista", appearance: "Apar\xEAncia", scenes: "Cenas", scenesHint: "A pr\xE9via dos est\xE1gios fica em \u22EE \u2192 Fundo \u2192 Ajustar cenas\u2026, por cima da conversa.", conversations: "Conversas", notifications: "Avisos", sessions: "Sess\xF5es", plugin: "Plugin", about: "Sobre" },
     dialog: { close: "Fechar esta janela" },
     chatMenu: { label: "A\xE7\xF5es da conversa", rename: "Renomear", remove: "Remover do app", confirmRemove: "Remover? Confirmar", removeFailed: "N\xE3o foi poss\xEDvel remover", pin: "Fixar no topo", unpin: "Desafixar", disconnect: "Desconectar", confirmDisconnect: "Desconectar? Confirmar", pinFailed: "N\xE3o foi poss\xEDvel alterar a fixa\xE7\xE3o", disconnectFailed: "N\xE3o foi poss\xEDvel desconectar", resume: "Retomar em segundo plano", openTerminal: "Abrir no terminal", stop: "Parar sess\xE3o", confirmStop: "Parar? Confirmar", stopFailed: "N\xE3o foi poss\xEDvel parar", respawn: "Reiniciar sess\xE3o", respawnFailed: "N\xE3o foi poss\xEDvel reiniciar", rm: "Remover do Claude Code", confirmRm: "Remover do Claude Code? Confirmar", rmFailed: "N\xE3o foi poss\xEDvel remover do Claude Code" },
     export: { menu: "Exportar conversa", markdown: "Markdown (.md)", pdf: "PDF", failed: "N\xE3o foi poss\xEDvel exportar", folder: "Pasta", branch: "Branch", exportedAt: "Exportada em", claude: "Claude", toAgent: "Claude \u2192 {name}", attachments: "Anexos", images: "Imagens: {n}", untitled: "conversa" },
@@ -2122,6 +2122,7 @@ var pt_BR_default = {
       reply: "Cache frio \xB7 a pr\xF3xima mensagem recarrega ~{tokens} tokens",
       replyTitle: "A conversa ficou parada mais tempo do que dura o cache do prompt: a pr\xF3xima requisi\xE7\xE3o processa todo o contexto de novo, o que conta nos seus limites de uso."
     },
+    pluginOptions: { window: "Abrir o app numa janela pr\xF3pria", windowHelp: "A cada /cc. A mudan\xE7a vale a partir do pr\xF3ximo /cc.", updates: "Procurar vers\xE3o nova", updatesHelp: "Uma vez por dia. A mudan\xE7a vale a partir da pr\xF3xima verifica\xE7\xE3o, em at\xE9 uma hora.", updatesLocked: "Desligado: AI_CHAT_CENTER_NO_UPDATE_CHECK est\xE1 definido onde o servidor do app roda. Tire a vari\xE1vel para mudar aqui.", answers: "Responder perguntas pelo app", answersHelp: "O app pode responder \xE0s perguntas de m\xFAltipla escolha do Claude, inclusive confirma\xE7\xF5es.", terminal: "Modo terminal", terminalHelp: "O app pode mostrar o terminal de verdade de uma sess\xE3o em segundo plano e mandar cada tecla para ele, inclusive aprova\xE7\xF5es.", terminalWindows: "Ainda n\xE3o dispon\xEDvel no Windows.", usage: "Uso de 5 horas", usageHelp: "Mostra o seu uso de 5 horas no app, pela status line do Claude Code.", usageUnknown: "O app n\xE3o consegue saber se a status line passa pelo AI Chat Center. O comando abaixo configura de novo.", commandTitle: "Digite numa sess\xE3o do Claude Code", terminalOnly: "Respostas, modo terminal e uso de 5 horas d\xE3o mais poder ao app ou mudam a status line do Claude Code, ent\xE3o s\xF3 um comando digitado numa sess\xE3o do Claude Code muda essas op\xE7\xF5es.", state: { on: "Ligado", off: "Desligado", unknown: "Desconhecido" }, loadFailed: "N\xE3o foi poss\xEDvel ler as op\xE7\xF5es do plugin.", saveFailed: "N\xE3o foi poss\xEDvel salvar. Tente de novo." },
     usage: {
       label: "Uso de 5 horas",
       fiveHour: "Per\xEDodo de 5 horas",
@@ -2136,8 +2137,7 @@ var pt_BR_default = {
       detachedHelp: "A status line n\xE3o passa mais pelo AI Chat Center, ent\xE3o estes n\xFAmeros pararam de atualizar. Digite /ai-chat-center:cc usage on numa sess\xE3o para corrigir.",
       updated: "Atualizado \xE0s {time} (pela status line de uma sess\xE3o)",
       hours: "{h}h{m}",
-      minutes: "{m} min",
-      hint: "Uso de 5 horas: ative com /ai-chat-center:cc usage on"
+      minutes: "{m} min"
     },
     notifications: {
       enable: "Notifica\xE7\xF5es do sistema",

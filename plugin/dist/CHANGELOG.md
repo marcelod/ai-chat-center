@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.4
+
+- Settings has a new Plugin section with the `/ai-chat-center:cc` options: opening the app in its own window and looking for a new version can be turned on and off there
+- Answering questions from the app, terminal mode and the 5-hour usage show whether they are on, what they do and the command to type in a session to change them, with a copy button
+- The 5-hour usage hint moved from About to the usage row of the Plugin section
+
 ## 0.11.3
 
 - When Claude Code refuses a background session in your home folder ("trusted one session at a time"), the app now explains it in your language and suggests a subfolder or a terminal there, instead of asking you to trust the folder

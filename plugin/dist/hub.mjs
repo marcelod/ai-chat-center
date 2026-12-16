@@ -6930,10 +6930,10 @@ ${r3.join("\n")}
 });
 
 // src/hub/main.ts
-import fs40 from "node:fs/promises";
+import fs41 from "node:fs/promises";
 import fsSync from "node:fs";
-import path41 from "node:path";
-import crypto12 from "node:crypto";
+import path42 from "node:path";
+import crypto13 from "node:crypto";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/core/paths.ts
@@ -8063,7 +8063,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.11.3";
+var VERSION = "0.11.4";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -9085,8 +9085,8 @@ var TranscriptReader = class _TranscriptReader {
    * a point where the result is the full read's, see findTailStart) and `readAll` reads the rest when the
    * conversation is opened. Without it the whole file is read.
    */
-  constructor(path42, keys, opts = {}) {
-    this.path = path42;
+  constructor(path43, keys, opts = {}) {
+    this.path = path43;
     this.keys = keys;
     this.opts = opts;
     this.parser = new TranscriptParser(keys, opts);
@@ -12160,7 +12160,7 @@ function createFolderRoutes(ctx) {
 }
 
 // src/hub/routes/config.ts
-import fs24 from "node:fs/promises";
+import fs26 from "node:fs/promises";
 
 // src/shared/windowSize.ts
 var MIN_WINDOW_SIZE = { width: 480, height: 480 };
@@ -12225,10 +12225,473 @@ function parseChangelog(text) {
   return out;
 }
 
+// src/hub/pluginOptions.ts
+import fs25 from "node:fs/promises";
+import path24 from "node:path";
+
+// src/core/statuslineState.ts
+import crypto11 from "node:crypto";
+var mac2 = (secret, original) => crypto11.createHmac("sha256", secret).update(`statusline-v1|${JSON.stringify(original)}`).digest("hex");
+async function readStatuslineState() {
+  const d = await readJson(paths().statuslineFile);
+  if (!d || typeof d !== "object" || !("original" in d)) return null;
+  const o = d.original;
+  const original = o && typeof o === "object" && !Array.isArray(o) ? o : null;
+  let signed = false;
+  if (typeof d.sig === "string") {
+    const s = await loadSecret({ tries: 2, delayMs: 50 });
+    if (s.ok) {
+      const want = Buffer.from(mac2(s.secret, d.original));
+      const got = Buffer.from(d.sig);
+      signed = want.length === got.length && crypto11.timingSafeEqual(want, got);
+    }
+  }
+  return { original, signed };
+}
+
+// src/hub/updateCheck/index.ts
+import os6 from "node:os";
+import path23 from "node:path";
+import { spawn } from "node:child_process";
+
+// src/hub/updateCheck/git.ts
+import { spawn as nodeSpawn2 } from "node:child_process";
+import fs24 from "node:fs/promises";
+import path22 from "node:path";
+var OUTPUT_CAP = 64 * 1024;
+var CONFIG_TIMEOUT_MS = 5e3;
+var NETWORK_COMMANDS = /* @__PURE__ */ new Set(["fetch", "ls-remote", "pull", "clone", "push"]);
+var REPO_ENV = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX"];
+var BATCH_SSH = "ssh -o BatchMode=yes -o ConnectTimeout=15";
+function isSafeRefName(s) {
+  return typeof s === "string" && /^[A-Za-z0-9._/-]+$/.test(s) && !s.includes("..") && !s.startsWith("-") && !s.startsWith("/") && !s.endsWith("/") && !s.includes("//") && !s.endsWith(".lock");
+}
+function isCommitHash(s) {
+  return typeof s === "string" && /^[0-9a-f]{40,64}$/.test(s);
+}
+function isPlainVersion(s) {
+  return typeof s === "string" && /^\d+\.\d+\.\d+$/.test(s);
+}
+function repoRelativePath(top, target) {
+  const rel = path22.relative(top, target);
+  if (path22.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path22.sep}`)) return null;
+  const posix = rel.split(path22.sep).join("/");
+  if (posix.split("/").some((seg) => seg === "..") || posix.includes("\0")) return null;
+  return posix;
+}
+function stripUserInfo(text) {
+  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s]*@/gi, "$1");
+}
+function emptyHooksDir() {
+  return path22.join(paths().home, "git-no-hooks");
+}
+function failingAskpass(platform) {
+  return platform === "win32" ? path22.join(paths().home, "git-askpass-fail.cmd") : "/bin/false";
+}
+function gitEnv(base, platform, batchSsh) {
+  const env = { ...base };
+  delete env.SSH_ASKPASS;
+  for (const k of REPO_ENV) delete env[k];
+  env.GIT_TERMINAL_PROMPT = "0";
+  env.GIT_ASKPASS = failingAskpass(platform);
+  env.SSH_ASKPASS_REQUIRE = "never";
+  env.GCM_INTERACTIVE = "never";
+  env.GIT_MERGE_AUTOEDIT = "no";
+  env.LC_ALL = "C";
+  if (batchSsh) env.GIT_SSH_COMMAND = BATCH_SSH;
+  return env;
+}
+function envHasSshCommand(env) {
+  return Boolean(env.GIT_SSH_COMMAND || env.GIT_SSH);
+}
+function gitConfigArgs(hooksDir) {
+  return ["-c", `core.hooksPath=${hooksDir}`, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "fetch.recurseSubmodules=false"];
+}
+function subcommand(args) {
+  return args.find((a) => !a.startsWith("-"));
+}
+function defaultKillGroup(platform, spawn3) {
+  return (pid) => {
+    try {
+      if (platform === "win32") {
+        const k = spawn3("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, shell: false });
+        k.on("error", () => {
+        });
+      } else {
+        process.kill(-pid, "SIGKILL");
+      }
+    } catch {
+    }
+  };
+}
+async function defaultPrepare(platform) {
+  const dir = emptyHooksDir();
+  await fs24.mkdir(dir, { recursive: true, mode: DIR_MODE });
+  if (platform === "win32") {
+    const askpass = failingAskpass(platform);
+    await fs24.writeFile(askpass, "@exit /b 1\r\n", { flag: "wx" }).catch((e) => {
+      if (e.code !== "EEXIST") throw e;
+    });
+  }
+  return dir;
+}
+function spawnGit(args, opts, spawn3, killGroup) {
+  return new Promise((resolve2) => {
+    let settled = false;
+    let timer;
+    const done = (r) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve2(r);
+    };
+    let child;
+    try {
+      child = spawn3("git", args, {
+        cwd: opts.cwd,
+        env: opts.env,
+        shell: false,
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: true,
+        windowsHide: true
+      });
+    } catch {
+      done({ error: "missing" });
+      return;
+    }
+    const out = { stdout: "", stderr: "" };
+    const collect = (key) => (chunk) => {
+      if (out[key].length >= OUTPUT_CAP) return;
+      out[key] = (out[key] + chunk.toString()).slice(0, OUTPUT_CAP);
+    };
+    child.stdout?.on("data", collect("stdout"));
+    child.stderr?.on("data", collect("stderr"));
+    timer = setTimeout(() => {
+      if (child.pid !== void 0) killGroup(child.pid);
+      else child.kill("SIGKILL");
+      done({ error: "timeout" });
+    }, opts.timeoutMs);
+    child.on("error", () => done({ error: "missing" }));
+    child.on("close", (code2) => done({ code: code2 ?? -1, stdout: out.stdout, stderr: out.stderr }));
+  });
+}
+function makeRunGit(deps = {}) {
+  const platform = deps.platform ?? process.platform;
+  const spawn3 = deps.spawn ?? nodeSpawn2;
+  const killGroup = deps.killGroup ?? defaultKillGroup(platform, spawn3);
+  const prepare = deps.prepare ?? (() => defaultPrepare(platform));
+  return async (args, opts) => {
+    let hooksDir;
+    try {
+      hooksDir = await prepare();
+    } catch {
+      return { error: "missing" };
+    }
+    const base = deps.env ? deps.env() : process.env;
+    let batchSsh = false;
+    if (NETWORK_COMMANDS.has(subcommand(args) ?? "") && !envHasSshCommand(base)) {
+      const r = await spawnGit(
+        [...gitConfigArgs(hooksDir), "config", "--get", "core.sshCommand"],
+        { cwd: opts.cwd, timeoutMs: CONFIG_TIMEOUT_MS, env: gitEnv(base, platform, false) },
+        spawn3,
+        killGroup
+      );
+      if ("error" in r && r.error === "missing") return r;
+      batchSsh = !("code" in r && r.code === 0 && r.stdout.trim() !== "");
+    }
+    return spawnGit([...gitConfigArgs(hooksDir), ...args], { cwd: opts.cwd, timeoutMs: opts.timeoutMs, env: gitEnv(base, platform, batchSsh) }, spawn3, killGroup);
+  };
+}
+var runGit = makeRunGit();
+
+// src/hub/updateCheck/index.ts
+var HOUR = 36e5;
+var DAY = 24 * HOUR;
+var CHECK_INTERVAL_MS = DAY;
+var FIRST_TICK_MS = 6e4;
+var MAX_TICK_MS = HOUR;
+var BACKOFF_AFTER = 3;
+var MAX_BACKOFF_MS = 7 * DAY;
+var CLOCK_SLACK_MS = 5 * 6e4;
+var VERSION_RE = /^\d+\.\d+\.\d+$/;
+var isPlainVersion2 = (v) => typeof v === "string" && VERSION_RE.test(v);
+function intervalAfter(failures) {
+  if (!(failures >= BACKOFF_AFTER)) return CHECK_INTERVAL_MS;
+  return Math.min(CHECK_INTERVAL_MS * 2 ** (failures - BACKOFF_AFTER + 1), MAX_BACKOFF_MS);
+}
+function updateCheckOffByEnv(env = process.env) {
+  const v = env.AI_CHAT_CENTER_NO_UPDATE_CHECK?.trim().toLowerCase();
+  return v !== void 0 && v !== "" && v !== "0" && v !== "false";
+}
+function forLog(msg, home = os6.homedir()) {
+  let s = stripUserInfo(msg);
+  if (home && home !== "/") s = s.split(home).join("~");
+  s = s.replace(/\s+/g, " ").trim();
+  return s.length > 500 ? `${s.slice(0, 499)}\u2026` : s;
+}
+function validCache(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const c = raw;
+  if (typeof c.checkedAt !== "number" || !Number.isFinite(c.checkedAt)) return null;
+  if (c.kind !== "marketplace" && c.kind !== "folder") return null;
+  if (!isPlainVersion2(c.current)) return null;
+  const failures = typeof c.failures === "number" && Number.isInteger(c.failures) && c.failures > 0 ? c.failures : void 0;
+  return {
+    checkedAt: c.checkedAt,
+    kind: c.kind,
+    current: c.current,
+    ...isPlainVersion2(c.latest) ? { latest: c.latest } : {},
+    ...failures ? { failures } : {}
+  };
+}
+async function defaultEnabled() {
+  if (updateCheckOffByEnv()) return false;
+  return (await loadConfig()).checkUpdates;
+}
+var cacheFile = () => path23.join(paths().home, "update-check.json");
+function createUpdateChecker(deps) {
+  const version = deps.version ?? VERSION;
+  const now = deps.now ?? Date.now;
+  const home = deps.home ?? os6.homedir();
+  const enabled = deps.enabled ?? defaultEnabled;
+  const readCache = deps.readCache ?? (() => readJson(cacheFile()));
+  const writeCache = deps.writeCache ?? ((c) => writeJsonAtomic(cacheFile(), c));
+  const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms).unref());
+  const clearTimer = deps.clearTimer ?? ((t) => clearTimeout(t));
+  const log = (msg) => deps.log(`update check: ${forLog(msg, home)}`);
+  let install;
+  const getInstall = () => {
+    if (install === void 0) {
+      try {
+        install = deps.install();
+      } catch (e) {
+        log(`the install could not be read: ${e.message}`);
+        install = null;
+      }
+    }
+    return install;
+  };
+  const readCurrent = () => {
+    const i = getInstall();
+    let disk;
+    try {
+      disk = i ? deps.installedVersion(i) : void 0;
+    } catch {
+      disk = void 0;
+    }
+    return isPlainVersion2(disk) && compareVersions(disk, version) > 0 ? disk : version;
+  };
+  let cache2 = null;
+  let current = version;
+  let on = false;
+  let stopped = false;
+  let timer = null;
+  let running = null;
+  let lastAnswer = "null";
+  const listeners = /* @__PURE__ */ new Set();
+  const newVersion = () => {
+    const i = getInstall();
+    if (!on || !i || !cache2?.latest || cache2.kind !== i.kind) return void 0;
+    return compareVersions(cache2.latest, current) > 0 ? { version: cache2.latest, kind: i.kind } : void 0;
+  };
+  const emitIfChanged = () => {
+    const answer = JSON.stringify(newVersion() ?? null);
+    if (answer === lastAnswer) return;
+    lastAnswer = answer;
+    for (const fn of listeners) {
+      try {
+        fn();
+      } catch (e) {
+        log(`a listener failed: ${e.message}`);
+      }
+    }
+  };
+  const readEnabled = async () => {
+    try {
+      return await enabled();
+    } catch {
+      return true;
+    }
+  };
+  const due = (i, t) => {
+    if (!cache2 || cache2.kind !== i.kind) return true;
+    if (cache2.checkedAt > t + CLOCK_SLACK_MS) return true;
+    return t - cache2.checkedAt >= intervalAfter(cache2.failures ?? 0);
+  };
+  const check = async (i) => {
+    let r;
+    try {
+      r = i.kind === "marketplace" ? await deps.checkMarketplace(i) : await deps.checkFolder(i, (line) => log(line));
+    } catch (e) {
+      r = { ok: false, error: e.message };
+    }
+    const at = now();
+    const same2 = cache2 && cache2.kind === i.kind ? cache2 : null;
+    if (r && r.ok === true && isPlainVersion2(r.latest)) {
+      cache2 = { checkedAt: at, kind: i.kind, current, latest: r.latest };
+    } else {
+      const error = r && r.ok === true ? `not a version: ${String(r.latest).slice(0, 40)}` : String(r?.error ?? "no answer");
+      const failures = (same2?.failures ?? 0) + 1;
+      cache2 = { checkedAt: at, kind: i.kind, current, ...same2?.latest ? { latest: same2.latest } : {}, failures };
+      log(`${i.kind} check failed (${failures} in a row): ${error}`);
+    }
+    try {
+      await writeCache(cache2);
+    } catch (e) {
+      log(`the result could not be saved: ${e.message}`);
+    }
+  };
+  const schedule = (ms) => {
+    if (stopped) return;
+    if (timer !== null) clearTimer(timer);
+    timer = setTimer(() => {
+      timer = null;
+      void tick();
+    }, ms);
+  };
+  const nextDelay = () => {
+    const i = getInstall();
+    if (!on || !i || !cache2 || cache2.kind !== i.kind) return MAX_TICK_MS;
+    const left = cache2.checkedAt + intervalAfter(cache2.failures ?? 0) - now();
+    return Math.min(MAX_TICK_MS, Math.max(FIRST_TICK_MS, left));
+  };
+  const tickOnce = async () => {
+    on = await readEnabled();
+    if (!on) return;
+    const i = getInstall();
+    if (!i) return;
+    current = readCurrent();
+    if (due(i, now())) await check(i);
+  };
+  const tick = () => {
+    if (running) return running;
+    running = (async () => {
+      try {
+        await tickOnce();
+      } catch (e) {
+        log(`the tick failed: ${e.message}`);
+      } finally {
+        emitIfChanged();
+        running = null;
+        schedule(nextDelay());
+      }
+    })();
+    return running;
+  };
+  return {
+    async start() {
+      const i = getInstall();
+      if (!i) {
+        log("the hub does not run from an installed plugin: nothing is checked");
+        return;
+      }
+      log(i.kind === "folder" ? "the hub runs from a plugin folder (git)" : "the hub runs from a GitHub install");
+      try {
+        cache2 = validCache(await readCache());
+      } catch {
+        cache2 = null;
+      }
+      on = await readEnabled();
+      current = on ? readCurrent() : version;
+      emitIfChanged();
+      schedule(FIRST_TICK_MS);
+    },
+    stop() {
+      stopped = true;
+      if (timer !== null) clearTimer(timer);
+      timer = null;
+      listeners.clear();
+    },
+    newVersion,
+    current: () => current,
+    install: getInstall,
+    refresh() {
+      current = readCurrent();
+      emitIfChanged();
+    },
+    onChange(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    tick
+  };
+}
+function startHubSwap(install, log, spawnFn = spawn) {
+  try {
+    const hookPath = path23.join(install.root, "dist", "hook.mjs");
+    const child = spawnFn(process.execPath, [hookPath, "hub-upgrade"], { detached: true, stdio: "ignore", windowsHide: true, cwd: os6.homedir() });
+    child.on("error", (e) => log(`hub swap after the folder update: the helper could not start: ${e.message}`));
+    child.unref();
+  } catch (e) {
+    log(`hub swap after the folder update: the helper could not start: ${e.message}`);
+  }
+}
+
+// src/hub/pluginOptions.ts
+async function usageState(deps = {}) {
+  const file = deps.settingsFile ?? path24.join(claudeConfigDir(), "settings.json");
+  let settings;
+  try {
+    settings = JSON.parse(await fs25.readFile(file, "utf8"));
+  } catch (e) {
+    if (e.code === "ENOENT") return "off";
+    return "unknown";
+  }
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) return "unknown";
+  if (!isWrapperStatusLine(settings.statusLine)) return "off";
+  let state;
+  try {
+    state = await (deps.readState ?? readStatuslineState)();
+  } catch {
+    return "unknown";
+  }
+  return state?.signed ? "on" : "unknown";
+}
+async function pluginOptions(c, deps = {}) {
+  const updatesLocked = updateCheckOffByEnv(deps.env ?? process.env);
+  return {
+    answers: c.answersFromApp,
+    window: c.openWindow,
+    terminal: c.terminalMode,
+    usage: await usageState(deps),
+    updates: c.checkUpdates && !updatesLocked,
+    updatesLocked
+  };
+}
+
 // src/hub/routes/config.ts
 var LANGS2 = ["en", "pt-BR"];
+var SETTERS = {
+  language: (v) => LANGS2.includes(v),
+  openWindow: (v) => typeof v === "boolean",
+  checkUpdates: (v) => typeof v === "boolean"
+};
+function parseConfigPatch(body2) {
+  if (!body2 || typeof body2 !== "object" || Array.isArray(body2)) throw new HttpError(400, "invalid settings", "config-invalid");
+  const keys = Object.keys(body2);
+  if (keys.length === 0) throw new HttpError(400, "invalid settings", "config-invalid");
+  const patch = {};
+  for (const k of keys) {
+    if (!Object.prototype.hasOwnProperty.call(SETTERS, k)) throw new HttpError(400, "this setting cannot be changed by the app", "config-not-allowed");
+    const v = body2[k];
+    if (!SETTERS[k](v)) throw new HttpError(400, `invalid ${k}`, "config-invalid");
+    patch[k] = v;
+  }
+  return patch;
+}
 function createConfigRoutes(ctx) {
   const { opts, log, bgPlatform } = ctx;
+  const view = async () => {
+    const c = await loadConfig();
+    return { ...c, terminal: c.terminalMode && bgPlatform !== "win32", platform: bgPlatform, plugin: await pluginOptions(c, opts.pluginOptions) };
+  };
+  let writes = Promise.resolve();
+  const serialized = (fn) => {
+    const run2 = writes.then(fn, fn);
+    writes = run2.catch(() => {
+    });
+    return run2;
+  };
   return async (req, res, url) => {
     const p = url.pathname;
     const method = req.method ?? "GET";
@@ -12236,7 +12699,7 @@ function createConfigRoutes(ctx) {
       if (!opts.changelogFile) return sendJson(res, 200, []);
       let text;
       try {
-        text = await fs24.readFile(opts.changelogFile, "utf8");
+        text = await fs26.readFile(opts.changelogFile, "utf8");
       } catch (e) {
         if (e.code === "ENOENT") return sendJson(res, 200, []);
         log(`reading the changelog failed: ${e.code ?? "error"}`);
@@ -12244,20 +12707,19 @@ function createConfigRoutes(ctx) {
       }
       return sendJson(res, 200, parseChangelog(text));
     }
-    if (p === "/api/config" && method === "GET") {
-      const c = await loadConfig();
-      return sendJson(res, 200, { ...c, terminal: c.terminalMode && bgPlatform !== "win32", platform: bgPlatform });
-    }
+    if (p === "/api/config" && method === "GET") return sendJson(res, 200, await view());
     if (p === "/api/config" && method === "PUT") {
-      const body2 = await readJsonBody(req);
-      if (!body2 || typeof body2 !== "object" || !LANGS2.includes(body2.language)) throw new HttpError(400, "invalid language");
-      await saveConfig({ language: body2.language });
-      return sendJson(res, 200, { language: body2.language });
+      const patch = parseConfigPatch(await readJsonBody(req));
+      if ("checkUpdates" in patch && updateCheckOffByEnv(opts.pluginOptions?.env ?? process.env)) {
+        throw new HttpError(409, "the update check is off by AI_CHAT_CENTER_NO_UPDATE_CHECK", "updates-locked");
+      }
+      await serialized(() => saveConfig(patch));
+      return sendJson(res, 200, await view());
     }
     if (p === "/api/window-size" && method === "PUT") {
       const windowSize = normalizeWindowSize(await readJsonBody(req));
       if (!windowSize) throw new HttpError(400, "invalid window size");
-      await saveConfig({ windowSize });
+      await serialized(() => saveConfig({ windowSize }));
       return sendJson(res, 200, { windowSize });
     }
     return false;
@@ -12265,12 +12727,12 @@ function createConfigRoutes(ctx) {
 }
 
 // src/hub/terminal.ts
-import { spawn as nodeSpawn3, execFile as execFile2 } from "node:child_process";
+import { spawn as nodeSpawn4, execFile as execFile2 } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import fs25 from "node:fs";
+import fs27 from "node:fs";
 import { promises as fsp2 } from "node:fs";
-import os7 from "node:os";
-import path22 from "node:path";
+import os8 from "node:os";
+import path25 from "node:path";
 
 // src/hub/terminalScreen.ts
 var import_headless = __toESM(require_xterm_headless(), 1);
@@ -12520,8 +12982,8 @@ var TerminalMirror = class {
 // src/hub/modeSwitch.ts
 var import_headless2 = __toESM(require_xterm_headless(), 1);
 var import_addon_unicode112 = __toESM(require_addon_unicode11(), 1);
-import { spawn as nodeSpawn2 } from "node:child_process";
-import os6 from "node:os";
+import { spawn as nodeSpawn3 } from "node:child_process";
+import os7 from "node:os";
 var SHIFT_TAB = "\x1B[Z";
 var FOOTER_RE = /(?:⏸|⏵⏵)\s*(manual mode|accept edits|plan mode|auto mode|bypass permissions|don['’]t ask) on\b/;
 var LABELS = {
@@ -12607,14 +13069,14 @@ async function openAttachScreen(id, deps = {}) {
   const platform = deps.platform ?? process.platform;
   if (platform === "win32") throw new CommandUnsupportedError();
   const args = scriptArgs(id, platform);
-  const spawn3 = deps.spawn ?? nodeSpawn2;
+  const spawn3 = deps.spawn ?? nodeSpawn3;
   const cols = 120;
   const rows = 40;
   const term = new import_headless2.default.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true, logLevel: "off" });
   term.loadAddon(new import_addon_unicode112.default.Unicode11Addon());
   term.unicode.activeVersion = "11";
   const child = spawn3("script", args, {
-    cwd: os6.homedir(),
+    cwd: os7.homedir(),
     env: { ...cleanEnv(deps.env ?? process.env), TERM: "xterm-256color", COLUMNS: String(cols), LINES: String(rows) },
     stdio: ["pipe", "pipe", "pipe"]
   });
@@ -12717,7 +13179,7 @@ var clamp2 = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(v)));
 var TerminalManager = class {
   constructor(deps) {
     this.deps = deps;
-    this.spawnFn = deps.spawn ?? nodeSpawn3;
+    this.spawnFn = deps.spawn ?? nodeSpawn4;
     this.platform = deps.platform ?? process.platform;
     this.log = deps.log ?? (() => {
     });
@@ -12910,7 +13372,7 @@ var TerminalManager = class {
   }
   start(t) {
     const env = { ...cleanEnv(this.deps.env ?? process.env, t.configDir), TERM: "xterm-256color", COLORTERM: "truecolor", COLUMNS: String(t.cols), LINES: String(t.rows) };
-    const child = this.spawnFn("script", scriptArgs(t.bgId, this.platform), { cwd: os7.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = this.spawnFn("script", scriptArgs(t.bgId, this.platform), { cwd: os8.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
     t.child = child;
     t.attachPid = null;
     child.stdout?.on("data", (d) => {
@@ -13022,8 +13484,8 @@ var TerminalManager = class {
     }
     const file = this.deps.pidFile ?? paths().terminalsFile;
     try {
-      fs25.mkdirSync(path22.dirname(file), { recursive: true, mode: 448 });
-      fs25.writeFileSync(file, JSON.stringify({ pids }), { mode: 384 });
+      fs27.mkdirSync(path25.dirname(file), { recursive: true, mode: 448 });
+      fs27.writeFileSync(file, JSON.stringify({ pids }), { mode: 384 });
     } catch (e) {
       this.log(`terminals file write failed: ${e.message}`);
     }
@@ -13270,11 +13732,11 @@ data: ${JSON.stringify(data)}
 
 // src/hub/routes/background.ts
 import os11 from "node:os";
-import path30 from "node:path";
+import path31 from "node:path";
 
 // src/hub/startTemplates.ts
-import fs26 from "node:fs/promises";
-import path23 from "node:path";
+import fs28 from "node:fs/promises";
+import path26 from "node:path";
 var isTemplateName = isAgentName;
 var isTemplateKind = (v) => v === "skill" || v === "agent";
 var MAX_TEMPLATES = 100;
@@ -13343,9 +13805,9 @@ function parseFrontmatter(text) {
 async function readHead(file) {
   let h;
   try {
-    const st = await fs26.stat(file);
+    const st = await fs28.stat(file);
     if (!st.isFile()) return null;
-    h = await fs26.open(file, "r");
+    h = await fs28.open(file, "r");
     const buf = Buffer.alloc(Math.min(HEAD_BYTES2, st.size));
     const { bytesRead } = await h.read(buf, 0, buf.length, 0);
     return buf.subarray(0, bytesRead).toString("utf8");
@@ -13358,7 +13820,7 @@ async function readHead(file) {
 }
 async function entries(dir) {
   try {
-    return (await fs26.readdir(dir)).filter((n) => !n.startsWith(".")).sort().slice(0, MAX_ENTRIES2);
+    return (await fs28.readdir(dir)).filter((n) => !n.startsWith(".")).sort().slice(0, MAX_ENTRIES2);
   } catch {
     return [];
   }
@@ -13369,10 +13831,10 @@ var brief = (d) => {
 };
 async function skillsIn(base, scope) {
   const out = [];
-  const dir = path23.join(base, "skills");
+  const dir = path26.join(base, "skills");
   for (const n of await entries(dir)) {
     if (!isTemplateName(n) || BUILTIN.has(n.toLowerCase())) continue;
-    const head = await readHead(path23.join(dir, n, "SKILL.md"));
+    const head = await readHead(path26.join(dir, n, "SKILL.md"));
     const fm = head === null ? null : parseFrontmatter(head);
     if (!fm || fm.name !== void 0 && fm.name !== n || fm.userInvocable === false) continue;
     if (!isValidCommand(`/${n}`) || isCcCommand(`/${n}`) !== null) continue;
@@ -13382,10 +13844,10 @@ async function skillsIn(base, scope) {
 }
 async function agentsIn(base, scope) {
   const out = [];
-  const dir = path23.join(base, "agents");
+  const dir = path26.join(base, "agents");
   for (const n of await entries(dir)) {
     if (!n.endsWith(".md")) continue;
-    const head = await readHead(path23.join(dir, n));
+    const head = await readHead(path26.join(dir, n));
     const fm = head === null ? null : parseFrontmatter(head);
     if (!fm || !isTemplateName(fm.name)) continue;
     out.push({ kind: "agent", name: fm.name, scope, ...brief(fm.description) ? { description: brief(fm.description) } : {} });
@@ -13393,7 +13855,7 @@ async function agentsIn(base, scope) {
   return out;
 }
 async function listTemplates(o) {
-  const project = path23.join(o.cwd, ".claude");
+  const project = path26.join(o.cwd, ".claude");
   const all = [
     ...o.skills === false ? [] : [...await skillsIn(o.userDir, "user"), ...await skillsIn(project, "project")],
     ...await agentsIn(o.userDir, "user"),
@@ -13449,19 +13911,19 @@ async function typeWhenReady(bgId, text, d) {
 }
 
 // src/hub/pluginUpdate.ts
-import os8 from "node:os";
-import path25 from "node:path";
+import os9 from "node:os";
+import path28 from "node:path";
 
 // src/core/pluginInstall.ts
-import fs27 from "node:fs";
-import path24 from "node:path";
+import fs29 from "node:fs";
+import path27 from "node:path";
 var MARKETPLACE = "ai-chat-center";
 var PLUGIN_ID = `ai-chat-center@${MARKETPLACE}`;
 var MAX_FILE = 1024 * 1024;
 async function readEntry(file, keyPath) {
-  const st = await fs27.promises.stat(file);
+  const st = await fs29.promises.stat(file);
   if (!st.isFile() || st.size > MAX_FILE) return null;
-  let cur = JSON.parse(await fs27.promises.readFile(file, "utf8"));
+  let cur = JSON.parse(await fs29.promises.readFile(file, "utf8"));
   for (const k of [...keyPath, MARKETPLACE]) {
     if (!cur || typeof cur !== "object" || Array.isArray(cur) || !Object.hasOwn(cur, k)) return null;
     cur = cur[k];
@@ -13470,11 +13932,11 @@ async function readEntry(file, keyPath) {
 }
 async function readMarketplaceInstall(configDir) {
   try {
-    const entry = await readEntry(path24.join(configDir, "plugins", "known_marketplaces.json"), []);
+    const entry = await readEntry(path27.join(configDir, "plugins", "known_marketplaces.json"), []);
     const kind = entry?.source?.source;
     if (typeof kind !== "string") return null;
     if (kind === "directory" || kind === "file") return { kind: "folder" };
-    const declared = await readEntry(path24.join(configDir, "settings.json"), ["extraKnownMarketplaces"]).catch(() => null);
+    const declared = await readEntry(path27.join(configDir, "settings.json"), ["extraKnownMarketplaces"]).catch(() => null);
     const setting = declared?.autoUpdate;
     return { kind: "remote", autoUpdate: typeof setting === "boolean" ? setting : entry?.autoUpdate === true };
   } catch {
@@ -13509,9 +13971,9 @@ function failure(r, j) {
   return { outcome: "failed", error: shortError(msg ?? r.out) || `claude exited with code ${r.code}` };
 }
 async function updatePlugin(configDir, deps = {}) {
-  const home = deps.home ?? os8.homedir();
+  const home = deps.home ?? os9.homedir();
   const readInstall = deps.readInstall ?? readMarketplaceInstall;
-  const install = await readInstall(configDir ?? path25.join(home, ".claude")).catch(() => null);
+  const install = await readInstall(configDir ?? path28.join(home, ".claude")).catch(() => null);
   if (install?.kind === "folder") return { outcome: "folder" };
   const timeout = deps.timeoutMs ?? STEP_TIMEOUT_MS;
   const refresh = await runClaudeProcess(["plugin", "marketplace", "update", MARKETPLACE, "--json"], home, configDir, deps, timeout);
@@ -13525,384 +13987,6 @@ async function updatePlugin(configDir, deps = {}) {
   const to = str2(uj?.newVersion);
   if (uj?.updateOutcome === "updated" || from && to && from !== to) return { outcome: "updated", ...from ? { from } : {}, ...to ? { to } : {} };
   return { outcome: "up-to-date", ...to ? { version: to } : {} };
-}
-
-// src/hub/updateCheck/index.ts
-import os9 from "node:os";
-import path27 from "node:path";
-import { spawn } from "node:child_process";
-
-// src/hub/updateCheck/git.ts
-import { spawn as nodeSpawn4 } from "node:child_process";
-import fs28 from "node:fs/promises";
-import path26 from "node:path";
-var OUTPUT_CAP = 64 * 1024;
-var CONFIG_TIMEOUT_MS = 5e3;
-var NETWORK_COMMANDS = /* @__PURE__ */ new Set(["fetch", "ls-remote", "pull", "clone", "push"]);
-var REPO_ENV = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX"];
-var BATCH_SSH = "ssh -o BatchMode=yes -o ConnectTimeout=15";
-function isSafeRefName(s) {
-  return typeof s === "string" && /^[A-Za-z0-9._/-]+$/.test(s) && !s.includes("..") && !s.startsWith("-") && !s.startsWith("/") && !s.endsWith("/") && !s.includes("//") && !s.endsWith(".lock");
-}
-function isCommitHash(s) {
-  return typeof s === "string" && /^[0-9a-f]{40,64}$/.test(s);
-}
-function isPlainVersion(s) {
-  return typeof s === "string" && /^\d+\.\d+\.\d+$/.test(s);
-}
-function repoRelativePath(top, target) {
-  const rel = path26.relative(top, target);
-  if (path26.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path26.sep}`)) return null;
-  const posix = rel.split(path26.sep).join("/");
-  if (posix.split("/").some((seg) => seg === "..") || posix.includes("\0")) return null;
-  return posix;
-}
-function stripUserInfo(text) {
-  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s]*@/gi, "$1");
-}
-function emptyHooksDir() {
-  return path26.join(paths().home, "git-no-hooks");
-}
-function failingAskpass(platform) {
-  return platform === "win32" ? path26.join(paths().home, "git-askpass-fail.cmd") : "/bin/false";
-}
-function gitEnv(base, platform, batchSsh) {
-  const env = { ...base };
-  delete env.SSH_ASKPASS;
-  for (const k of REPO_ENV) delete env[k];
-  env.GIT_TERMINAL_PROMPT = "0";
-  env.GIT_ASKPASS = failingAskpass(platform);
-  env.SSH_ASKPASS_REQUIRE = "never";
-  env.GCM_INTERACTIVE = "never";
-  env.GIT_MERGE_AUTOEDIT = "no";
-  env.LC_ALL = "C";
-  if (batchSsh) env.GIT_SSH_COMMAND = BATCH_SSH;
-  return env;
-}
-function envHasSshCommand(env) {
-  return Boolean(env.GIT_SSH_COMMAND || env.GIT_SSH);
-}
-function gitConfigArgs(hooksDir) {
-  return ["-c", `core.hooksPath=${hooksDir}`, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "fetch.recurseSubmodules=false"];
-}
-function subcommand(args) {
-  return args.find((a) => !a.startsWith("-"));
-}
-function defaultKillGroup(platform, spawn3) {
-  return (pid) => {
-    try {
-      if (platform === "win32") {
-        const k = spawn3("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, shell: false });
-        k.on("error", () => {
-        });
-      } else {
-        process.kill(-pid, "SIGKILL");
-      }
-    } catch {
-    }
-  };
-}
-async function defaultPrepare(platform) {
-  const dir = emptyHooksDir();
-  await fs28.mkdir(dir, { recursive: true, mode: DIR_MODE });
-  if (platform === "win32") {
-    const askpass = failingAskpass(platform);
-    await fs28.writeFile(askpass, "@exit /b 1\r\n", { flag: "wx" }).catch((e) => {
-      if (e.code !== "EEXIST") throw e;
-    });
-  }
-  return dir;
-}
-function spawnGit(args, opts, spawn3, killGroup) {
-  return new Promise((resolve2) => {
-    let settled = false;
-    let timer;
-    const done = (r) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve2(r);
-    };
-    let child;
-    try {
-      child = spawn3("git", args, {
-        cwd: opts.cwd,
-        env: opts.env,
-        shell: false,
-        stdio: ["ignore", "pipe", "pipe"],
-        detached: true,
-        windowsHide: true
-      });
-    } catch {
-      done({ error: "missing" });
-      return;
-    }
-    const out = { stdout: "", stderr: "" };
-    const collect = (key) => (chunk) => {
-      if (out[key].length >= OUTPUT_CAP) return;
-      out[key] = (out[key] + chunk.toString()).slice(0, OUTPUT_CAP);
-    };
-    child.stdout?.on("data", collect("stdout"));
-    child.stderr?.on("data", collect("stderr"));
-    timer = setTimeout(() => {
-      if (child.pid !== void 0) killGroup(child.pid);
-      else child.kill("SIGKILL");
-      done({ error: "timeout" });
-    }, opts.timeoutMs);
-    child.on("error", () => done({ error: "missing" }));
-    child.on("close", (code2) => done({ code: code2 ?? -1, stdout: out.stdout, stderr: out.stderr }));
-  });
-}
-function makeRunGit(deps = {}) {
-  const platform = deps.platform ?? process.platform;
-  const spawn3 = deps.spawn ?? nodeSpawn4;
-  const killGroup = deps.killGroup ?? defaultKillGroup(platform, spawn3);
-  const prepare = deps.prepare ?? (() => defaultPrepare(platform));
-  return async (args, opts) => {
-    let hooksDir;
-    try {
-      hooksDir = await prepare();
-    } catch {
-      return { error: "missing" };
-    }
-    const base = deps.env ? deps.env() : process.env;
-    let batchSsh = false;
-    if (NETWORK_COMMANDS.has(subcommand(args) ?? "") && !envHasSshCommand(base)) {
-      const r = await spawnGit(
-        [...gitConfigArgs(hooksDir), "config", "--get", "core.sshCommand"],
-        { cwd: opts.cwd, timeoutMs: CONFIG_TIMEOUT_MS, env: gitEnv(base, platform, false) },
-        spawn3,
-        killGroup
-      );
-      if ("error" in r && r.error === "missing") return r;
-      batchSsh = !("code" in r && r.code === 0 && r.stdout.trim() !== "");
-    }
-    return spawnGit([...gitConfigArgs(hooksDir), ...args], { cwd: opts.cwd, timeoutMs: opts.timeoutMs, env: gitEnv(base, platform, batchSsh) }, spawn3, killGroup);
-  };
-}
-var runGit = makeRunGit();
-
-// src/hub/updateCheck/index.ts
-var HOUR = 36e5;
-var DAY = 24 * HOUR;
-var CHECK_INTERVAL_MS = DAY;
-var FIRST_TICK_MS = 6e4;
-var MAX_TICK_MS = HOUR;
-var BACKOFF_AFTER = 3;
-var MAX_BACKOFF_MS = 7 * DAY;
-var CLOCK_SLACK_MS = 5 * 6e4;
-var VERSION_RE = /^\d+\.\d+\.\d+$/;
-var isPlainVersion2 = (v) => typeof v === "string" && VERSION_RE.test(v);
-function intervalAfter(failures) {
-  if (!(failures >= BACKOFF_AFTER)) return CHECK_INTERVAL_MS;
-  return Math.min(CHECK_INTERVAL_MS * 2 ** (failures - BACKOFF_AFTER + 1), MAX_BACKOFF_MS);
-}
-function updateCheckOffByEnv(env = process.env) {
-  const v = env.AI_CHAT_CENTER_NO_UPDATE_CHECK?.trim().toLowerCase();
-  return v !== void 0 && v !== "" && v !== "0" && v !== "false";
-}
-function forLog(msg, home = os9.homedir()) {
-  let s = stripUserInfo(msg);
-  if (home && home !== "/") s = s.split(home).join("~");
-  s = s.replace(/\s+/g, " ").trim();
-  return s.length > 500 ? `${s.slice(0, 499)}\u2026` : s;
-}
-function validCache(raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const c = raw;
-  if (typeof c.checkedAt !== "number" || !Number.isFinite(c.checkedAt)) return null;
-  if (c.kind !== "marketplace" && c.kind !== "folder") return null;
-  if (!isPlainVersion2(c.current)) return null;
-  const failures = typeof c.failures === "number" && Number.isInteger(c.failures) && c.failures > 0 ? c.failures : void 0;
-  return {
-    checkedAt: c.checkedAt,
-    kind: c.kind,
-    current: c.current,
-    ...isPlainVersion2(c.latest) ? { latest: c.latest } : {},
-    ...failures ? { failures } : {}
-  };
-}
-async function defaultEnabled() {
-  if (updateCheckOffByEnv()) return false;
-  return (await loadConfig()).checkUpdates;
-}
-var cacheFile = () => path27.join(paths().home, "update-check.json");
-function createUpdateChecker(deps) {
-  const version = deps.version ?? VERSION;
-  const now = deps.now ?? Date.now;
-  const home = deps.home ?? os9.homedir();
-  const enabled = deps.enabled ?? defaultEnabled;
-  const readCache = deps.readCache ?? (() => readJson(cacheFile()));
-  const writeCache = deps.writeCache ?? ((c) => writeJsonAtomic(cacheFile(), c));
-  const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms).unref());
-  const clearTimer = deps.clearTimer ?? ((t) => clearTimeout(t));
-  const log = (msg) => deps.log(`update check: ${forLog(msg, home)}`);
-  let install;
-  const getInstall = () => {
-    if (install === void 0) {
-      try {
-        install = deps.install();
-      } catch (e) {
-        log(`the install could not be read: ${e.message}`);
-        install = null;
-      }
-    }
-    return install;
-  };
-  const readCurrent = () => {
-    const i = getInstall();
-    let disk;
-    try {
-      disk = i ? deps.installedVersion(i) : void 0;
-    } catch {
-      disk = void 0;
-    }
-    return isPlainVersion2(disk) && compareVersions(disk, version) > 0 ? disk : version;
-  };
-  let cache2 = null;
-  let current = version;
-  let on = false;
-  let stopped = false;
-  let timer = null;
-  let running = null;
-  let lastAnswer = "null";
-  const listeners = /* @__PURE__ */ new Set();
-  const newVersion = () => {
-    const i = getInstall();
-    if (!on || !i || !cache2?.latest || cache2.kind !== i.kind) return void 0;
-    return compareVersions(cache2.latest, current) > 0 ? { version: cache2.latest, kind: i.kind } : void 0;
-  };
-  const emitIfChanged = () => {
-    const answer = JSON.stringify(newVersion() ?? null);
-    if (answer === lastAnswer) return;
-    lastAnswer = answer;
-    for (const fn of listeners) {
-      try {
-        fn();
-      } catch (e) {
-        log(`a listener failed: ${e.message}`);
-      }
-    }
-  };
-  const readEnabled = async () => {
-    try {
-      return await enabled();
-    } catch {
-      return true;
-    }
-  };
-  const due = (i, t) => {
-    if (!cache2 || cache2.kind !== i.kind) return true;
-    if (cache2.checkedAt > t + CLOCK_SLACK_MS) return true;
-    return t - cache2.checkedAt >= intervalAfter(cache2.failures ?? 0);
-  };
-  const check = async (i) => {
-    let r;
-    try {
-      r = i.kind === "marketplace" ? await deps.checkMarketplace(i) : await deps.checkFolder(i, (line) => log(line));
-    } catch (e) {
-      r = { ok: false, error: e.message };
-    }
-    const at = now();
-    const same2 = cache2 && cache2.kind === i.kind ? cache2 : null;
-    if (r && r.ok === true && isPlainVersion2(r.latest)) {
-      cache2 = { checkedAt: at, kind: i.kind, current, latest: r.latest };
-    } else {
-      const error = r && r.ok === true ? `not a version: ${String(r.latest).slice(0, 40)}` : String(r?.error ?? "no answer");
-      const failures = (same2?.failures ?? 0) + 1;
-      cache2 = { checkedAt: at, kind: i.kind, current, ...same2?.latest ? { latest: same2.latest } : {}, failures };
-      log(`${i.kind} check failed (${failures} in a row): ${error}`);
-    }
-    try {
-      await writeCache(cache2);
-    } catch (e) {
-      log(`the result could not be saved: ${e.message}`);
-    }
-  };
-  const schedule = (ms) => {
-    if (stopped) return;
-    if (timer !== null) clearTimer(timer);
-    timer = setTimer(() => {
-      timer = null;
-      void tick();
-    }, ms);
-  };
-  const nextDelay = () => {
-    const i = getInstall();
-    if (!on || !i || !cache2 || cache2.kind !== i.kind) return MAX_TICK_MS;
-    const left = cache2.checkedAt + intervalAfter(cache2.failures ?? 0) - now();
-    return Math.min(MAX_TICK_MS, Math.max(FIRST_TICK_MS, left));
-  };
-  const tickOnce = async () => {
-    on = await readEnabled();
-    if (!on) return;
-    const i = getInstall();
-    if (!i) return;
-    current = readCurrent();
-    if (due(i, now())) await check(i);
-  };
-  const tick = () => {
-    if (running) return running;
-    running = (async () => {
-      try {
-        await tickOnce();
-      } catch (e) {
-        log(`the tick failed: ${e.message}`);
-      } finally {
-        emitIfChanged();
-        running = null;
-        schedule(nextDelay());
-      }
-    })();
-    return running;
-  };
-  return {
-    async start() {
-      const i = getInstall();
-      if (!i) {
-        log("the hub does not run from an installed plugin: nothing is checked");
-        return;
-      }
-      log(i.kind === "folder" ? "the hub runs from a plugin folder (git)" : "the hub runs from a GitHub install");
-      try {
-        cache2 = validCache(await readCache());
-      } catch {
-        cache2 = null;
-      }
-      on = await readEnabled();
-      current = on ? readCurrent() : version;
-      emitIfChanged();
-      schedule(FIRST_TICK_MS);
-    },
-    stop() {
-      stopped = true;
-      if (timer !== null) clearTimer(timer);
-      timer = null;
-      listeners.clear();
-    },
-    newVersion,
-    current: () => current,
-    install: getInstall,
-    refresh() {
-      current = readCurrent();
-      emitIfChanged();
-    },
-    onChange(fn) {
-      listeners.add(fn);
-      return () => listeners.delete(fn);
-    },
-    tick
-  };
-}
-function startHubSwap(install, log, spawnFn = spawn) {
-  try {
-    const hookPath = path27.join(install.root, "dist", "hook.mjs");
-    const child = spawnFn(process.execPath, [hookPath, "hub-upgrade"], { detached: true, stdio: "ignore", windowsHide: true, cwd: os9.homedir() });
-    child.on("error", (e) => log(`hub swap after the folder update: the helper could not start: ${e.message}`));
-    child.unref();
-  } catch (e) {
-    log(`hub swap after the folder update: the helper could not start: ${e.message}`);
-  }
 }
 
 // src/shared/updateCheck.ts
@@ -13924,18 +14008,18 @@ var FOLDER_BLOCKS = [
 
 // src/hub/openTerminal.ts
 import { spawn as nodeSpawn5 } from "node:child_process";
-import fs30 from "node:fs";
+import fs31 from "node:fs";
 import os10 from "node:os";
-import path29 from "node:path";
+import path30 from "node:path";
 
 // src/hooks/openWindow.ts
-import fs29 from "node:fs";
+import fs30 from "node:fs";
 function isExecutableFile(p, platform = process.platform, checks = {}) {
-  const stat2 = checks.stat ?? fs29.statSync;
-  const access = checks.access ?? fs29.accessSync;
+  const stat2 = checks.stat ?? fs30.statSync;
+  const access = checks.access ?? fs30.accessSync;
   try {
     if (!stat2(p).isFile()) return false;
-    if (platform !== "win32") access(p, fs29.constants.X_OK);
+    if (platform !== "win32") access(p, fs30.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -13943,7 +14027,7 @@ function isExecutableFile(p, platform = process.platform, checks = {}) {
 }
 
 // src/hooks/launcherMac.ts
-import path28 from "node:path";
+import path29 from "node:path";
 
 // src/hooks/launcherFiles.ts
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -13951,9 +14035,9 @@ var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 // src/hooks/launcherMac.ts
 var EXECUTABLE = "ai-chat-center";
 var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
-var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path28.join("Contents", "MacOS"), path28.join("Contents", "Resources")]);
-var OUR_EXEC = path28.join("Contents", "MacOS", EXECUTABLE);
-var OUR_ICON = path28.join("Contents", "Resources", "icon.icns");
+var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path29.join("Contents", "MacOS"), path29.join("Contents", "Resources")]);
+var OUR_EXEC = path29.join("Contents", "MacOS", EXECUTABLE);
+var OUR_ICON = path29.join("Contents", "Resources", "icon.icns");
 
 // src/hub/openTerminal.ts
 var LINUX_TERMINALS = [
@@ -13972,7 +14056,7 @@ var LINUX_TERMINALS = [
 var X_TERMINAL_EMULATOR = "x-terminal-emulator";
 function findInPath(name, dirs, exists2) {
   for (const d of dirs) {
-    const p = path29.posix.join(d, name);
+    const p = path30.posix.join(d, name);
     try {
       if (exists2(p)) return p;
     } catch {
@@ -13980,9 +14064,9 @@ function findInPath(name, dirs, exists2) {
   }
   return null;
 }
-function linuxTerminal(id, cwd, env, exists2, realpath = fs30.realpathSync) {
+function linuxTerminal(id, cwd, env, exists2, realpath = fs31.realpathSync) {
   const run2 = ["claude", "attach", id];
-  const dirs = (env.PATH ?? "").split(path29.posix.delimiter).filter((d) => path29.posix.isAbsolute(d));
+  const dirs = (env.PATH ?? "").split(path30.posix.delimiter).filter((d) => path30.posix.isAbsolute(d));
   for (const [name, argsFor] of LINUX_TERMINALS) {
     const p = findInPath(name, dirs, exists2);
     if (p) return { cmd: p, args: argsFor(cwd, run2) };
@@ -13995,8 +14079,8 @@ function linuxTerminal(id, cwd, env, exists2, realpath = fs30.realpathSync) {
   } catch {
     target = null;
   }
-  if (target && path29.posix.isAbsolute(target)) {
-    const base = path29.posix.basename(target);
+  if (target && path30.posix.isAbsolute(target)) {
+    const base = path30.posix.basename(target);
     const known = LINUX_TERMINALS.find(([name]) => name === base);
     if (known) return { cmd: target, args: known[1](cwd, run2) };
   }
@@ -14007,7 +14091,7 @@ function macCommandScript(id, cwd, file, configDir) {
   return [
     "#!/bin/sh",
     `rm -f ${shQuote(file)}`,
-    `rmdir ${shQuote(path29.posix.dirname(file))} 2>/dev/null`,
+    `rmdir ${shQuote(path30.posix.dirname(file))} 2>/dev/null`,
     ...configDir ? [`export CLAUDE_CONFIG_DIR=${shQuote(configDir)}`] : [],
     `cd ${shQuote(cwd)} || exit 1`,
     `exec claude attach ${id}`,
@@ -14020,11 +14104,11 @@ async function openTerminal(t, deps = {}) {
   const env = deps.env ?? process.env;
   const spawn3 = deps.spawn ?? nodeSpawn5;
   const configDir = configDirFor(t.configDir, deps.home, platform);
-  const isAbs = platform === "win32" ? path29.win32.isAbsolute : path29.posix.isAbsolute;
+  const isAbs = platform === "win32" ? path30.win32.isAbsolute : path30.posix.isAbsolute;
   if (!isAbs(t.cwd)) return { ok: false, code: "spawn-failed", error: "the session folder is not an absolute path" };
   let isDir3 = false;
   try {
-    isDir3 = (deps.isDir ?? ((p) => fs30.statSync(p).isDirectory()))(t.cwd);
+    isDir3 = (deps.isDir ?? ((p) => fs31.statSync(p).isDirectory()))(t.cwd);
   } catch {
     isDir3 = false;
   }
@@ -14035,9 +14119,9 @@ async function openTerminal(t, deps = {}) {
   if (platform === "darwin") {
     let dir;
     try {
-      dir = (deps.mkdtemp ?? (() => fs30.mkdtempSync(path29.join(os10.tmpdir(), "ai-chat-center-term-"))))();
-      const file = path29.posix.join(dir, `attach-${t.bgId}.command`);
-      (deps.writeFile ?? ((p, d, mode) => fs30.writeFileSync(p, d, { mode, flag: "wx" })))(file, macCommandScript(t.bgId, t.cwd, file, configDir), 448);
+      dir = (deps.mkdtemp ?? (() => fs31.mkdtempSync(path30.join(os10.tmpdir(), "ai-chat-center-term-"))))();
+      const file = path30.posix.join(dir, `attach-${t.bgId}.command`);
+      (deps.writeFile ?? ((p, d, mode) => fs31.writeFileSync(p, d, { mode, flag: "wx" })))(file, macCommandScript(t.bgId, t.cwd, file, configDir), 448);
       cmd = "/usr/bin/open";
       args = ["-a", "Terminal", file];
     } catch (e) {
@@ -14045,13 +14129,13 @@ async function openTerminal(t, deps = {}) {
     }
   } else if (platform === "win32") {
     const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
-    if (!root || !path29.win32.isAbsolute(root)) return { ok: false, code: "no-terminal", error: "SystemRoot is not set" };
-    const cmdExe = path29.win32.join(root, "System32", "cmd.exe");
+    if (!root || !path30.win32.isAbsolute(root)) return { ok: false, code: "no-terminal", error: "SystemRoot is not set" };
+    const cmdExe = path30.win32.join(root, "System32", "cmd.exe");
     const run2 = [cmdExe, "/k", "claude", "attach", t.bgId];
     procEnv = { ...procEnv, NoDefaultCurrentDirectoryInExePath: "1" };
     const local = env.LOCALAPPDATA;
-    const wt = local && path29.win32.isAbsolute(local) ? path29.win32.join(local, "Microsoft", "WindowsApps", "wt.exe") : null;
-    const has = deps.exists ?? ((p) => fs30.existsSync(p));
+    const wt = local && path30.win32.isAbsolute(local) ? path30.win32.join(local, "Microsoft", "WindowsApps", "wt.exe") : null;
+    const has = deps.exists ?? ((p) => fs31.existsSync(p));
     if (wt && has(wt)) {
       cmd = wt;
       args = ["-d", ".", ...run2];
@@ -14110,7 +14194,7 @@ function createBackgroundRoutes(ctx, terminals) {
     return turnOn || typing.has(sid) ? "busy" : null;
   };
   const reloadSessions = async (configDir, target) => {
-    const dirOf = (d) => path30.resolve(d ?? path30.join(home, ".claude"));
+    const dirOf = (d) => path31.resolve(d ?? path31.join(home, ".claude"));
     const stale = (await listRegistrations()).filter(
       (r) => isActive(r) && !isRemoved(r) && sameFolder(dirOf(r.configDir), dirOf(configDir), bgPlatform) && typeof r.version === "string" && compareVersions(r.version, target) < 0
     );
@@ -14183,7 +14267,7 @@ function createBackgroundRoutes(ctx, terminals) {
     updates?.refresh();
     return { ...result, reloaded, manual, ...hubSwap ? { hubSwap: true } : {} };
   };
-  const claudeDirArg = (dir) => sameFolder(path30.resolve(dir), path30.resolve(home, ".claude"), bgPlatform) ? void 0 : dir;
+  const claudeDirArg = (dir) => sameFolder(path31.resolve(dir), path31.resolve(home, ".claude"), bgPlatform) ? void 0 : dir;
   const managing = /* @__PURE__ */ new Set();
   const runManage = async (action, bgId, configDir) => {
     const key = `bg:${bgId}`;
@@ -14218,7 +14302,7 @@ function createBackgroundRoutes(ctx, terminals) {
   };
   const templatesFor = async (dir) => {
     const configDir = configDirOf(await listRegistrations(), dir, bgPlatform);
-    return listTemplates({ userDir: configDir ?? path30.join(home, ".claude"), cwd: dir, skills: bgPlatform !== "win32" });
+    return listTemplates({ userDir: configDir ?? path31.join(home, ".claude"), cwd: dir, skills: bgPlatform !== "win32" });
   };
   const route = async (req, res, url) => {
     const p = url.pathname;
@@ -14544,12 +14628,12 @@ function createBackgroundRoutes(ctx, terminals) {
 
 // src/hub/routes/sidePanel.ts
 import os13 from "node:os";
-import fs32 from "node:fs/promises";
-import path32 from "node:path";
+import fs33 from "node:fs/promises";
+import path33 from "node:path";
 
 // src/hub/sessionFiles.ts
-import fs31 from "node:fs/promises";
-import path31 from "node:path";
+import fs32 from "node:fs/promises";
+import path32 from "node:path";
 
 // src/shared/fileTypes.ts
 var MARKDOWN_EXTENSIONS = ["md", "markdown"];
@@ -14661,7 +14745,7 @@ var SessionFileError = class extends Error {
 };
 var errCode2 = (e) => e?.code;
 function typeOf(p) {
-  const ext = path31.extname(p).toLowerCase();
+  const ext = path32.extname(p).toLowerCase();
   switch (ext && panelFileKind(ext)) {
     case "markdown":
       return MARKDOWN;
@@ -14680,7 +14764,7 @@ async function realRoots(folders) {
   const out = [];
   for (const g of folders) {
     try {
-      out.push({ given: path31.resolve(g), real: await fs31.realpath(g) });
+      out.push({ given: path32.resolve(g), real: await fs32.realpath(g) });
     } catch {
     }
   }
@@ -14688,10 +14772,10 @@ async function realRoots(folders) {
 }
 var SECRET_NAME = /^\.env(?:\.|$)|\.(?:pem|key)(?:\.|$)|^id_(?:rsa|dsa|ecdsa|ed25519)|credentials|^\.(?:netrc|npmrc|pypirc)(?:\.|$)/i;
 function isPrivate(p, homes) {
-  if (SECRET_NAME.test(path31.basename(p))) return true;
+  if (SECRET_NAME.test(path32.basename(p))) return true;
   for (const h of homes) {
     if (!isInside(h, p)) continue;
-    const first = path31.relative(h, p).split(path31.sep)[0];
+    const first = path32.relative(h, p).split(path32.sep)[0];
     if (first.startsWith(".") && first !== "." && first !== "..") return true;
   }
   return false;
@@ -14702,17 +14786,17 @@ function systemFolderOf(p, ctx) {
   if (!name) return null;
   for (const h of ctx.homes) {
     if (!isInside(h, p)) continue;
-    const first = path31.relative(h, p).split(path31.sep)[0];
-    if (first.toLowerCase() === name) return path31.join(h, first);
+    const first = path32.relative(h, p).split(path32.sep)[0];
+    if (first.toLowerCase() === name) return path32.join(h, first);
   }
   return null;
 }
 async function context(r) {
   const homes = [];
   if (r.home) {
-    homes.push(path31.resolve(r.home));
+    homes.push(path32.resolve(r.home));
     try {
-      homes.push(await fs31.realpath(r.home));
+      homes.push(await fs32.realpath(r.home));
     } catch {
     }
   }
@@ -14727,15 +14811,15 @@ function assertNotPrivate(p, ctx, which) {
 }
 var insideAny = (roots, p, which) => roots.some((r) => which !== "real" && isInside(r.given, p) || which !== "given" && isInside(r.real, p));
 async function assertAncestorInside2(given, roots) {
-  let dir = path31.dirname(given);
+  let dir = path32.dirname(given);
   for (; ; ) {
     try {
-      const real = await fs31.realpath(dir);
+      const real = await fs32.realpath(dir);
       if (!insideAny(roots, real, "real")) throw new SessionFileError("outside");
       return;
     } catch (e) {
       if (e instanceof SessionFileError) throw e;
-      const parent = path31.dirname(dir);
+      const parent = path32.dirname(dir);
       if (parent === dir) return;
       dir = parent;
     }
@@ -14744,14 +14828,14 @@ async function assertAncestorInside2(given, roots) {
 async function resolve(p, r, ctx) {
   const roots = ctx.roots;
   if (typeof p !== "string" || !p || p.length > MAX_PATH2 || p.includes("\0")) throw new SessionFileError("invalid");
-  const given = path31.resolve(r.base, p);
+  const given = path32.resolve(r.base, p);
   const ft = typeOf(given);
   if (!ft) throw new SessionFileError("type");
   if (!insideAny(roots, given, "both")) throw new SessionFileError("outside");
   assertNotPrivate(given, ctx, "given");
   let real;
   try {
-    real = await fs31.realpath(given);
+    real = await fs32.realpath(given);
   } catch (e) {
     if (errCode2(e) === "EACCES" || errCode2(e) === "EPERM") throw new SessionFileError("denied");
     await assertAncestorInside2(given, roots);
@@ -14762,7 +14846,7 @@ async function resolve(p, r, ctx) {
   assertNotPrivate(real, ctx, "real");
   let size;
   try {
-    const st = await fs31.stat(real);
+    const st = await fs32.stat(real);
     if (!st.isFile()) throw new SessionFileError("not-found");
     size = st.size;
   } catch (e) {
@@ -14773,7 +14857,7 @@ async function resolve(p, r, ctx) {
   return { real, ft, size };
 }
 async function readCapped(file, max) {
-  const fh = await fs31.open(file, "r");
+  const fh = await fs32.open(file, "r");
   try {
     const buf = Buffer.alloc(max);
     let n = 0;
@@ -14819,8 +14903,8 @@ var MAX_LIST_ENTRIES = 500;
 var isUnlisted = (name) => name.startsWith(".") || name === "node_modules" || SECRET_NAME.test(name);
 function hasUnlistedSegment(root, p) {
   if (!isInside(root, p)) return false;
-  const rel = path31.relative(root, p);
-  return rel !== "" && rel.split(path31.sep).some(isUnlisted);
+  const rel = path32.relative(root, p);
+  return rel !== "" && rel.split(path32.sep).some(isUnlisted);
 }
 var byDirThenName = (a, b) => {
   if (a.dir !== b.dir) return a.dir ? -1 : 1;
@@ -14830,18 +14914,18 @@ var byDirThenName = (a, b) => {
 };
 async function listSessionFolder(rel, r, limit = MAX_LIST_ENTRIES) {
   if (typeof rel !== "string" || rel.length > MAX_PATH2 || rel.includes("\0")) throw new SessionFileError("invalid");
-  if (path31.isAbsolute(rel) || path31.win32.isAbsolute(rel)) throw new SessionFileError("outside");
+  if (path32.isAbsolute(rel) || path32.win32.isAbsolute(rel)) throw new SessionFileError("outside");
   const ctx = await context({ ...r, roots: [r.base], open: [] });
   const root = ctx.roots[0];
   if (!root) throw new SessionFileError("not-found");
-  const given = path31.resolve(r.base, rel);
+  const given = path32.resolve(r.base, rel);
   if (!isInside(root.given, given) && !isInside(root.real, given)) throw new SessionFileError("outside");
   if (hasUnlistedSegment(root.given, given) || hasUnlistedSegment(root.real, given) || isPrivate(given, ctx.homes)) {
     throw new SessionFileError("private");
   }
   let dir;
   try {
-    dir = await fs31.realpath(given);
+    dir = await fs32.realpath(given);
   } catch (e) {
     if (errCode2(e) === "EACCES" || errCode2(e) === "EPERM") throw new SessionFileError("denied");
     await assertAncestorInside2(given, ctx.roots);
@@ -14851,26 +14935,26 @@ async function listSessionFolder(rel, r, limit = MAX_LIST_ENTRIES) {
   if (hasUnlistedSegment(root.real, dir) || isPrivate(dir, ctx.homes)) throw new SessionFileError("private");
   let dirents;
   try {
-    if (!(await fs31.stat(dir)).isDirectory()) throw new SessionFileError("not-found");
-    dirents = await fs31.readdir(dir, { withFileTypes: true });
+    if (!(await fs32.stat(dir)).isDirectory()) throw new SessionFileError("not-found");
+    dirents = await fs32.readdir(dir, { withFileTypes: true });
   } catch (e) {
     if (e instanceof SessionFileError) throw e;
     throw new SessionFileError(errCode2(e) === "EACCES" || errCode2(e) === "EPERM" ? "denied" : "not-found");
   }
-  const relDir = path31.relative(root.given, given).split(path31.sep).filter(Boolean).join("/");
+  const relDir = path32.relative(root.given, given).split(path32.sep).filter(Boolean).join("/");
   const entries2 = [];
   for (const d of dirents) {
     if (isUnlisted(d.name)) continue;
-    const full = path31.join(dir, d.name);
+    const full = path32.join(dir, d.name);
     if (isPrivate(full, ctx.homes)) continue;
     let isDir3;
     if (d.isDirectory()) isDir3 = true;
     else if (d.isFile()) isDir3 = false;
     else if (d.isSymbolicLink()) {
       try {
-        const target = await fs31.realpath(full);
+        const target = await fs32.realpath(full);
         if (!isInside(root.real, target) || hasUnlistedSegment(root.real, target) || isPrivate(target, ctx.homes)) continue;
-        const st = await fs31.stat(target);
+        const st = await fs32.stat(target);
         if (st.isDirectory()) isDir3 = true;
         else if (st.isFile()) isDir3 = false;
         else continue;
@@ -15034,7 +15118,7 @@ function readScreen(bgId, deps = {}) {
 // src/hub/routes/sidePanel.ts
 async function folderGone(dir) {
   try {
-    return !(await fs32.stat(dir)).isDirectory();
+    return !(await fs33.stat(dir)).isDirectory();
   } catch (e) {
     const code2 = e.code;
     return code2 === "ENOENT" || code2 === "ENOTDIR";
@@ -15049,14 +15133,14 @@ function createSidePanelRoutes(ctx) {
       const live = await lives.live(false, LIVE_TTL_MS);
       if (!live.ok) return registered;
       const cwd = live.list.find((x) => x.sessionId === sid)?.cwd;
-      return typeof cwd === "string" && cwd !== "" && path32.isAbsolute(cwd) ? cwd : registered;
+      return typeof cwd === "string" && cwd !== "" && path33.isAbsolute(cwd) ? cwd : registered;
     } catch {
       return registered;
     }
   };
   const assertFolderThere = async (base, asked, attachments) => {
-    const rel = path32.relative(attachments, path32.resolve(base, asked));
-    const inAttachments = rel === "" || !rel.startsWith("..") && !path32.isAbsolute(rel);
+    const rel = path33.relative(attachments, path33.resolve(base, asked));
+    const inAttachments = rel === "" || !rel.startsWith("..") && !path33.isAbsolute(rel);
     if (!inAttachments && await folderGone(base)) throw new HttpError(404, "session folder not found", "folder-gone", { folder: base });
   };
   return async (req, res, url) => {
@@ -15309,7 +15393,7 @@ function createMessageRoutes(ctx) {
 }
 
 // src/hub/routes/sessions.ts
-import path33 from "node:path";
+import path34 from "node:path";
 async function copyRunning(reg, live) {
   const copy = reg.continuedAs;
   if (!copy) return false;
@@ -15356,7 +15440,7 @@ function createSessionRoutes(ctx, more) {
         if (!reg) throw new HttpError(404, "no such session");
         await setDisplayName(sid, name);
         let shown = name;
-        if (!shown) shown = (await provider.listSessions()).connected.find((s) => s.sessionId === sid)?.name ?? path33.basename(reg.cwd);
+        if (!shown) shown = (await provider.listSessions()).connected.find((s) => s.sessionId === sid)?.name ?? path34.basename(reg.cwd);
         return sendJson(res, 200, { name: shown });
       }
       if (m[2] === "pin" && method === "PUT") {
@@ -15595,20 +15679,20 @@ function slotsBetween(rule, after, upTo, cap = 400) {
 }
 
 // src/core/schedules.ts
-import crypto11 from "node:crypto";
-import fs33 from "node:fs/promises";
-import path34 from "node:path";
-var scheduleDir = () => path34.join(paths().home, "schedules");
-var schedulesFile = () => path34.join(scheduleDir(), "schedules.json");
+import crypto12 from "node:crypto";
+import fs34 from "node:fs/promises";
+import path35 from "node:path";
+var scheduleDir = () => path35.join(paths().home, "schedules");
+var schedulesFile = () => path35.join(scheduleDir(), "schedules.json");
 var runsFile = (id) => {
   if (!isScheduleId(id)) throw new Error("invalid schedule id");
-  return path34.join(scheduleDir(), "runs", `${id}.json`);
+  return path35.join(scheduleDir(), "runs", `${id}.json`);
 };
-var lockFile = () => path34.join(scheduleDir(), "schedules.lock");
+var lockFile = () => path35.join(scheduleDir(), "schedules.lock");
 var LOCK_WAIT_MS = 5e3;
 var newId = () => {
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
-  const bytes = crypto11.randomBytes(12);
+  const bytes = crypto12.randomBytes(12);
   let s = "";
   for (const b of bytes) s += alphabet[b % alphabet.length];
   return s;
@@ -15617,16 +15701,16 @@ function canonicalSchedule(s) {
   const d = cleanDraft(s);
   return `sched1|${JSON.stringify([s.id, s.timezone, s.paused, s.createdAt, s.updatedAt, d.name, d.prompt, d.cwd, d.frequency, d.time, d.model ?? null, d.effort ?? null, d.mode, d.maxMinutes, d.keepRuns, d.askMissed, d.notify])}`;
 }
-var mac2 = (secret, s) => crypto11.createHmac("sha256", secret).update(canonicalSchedule(s)).digest("hex");
+var mac3 = (secret, s) => crypto12.createHmac("sha256", secret).update(canonicalSchedule(s)).digest("hex");
 async function signSchedule(s) {
   const plain = plainSchedule(s);
-  return { ...plain, sig: mac2(await installSecret(), plain) };
+  return { ...plain, sig: mac3(await installSecret(), plain) };
 }
 function verifySchedule(s, secret) {
   if (!wellFormed(s) || typeof s.sig !== "string") return false;
-  const want = Buffer.from(mac2(secret, plainSchedule(s)));
+  const want = Buffer.from(mac3(secret, plainSchedule(s)));
   const got = Buffer.from(s.sig);
-  return want.length === got.length && crypto11.timingSafeEqual(want, got);
+  return want.length === got.length && crypto12.timingSafeEqual(want, got);
 }
 function plainSchedule(s) {
   return { id: s.id, timezone: s.timezone, paused: s.paused, createdAt: s.createdAt, updatedAt: s.updatedAt, ...cleanDraft(s) };
@@ -15654,11 +15738,11 @@ async function readRuns(id) {
   };
 }
 async function writeRuns(id, f) {
-  await ensureDir(path34.dirname(runsFile(id)));
+  await ensureDir(path35.dirname(runsFile(id)));
   await writeJsonAtomic(runsFile(id), f);
 }
 async function removeRuns(id) {
-  await fs33.rm(runsFile(id), { force: true });
+  await fs34.rm(runsFile(id), { force: true });
 }
 async function withSchedulesLock(fn) {
   await ensureDir(scheduleDir());
@@ -15667,9 +15751,9 @@ async function withSchedulesLock(fn) {
 
 // src/hub/scheduler/osScheduler.ts
 import { spawn as spawn2 } from "node:child_process";
-import fs34 from "node:fs/promises";
+import fs35 from "node:fs/promises";
 import os14 from "node:os";
-import path35 from "node:path";
+import path36 from "node:path";
 var WAKE_LEAD_MIN = 2;
 function wakeRule(frequency, time) {
   const [h, m] = time.split(":").map(Number);
@@ -15733,16 +15817,16 @@ WantedBy=timers.target
   };
 }
 function systemdScheduler(o) {
-  const dir = path35.join(o.home, ".config", "systemd", "user");
+  const dir = path36.join(o.home, ".config", "systemd", "user");
   const ctl = (...a) => o.run("systemctl", ["--user", ...a]);
   return {
     kind: "systemd",
     async install(id, rule) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
       const u = systemdUnits(id, o.script, rule);
-      await fs34.mkdir(dir, { recursive: true });
-      await fs34.writeFile(path35.join(dir, `${UNIT(id)}.service`), u.service, { mode: 420 });
-      await fs34.writeFile(path35.join(dir, `${UNIT(id)}.timer`), u.timer, { mode: 420 });
+      await fs35.mkdir(dir, { recursive: true });
+      await fs35.writeFile(path36.join(dir, `${UNIT(id)}.service`), u.service, { mode: 420 });
+      await fs35.writeFile(path36.join(dir, `${UNIT(id)}.timer`), u.timer, { mode: 420 });
       let r = await ctl("daemon-reload");
       if (r.code !== 0) throw fail("systemctl --user daemon-reload", r);
       r = await ctl("enable", "--now", `${UNIT(id)}.timer`);
@@ -15751,22 +15835,22 @@ function systemdScheduler(o) {
     },
     async remove(id) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
-      const files = [`${UNIT(id)}.timer`, `${UNIT(id)}.service`].map((f) => path35.join(dir, f));
-      const present = (await Promise.all(files.map((f) => fs34.stat(f).then(() => true, () => false)))).some(Boolean);
+      const files = [`${UNIT(id)}.timer`, `${UNIT(id)}.service`].map((f) => path36.join(dir, f));
+      const present = (await Promise.all(files.map((f) => fs35.stat(f).then(() => true, () => false)))).some(Boolean);
       if (!present) return;
       await ctl("disable", "--now", `${UNIT(id)}.timer`);
-      for (const f of files) await fs34.rm(f, { force: true });
+      for (const f of files) await fs35.rm(f, { force: true });
       await ctl("daemon-reload");
     },
     async list() {
       let names;
       try {
-        names = await fs34.readdir(dir);
+        names = await fs35.readdir(dir);
       } catch {
         return [];
       }
       const ids = names.map((n) => /^ai-chat-center-schedule-([a-z0-9]{12})\.timer$/.exec(n)?.[1]).filter((x) => !!x);
-      const mine = await Promise.all(ids.map((id) => fs34.readFile(path35.join(dir, `${UNIT(id)}.service`), "utf8").then((t) => t.includes(unitQuote(o.script)), () => false)));
+      const mine = await Promise.all(ids.map((id) => fs35.readFile(path36.join(dir, `${UNIT(id)}.service`), "utf8").then((t) => t.includes(unitQuote(o.script)), () => false)));
       return ids.filter((_, i) => mine[i]);
     }
   };
@@ -15846,34 +15930,34 @@ ${intervals}  </array>
 `;
 }
 function launchdScheduler(o) {
-  const dir = path35.join(o.home, "Library", "LaunchAgents");
-  const file = (id) => path35.join(dir, `${LABEL(id)}.plist`);
+  const dir = path36.join(o.home, "Library", "LaunchAgents");
+  const file = (id) => path36.join(dir, `${LABEL(id)}.plist`);
   const domain = `gui/${o.uid}`;
   return {
     kind: "launchd",
     async install(id, rule) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
-      await fs34.mkdir(dir, { recursive: true });
+      await fs35.mkdir(dir, { recursive: true });
       await o.run("launchctl", ["bootout", `${domain}/${LABEL(id)}`]);
-      await fs34.writeFile(file(id), launchdPlist(id, o.script, rule), { mode: 420 });
+      await fs35.writeFile(file(id), launchdPlist(id, o.script, rule), { mode: 420 });
       const r = await o.run("launchctl", ["bootstrap", domain, file(id)]);
       if (r.code !== 0) throw fail("launchctl bootstrap", r);
     },
     async remove(id) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
-      if (!await fs34.stat(file(id)).then(() => true, () => false)) return;
+      if (!await fs35.stat(file(id)).then(() => true, () => false)) return;
       await o.run("launchctl", ["bootout", `${domain}/${LABEL(id)}`]);
-      await fs34.rm(file(id), { force: true });
+      await fs35.rm(file(id), { force: true });
     },
     async list() {
       let names;
       try {
-        names = await fs34.readdir(dir);
+        names = await fs35.readdir(dir);
       } catch {
         return [];
       }
       const ids = names.map((n) => /^com\.ai-chat-center\.schedule\.([a-z0-9]{12})\.plist$/.exec(n)?.[1]).filter((x) => !!x);
-      const mine = await Promise.all(ids.map((id) => fs34.readFile(file(id), "utf8").then((t) => t.includes(`<string>${xml(o.script)}</string>`), () => false)));
+      const mine = await Promise.all(ids.map((id) => fs35.readFile(file(id), "utf8").then((t) => t.includes(`<string>${xml(o.script)}</string>`), () => false)));
       return ids.filter((_, i) => mine[i]);
     }
   };
@@ -15934,17 +16018,17 @@ function wakeScriptText(o) {
   return `${lines2.join("\n")}
 `;
 }
-var wakeScriptPath = (stateHome, platform) => path35.join(stateHome, "bin", platform === "win32" ? "wake.cmd" : "wake.sh");
+var wakeScriptPath = (stateHome, platform) => path36.join(stateHome, "bin", platform === "win32" ? "wake.cmd" : "wake.sh");
 async function writeWakeScript(file, text) {
   try {
-    if (await fs34.readFile(file, "utf8") === text) return false;
+    if (await fs35.readFile(file, "utf8") === text) return false;
   } catch {
   }
-  await fs34.mkdir(path35.dirname(file), { recursive: true, mode: 448 });
+  await fs35.mkdir(path36.dirname(file), { recursive: true, mode: 448 });
   const tmp = `${file}.${process.pid}.tmp`;
-  await fs34.writeFile(tmp, text, { mode: 448 });
-  await fs34.rename(tmp, file);
-  await fs34.chmod(file, 448).catch(() => {
+  await fs35.writeFile(tmp, text, { mode: 448 });
+  await fs35.rename(tmp, file);
+  await fs35.chmod(file, 448).catch(() => {
   });
   return true;
 }
@@ -16542,9 +16626,9 @@ function looseSchedule(s) {
 }
 
 // src/hub/scheduler/folderCheck.ts
-import fs35 from "node:fs/promises";
+import fs36 from "node:fs/promises";
 import os15 from "node:os";
-import path36 from "node:path";
+import path37 from "node:path";
 async function scheduleFolder(cwd, home = os15.homedir()) {
   let real;
   try {
@@ -16553,9 +16637,9 @@ async function scheduleFolder(cwd, home = os15.homedir()) {
     if (e instanceof FolderError) throw new ScheduleError(e.code === "outside" || e.code === "invalid" ? "folder-outside" : "folder-missing");
     throw e;
   }
-  let homeReal = path36.resolve(home);
+  let homeReal = path37.resolve(home);
   try {
-    homeReal = await fs35.realpath(home);
+    homeReal = await fs36.realpath(home);
   } catch {
   }
   if (real === homeReal) throw new ScheduleError("home-folder");
@@ -16564,28 +16648,28 @@ async function scheduleFolder(cwd, home = os15.homedir()) {
 var MAX_CONFIG_BYTES = 32 * 1024 * 1024;
 async function folderTrusted(dir, configDir, home = os15.homedir()) {
   const ownDir = configDirFor(configDir, home);
-  const file = ownDir ? path36.join(ownDir, ".claude.json") : path36.join(home, ".claude.json");
+  const file = ownDir ? path37.join(ownDir, ".claude.json") : path37.join(home, ".claude.json");
   let projects;
   try {
-    const st = await fs35.stat(file);
+    const st = await fs36.stat(file);
     if (st.size > MAX_CONFIG_BYTES) return false;
-    projects = JSON.parse(await fs35.readFile(file, "utf8")).projects;
+    projects = JSON.parse(await fs36.readFile(file, "utf8")).projects;
   } catch {
     return false;
   }
   if (!projects || typeof projects !== "object") return false;
-  const top = path36.resolve(home);
-  for (let d = path36.resolve(dir); ; d = path36.dirname(d)) {
+  const top = path37.resolve(home);
+  for (let d = path37.resolve(dir); ; d = path37.dirname(d)) {
     if (d === top) return false;
     if (projects[d]?.hasTrustDialogAccepted === true) return true;
-    if (path36.dirname(d) === d) return false;
+    if (path37.dirname(d) === d) return false;
   }
 }
 
 // src/hub/scheduler/draftChat.ts
 import { spawn as nodeSpawn7 } from "node:child_process";
-import fs36 from "node:fs/promises";
-import path37 from "node:path";
+import fs37 from "node:fs/promises";
+import path38 from "node:path";
 var MAX_DRAFT_MESSAGES = 20;
 var MAX_DRAFT_TEXT = 4e3;
 var DRAFT_TIMEOUT_MS = 12e4;
@@ -16649,8 +16733,8 @@ function claudeDraftModel(o) {
   };
 }
 async function draftFolder() {
-  const dir = path37.join(paths().home, "drafts");
-  await fs36.mkdir(dir, { recursive: true, mode: 448 });
+  const dir = path38.join(paths().home, "drafts");
+  await fs37.mkdir(dir, { recursive: true, mode: 448 });
   return dir;
 }
 function parseAnswer(text) {
@@ -17019,25 +17103,25 @@ function createDraftChat(ctx, o) {
 import os18 from "node:os";
 
 // src/core/claudePath.ts
-import fs37 from "node:fs";
-import path38 from "node:path";
+import fs38 from "node:fs";
+import path39 from "node:path";
 function claudeDirs(home, platform, execPath, env = process.env) {
   const dirs = [];
   if (platform === "win32") {
-    dirs.push(path38.win32.join(home, ".local", "bin"));
-    if (env.APPDATA) dirs.push(path38.win32.join(env.APPDATA, "npm"));
+    dirs.push(path39.win32.join(home, ".local", "bin"));
+    if (env.APPDATA) dirs.push(path39.win32.join(env.APPDATA, "npm"));
   } else {
-    dirs.push(path38.join(home, ".local", "bin"), path38.join(home, ".claude", "local"), path38.join(home, ".npm-global", "bin"));
-    dirs.push(path38.join(home, ".bun", "bin"), path38.join(home, ".volta", "bin"), path38.join(home, "bin"));
-    dirs.push(path38.dirname(execPath));
-    const nvm = path38.join(home, ".nvm", "versions", "node");
+    dirs.push(path39.join(home, ".local", "bin"), path39.join(home, ".claude", "local"), path39.join(home, ".npm-global", "bin"));
+    dirs.push(path39.join(home, ".bun", "bin"), path39.join(home, ".volta", "bin"), path39.join(home, "bin"));
+    dirs.push(path39.dirname(execPath));
+    const nvm = path39.join(home, ".nvm", "versions", "node");
     try {
-      const versions = fs37.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
+      const versions = fs38.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
         const pa = a.slice(1).split(".").map(Number);
         const pb = b.slice(1).split(".").map(Number);
         return pb[0] - pa[0] || pb[1] - pa[1] || pb[2] - pa[2];
       });
-      for (const v of versions) dirs.push(path38.join(nvm, v, "bin"));
+      for (const v of versions) dirs.push(path39.join(nvm, v, "bin"));
     } catch {
     }
     if (platform === "darwin") dirs.push("/opt/homebrew/bin");
@@ -17047,7 +17131,7 @@ function claudeDirs(home, platform, execPath, env = process.env) {
 }
 var isDir2 = (d) => {
   try {
-    return fs37.statSync(d).isDirectory();
+    return fs38.statSync(d).isDirectory();
   } catch {
     return false;
   }
@@ -17058,7 +17142,7 @@ function withClaudeDirs(PATH, dirs, platform) {
   const norm2 = (d) => platform === "win32" ? d.toLowerCase() : d;
   const seen = new Set(have.map(norm2));
   for (const d of dirs) {
-    if (!path38.isAbsolute(d) || seen.has(norm2(d)) || !isDir2(d)) continue;
+    if (!path39.isAbsolute(d) || seen.has(norm2(d)) || !isDir2(d)) continue;
     have.push(d);
     seen.add(norm2(d));
   }
@@ -17068,13 +17152,13 @@ function findClaude(PATH, platform) {
   const sep = platform === "win32" ? ";" : ":";
   const names = platform === "win32" ? ["claude.exe", "claude.cmd", "claude.bat"] : ["claude"];
   for (const dir of (PATH ?? "").split(sep)) {
-    if (!dir || !path38.isAbsolute(dir)) continue;
+    if (!dir || !path39.isAbsolute(dir)) continue;
     for (const n of names) {
-      const f = path38.join(dir, n);
+      const f = path39.join(dir, n);
       try {
-        const st = fs37.statSync(f);
+        const st = fs38.statSync(f);
         if (!st.isFile()) continue;
-        if (platform !== "win32") fs37.accessSync(f, fs37.constants.X_OK);
+        if (platform !== "win32") fs38.accessSync(f, fs38.constants.X_OK);
         return f;
       } catch {
       }
@@ -17084,22 +17168,22 @@ function findClaude(PATH, platform) {
 }
 
 // src/hub/updateCheck/install.ts
-import fs38 from "node:fs";
+import fs39 from "node:fs";
 import os17 from "node:os";
-import path39 from "node:path";
+import path40 from "node:path";
 import { fileURLToPath } from "node:url";
 var MAX_FILE2 = 1024 * 1024;
 var VERSION_RE2 = /^\d+\.\d+\.\d+$/;
 function readSmallFile(p) {
   try {
-    const st = fs38.statSync(p);
+    const st = fs39.statSync(p);
     if (!st.isFile() || st.size > MAX_FILE2) return void 0;
-    return fs38.readFileSync(p, "utf8");
+    return fs39.readFileSync(p, "utf8");
   } catch {
     return void 0;
   }
 }
-var defaultPluginRoot = () => path39.resolve(path39.dirname(fileURLToPath(import.meta.url)), "..");
+var defaultPluginRoot = () => path40.resolve(path40.dirname(fileURLToPath(import.meta.url)), "..");
 var asObj = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : void 0;
 var field = (o, k) => o && Object.hasOwn(o, k) ? o[k] : void 0;
 var nonEmpty2 = (v) => typeof v === "string" && v ? v : void 0;
@@ -17112,33 +17196,33 @@ function readJson2(file, readFile) {
     return void 0;
   }
 }
-var norm = (p) => process.platform === "win32" ? path39.resolve(p).toLowerCase() : path39.resolve(p);
+var norm = (p) => process.platform === "win32" ? path40.resolve(p).toLowerCase() : path40.resolve(p);
 function isInside2(outer, inner) {
-  const rel = path39.relative(norm(outer), norm(inner));
-  return rel === "" || rel !== ".." && !rel.startsWith(`..${path39.sep}`) && !path39.isAbsolute(rel);
+  const rel = path40.relative(norm(outer), norm(inner));
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${path40.sep}`) && !path40.isAbsolute(rel);
 }
 function cacheLocation(root) {
-  const version = path39.resolve(root);
-  const pluginDir = path39.dirname(version);
-  const mktDir = path39.dirname(pluginDir);
-  const cacheDir = path39.dirname(mktDir);
-  const pluginsDir = path39.dirname(cacheDir);
-  const configDir = path39.dirname(pluginsDir);
+  const version = path40.resolve(root);
+  const pluginDir = path40.dirname(version);
+  const mktDir = path40.dirname(pluginDir);
+  const cacheDir = path40.dirname(mktDir);
+  const pluginsDir = path40.dirname(cacheDir);
+  const configDir = path40.dirname(pluginsDir);
   const same2 = (a, b) => process.platform === "win32" ? a.toLowerCase() === b : a === b;
-  if (!same2(path39.basename(cacheDir), "cache") || !same2(path39.basename(pluginsDir), "plugins")) return null;
-  const marketplace = path39.basename(mktDir);
-  const plugin = path39.basename(pluginDir);
-  if (!marketplace || !plugin || !path39.basename(version) || configDir === pluginsDir) return null;
+  if (!same2(path40.basename(cacheDir), "cache") || !same2(path40.basename(pluginsDir), "plugins")) return null;
+  const marketplace = path40.basename(mktDir);
+  const plugin = path40.basename(pluginDir);
+  if (!marketplace || !plugin || !path40.basename(version) || configDir === pluginsDir) return null;
   return { configDir, marketplace, plugin };
 }
 function pluginPathFrom(source) {
-  const s = path39.posix.normalize(source.replace(/\\/g, "/")).replace(/\/+$/, "");
+  const s = path40.posix.normalize(source.replace(/\\/g, "/")).replace(/\/+$/, "");
   if (s === "." || s === "") return "";
   if (s === ".." || s.startsWith("../") || s.startsWith("/") || /^[A-Za-z]:/.test(s)) return null;
   return s;
 }
 function marketplacePluginPath(clone, plugin, readFile) {
-  const manifest = asObj(readJson2(path39.join(clone, ".claude-plugin", "marketplace.json"), readFile));
+  const manifest = asObj(readJson2(path40.join(clone, ".claude-plugin", "marketplace.json"), readFile));
   const list = field(manifest, "plugins");
   if (!Array.isArray(list)) return "plugin";
   const entry = list.map(asObj).find((p) => field(p, "name") === plugin);
@@ -17149,18 +17233,18 @@ function marketplacePluginPath(clone, plugin, readFile) {
 function folderSourceRoot(source) {
   const kind = field(source, "source");
   const p = nonEmpty2(field(source, "path"));
-  if (!p || !path39.isAbsolute(p)) return void 0;
+  if (!p || !path40.isAbsolute(p)) return void 0;
   if (kind === "directory") return p;
   if (kind !== "file") return void 0;
-  const dir = path39.dirname(p);
-  return path39.basename(dir) === ".claude-plugin" ? path39.dirname(dir) : dir;
+  const dir = path40.dirname(p);
+  return path40.basename(dir) === ".claude-plugin" ? path40.dirname(dir) : dir;
 }
 function hubInstall(opts = {}) {
   const readFile = opts.readFile ?? readSmallFile;
-  const root = path39.resolve(opts.pluginRoot ?? defaultPluginRoot());
+  const root = path40.resolve(opts.pluginRoot ?? defaultPluginRoot());
   const cache2 = cacheLocation(root);
   if (cache2) {
-    const known2 = asObj(readJson2(path39.join(cache2.configDir, "plugins", "known_marketplaces.json"), readFile));
+    const known2 = asObj(readJson2(path40.join(cache2.configDir, "plugins", "known_marketplaces.json"), readFile));
     const entry = asObj(field(known2, cache2.marketplace));
     const source = asObj(field(entry, "source"));
     if (field(source, "source") !== "github") return null;
@@ -17168,14 +17252,14 @@ function hubInstall(opts = {}) {
     if (!repo) return null;
     const ref = nonEmpty2(field(source, "ref"));
     const location = nonEmpty2(field(entry, "installLocation"));
-    const clone = location && path39.isAbsolute(location) ? location : path39.join(cache2.configDir, "plugins", "marketplaces", cache2.marketplace);
+    const clone = location && path40.isAbsolute(location) ? location : path40.join(cache2.configDir, "plugins", "marketplaces", cache2.marketplace);
     const pluginPath = marketplacePluginPath(clone, cache2.plugin, readFile);
     if (pluginPath === null) return null;
     return { kind: "marketplace", configDir: cache2.configDir, repo, ...ref ? { ref } : {}, pluginPath };
   }
-  if (!asObj(readJson2(path39.join(root, ".claude-plugin", "plugin.json"), readFile))) return null;
-  const configDir = opts.configDir ?? path39.join(os17.homedir(), ".claude");
-  const known = asObj(readJson2(path39.join(configDir, "plugins", "known_marketplaces.json"), readFile));
+  if (!asObj(readJson2(path40.join(root, ".claude-plugin", "plugin.json"), readFile))) return null;
+  const configDir = opts.configDir ?? path40.join(os17.homedir(), ".claude");
+  const known = asObj(readJson2(path40.join(configDir, "plugins", "known_marketplaces.json"), readFile));
   for (const key of Object.keys(known ?? {})) {
     const source = asObj(field(asObj(field(known, key)), "source"));
     const base = source && folderSourceRoot(source);
@@ -17186,12 +17270,12 @@ function hubInstall(opts = {}) {
 function installedVersion(install, opts = {}) {
   const readFile = opts.readFile ?? readSmallFile;
   if (install.kind === "folder") {
-    const v = field(asObj(readJson2(path39.join(install.root, ".claude-plugin", "plugin.json"), readFile)), "version");
+    const v = field(asObj(readJson2(path40.join(install.root, ".claude-plugin", "plugin.json"), readFile)), "version");
     return typeof v === "string" && VERSION_RE2.test(v) ? v : void 0;
   }
   const cache2 = cacheLocation(opts.pluginRoot ?? defaultPluginRoot());
   const id = opts.pluginId ?? (cache2 && norm(cache2.configDir) === norm(install.configDir) ? `${cache2.plugin}@${cache2.marketplace}` : PLUGIN_ID);
-  const record = asObj(readJson2(path39.join(install.configDir, "plugins", "installed_plugins.json"), readFile));
+  const record = asObj(readJson2(path40.join(install.configDir, "plugins", "installed_plugins.json"), readFile));
   const entries2 = field(asObj(field(record, "plugins")), id);
   if (!Array.isArray(entries2)) return void 0;
   let best;
@@ -17289,8 +17373,8 @@ async function checkMarketplace(install, deps = {}) {
 }
 
 // src/hub/updateCheck/folder.ts
-import fs39 from "node:fs/promises";
-import path40 from "node:path";
+import fs40 from "node:fs/promises";
+import path41 from "node:path";
 var CHECK_FETCH_TIMEOUT_MS = 3e4;
 var UPDATE_FETCH_TIMEOUT_MS = 12e4;
 var LOCAL_TIMEOUT_MS = 3e4;
@@ -17328,7 +17412,7 @@ function fetchReason(stderr) {
 async function locate(root, git) {
   let real;
   try {
-    real = await fs39.realpath(root);
+    real = await fs40.realpath(root);
   } catch {
     throw new Stop("not-a-repo", "plugin folder not found");
   }
@@ -17336,7 +17420,7 @@ async function locate(root, git) {
   if (top.code !== 0 || !top.stdout.trim()) throw new Stop("not-a-repo", firstLine2(top.stderr));
   let topReal;
   try {
-    topReal = await fs39.realpath(top.stdout.trim());
+    topReal = await fs40.realpath(top.stdout.trim());
   } catch {
     throw new Stop("not-a-repo", "repository folder not found");
   }
@@ -17429,7 +17513,7 @@ async function inProgress(git) {
   if (r.code !== 0 || !dir) throw new Stop("not-a-repo", firstLine2(r.stderr));
   for (const name of IN_PROGRESS) {
     try {
-      await fs39.lstat(path40.join(dir, name));
+      await fs40.lstat(path41.join(dir, name));
       return true;
     } catch {
     }
@@ -17485,7 +17569,7 @@ async function holdsHub(r, now = Date.now()) {
   if (r.pid !== null) return isAlive(r.pid);
   let last = Date.parse(r.connectedAt) || 0;
   try {
-    last = Math.max(last, (await fs40.stat(r.transcriptPath)).mtimeMs);
+    last = Math.max(last, (await fs41.stat(r.transcriptPath)).mtimeMs);
   } catch {
   }
   return now - last < UNKNOWN_PID_HOLD_MS;
@@ -17495,7 +17579,7 @@ function realSchedules(distDir) {
   return {
     osScheduler: () => detectOsScheduler({ script }),
     writeWake: async () => {
-      await writeWakeScript(script, wakeScriptText({ platform: process.platform, node: process.execPath, wake: path41.join(distDir, "wake.mjs"), env: process.env }));
+      await writeWakeScript(script, wakeScriptText({ platform: process.platform, node: process.execPath, wake: path42.join(distDir, "wake.mjs"), env: process.env }));
     }
   };
 }
@@ -17518,20 +17602,20 @@ async function prune(log) {
 }
 async function rotateToken() {
   const file = paths().token;
-  await ensureDir(path41.dirname(file));
-  const t = crypto12.randomBytes(32).toString("hex");
+  await ensureDir(path42.dirname(file));
+  const t = crypto13.randomBytes(32).toString("hex");
   await writeFileAtomic600(file, t);
-  await fs40.chmod(file, 384).catch(() => {
+  await fs41.chmod(file, 384).catch(() => {
   });
   return t;
 }
 async function writeFileAtomic600(file, data) {
-  const tmp = `${file}.${process.pid}.${crypto12.randomUUID()}.tmp`;
+  const tmp = `${file}.${process.pid}.${crypto13.randomUUID()}.tmp`;
   try {
-    await fs40.writeFile(tmp, data, { mode: 384 });
-    await withFsRetry(() => fs40.rename(tmp, file));
+    await fs41.writeFile(tmp, data, { mode: 384 });
+    await withFsRetry(() => fs41.rename(tmp, file));
   } catch (e) {
-    await fs40.rm(tmp, { force: true });
+    await fs41.rm(tmp, { force: true });
     throw e;
   }
 }
@@ -17541,7 +17625,7 @@ async function liveHubExists(self) {
   if (self && info2.port === self.port) return false;
   let token;
   try {
-    token = (await fs40.readFile(paths().token, "utf8")).trim();
+    token = (await fs41.readFile(paths().token, "utf8")).trim();
   } catch {
     return false;
   }
@@ -17574,7 +17658,7 @@ async function acquireHubLock(lock) {
 async function startHub(opts = {}) {
   const logDir = paths().logDir;
   await ensureDir(logDir);
-  const writeLog = createLogWriter(path41.join(logDir, "hub.log"));
+  const writeLog = createLogWriter(path42.join(logDir, "hub.log"));
   const known = [];
   const log = (msg) => writeLog(redactAppSecrets(msg, known));
   const deferred = (when) => {
@@ -17582,7 +17666,7 @@ async function startHub(opts = {}) {
     return null;
   };
   if (await liveHubExists()) return deferred("before the lock");
-  const lock = path41.join(paths().home, "hub.lock");
+  const lock = path42.join(paths().home, "hub.lock");
   const locked2 = await acquireHubLock(lock);
   let hub;
   try {
@@ -17592,9 +17676,9 @@ async function startHub(opts = {}) {
     known.push(token);
     const base = pickPort();
     const tries = base === 0 ? 1 : 11;
-    const here = path41.dirname(fileURLToPath2(import.meta.url));
-    const staticDir = path41.join(here, "ui");
-    const changelogFile = path41.join(here, "CHANGELOG.md");
+    const here = path42.dirname(fileURLToPath2(import.meta.url));
+    const staticDir = path42.join(here, "ui");
+    const changelogFile = path42.join(here, "CHANGELOG.md");
     if (!opts.listLive && findClaude(process.env.PATH, process.platform) === null) {
       log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ""})`);
     }
@@ -17721,7 +17805,7 @@ async function startHub(opts = {}) {
         checker?.stop();
         await started.close();
         const cur = await readJson(paths().hubJson);
-        if (cur?.pid === process.pid && cur?.port === port) await fs40.rm(paths().hubJson, { force: true });
+        if (cur?.pid === process.pid && cur?.port === port) await fs41.rm(paths().hubJson, { force: true });
         log("hub stopped");
       }
     };
