@@ -15,9 +15,9 @@ O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimen
 
 A tarefa agendada de análise escreve aqui o que achou em cada versão nova do Claude Code. O autor decide o que passa para "A fazer" ou para "Liberado para o dev agendado" e apaga o resto.
 
-Última versão analisada: 2.1.347 (analisada em 2026-12-15; a anterior era a 2.1.346)
+Última versão analisada: 2.1.348 (analisada em 2026-12-16; a anterior era a 2.1.347)
 
-Instalada em 2026-12-15: 2.1.347 (todas as versões abaixo já valem na máquina do autor).
+Instalada em 2026-12-16: 2.1.348 (todas as versões abaixo já valem na máquina do autor).
 
 #### 2.1.339 (analisada em 2026-12-13)
 
@@ -80,6 +80,21 @@ Vale trazer para o app:
 - A extensão do VS Code mostra os minutos que faltam para o cache do prompt expirar. O app já tem o `promptCache` com `expiresAt` (0.9.14, ideia 26; mais dados pela ideia 25): poderia mostrar a mesma contagem na conversa parada, antes de virar "cache frio".
 
 Sem efeito: 105 linhas.
+
+#### 2.1.348 (analisada em 2026-12-16)
+
+Pode quebrar o app:
+- Os hooks `UserPromptSubmit` recebem o campo novo `attachments` (imagens e documentos enviados com o prompt, com o caminho de cada imagem). O app tem hooks nesse evento (`src/hooks/hook.ts`, que responde com `hookEventName: 'UserPromptSubmit'`, e o waiter `prompt` em `src/hooks/waiter.ts`): campo a mais, nada deve quebrar; conferir que a leitura da entrada ignora campos novos.
+- Atualizar um marketplace não apaga mais mudanças locais não enviadas na pasta dele: elas vão para `~/.claude/plugins/.trash`. O botão Atualizar roda `claude plugin marketplace update ai-chat-center` (`src/hub/pluginUpdate.ts`) e o autor usa este repositório como marketplace de pasta: conferir na próxima atualização que nada do repositório vai para o `.trash`.
+- Sessões em segundo plano não são mais renomeadas depois do primeiro turno, e um nome dado não volta mais ao antigo. O app cria sessões com `-n` (`src/hub/bgSessions.ts:300`) e mostra o nome de `claude agents` (`src/hub/provider.ts`): só melhora.
+- Apagar uma sessão em segundo plano não desconecta mais a conta quando o login venceu (regressão da 2.1.347). O "Remover" do app usa `claude rm <bgId>` (`src/hub/bgSessions.ts`): só melhora.
+- A mensagem de limite de uso não se repete mais a cada vez que um aviso em segundo plano acorda o Claude no limite. O waiter acorda a sessão com `asyncRewake` (`src/hooks/waiter.ts`): só melhora.
+
+Vale trazer para o app:
+- Com o `attachments` do `UserPromptSubmit`, o hook poderia guardar o caminho das imagens enviadas no terminal, e o app mostraria a imagem na bolha da mensagem em vez de só contar quantas há (`promptParts` em `src/hub/transcript/parse.ts:246`).
+- O Remote Control passou a mostrar quanto o branch está atrás da base e quando o pull request tem commits novos. O app poderia mostrar o mesmo no topo da conversa (branch atrás/à frente da base).
+
+Sem efeito: 97 linhas.
 
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
