@@ -63,6 +63,20 @@ describe('provider: scheduled runs (spec 2026-12-12-scheduled-tasks)', () => {
   });
 });
 
+describe('provider: a resume Claude Code refused in the home folder', () => {
+  it('a resume refused as the home folder carries its code', async () => {
+    await reg();
+    await markDisconnected('s1', 'exited');
+    const t = Date.parse('2026-11-24T10:00:00Z');
+    resetResumeStates();
+    startResume('s1', t);
+    failResume('s1', 'Workspace not trusted. The home directory is trusted one session at a time.', t, 'home-folder');
+    const v = (await new ClaudeCodeProvider(async () => [], { now: () => t }).listSessions()).connected[0];
+    expect(v).toMatchObject({ resumeErrorCode: 'home-folder' });
+    resetResumeStates();
+  });
+});
+
 describe('provider: busy needs the turn marker', () => {
   it('claude agents busy + turn marker -> busy', async () => {
     await reg();

@@ -12,7 +12,7 @@ Um plugin do Claude Code com um pequeno app web local, no estilo do WhatsApp. Fi
 - **Todas as sessões conectadas numa janela:** mensagens, respostas, as ações que o Claude executou e os agentes com quem ele conversou.
 - **Mensagens enquanto o Claude trabalha** esperam numa fila e são entregues no fim do turno, ou na hora com "Enviar agora".
 - **Estado de cada sessão** (trabalhando, parada, esperando você), um painel geral e notificações do navegador opcionais.
-- **Sessões em segundo plano:** inicie, retome, pare e remova, rode comandos `/`, troque modelo e esforço.
+- **Sessões em segundo plano:** inicie, retome, pare e remova, rode comandos `/`, troque modelo, esforço e modo de permissão.
 - **Modo terminal:** a tela de verdade do Claude Code de uma sessão em segundo plano dentro do app (veja abaixo).
 - **Agendamentos:** tarefas que o Claude roda neste computador todo dia, em dias da semana escolhidos ou uma vez por mês, cada execução guardada como uma conversa (veja abaixo).
 - **Painel lateral:** os arquivos que o Claude cita, a pasta da sessão, os subagentes dela e a tela do terminal.
@@ -65,6 +65,8 @@ Essas configurações valem para todas as sessões, e só um comando digitado no
 
 As sessões iniciadas pelo botão **+** do app, ou retomadas por ele, rodam como sessões em segundo plano do Claude Code (`claude --bg`). O app consegue rodar comandos `/` nelas, trocar o modelo e o esforço e abri-las num terminal pelo menu ⋮. Uma sessão que você abriu num terminal só recebe mensagens: digite os comandos `/` no terminal dela. Como no Claude Code, `/model` e `/effort` pelo app também viram o padrão das novas sessões (`~/.claude/settings.json`).
 
+O chip do modo de permissão, embaixo do campo de mensagem, abre um menu para trocá-lo: Manual, Aceitar edições, Planejamento, Automático ou Ignorar permissões, cada um explicado numa linha. O app aperta Shift+Tab na sessão por você, então só dá para escolher os modos que aquela sessão oferece, e só entre um turno e outro. Ignorar permissões só é trocado no modo terminal, e só numa sessão iniciada com ele liberado. Uma sessão nova pode começar em qualquer um dos outros quatro (**Modo inicial**).
+
 Novas sessões podem começar em qualquer pasta dentro da sua pasta pessoal; uma pasta que você nunca abriu no Claude Code precisa ser confiável antes (rode `claude` nela uma vez). Numa pasta git, uma sessão nova pode rodar isolada num worktree próprio; remover essa sessão também apaga o worktree dela. Uma sessão nova também pode começar de um modelo: um dos seus agentes do Claude Code (`~/.claude/agents` ou o `.claude/agents` da pasta) ou uma skill (`~/.claude/skills` ou o `.claude/skills` da pasta), que o app digita como `/<nome>` assim que a sessão conecta (ainda não no Windows).
 
 ### Agendamentos
@@ -103,6 +105,7 @@ Tudo fica no seu computador: o hub só escuta em 127.0.0.1 e o plugin não lê c
 ## Limitações
 
 - Pedidos de permissão são aprovados no terminal ou no modo terminal, não no modo chat.
+- O modo de permissão de uma sessão numa janela de terminal é trocado lá (Shift+Tab).
 - Uma pergunta de múltipla escolha de um turno que você começou no terminal é respondida no terminal.
 - As mensagens do app esperam o fim do turno (a não ser com "Enviar agora"). Depois de mais de 24 horas com a sessão parada, elas esperam o próximo turno dela.
 - Depois de um `/compact`, o Claude pode esquecer a conexão: rode `/cc` de novo.

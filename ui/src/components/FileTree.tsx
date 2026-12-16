@@ -143,7 +143,7 @@ export function FileTree({ root, tree, update, load, onOpen }: Props) {
       <p className="truncate border-b border-line px-4 py-1.5 font-mono text-xs text-muted" title={root}>
         {root}
       </p>
-      <div className="min-h-0 flex-1 overflow-auto px-2 py-2">
+      <div className="relative min-h-0 flex-1 overflow-auto px-2 py-2">
         <ul aria-label={t('ui.files.tree')}>{folder('', 0)}</ul>
       </div>
     </div>

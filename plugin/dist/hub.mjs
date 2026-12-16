@@ -7302,6 +7302,16 @@ async function readMeta(sid, read = plainReader) {
   const d = await read.json(paths().metaFile(sid));
   return d && typeof d === "object" && !Array.isArray(d) ? d : {};
 }
+async function setField(sid, key, value, re) {
+  paths().metaFile(sid);
+  if (typeof value === "string" && re.test(value)) await writeField(sid, key, value);
+}
+async function writeField(sid, key, value) {
+  const file = paths().metaFile(sid);
+  const meta = await readMeta(sid);
+  if (meta[key] === value) return;
+  await writeJsonAtomic(file, { ...meta, [key]: value });
+}
 async function getSessionMeta(sid, read) {
   const { effort, mode, contextWindow, compactWindow, promptCache } = await readMeta(sid, read);
   return {
@@ -7311,6 +7321,9 @@ async function getSessionMeta(sid, read) {
     compactWindow: isContextWindow(compactWindow) ? compactWindow : null,
     promptCache: validPromptCache(promptCache)
   };
+}
+async function setMode(sid, mode) {
+  await setField(sid, "mode", mode, MODE_RE);
 }
 var isTime = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
 var isTokens = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1e8;
@@ -8050,7 +8063,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.11.0";
+var VERSION = "0.11.3";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -9300,15 +9313,17 @@ var FileCache = class {
    * `now`: the wall clock, compared with file times (never a test's fake clock). `home`: the state folder,
    * whose files are looked up in their folder's listing first.
    */
-  constructor(now = Date.now, home = () => paths().home, onStale) {
+  constructor(now = Date.now, home = () => paths().home, onStale, platform = process.platform) {
     this.now = now;
     this.home = home;
     this.onStale = onStale;
+    this.platform = platform;
     this.verifiedAt = now();
   }
   now;
   home;
   onStale;
+  platform;
   entries = /* @__PURE__ */ new Map();
   listings = /* @__PURE__ */ new Map();
   gen = 0;
@@ -9322,7 +9337,8 @@ var FileCache = class {
   underHome(p) {
     return p.startsWith(this.home() + path9.sep);
   }
-  async cached(k, file, read, missing) {
+  /** `trustStat` false: read on every lookup, whatever the stat says (a folder on Windows). */
+  async cached(k, file, read, missing, trustStat = true) {
     let st;
     try {
       st = await fs11.stat(file);
@@ -9332,7 +9348,7 @@ var FileCache = class {
     }
     const key = keyOf(st);
     const hit = this.entries.get(k);
-    const trusted = !!hit && hit.key === key && hit.readAt - hit.mtimeMs > SETTLE_MS;
+    const trusted = trustStat && !!hit && hit.key === key && hit.readAt - hit.mtimeMs > SETTLE_MS;
     if (trusted && !this.verifying && !this.disabled) {
       hit.gen = this.gen;
       return hit.value;
@@ -9369,7 +9385,7 @@ var FileCache = class {
           return null;
         }
       }
-      return this.cached(`dir:${dir}`, dir, async () => new Set(await fs11.readdir(dir)), null);
+      return this.cached(`dir:${dir}`, dir, async () => new Set(await fs11.readdir(dir)), null, this.platform !== "win32");
     })();
     this.listings.set(dir, { at: t, value });
     return value;
@@ -9451,6 +9467,21 @@ function runClaudeAgentsJson(platform = process.platform, all = false) {
 import { spawn as nodeSpawn } from "node:child_process";
 import os4 from "node:os";
 import path10 from "node:path";
+
+// src/shared/permissionModes.ts
+var PERMISSION_TARGETS = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];
+var KNOWN_MODES = [...PERMISSION_TARGETS, "dontAsk"];
+var NEW_SESSION_MODES = ["default", "acceptEdits", "plan", "auto"];
+function toTarget(v) {
+  const m = v === "manual" ? "default" : v;
+  return typeof m === "string" && PERMISSION_TARGETS.includes(m) ? m : null;
+}
+function toNewSessionMode(v) {
+  const m = v === "manual" ? "default" : v;
+  return typeof m === "string" && NEW_SESSION_MODES.includes(m) ? m : null;
+}
+
+// src/hub/bgSessions.ts
 var BG_ID_RE = /^[0-9a-f]{8}$/;
 var isBgId = (id) => typeof id === "string" && BG_ID_RE.test(id);
 var MAX_COMMAND = 200;
@@ -9586,6 +9617,8 @@ async function startInBackground(s, deps = {}) {
   if (s.worktree !== void 0 && !isWorktreeName(s.worktree)) throw new Error("invalid worktree name");
   if (s.agent !== void 0 && !isAgentName(s.agent)) throw new Error("invalid agent");
   if (s.permissionMode !== void 0 && !isPermissionMode(s.permissionMode)) throw new Error("invalid permission mode");
+  if (s.initialMode !== void 0 && toNewSessionMode(s.initialMode) === null) throw new Error("invalid permission mode");
+  const mode = s.permissionMode ?? (s.initialMode === "default" ? "manual" : s.initialMode);
   const args = [
     ...s.name ? ["-n", s.name] : [],
     // One argument with `=`: `--worktree` takes an optional value, so a separate one could be read otherwise.
@@ -9593,7 +9626,7 @@ async function startInBackground(s, deps = {}) {
     ...s.model ? ["--model", s.model] : [],
     ...s.effort ? ["--effort", s.effort] : [],
     ...s.agent ? ["--agent", s.agent] : [],
-    ...s.permissionMode ? ["--permission-mode", s.permissionMode] : [],
+    ...mode ? ["--permission-mode", mode] : [],
     RESUME_PROMPT
   ];
   const r = await runBg(args, s.cwd, s.configDir, deps);
@@ -10258,6 +10291,7 @@ function sessionsSignature({ connected, others, usage }) {
       s.context ?? null,
       s.resuming ?? false,
       s.resumeError ?? null,
+      s.resumeErrorCode ?? null,
       s.continuedAs ?? null,
       s.continuedFrom ?? null,
       s.agentsWorking ?? 0,
@@ -10704,9 +10738,9 @@ var states = /* @__PURE__ */ new Map();
 function startResume(sid, now = Date.now()) {
   states.set(sid, { at: now });
 }
-function failResume(sid, error, now = Date.now()) {
+function failResume(sid, error, now = Date.now(), code2) {
   const s = states.get(sid);
-  if (s) states.set(sid, { ...s, error, errorAt: now });
+  if (s) states.set(sid, { ...s, error, errorAt: now, ...code2 ? { errorCode: code2 } : {} });
 }
 function noteResumeCopy(sid, copy) {
   const s = states.get(sid);
@@ -10735,7 +10769,7 @@ function resumeView(sid, connectedAt, now = Date.now()) {
       states.delete(sid);
       return {};
     }
-    return { resumeError: s.error };
+    return { resumeError: s.error, ...s.errorCode ? { resumeErrorCode: s.errorCode } : {} };
   }
   return { resuming: true };
 }
@@ -12231,11 +12265,11 @@ function createConfigRoutes(ctx) {
 }
 
 // src/hub/terminal.ts
-import { spawn as nodeSpawn2, execFile as execFile2 } from "node:child_process";
+import { spawn as nodeSpawn3, execFile as execFile2 } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import fs25 from "node:fs";
 import { promises as fsp2 } from "node:fs";
-import os6 from "node:os";
+import os7 from "node:os";
 import path22 from "node:path";
 
 // src/hub/terminalScreen.ts
@@ -12368,6 +12402,10 @@ var TerminalMirror = class {
     for (let y = 0; y < this.term.rows; y++) out.push(b.getLine(b.baseY + y)?.translateToString(true) ?? "");
     return out;
   }
+  /** The visible rows as text, unmasked: only for the hub's own checks (the mode switch), never sent. */
+  visibleRows() {
+    return this.text();
+  }
   /** The text of the cursor's row, unmasked: only for the hub's own checks, never sent. */
   promptLine() {
     const b = this.term.buffer.active;
@@ -12479,6 +12517,182 @@ var TerminalMirror = class {
   }
 };
 
+// src/hub/modeSwitch.ts
+var import_headless2 = __toESM(require_xterm_headless(), 1);
+var import_addon_unicode112 = __toESM(require_addon_unicode11(), 1);
+import { spawn as nodeSpawn2 } from "node:child_process";
+import os6 from "node:os";
+var SHIFT_TAB = "\x1B[Z";
+var FOOTER_RE = /(?:⏸|⏵⏵)\s*(manual mode|accept edits|plan mode|auto mode|bypass permissions|don['’]t ask) on\b/;
+var LABELS = {
+  "manual mode": "default",
+  "accept edits": "acceptEdits",
+  "plan mode": "plan",
+  "auto mode": "auto",
+  "bypass permissions": "bypassPermissions",
+  "don't ask": "dontAsk",
+  "don\u2019t ask": "dontAsk"
+};
+var RULE_RE = /^─{8,}/;
+var PROMPT_RE = /^❯(?:[  ]|$)/;
+var MENU_CURSOR_RE = /^\s+❯[  ]/;
+var MENU_ROWS = 15;
+function readModeScreen(rows) {
+  let p = -1;
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (PROMPT_RE.test(rows[i]) && RULE_RE.test(rows[i - 1])) {
+      p = i;
+      break;
+    }
+  }
+  if (p < 0) return { prompt: false, mode: null };
+  let bottom = -1;
+  for (let j = p + 1; j < Math.min(rows.length, p + 12); j++) {
+    if (RULE_RE.test(rows[j])) {
+      bottom = j;
+      break;
+    }
+  }
+  if (bottom < 0) return { prompt: false, mode: null };
+  const near = [...rows.slice(Math.max(0, p - 1 - MENU_ROWS), p - 1), ...rows.slice(bottom + 1)];
+  const menu = near.some((r) => MENU_CURSOR_RE.test(r));
+  let mode = null;
+  for (const r of rows.slice(bottom + 1)) {
+    const m = FOOTER_RE.exec(r);
+    if (m) {
+      mode = LABELS[m[1]] ?? null;
+      break;
+    }
+  }
+  return { prompt: !menu, mode };
+}
+var realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function switchMode(screen, target, o = {}) {
+  const sleep3 = o.sleep ?? realSleep;
+  const pollMs = o.pollMs ?? 100;
+  const timeoutMs = o.timeoutMs ?? 2e3;
+  const maxPresses = o.maxPresses ?? 6;
+  const first = readModeScreen(await screen.rows());
+  if (!first.prompt) return { outcome: "not-at-prompt", mode: first.mode, presses: 0 };
+  if (!first.mode) return { outcome: "not-confirmed", mode: null, presses: 0 };
+  if (first.mode === target) return { outcome: "already", mode: first.mode, presses: 0 };
+  if (first.mode === "dontAsk") return { outcome: "unavailable", mode: first.mode, presses: 0 };
+  let current = first.mode;
+  const seen = /* @__PURE__ */ new Set([current]);
+  let presses = 0;
+  for (; ; ) {
+    if (presses >= maxPresses) return { outcome: "not-confirmed", mode: current, presses };
+    await screen.shiftTab();
+    presses++;
+    let next = null;
+    let last = { prompt: false, mode: null };
+    for (let waited = 0; ; waited += pollMs) {
+      last = readModeScreen(await screen.rows());
+      if (last.mode && last.mode !== current) {
+        next = last;
+        break;
+      }
+      if (waited >= timeoutMs) break;
+      await sleep3(pollMs);
+    }
+    if (!next) return { outcome: "not-confirmed", mode: last.mode ?? current, presses };
+    current = next.mode;
+    if (current === target) return { outcome: "switched", mode: current, presses };
+    if (!next.prompt) return { outcome: "not-at-prompt", mode: current, presses };
+    if (seen.has(current)) return { outcome: "unavailable", mode: current, presses };
+    seen.add(current);
+  }
+}
+async function openAttachScreen(id, deps = {}) {
+  const platform = deps.platform ?? process.platform;
+  if (platform === "win32") throw new CommandUnsupportedError();
+  const args = scriptArgs(id, platform);
+  const spawn3 = deps.spawn ?? nodeSpawn2;
+  const cols = 120;
+  const rows = 40;
+  const term = new import_headless2.default.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true, logLevel: "off" });
+  term.loadAddon(new import_addon_unicode112.default.Unicode11Addon());
+  term.unicode.activeVersion = "11";
+  const child = spawn3("script", args, {
+    cwd: os6.homedir(),
+    env: { ...cleanEnv(deps.env ?? process.env), TERM: "xterm-256color", COLUMNS: String(cols), LINES: String(rows) },
+    stdio: ["pipe", "pipe", "pipe"]
+  });
+  let exited = false;
+  let pending = Promise.resolve();
+  let seen = "";
+  const closed = new Promise((resolve2) => {
+    child.on("error", () => {
+      exited = true;
+      resolve2();
+    });
+    child.on("close", () => {
+      exited = true;
+      resolve2();
+    });
+  });
+  child.stdout?.on("data", (d) => {
+    seen = (seen + String(d)).slice(-4096);
+    pending = pending.then(() => new Promise((r) => term.write(typeof d === "string" ? d : new Uint8Array(d), r)));
+  });
+  child.stderr?.resume();
+  const close = () => {
+    if (!exited) child.kill();
+    term.dispose();
+  };
+  try {
+    await new Promise((resolve2, reject) => {
+      const timer = setTimeout(() => reject(new Error("the session prompt did not show")), deps.promptTimeoutMs ?? 1e4);
+      const tick = setInterval(() => {
+        if (seen.includes("\u276F")) {
+          clearTimeout(timer);
+          clearInterval(tick);
+          resolve2();
+        }
+      }, 50);
+      void closed.then(() => {
+        clearTimeout(timer);
+        clearInterval(tick);
+        reject(new Error("claude attach ended"));
+      });
+    });
+    await realSleep(deps.settleMs ?? 1e3);
+  } catch (e) {
+    close();
+    throw e;
+  }
+  const screen = {
+    rows: async () => {
+      if (exited) return [];
+      await pending;
+      const b = term.buffer.active;
+      const out = [];
+      for (let y = 0; y < term.rows; y++) out.push(b.getLine(b.baseY + y)?.translateToString(true) ?? "");
+      return out;
+    },
+    shiftTab: () => {
+      if (!exited) child.stdin?.write(SHIFT_TAB);
+    }
+  };
+  return { screen, close };
+}
+function modeAnswer(r) {
+  if ((r.outcome === "switched" || r.outcome === "already") && r.mode) return { status: 200, body: { ok: true, mode: r.mode } };
+  if (r.outcome === "unavailable") return { status: 409, body: { error: "that mode is not available in this session", code: "mode-unavailable" } };
+  if (r.outcome === "not-at-prompt") return { status: 409, body: { error: "the session is not at a free prompt", code: "not-at-prompt" } };
+  return { status: 502, body: { error: "the new mode could not be confirmed", code: "not-confirmed" } };
+}
+var modeLogLine = (sid, target, r) => `permission mode of ${sid} to ${target}: ${r.outcome} (${r.mode ?? "unknown"}, ${r.presses} presses)`;
+async function storeModeResult(sid, r, fanOut, log) {
+  if (!r.mode || r.presses === 0 && r.outcome !== "already") return;
+  try {
+    await setMode(sid, r.mode);
+  } catch (e) {
+    log(`permission mode of ${sid}: could not store it: ${e.message}`);
+  }
+  fanOut({ type: "sessions" });
+}
+
 // src/hub/terminal.ts
 var LEAVE_MS = 5e3;
 var LEAVE_RE = /^[│|\s]*(?:[❯>]\s*)?\/(?:exit|quit)[│|\s]*$/;
@@ -12503,7 +12717,7 @@ var clamp2 = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(v)));
 var TerminalManager = class {
   constructor(deps) {
     this.deps = deps;
-    this.spawnFn = deps.spawn ?? nodeSpawn2;
+    this.spawnFn = deps.spawn ?? nodeSpawn3;
     this.platform = deps.platform ?? process.platform;
     this.log = deps.log ?? (() => {
     });
@@ -12511,6 +12725,8 @@ var TerminalManager = class {
   }
   deps;
   terms = /* @__PURE__ */ new Map();
+  /** Sessions whose terminal is in a permission mode switch (spec 2026-12-15-permission-mode). */
+  switching = /* @__PURE__ */ new Set();
   spawnFn;
   platform;
   log;
@@ -12621,6 +12837,7 @@ var TerminalManager = class {
   input(sid, data) {
     const t = this.terms.get(sid);
     if (!t || t.reopening || t.closed) return true;
+    if (this.switching.has(sid)) return false;
     if (t.mirror.isAgentView()) {
       this.reopen(t);
       return true;
@@ -12636,6 +12853,23 @@ var TerminalManager = class {
     }
     stdin.write(data);
     return true;
+  }
+  /**
+   * The open terminal's screen for a permission mode switch: its rows from the mirror, and Shift+Tab written
+   * straight to the attach. Null when no terminal is open (or one switch already runs). `release` must be called
+   * at the end: until then the person's keys are held back (input() answers false).
+   */
+  modeScreen(sid) {
+    const t = this.terms.get(sid);
+    if (!t || t.closed || t.reopening || this.switching.has(sid)) return null;
+    this.switching.add(sid);
+    const screen = {
+      rows: () => t.closed || t.reopening ? [] : t.mirror.visibleRows(),
+      shiftTab: () => {
+        if (!t.closed && !t.reopening) t.child.stdin?.write(SHIFT_TAB);
+      }
+    };
+    return { screen, release: () => this.switching.delete(sid) };
   }
   resize(sid, cols, rows) {
     const t = this.terms.get(sid);
@@ -12676,7 +12910,7 @@ var TerminalManager = class {
   }
   start(t) {
     const env = { ...cleanEnv(this.deps.env ?? process.env, t.configDir), TERM: "xterm-256color", COLORTERM: "truecolor", COLUMNS: String(t.cols), LINES: String(t.rows) };
-    const child = this.spawnFn("script", scriptArgs(t.bgId, this.platform), { cwd: os6.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = this.spawnFn("script", scriptArgs(t.bgId, this.platform), { cwd: os7.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
     t.child = child;
     t.attachPid = null;
     child.stdout?.on("data", (d) => {
@@ -12862,9 +13096,10 @@ async function resizeAttachPty(pid, cols, rows, platform) {
 var TERMINAL_WATCH_MS = 2e3;
 var MAX_TERMINAL_INPUT = 64 * 1024;
 var MAX_TERMINAL_INPUTS_PER_S = 100;
-var TERMINAL_RE = /^\/api\/sessions\/([^/]+)\/terminal(?:\/(stream|input|resize))?$/;
+var TERMINAL_RE = /^\/api\/sessions\/([^/]+)\/terminal(?:\/(stream|input|resize|mode))?$/;
 function createTerminalRoutes(ctx) {
-  const { opts, token, log, now, bgPlatform, listLive, liveFailed, typing } = ctx;
+  const { opts, token, log, now, bgPlatform, listLive, liveFailed, typing, fanOut } = ctx;
+  const runSwitch = opts.bg?.switchMode ?? switchMode;
   let terminalSecrets = [token];
   const refreshTerminalSecrets = async () => {
     const secret = await loadSecret({ tries: 1 });
@@ -12980,6 +13215,31 @@ data: ${JSON.stringify(data)}
       if (!terminals.input(sid, data)) throw new HttpError(429, "the terminal is not keeping up", "terminal-busy");
       return noContent();
     }
+    if (sub === "mode" && method === "POST") {
+      const body2 = await readJsonBody(req);
+      const target = toTarget(body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.mode : void 0);
+      if (!target) throw new HttpError(400, "invalid mode", "invalid-mode");
+      const reg = await getRegistration(sid);
+      if (!reg || !isActive(reg)) throw new HttpError(404, "no such session");
+      const live = await listLive();
+      if (live === null) throw liveFailed();
+      const l = live.find((x) => x.sessionId === sid);
+      if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(409, "not a background session", "not-background");
+      const turnOn = l.status === "busy" ? await isBusy(sid) : l.status !== "idle";
+      if (turnOn || typing.has(sid) || typing.has(`bg:${l.bgId}`)) throw new HttpError(409, "session is busy", "busy");
+      const ms = terminals.modeScreen(sid);
+      if (!ms) throw new HttpError(409, "session is busy", "busy");
+      let r;
+      try {
+        r = await runSwitch(ms.screen, target);
+      } finally {
+        ms.release();
+      }
+      log(modeLogLine(sid, target, r));
+      await storeModeResult(sid, r, fanOut, log);
+      const answer = modeAnswer(r);
+      return sendJson(res, answer.status, answer.body);
+    }
     if (sub === "resize" && method === "POST") {
       const body2 = await readJsonBody(req);
       const cols = body2 && typeof body2 === "object" ? body2.cols : void 0;
@@ -13009,7 +13269,7 @@ data: ${JSON.stringify(data)}
 }
 
 // src/hub/routes/background.ts
-import os10 from "node:os";
+import os11 from "node:os";
 import path30 from "node:path";
 
 // src/hub/startTemplates.ts
@@ -13189,7 +13449,7 @@ async function typeWhenReady(bgId, text, d) {
 }
 
 // src/hub/pluginUpdate.ts
-import os7 from "node:os";
+import os8 from "node:os";
 import path25 from "node:path";
 
 // src/core/pluginInstall.ts
@@ -13249,7 +13509,7 @@ function failure(r, j) {
   return { outcome: "failed", error: shortError(msg ?? r.out) || `claude exited with code ${r.code}` };
 }
 async function updatePlugin(configDir, deps = {}) {
-  const home = deps.home ?? os7.homedir();
+  const home = deps.home ?? os8.homedir();
   const readInstall = deps.readInstall ?? readMarketplaceInstall;
   const install = await readInstall(configDir ?? path25.join(home, ".claude")).catch(() => null);
   if (install?.kind === "folder") return { outcome: "folder" };
@@ -13268,12 +13528,12 @@ async function updatePlugin(configDir, deps = {}) {
 }
 
 // src/hub/updateCheck/index.ts
-import os8 from "node:os";
+import os9 from "node:os";
 import path27 from "node:path";
 import { spawn } from "node:child_process";
 
 // src/hub/updateCheck/git.ts
-import { spawn as nodeSpawn3 } from "node:child_process";
+import { spawn as nodeSpawn4 } from "node:child_process";
 import fs28 from "node:fs/promises";
 import path26 from "node:path";
 var OUTPUT_CAP = 64 * 1024;
@@ -13395,7 +13655,7 @@ function spawnGit(args, opts, spawn3, killGroup) {
 }
 function makeRunGit(deps = {}) {
   const platform = deps.platform ?? process.platform;
-  const spawn3 = deps.spawn ?? nodeSpawn3;
+  const spawn3 = deps.spawn ?? nodeSpawn4;
   const killGroup = deps.killGroup ?? defaultKillGroup(platform, spawn3);
   const prepare = deps.prepare ?? (() => defaultPrepare(platform));
   return async (args, opts) => {
@@ -13441,7 +13701,7 @@ function updateCheckOffByEnv(env = process.env) {
   const v = env.AI_CHAT_CENTER_NO_UPDATE_CHECK?.trim().toLowerCase();
   return v !== void 0 && v !== "" && v !== "0" && v !== "false";
 }
-function forLog(msg, home = os8.homedir()) {
+function forLog(msg, home = os9.homedir()) {
   let s = stripUserInfo(msg);
   if (home && home !== "/") s = s.split(home).join("~");
   s = s.replace(/\s+/g, " ").trim();
@@ -13470,7 +13730,7 @@ var cacheFile = () => path27.join(paths().home, "update-check.json");
 function createUpdateChecker(deps) {
   const version = deps.version ?? VERSION;
   const now = deps.now ?? Date.now;
-  const home = deps.home ?? os8.homedir();
+  const home = deps.home ?? os9.homedir();
   const enabled = deps.enabled ?? defaultEnabled;
   const readCache = deps.readCache ?? (() => readJson(cacheFile()));
   const writeCache = deps.writeCache ?? ((c) => writeJsonAtomic(cacheFile(), c));
@@ -13637,7 +13897,7 @@ function createUpdateChecker(deps) {
 function startHubSwap(install, log, spawnFn = spawn) {
   try {
     const hookPath = path27.join(install.root, "dist", "hook.mjs");
-    const child = spawnFn(process.execPath, [hookPath, "hub-upgrade"], { detached: true, stdio: "ignore", windowsHide: true, cwd: os8.homedir() });
+    const child = spawnFn(process.execPath, [hookPath, "hub-upgrade"], { detached: true, stdio: "ignore", windowsHide: true, cwd: os9.homedir() });
     child.on("error", (e) => log(`hub swap after the folder update: the helper could not start: ${e.message}`));
     child.unref();
   } catch (e) {
@@ -13663,9 +13923,9 @@ var FOLDER_BLOCKS = [
 ];
 
 // src/hub/openTerminal.ts
-import { spawn as nodeSpawn4 } from "node:child_process";
+import { spawn as nodeSpawn5 } from "node:child_process";
 import fs30 from "node:fs";
-import os9 from "node:os";
+import os10 from "node:os";
 import path29 from "node:path";
 
 // src/hooks/openWindow.ts
@@ -13758,7 +14018,7 @@ async function openTerminal(t, deps = {}) {
   if (!isBgId(t.bgId)) throw new Error("invalid background session id");
   const platform = deps.platform ?? process.platform;
   const env = deps.env ?? process.env;
-  const spawn3 = deps.spawn ?? nodeSpawn4;
+  const spawn3 = deps.spawn ?? nodeSpawn5;
   const configDir = configDirFor(t.configDir, deps.home, platform);
   const isAbs = platform === "win32" ? path29.win32.isAbsolute : path29.posix.isAbsolute;
   if (!isAbs(t.cwd)) return { ok: false, code: "spawn-failed", error: "the session folder is not an absolute path" };
@@ -13775,7 +14035,7 @@ async function openTerminal(t, deps = {}) {
   if (platform === "darwin") {
     let dir;
     try {
-      dir = (deps.mkdtemp ?? (() => fs30.mkdtempSync(path29.join(os9.tmpdir(), "ai-chat-center-term-"))))();
+      dir = (deps.mkdtemp ?? (() => fs30.mkdtempSync(path29.join(os10.tmpdir(), "ai-chat-center-term-"))))();
       const file = path29.posix.join(dir, `attach-${t.bgId}.command`);
       (deps.writeFile ?? ((p, d, mode) => fs30.writeFileSync(p, d, { mode, flag: "wx" })))(file, macCommandScript(t.bgId, t.cwd, file, configDir), 448);
       cmd = "/usr/bin/open";
@@ -13829,6 +14089,8 @@ async function openTerminal(t, deps = {}) {
 
 // src/hub/routes/background.ts
 var isUntrustedError = (error) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
+var isHomeTrustError = (error) => /home (directory|folder) is trusted one session at a time/i.test(error);
+var bgRefusalCode = (error) => isHomeTrustError(error) ? "home-folder" : isUntrustedError(error) ? "untrusted" : void 0;
 var CONNECT_COOLDOWN_MS = 15e3;
 function createBackgroundRoutes(ctx, terminals) {
   const { opts, provider, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing } = ctx;
@@ -13838,7 +14100,9 @@ function createBackgroundRoutes(ctx, terminals) {
   const listStopped = opts.bg?.listStopped ?? (() => queryStoppedBackground());
   const manage = opts.bg?.manage ?? ((a, id, configDir) => manageBackground(a, id, configDir));
   const update = opts.bg?.updatePlugin ?? ((configDir) => updatePlugin(configDir));
-  const home = opts.bg?.home ?? os10.homedir();
+  const home = opts.bg?.home ?? os11.homedir();
+  const attachScreen = opts.bg?.modeScreen ?? ((id) => openAttachScreen(id));
+  const runSwitch = opts.bg?.switchMode ?? ((screen, target) => switchMode(screen, target));
   let updating = false;
   const typeBlocked = async (sid, l) => {
     if (terminals.isOpen(l.bgId)) return "terminal-open";
@@ -13967,13 +14231,15 @@ function createBackgroundRoutes(ctx, terminals) {
     if (p === "/api/sessions" && method === "POST") {
       const body2 = await readJsonBody(req);
       if (!body2 || typeof body2 !== "object" || Array.isArray(body2)) throw new HttpError(400, "invalid body");
-      const { cwd, name, model, effort, worktree, template } = body2;
+      const { cwd, name, model, effort, worktree, template, permissionMode } = body2;
       const opt = (v) => v === void 0 || v === null || v === "";
       if (typeof cwd !== "string") throw new HttpError(400, "invalid folder");
       if (!opt(name) && !isSessionName(name)) throw new HttpError(400, "invalid name");
       if (!opt(model) && !isModel(model)) throw new HttpError(400, "invalid model");
       if (!opt(effort) && !isEffort(effort)) throw new HttpError(400, "invalid effort");
       if (!opt(worktree) && !isWorktreeName(worktree)) throw new HttpError(400, "invalid worktree name");
+      const initialMode = opt(permissionMode) ? void 0 : toNewSessionMode(permissionMode);
+      if (initialMode === null) throw new HttpError(400, "invalid permission mode", "invalid-mode");
       const tpl = template;
       if (!opt(tpl) && (typeof tpl !== "object" || Array.isArray(tpl) || !isTemplateKind(tpl?.kind) || !isTemplateName(tpl?.name))) {
         throw new HttpError(400, "invalid template");
@@ -13992,13 +14258,15 @@ function createBackgroundRoutes(ctx, terminals) {
         model: opt(model) ? void 0 : model,
         effort: opt(effort) ? void 0 : effort,
         ...chosen?.kind === "agent" ? { agent: chosen.name } : {},
+        ...initialMode ? { initialMode } : {},
         // A folder with no earlier session gets undefined: the default config dir, never passed explicitly
         // (see configDirFor, fix 291854c).
         configDir: configDirOf(await listRegistrations(), dir, bgPlatform)
       });
       if (!r.ok) {
         log(`new session in ${dir} failed: ${r.error}`);
-        return sendJson(res, 502, isUntrustedError(r.error) ? { error: r.error, code: "untrusted" } : { error: r.error });
+        const code2 = bgRefusalCode(r.error);
+        return sendJson(res, 502, code2 ? { error: r.error, code: code2 } : { error: r.error });
       }
       fanOut({ type: "sessions" });
       if (chosen?.kind === "skill") {
@@ -14164,6 +14432,42 @@ function createBackgroundRoutes(ctx, terminals) {
       }
       return sendJson(res, 200, { ok: true });
     }
+    if (m[2] === "permission-mode" && method === "POST") {
+      const body2 = await readJsonBody(req);
+      const target = toTarget(body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.mode : void 0);
+      if (!target) throw new HttpError(400, "invalid mode", "invalid-mode");
+      if (target === "bypassPermissions") throw new HttpError(403, "bypass permissions is switched only in terminal mode", "bypass-terminal-only");
+      const reg = await getRegistration(sid);
+      if (!reg || !isActive(reg)) throw new HttpError(404, "no such session");
+      if (bgPlatform === "win32") throw new HttpError(501, "not available on Windows yet");
+      const live = await listLive();
+      if (live === null) throw liveFailed();
+      const l = live.find((x) => x.sessionId === sid);
+      if (!l || l.kind !== "background" || !l.bgId) throw new HttpError(409, "not a background session", "not-background");
+      const blocked = await typeBlocked(sid, { ...l, bgId: l.bgId });
+      if (blocked === "terminal-open") throw new HttpError(409, "a terminal is open", "terminal-open");
+      if (blocked) throw new HttpError(409, "session is busy", "busy");
+      typing.add(sid);
+      let r;
+      try {
+        const a = await attachScreen(l.bgId);
+        try {
+          r = await runSwitch(a.screen, target);
+        } finally {
+          a.close();
+        }
+      } catch (e) {
+        if (e instanceof CommandUnsupportedError) throw new HttpError(501, "not available on Windows yet");
+        log(`permission mode of ${sid} to ${target} failed: ${e.message}`);
+        throw new HttpError(502, "could not reach the session", "not-confirmed");
+      } finally {
+        typing.delete(sid);
+      }
+      log(modeLogLine(sid, target, r));
+      await storeModeResult(sid, r, fanOut, log);
+      const answer = modeAnswer(r);
+      return sendJson(res, answer.status, answer.body);
+    }
     if (m[2] === "plugin-update" && method === "POST") {
       req.resume();
       const reg = await getRegistration(sid);
@@ -14239,7 +14543,7 @@ function createBackgroundRoutes(ctx, terminals) {
 }
 
 // src/hub/routes/sidePanel.ts
-import os12 from "node:os";
+import os13 from "node:os";
 import fs32 from "node:fs/promises";
 import path32 from "node:path";
 
@@ -14581,9 +14885,9 @@ async function listSessionFolder(rel, r, limit = MAX_LIST_ENTRIES) {
 }
 
 // src/hub/sessionScreen.ts
-var import_headless2 = __toESM(require_xterm_headless(), 1);
-import { spawn as nodeSpawn5 } from "node:child_process";
-import os11 from "node:os";
+var import_headless3 = __toESM(require_xterm_headless(), 1);
+import { spawn as nodeSpawn6 } from "node:child_process";
+import os12 from "node:os";
 var MAX_SCREEN_CHARS = 2e5;
 var MAX_BYTES = 512 * 1024;
 var TIMEOUT_MS = 1e4;
@@ -14617,7 +14921,7 @@ function screenSize(raw) {
 }
 async function renderScreen(raw, size = screenSize(raw)) {
   const data = raw.length > MAX_RENDER_BYTES ? raw.slice(raw.length - MAX_RENDER_BYTES) : raw;
-  const term = new import_headless2.default.Terminal({ cols: size.cols, rows: size.rows, scrollback: 0, convertEol: true, logLevel: "off", allowProposedApi: true });
+  const term = new import_headless3.default.Terminal({ cols: size.cols, rows: size.rows, scrollback: 0, convertEol: true, logLevel: "off", allowProposedApi: true });
   try {
     await new Promise((resolve2, reject) => {
       const timer = setTimeout(() => reject(new Error("the screen took too long to draw")), RENDER_TIMEOUT_MS);
@@ -14678,7 +14982,7 @@ function readScreen(bgId, deps = {}) {
   if (!isBgId(bgId)) return Promise.reject(new Error("invalid background session id"));
   const platform = deps.platform ?? process.platform;
   if (platform === "win32") return Promise.reject(new Error("the session screen is not available on Windows yet"));
-  const spawn3 = deps.spawn ?? nodeSpawn5;
+  const spawn3 = deps.spawn ?? nodeSpawn6;
   const max = deps.maxBytes ?? MAX_BYTES;
   return new Promise((resolve2, reject) => {
     let chunks = [];
@@ -14694,7 +14998,7 @@ function readScreen(bgId, deps = {}) {
     };
     try {
       child = spawn3("claude", ["logs", bgId], {
-        cwd: os11.homedir(),
+        cwd: os12.homedir(),
         env: { ...cleanEnv(deps.env ?? process.env, configDirFor(deps.configDir, void 0, platform)), COLUMNS: "200" },
         shell: false,
         windowsHide: true,
@@ -14776,7 +15080,7 @@ function createSidePanelRoutes(ctx) {
       const fileRoute = sp[2] === "file" || sp[2] === "files/list" || sp[2] === "files/exists";
       const base = fileRoute ? await sessionFolder(sid, reg.cwd) : reg.cwd;
       const attachments = sessionAttachmentsDir(sid);
-      const roots = { base, roots: [base, attachments], home: opts.bg?.home ?? os12.homedir(), open: [attachments] };
+      const roots = { base, roots: [base, attachments], home: opts.bg?.home ?? os13.homedir(), open: [attachments] };
       const asked = url.searchParams.get("path") ?? "";
       if (sp[2] === "file" && method === "GET") {
         await assertFolderThere(base, asked, attachments);
@@ -15030,7 +15334,7 @@ function createSessionRoutes(ctx, more) {
       const newVersion = opts.updates?.newVersion();
       return sendJson(res, 200, newVersion ? { ...list, newVersion } : list);
     }
-    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|plugin-update|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
+    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|permission-mode|plugin-update|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
     if (m) {
       let sid;
       try {
@@ -15093,7 +15397,7 @@ function createSessionRoutes(ctx, more) {
         void resume(reg).then(async (r) => {
           if (!r.ok) {
             log(`resume of ${sid} failed: ${r.error}`);
-            failResume(sid, r.error, now());
+            failResume(sid, r.error, now(), isHomeTrustError(r.error) ? "home-folder" : void 0);
             fanOut({ type: "sessions" });
           } else if (r.copyId) {
             log(`resume of ${sid} started a copy as ${r.copyId}`);
@@ -15140,7 +15444,7 @@ function createSessionRoutes(ctx, more) {
 }
 
 // src/hub/server.ts
-import os15 from "node:os";
+import os16 from "node:os";
 
 // src/shared/schedules.ts
 var SCHEDULE_MODES = ["auto", "manual"];
@@ -15364,7 +15668,7 @@ async function withSchedulesLock(fn) {
 // src/hub/scheduler/osScheduler.ts
 import { spawn as spawn2 } from "node:child_process";
 import fs34 from "node:fs/promises";
-import os13 from "node:os";
+import os14 from "node:os";
 import path35 from "node:path";
 var WAKE_LEAD_MIN = 2;
 function wakeRule(frequency, time) {
@@ -15604,7 +15908,7 @@ function schtasksScheduler(o) {
 async function detectOsScheduler(o) {
   const platform = o.platform ?? process.platform;
   const run2 = o.run ?? realRun;
-  const home = o.home ?? os13.homedir();
+  const home = o.home ?? os14.homedir();
   if (platform === "win32") return schtasksScheduler({ run: run2, script: o.script });
   if (platform === "darwin") return launchdScheduler({ run: run2, home, script: o.script, uid: o.uid ?? process.getuid?.() ?? 501 });
   const sd = await run2("systemctl", ["--user", "show-environment"]);
@@ -15751,7 +16055,7 @@ var Scheduler = class {
   // ---- What the app sees --------------------------------------------------------------------------------------
   async list() {
     const now = this.d.now();
-    const os18 = await this.osScheduler();
+    const os19 = await this.osScheduler();
     const out = [];
     const all = [];
     for (const { stored, schedule } of await this.verified()) {
@@ -15765,8 +16069,8 @@ var Scheduler = class {
     this.refreshSessions(all);
     return {
       schedules: out,
-      osScheduler: os18?.kind ?? null,
-      ...os18?.kind === "schtasks" ? { experimental: true } : {},
+      osScheduler: os19?.kind ?? null,
+      ...os19?.kind === "schtasks" ? { experimental: true } : {},
       ...this.wakeFailed.size ? { wakeFailed: [...this.wakeFailed] } : {},
       maxKeepRuns: MAX_KEEP
     };
@@ -15835,8 +16139,8 @@ var Scheduler = class {
       await removeRuns(id);
       return { runs: f.runs, stored: found };
     });
-    const os18 = await this.osScheduler();
-    await os18?.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
+    const os19 = await this.osScheduler();
+    await os19?.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
     this.wakeFailed.delete(id);
     await this.cleanup(typeof stored.cwd === "string" ? looseSchedule(stored) : null, runs);
     this.d.log(`schedules: deleted ${id}`);
@@ -15861,8 +16165,8 @@ var Scheduler = class {
       }
     });
     if (paused) {
-      const os18 = await this.osScheduler();
-      await os18?.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
+      const os19 = await this.osScheduler();
+      await os19?.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
       this.wakeFailed.delete(id);
     } else await this.installOs(s);
     this.d.onChange();
@@ -15914,11 +16218,11 @@ var Scheduler = class {
   }
   // ---- The OS entries -----------------------------------------------------------------------------------------
   async installOs(s) {
-    const os18 = await this.osScheduler();
-    if (!os18) return;
+    const os19 = await this.osScheduler();
+    if (!os19) return;
     try {
       await this.d.writeWake();
-      await os18.install(s.id, wakeRule(s.frequency, s.time));
+      await os19.install(s.id, wakeRule(s.frequency, s.time));
       this.wakeFailed.delete(s.id);
     } catch (e) {
       this.wakeFailed.add(s.id);
@@ -15927,14 +16231,14 @@ var Scheduler = class {
   }
   /** Every active, valid schedule has its OS entry; entries of this app with no such schedule go. */
   async syncOs() {
-    const os18 = await this.osScheduler();
-    if (!os18) return;
+    const os19 = await this.osScheduler();
+    if (!os19) return;
     try {
       await this.d.writeWake();
       const want = (await this.verified()).flatMap((v) => v.schedule && !v.schedule.paused ? [v.schedule] : []);
-      const have = new Set(await os18.list());
+      const have = new Set(await os19.list());
       for (const s of want) if (!have.has(s.id)) await this.installOs(s);
-      for (const id of have) if (!want.some((s) => s.id === id)) await os18.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
+      for (const id of have) if (!want.some((s) => s.id === id)) await os19.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
     } catch (e) {
       this.d.log(`schedules: system scheduler sync failed: ${e.message}`);
     }
@@ -16239,9 +16543,9 @@ function looseSchedule(s) {
 
 // src/hub/scheduler/folderCheck.ts
 import fs35 from "node:fs/promises";
-import os14 from "node:os";
+import os15 from "node:os";
 import path36 from "node:path";
-async function scheduleFolder(cwd, home = os14.homedir()) {
+async function scheduleFolder(cwd, home = os15.homedir()) {
   let real;
   try {
     real = await resolveHomeFolder(cwd, home);
@@ -16258,7 +16562,7 @@ async function scheduleFolder(cwd, home = os14.homedir()) {
   return real;
 }
 var MAX_CONFIG_BYTES = 32 * 1024 * 1024;
-async function folderTrusted(dir, configDir, home = os14.homedir()) {
+async function folderTrusted(dir, configDir, home = os15.homedir()) {
   const ownDir = configDirFor(configDir, home);
   const file = ownDir ? path36.join(ownDir, ".claude.json") : path36.join(home, ".claude.json");
   let projects;
@@ -16279,7 +16583,7 @@ async function folderTrusted(dir, configDir, home = os14.homedir()) {
 }
 
 // src/hub/scheduler/draftChat.ts
-import { spawn as nodeSpawn6 } from "node:child_process";
+import { spawn as nodeSpawn7 } from "node:child_process";
 import fs36 from "node:fs/promises";
 import path37 from "node:path";
 var MAX_DRAFT_MESSAGES = 20;
@@ -16298,7 +16602,7 @@ function claudeDraftModel(o) {
   return async (prompt) => {
     const platform = o.platform ?? process.platform;
     const win = platform === "win32";
-    const spawn3 = o.spawn ?? nodeSpawn6;
+    const spawn3 = o.spawn ?? nodeSpawn7;
     const cwd = await o.cwd();
     const cmd = win ? ["claude", ...DRAFT_ARGS.map((a) => a === "" ? '""' : a)].join(" ") : "claude";
     const env = cleanEnv(o.env ?? process.env);
@@ -16665,7 +16969,7 @@ function closeAllConnections(server, sockets) {
 }
 function createScheduler(ctx, o, fanOut) {
   const { opts, provider, log, listLive, bgPlatform } = ctx;
-  const home = opts.bg?.home ?? os15.homedir();
+  const home = opts.bg?.home ?? os16.homedir();
   return new Scheduler({
     now: ctx.now,
     log,
@@ -16691,7 +16995,7 @@ function createScheduler(ctx, o, fanOut) {
   });
 }
 function scheduleFolderCheck(ctx) {
-  const home = ctx.opts.bg?.home ?? os15.homedir();
+  const home = ctx.opts.bg?.home ?? os16.homedir();
   return async (cwd) => {
     const real = await scheduleFolder(cwd, home);
     const configDir = configDirOf(await listRegistrations(), real, ctx.bgPlatform);
@@ -16699,7 +17003,7 @@ function scheduleFolderCheck(ctx) {
   };
 }
 function createDraftChat(ctx, o) {
-  const home = ctx.opts.bg?.home ?? os15.homedir();
+  const home = ctx.opts.bg?.home ?? os16.homedir();
   return new DraftChat({
     model: o.draftModel ?? claudeDraftModel({ cwd: draftFolder, platform: ctx.bgPlatform }),
     folder: (cwd) => scheduleFolder(cwd, home).catch(() => null),
@@ -16712,7 +17016,7 @@ function createDraftChat(ctx, o) {
 }
 
 // src/hub/main.ts
-import os17 from "node:os";
+import os18 from "node:os";
 
 // src/core/claudePath.ts
 import fs37 from "node:fs";
@@ -16781,7 +17085,7 @@ function findClaude(PATH, platform) {
 
 // src/hub/updateCheck/install.ts
 import fs38 from "node:fs";
-import os16 from "node:os";
+import os17 from "node:os";
 import path39 from "node:path";
 import { fileURLToPath } from "node:url";
 var MAX_FILE2 = 1024 * 1024;
@@ -16870,7 +17174,7 @@ function hubInstall(opts = {}) {
     return { kind: "marketplace", configDir: cache2.configDir, repo, ...ref ? { ref } : {}, pluginPath };
   }
   if (!asObj(readJson2(path39.join(root, ".claude-plugin", "plugin.json"), readFile))) return null;
-  const configDir = opts.configDir ?? path39.join(os16.homedir(), ".claude");
+  const configDir = opts.configDir ?? path39.join(os17.homedir(), ".claude");
   const known = asObj(readJson2(path39.join(configDir, "plugins", "known_marketplaces.json"), readFile));
   for (const key of Object.keys(known ?? {})) {
     const source = asObj(field(asObj(field(known, key)), "source"));
@@ -17426,7 +17730,7 @@ async function startHub(opts = {}) {
   }
 }
 async function main() {
-  process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os17.homedir(), process.platform, process.execPath), process.platform);
+  process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os18.homedir(), process.platform, process.execPath), process.platform);
   let hub = null;
   const stop = () => void (hub ? hub.close() : Promise.resolve()).finally(() => process.exit(0));
   hub = await startHub({ onIdle: stop, onReplaced: stop, updateChecker: realUpdateChecker, schedules: realSchedules });

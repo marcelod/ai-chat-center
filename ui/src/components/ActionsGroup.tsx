@@ -163,7 +163,9 @@ export function ActionsGroup({ items }: { items: ToolAction[] }) {
   const count = t(items.length === 1 ? 'ui.chat.actionsOne' : 'ui.chat.actionsMany', { n: items.length });
 
   return (
-    <div data-actions className="max-w-[600px] self-start">
+    // Capped by the box it is in, not only by 600 px: the open list is 600 px wide at most and would otherwise
+    // stay so in a narrower side panel, which then scrolls sideways; the rows cut their summary instead.
+    <div data-actions className="max-w-[min(600px,100%)] self-start">
       <button
         type="button"
         aria-expanded={open}

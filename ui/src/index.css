@@ -277,6 +277,20 @@ body,
   height: 100%;
 }
 
+/* The page itself never scrolls: each area of the app scrolls inside its own box. Should something still hang
+   out of its box (an absolutely placed element whose box is not positioned), #root holds and clips it, so the
+   page cannot grow taller than the window and the wheel or a scroll into view cannot push the app up and
+   leave the window empty below it (live test 2026-12-15). `clip`, not `hidden`: #root is no scroll box either. */
+html,
+body {
+  overflow: hidden;
+}
+
+#root {
+  position: relative;
+  overflow: clip;
+}
+
 body {
   margin: 0;
   background: var(--c-page);
@@ -452,7 +466,7 @@ body {
 /* Conversation export as PDF (spec 2026-11-27-export-conversation): a print-only view, light whatever the theme. */
 .print-export { display: none; }
 @media print {
-  html:has(> body > .print-export), html:has(> body > .print-export) > body { height: auto; background: #fff !important; color: #111 !important; }
+  html:has(> body > .print-export), html:has(> body > .print-export) > body { height: auto; overflow: visible; background: #fff !important; color: #111 !important; }
   body:has(> .print-export) > :not(.print-export) { display: none !important; }
   .print-export { display: block; color: #111; background: #fff; font-family: 'Inter', system-ui, sans-serif; font-size: 11pt; line-height: 1.45; }
   .print-export h1 { font-size: 18pt; font-weight: 600; margin: 0 0 4pt; }

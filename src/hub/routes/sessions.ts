@@ -9,6 +9,7 @@ import { getRegistration, isActive, isRemoved, markDisconnected, markRemoved, up
 import { resumeInBackground } from '../bgSessions.js';
 import { failResume, isResuming, noteResumeCopy, startResume } from '../resumeState.js';
 import { isPendingCopy } from '../continuations.js';
+import { isHomeTrustError } from './background.js';
 import { HttpError, readJsonBody, readRawBody, sendJson } from '../http.js';
 import type { HubContext, Route, SessionRoute } from './context.js';
 
@@ -45,7 +46,7 @@ export function createSessionRoutes(ctx: HubContext, more: SessionRoute[]): Rout
       const newVersion = opts.updates?.newVersion();
       return sendJson(res, 200, newVersion ? { ...list, newVersion } : list);
     }
-    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|plugin-update|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
+    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|permission-mode|plugin-update|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
     if (m) {
       let sid: string;
       try {
@@ -118,7 +119,9 @@ export function createSessionRoutes(ctx: HubContext, more: SessionRoute[]): Rout
           .then(async (r) => {
             if (!r.ok) {
               log(`resume of ${sid} failed: ${r.error}`);
-              failResume(sid, r.error, now());
+              // Claude Code refused the home folder (it may trust it one interactive session at a time): the app
+              // explains it and shows `claude --resume <id>` for a terminal there.
+              failResume(sid, r.error, now(), isHomeTrustError(r.error) ? 'home-folder' : undefined);
               fanOut({ type: 'sessions' });
             } else if (r.copyId) {
               // Claude Code started a copy instead: the provider links it once its /cc registers (continuations.ts).

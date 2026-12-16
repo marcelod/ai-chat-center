@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.11.3
+
+- When Claude Code refuses a background session in your home folder ("trusted one session at a time"), the app now explains it in your language and suggests a subfolder or a terminal there, instead of asking you to trust the folder
+- When Claude Code refuses to resume a session for that reason, the ended panel shows the `claude --resume` command to copy and run in a terminal in your home folder, instead of Claude Code's message
+- Windows: a newly queued message and other changes show in the app right away, instead of up to 10 seconds later
+
+## 0.11.2
+
+- The permission mode chip opens a menu to switch the mode of a background session: Manual, Accept edits, Plan, Automatic or Bypass permissions, each with one line on what it does; the app waits until the session shows the new mode, and says so if it could not switch
+- In terminal mode the permission mode chip sits in the conversation header; Bypass permissions can be chosen there, after a confirmation, in a session started with it allowed
+- The mode chip uses Claude Desktop's names (Manual, Accept edits, Plan, Automatic, Bypass permissions)
+- New sessions can start in a chosen permission mode (Initial mode in the + dialog)
+
+## 0.11.1
+
+- Scrolling a subagent's long list of actions in the side panel no longer pushes the whole app up and leaves the window empty below it
+- A subagent's actions fit the side panel: long commands are cut with "…" (the whole command shows on hover) instead of making the panel scroll sideways
+
 ## 0.11.0
 
 - The conversation header keeps its buttons in place: search and the Chat/Terminal switch no longer move when you change mode, so a click after switching lands where you expect; in terminal mode search is only dimmed

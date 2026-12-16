@@ -9,8 +9,7 @@ Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.7.0. S�
 O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimento pode fazer sozinha, cada um com o nome do item do backlog que tem os detalhes. A tarefa pega o primeiro sem marca, marca "✅ feito na X.Y.Z (branch `auto/dev-agendado`)" ou "⛔ parado: <dúvida>" e passa ao próximo. Regras no prompt do agendamento "AI Chat Center - Dev Agendado" do próprio app (Agendamentos, todo dia às 09:06).
 
 1. **Marca do "ritmo" nas barras de uso** (item em "A fazer", liberado em 2026-12-14). Só o medidor de uso do rodapé da lista (`ui/src/components/UsageMeter.tsx`): tracinho nas barras de 5 horas e da semana na posição do tempo passado da janela (início = `resets_at` − 5 h ou − 7 dias), legenda "Agora: 1 h 48 min de 5 h" e "Agora: dia 3 de 7" nos dois idiomas, e a barra muda de cor quando o uso passa do tracinho. Sem mexer nas cenas nem no painel geral. Testes do medidor, nos temas claro e escuro, e com uma janela já reiniciada (sem tracinho).
-2. ✅ feito na 0.10.2 (mínimo `>=2.1.333`). **Versão mínima do Claude Code no plugin** (ideia 28 em "Ideias", liberada em 2026-12-06). Declarar `engines["claude-code"]` no `plugin/.claude-plugin/plugin.json`, só com mínimo e sem máximo. Proposta para a versão mínima: a mais antiga com amostra testada em `test/fixtures/claude-code/` (hoje a 2.1.332). Se o dev achar no CHANGELOG do Claude Code que algum recurso usado pelo plugin (`asyncRewake`, `modules`/mods, `claude agents --json`, hooks com `args`) exige versão mais nova, usa essa e diz no relatório. Atualizar os READMEs (requisito) e o teste que confere o `plugin.json`, se houver. O Claude Code anterior à 2.1.323 ignora o campo; dizer isso no relatório.
-3. ⛔ parado: investigação pronta, aguardando aprovação do autor (2026-12-14; causa: pasta da sessão apagada, não o `claude`; ver o item). **"Retomar" falhou com "claude not found on the PATH"**, junto com o ponto de segurança do PATH (liberado em 2026-12-07). **Só investigar:** não mudar código. Escrever no item a causa, os lugares onde o hub roda `claude`/`script` e a correção proposta, e marcar aqui "⛔ parado: investigação pronta, aguardando aprovação do autor". A investigação conta como o item do dia.
+2. ⛔ parado: investigação pronta, aguardando aprovação do autor. As duas perguntas da investigação foram respondidas pelo autor em 2026-12-15 (ver o item); a implementação ainda não foi aprovada. **"Retomar" falhou com "claude not found on the PATH"**, junto com o ponto de segurança do PATH (liberado em 2026-12-07). **Só investigar:** não mudar código. Escrever no item a causa, os lugares onde o hub roda `claude`/`script` e a correção proposta, e marcar aqui "⛔ parado: investigação pronta, aguardando aprovação do autor". A investigação conta como o item do dia.
 
 ### Do changelog do Claude Code (a revisar)
 
@@ -42,7 +41,7 @@ Sem efeito: 73 linhas.
 #### 2.1.341 (analisada em 2026-12-13)
 
 Pode quebrar o app:
-- Sessões em segundo plano passam a pedir confiança na pasta; para pular, `projects["<pasta>"].hasTrustDialogAccepted: true` no `~/.claude.json`. O app reconhece a recusa pelo texto do erro (`src/hub/routes/background.ts:42`, `isUntrustedError`) e manda abrir o Claude Code na pasta e aceitar. Ligado ao item "Sessão em segundo plano na pasta pessoal (`/home/marcelo`) não abre": ver se a chave no `~/.claude.json` resolve também a pasta pessoal e, se resolver, oferecer isso no texto do app (mexer no `~/.claude.json` só com confirmação do autor).
+- Sessões em segundo plano passam a pedir confiança na pasta; para pular, `projects["<pasta>"].hasTrustDialogAccepted: true` no `~/.claude.json`. O app reconhece a recusa pelo texto do erro (`isUntrustedError` em `src/hub/routes/background.ts`) e manda abrir o Claude Code na pasta e aceitar; a recusa da pasta pessoal é reconhecida à parte desde a 0.11.3 (`isHomeTrustError`). A pasta pessoal só passa quando uma confiança gravada a cobre, em geral uma pasta acima dela (investigado em 2026-12-15). Ligado ao item "Pasta pessoal: quando o Claude Code recusa `claude --bg` nela" (mexer no `~/.claude.json` só com confirmação do autor).
 - `claude attach` morto não deixa mais o terminal inutilizável (Enter recupera). Afeta o modo terminal (`src/hub/terminalScreen.ts`): só melhora.
 - A visão de agentes não esquece mais `/model`, `/effort` e `/fast` das sessões novas depois de uma atualização. Nada a mudar no app.
 
@@ -70,6 +69,18 @@ Pode quebrar o app:
 
 Sem efeito: 80 linhas.
 
+#### 2.1.347 (analisada em 2026-12-15)
+
+Pode quebrar o app:
+- Novo pedido para liberar uma ação que o modo auto bloqueou, mostrado quando o Claude para sem ela (`ctrl+x y` libera sempre, `ctrl+x o` uma vez). A sessão fica parada esperando esse pedido, mas o hook de notificação só marca "esperando" para `permission_prompt`, `elicitation_*` e `agent_needs_input` (`src/hooks/hook.ts:375`): conferir ao vivo se esse pedido gera uma notificação e de que tipo, se o app mostra a sessão como parada em vez de esperando e se o waiter do `Stop` (`src/hooks/waiter.ts`) entrega uma mensagem do app com o pedido aberto. No modo terminal (`src/hub/terminalScreen.ts`) o pedido aparece na tela; ligado ao item "Trocar o modo de permissão pelo app".
+- Sessões em segundo plano passam a perguntar antes de uma conversa continuar em outra conta ou organização (em liberação gradual). Uma sessão retomada pelo app (`src/hub/bgSessions.ts`) pode ficar parada nessa pergunta; conferir o `state` que `claude agents --json` mostra nesse caso (`src/hub/provider.ts`).
+- Mensagens de hooks `SessionStart` voltam a aparecer depois de `/clear`. O app tem waiter `async` no `SessionStart` de `clear|fork` (`plugin/hooks/hooks.json`): junto com a conferência da 2.1.345, ver se uma mensagem do app chega uma só vez depois de `/clear`.
+
+Vale trazer para o app:
+- A extensão do VS Code mostra os minutos que faltam para o cache do prompt expirar. O app já tem o `promptCache` com `expiresAt` (0.9.14, ideia 26; mais dados pela ideia 25): poderia mostrar a mesma contagem na conversa parada, antes de virar "cache frio".
+
+Sem efeito: 105 linhas.
+
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
 O Claude Code aposenta uma sessão em segundo plano parada há cerca de uma hora (`bg retire <id>: settled, idle 61m` no `~/.claude/daemon.log`). Hoje o app só diz "Sessão encerrada", e parece que algo deu errado.
@@ -82,36 +93,133 @@ De onde tirar o dado sem ler logs internos do Claude Code:
 
 Para o autor decidir: mostrar ou não; o texto; se vale também na Visão geral (estado "Encerrada"). Não precisa de dado novo do Claude Code nem muda o hub além de guardar que era uma sessão em segundo plano.
 
-### Sessão em segundo plano na pasta pessoal (`/home/marcelo`) não abre (visto em 2026-12-11, 0.9.16)
+### Pasta pessoal: quando o Claude Code recusa `claude --bg` nela (sobra do item de 2026-12-11; o app reage à recusa desde a 0.11.3, ver "Feito")
 
-O que o autor fez:
-1. No app, "+" → Nova sessão em `/home/marcelo`. O app disse que a pasta ainda não era confiável e que era preciso abrir o Claude Code nela e responder "sim". O autor fez isso e, mesmo assim, a sessão não foi criada (três tentativas no `hub.log`, 12:02 a 12:04 UTC).
-2. Abriu o Claude Code no terminal em `/home/marcelo` e rodou `/cc`: a sessão ("Acesso") veio para o app.
-3. O modo terminal não abriu, porque a sessão era de terminal: o app pediu para fechar a janela (`/exit`). Depois disso, "Retomar em segundo plano" falhou duas vezes (12:05) com: "Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory."
+⛔ parado: investigação pronta, aguardando aprovação do autor. Investigado pelo Claude em 2026-12-15 com o Claude Code 2.1.347, no código da `main` (0.11.2) e do branch `worktree-agent-ac3d613910877c915` (0.11.3). Só investigação: nenhum código mudou.
 
-Causa provável (conferida no `hub.log`; já tinha acontecido em 2026-12-07 e 2026-12-08 com outra sessão da pasta pessoal): o Claude Code não guarda a confiança da pasta pessoal. Ela vale só para a sessão interativa em que foi aceita, e `claude --bg` (nova sessão, Retomar) nunca é aceito ali. Então:
-- o texto do app para pasta não confiável ("abra um terminal, rode claude e aceite") não resolve no caso da pasta pessoal e manda o autor fazer algo que não adianta;
-- uma sessão da pasta pessoal nunca vira sessão em segundo plano: sem modo terminal pelo app e sem Retomar. O caminho "fechar a janela e reabrir em segundo plano" acaba numa sessão encerrada que não volta.
+Pedido original: descobrir em que versões ou condições o Claude Code responde "Workspace not trusted. The home directory is trusted one session at a time…" (visto em 2026-12-11 em `/home/marcelo`, 0.9.16; em 2026-12-15 o autor abriu pelo app uma sessão em segundo plano em `/home/mdiniz`, com `projects["/home/mdiniz"].hasTrustDialogAccepted: false`, e ela funcionou); conferir numa pasta nunca aberta, na raiz e em `/tmp`; decidir se os agendamentos continuam recusando a pasta pessoal.
 
-Correção sugerida:
-- **Nova sessão:** reconhecer a pasta pessoal antes de chamar o Claude Code e dizer na hora que sessões em segundo plano não funcionam nela (é regra do Claude Code), sugerindo uma subpasta. Se o Claude Code devolver essa mensagem, mostrar esse texto em vez do "aceite a confiança".
-- **Sessão de terminal na pasta pessoal:** não oferecer "fechar e reabrir em segundo plano" no ícone do terminal, nem "Retomar em segundo plano" quando ela acabar; dizer que se continua com `claude --resume <id>` num terminal na pasta pessoal.
-- **Painel "Sessão encerrada" com esse erro:** trocar a mensagem crua em inglês por uma explicação traduzida, com o comando para retomar no terminal.
-- Conferir também em outra pasta nunca aberta, para separar o caso da pasta pessoal do caso de uma pasta que só ainda não foi aceita (o autor vai testar).
-- Ver se outras pastas especiais (raiz, `/tmp`) têm a mesma regra no Claude Code.
+**1. Quando o Claude Code recusa** (conferido ao vivo na 2.1.347)
+- A regra não sumiu: o texto está no binário da 2.1.345, 2.1.346 e 2.1.347 (as versões instaladas; as mais antigas não foram conferidas). O CHANGELOG do Claude Code não data a regra. O que ele diz: na 2.1.281, `claude --bg` passa a pedir confiança, ou sai quando não roda num terminal; na 2.1.341, sessões em segundo plano pedem confiança na pasta (pular com `hasTrustDialogAccepted: true`); na 2.1.214, o `claude rc` já avisava que a confiança da pasta pessoal nunca é gravada.
+- **Condição:** `claude --bg` rodado sem terminal (como o hub roda) recusa a pasta pessoal quando nenhuma confiança gravada a cobre.
+  - O que cobre: `projects["<pasta pessoal>"].hasTrustDialogAccepted: true`, ou `true` numa pasta acima dela (`/home`, `/`).
+  - O Claude Code nunca grava a chave da pasta pessoal ("for security home-directory trust is never saved"). Na prática, só uma pasta acima confiável ou uma edição à mão do `~/.claude.json` libera.
+  - Um `false` gravado na própria pasta pessoal não impede.
+- **Onde vale:** sessão nova, `--bg --resume` e `claude respawn <id>` de uma sessão parada da pasta pessoal. No `--resume` recusado, ele ainda acrescenta "Your message is saved and will be delivered when session <id> next starts."
+  - O `respawn` de uma sessão da pasta pessoal que ainda roda não foi conferido de forma limpa.
+  - Os dois estados em que o app chama o `respawn` também não foram conferidos exatamente: Reiniciar no ⋮, com a sessão viva, e o painel geral, com a sessão em "Needs input".
+- **Outras pastas não confiáveis** (subpasta nunca aberta, a raiz `/`, `/tmp`): dão a recusa comum, "Workspace not trusted. Run `claude` in <pasta> once and accept the trust prompt, then retry.", que o app já trata como `untrusted`. A raiz e `/tmp` não têm regra especial.
+- **Não dependem da confiança da pasta onde rodam:** `claude agents --json`, `claude attach`, `claude stop`, `claude rm` e o `claude respawn` de uma sessão de outra pasta. O hub roda todos esses com `cwd` na pasta pessoal; conferido que funcionam com ela não confiável.
+  - Não rodados a partir de uma pasta pessoal não confiável: `claude logs` (tela da sessão) e `claude plugin update`.
+- **Num terminal interativo:** `claude --bg` na pasta pessoal mostra o diálogo de confiança, que vale só para aquela sessão, e passa essa confiança para a sessão em segundo plano (texto no binário: "started without this terminal's home-directory trust"). Não conferido ao vivo, porque exigiria aceitar o diálogo.
+- **Por que funcionou em 2026-12-15 com `false`:** nesta máquina o `~/.claude.json` tem `projects["/home"].hasTrustDialogAccepted: true`.
+  - Origem desconhecida: em algum momento alguém rodou `claude` em `/home` e aceitou; não há transcrição de `/home`.
+  - A confiança de uma pasta vale para todas as de baixo, inclusive a pessoal. Por isso aqui qualquer pasta nova dentro de `/home/mdiniz` também é aceita sem diálogo (`/tmp` também está `true`).
+  - Na `/home/marcelo`, provavelmente nada acima da pasta pessoal é confiável, e a regra aparece. Conferido aqui, não lá.
+  - Se a confiança de `/home` for tirada desta máquina, a "Personal" passa a ser recusada no Retomar (e no Reiniciar, se estiver parada).
+  - Sinal de que aqui nunca falhou: o `hub.log` desta máquina não tem nenhuma recusa de confiança desde o começo (2026-11-23), embora haja transcrições da pasta pessoal desde 2026-12-03.
+- **Como foi conferido:**
+  - **Na conta real**, como o hub (sem terminal e com o ambiente limpo), em `/home/mdiniz`: nova sessão, `stop` e `--bg --resume` aceitos; numa subpasta nova, aceito. Depois das execuções, o `~/.claude.json` continuava com `false` na pasta pessoal e `true` em `/home`. Essa é a prova limpa de que a pasta acima cobre a pessoal.
+  - **Com um HOME falso em `/tmp`**, sem login e sem tocar no `~/.claude.json` real:
+    - nada confiável → recusa da pasta pessoal;
+    - a chave da própria pasta pessoal `true` → aceita;
+    - subpasta, `/` e `/tmp` → recusa comum;
+    - só a pasta acima confiável, com `false` na pessoal → aceita. Esta não é limpa: uma sessão aberta com `true` ainda vivia, e o arquivo não foi relido depois.
+  - **Observação sem explicação:** num dos HOMEs falsos, um `false` posto à mão na pasta pessoal voltou a `true` enquanto vivia uma sessão aberta com `true`. Parece que o Claude Code regravou o `.claude.json` com o que tinha na memória.
+  - **Não lido:** `search.ts`. A conferência foi só por busca de texto e por uma consulta ao vivo.
 
-### CI vermelho no Windows (visto em 2026-12-04 e 2026-12-05; atualizado em 2026-12-12)
+**2. Onde o app trata a pasta pessoal** (linhas iguais na `main` e no branch, salvo indicação)
 
-A main está vermelha só nos jobs `test (windows-latest, 22 e 24)`; Linux, macOS e os `runtime-smoke` (inclusive Windows) passam.
+| Lugar | Onde | O que faz | Situação |
+|---|---|---|---|
+| Agendamentos: pasta | `scheduler/folderCheck.ts:26` (comentário em `:1-3`) | recusa a pasta pessoal (`home-folder`) | Exagero: o Claude Code aceita quando uma pasta acima é confiável, como aqui. Onde não é, a recusa evita execuções que falhariam. |
+| Agendamentos: dica de confiança | `folderCheck.ts:38-58` (`folderTrusted`) | procura `true` só até a pasta pessoal | **Engana:** nesta máquina diz "não confiável" para `~/Programas` e para pastas novas, que o Claude Code aceita por causa de `/home` (conferido pela API: `trusted:false`). |
+| Agendamentos: erro da execução | `scheduler.ts:489`, `:508-513` | `home-folder` pela pasta ou pelo texto "home directory" | OK; hoje inalcançável, porque a pasta pessoal nem chega a ser salva. |
+| Agendamentos: "Configurar com o Claude" | `scheduler/draftChat.ts:156` | o prompt proíbe a pasta pessoal | Segue a regra dos agendamentos. |
+| Agendamentos: formulário e textos | `ScheduleForm.tsx:192`; `locales/*.json:128` | marca o campo; "A pasta pessoal não aceita sessões em segundo plano (regra do Claude Code)" | Texto absoluto demais. |
+| Nova sessão: pasta | `startFolder` em `routes/background.ts` (main `:221`, branch `:233`) → `folderBrowse.ts:90` | aceita a pasta pessoal | OK. |
+| Nova sessão: recusa | main `background.ts:289` (`untrusted`); branch `:52-56` e `:301` (`home-folder`); `NewSessionDialog.tsx:137` (main), `:137-138` (branch) | main manda abrir um terminal e aceitar, o que não resolve na pasta pessoal; o branch explica | main engana (só onde a regra vale); branch OK, conferido ponta a ponta. |
+| Retomar | main `routes/sessions.ts:121`; branch `:124`, `resumeState.ts`, `ChatView.tsx:398-408` e `:1044` | main: mensagem crua em inglês e um Retomar que volta a falhar; branch: explicação, `claude --resume <id>` para copiar, sem Retomar por 5 min | main engana; branch OK, conferido ponta a ponta. |
+| Reiniciar (respawn) | `runManage` em `routes/background.ts` (main `:193`, branch `:205`) | erro fixo "Couldn't restart" | **Lacuna nas duas versões:** onde a regra vale, `claude respawn` de uma sessão parada da pasta pessoal é recusado sem explicação. Com a sessão viva: não conferido. |
+| Modo terminal: sessão de janela | `ChatView.tsx` (main `:902` e `:1120`, branch `:934` e `:1152`); texto `ui.terminal.windowSession` (`locales/*.json:31`) | numa sessão de terminal, manda fechar a janela (ou `/exit`) e Retomar, "que reabre a conversa em segundo plano" | **Engana onde a regra vale** (é o passo 3 do relato de 2026-12-11): depois do `/exit` o Retomar é recusado. A 0.11.3 só explica depois da recusa; o caminho continua sendo oferecido. |
+| Modo terminal, digitar comando, troca de modo, tela da sessão | `terminal.ts:335`, `bgSessions.ts:354`, `modeSwitch.ts:169`, `sessionScreen.ts:177` | `claude attach` e `claude logs` com `cwd` na pasta pessoal | OK para o `attach`: não depende da confiança (conferido com a pasta pessoal não confiável). O `claude logs` não foi conferido assim. |
+| Abrir no terminal | `openTerminal.ts:113` | `cd <pasta>` e `claude attach` | OK. |
+| `claude agents`, parar, remover | `core/claudeAgents.ts:24`, `bgSessions.ts:190` | rodam na pasta pessoal | OK (conferido com a pasta pessoal não confiável). |
+| Arquivos | `routes/sidePanel.ts:76-79`, `sessionFiles.ts:105` (`isPrivate`) | pastas e arquivos com ponto da pasta pessoal e nomes de segredo não aparecem nem abrem | OK. Conferido pela API numa sessão em `~`: nenhum item com ponto; `.claude.json`, `.claude/settings.json` e `.ai-chat-center/*` recusados; um arquivo comum abre. |
+| Seletor de pasta e modelos | `folderBrowse.ts:30`, `:104`; `startTemplates.ts:152-166` | a pasta pessoal é o topo do seletor; nela, o `.claude` da pasta é o próprio `~/.claude` | OK (conferido: 4 modelos, nenhum repetido). |
+| Busca | `search.ts` | nada especial | OK (conferido: achou uma mensagem da sessão em `~`). |
+| `/cc` (inscrição) | `hooks/hook.ts:153` | grava o `transcript_path` dado pelo Claude Code | OK: a "Personal" conectou. |
+| Transcrição | `relocateTranscript.ts:41` | pasta de projeto `-home-mdiniz`; worktrees em `-home-mdiniz--claude-worktrees-` | OK: não colide com `-home-mdiniz-Programas-…`. |
+| Lista, grupos e painel geral | `provider.ts:275-312`, `ui/src/groups.ts`, `ui/src/overview.ts:108-112` | fora do git, a pasta pessoal vira o grupo "mdiniz"; no painel, `~` | OK (conferido pela API: "Personal", `cwd` `/home/mdiniz`, sem `projectRoot`). |
+| READMEs | `README.md:78`, `README.pt-BR.md:78` | "Claude Code does not allow background sessions there" | Absoluto demais. A linha 70 (confiar numa pasta nova) está certa. |
 
-**Juntado à main em 2026-12-12 (branch `worktree-check-github-info`, só testes, sem troca de versão):**
-- `test/hub/claudeCodeFixtures.test.ts`: o caminho das amostras saía `D:\D:\a\…` (ENOENT); agora usa `fileURLToPath`.
-- `test/hub/fileCache.test.ts` "dir lists a folder…": em vez de esperar a data da pasta mudar (no NTFS pode não mudar), o teste ajusta a data com `utimes`. Isso só deixa o teste estável. O efeito real no Windows continua: uma mensagem nova da fila pode levar até ~10 s para aparecer no app, até a conferência periódica (VERIFY_MS) perceber e desligar o cache daquele hub (a entrega ao Claude não é afetada). Correção ainda proposta: no Windows, o `FileCache` não confia no `stat` de pastas e relê a lista a cada montagem (no máximo a cada 200 ms); muda o `plugin/dist` e precisa de versão nova.
+**3. Verificações ao vivo** (2026-12-15, Claude Code 2.1.347)
+- **Sessão "Personal"** (`9d0484d0`, `/home/mdiniz`), só leitura.
+  - `claude agents --json`: `kind background`, `state done`.
+  - O `daemon.log` mostra "bg claimed-spare 9d0484d0 (shell)". A transcrição está em `~/.claude/projects/-home-mdiniz/`, e os hooks rodaram.
+  - Num hub isolado (porta 7793, `AI_CHAT_CENTER_HOME` em `/tmp`), ela aparece como sessão não conectada, com `cwd` `/home/mdiniz`.
+- **Sessões de teste**, todas removidas com `claude rm`. Prompt trivial, modo padrão e sem `/cc`: sessões em segundo plano ignoram o `AI_CHAT_CENTER_HOME` e iriam para o hub real.
+  - `5a68d8a1` "hf-probe-home", em `/home/mdiniz`: nova sessão, `stop` e `--bg --resume` aceitos; `claude attach` rodado da pasta pessoal mostrou o prompt, sem diálogo de confiança.
+  - `fa25aaab` "hf-probe-sub", em `~/hf-trust-probe-1797361120`: pasta nova, aceita; a pasta foi apagada depois.
+  - Nos HOMEs falsos, sem login, num serviço do Claude Code próprio de cada HOME: `432a92e2`, `bfa46fa8`, `db65eae8`, `59f015b7`, `1db3a203` e uma cópia aberta sem querer (`7f1cec7c`). Todas removidas; os serviços foram parados e as pastas apagadas.
+- **Hub isolado do branch**, com uma inscrição de teste da `5a68d8a1`: Arquivos, busca, modelos, seletor e dica de agendamento.
+- **Recusa de ponta a ponta:** hubs da `main` (0.11.2) e do branch (0.11.3) rodados com HOME falso.
+  - "+" na pasta pessoal: a `main` responde 502 `untrusted`; o branch, 502 `home-folder`.
+  - Subpasta nunca aberta: `untrusted` nos dois.
+  - Retomar de uma sessão da pasta pessoal: a `main` dá só o `resumeError` cru; o branch dá `resumeErrorCode: 'home-folder'`.
+  - Tudo foi removido, e nenhum processo ficou.
+- **Sobras na conta real** (podem ser apagadas):
+  - `projects["/home/mdiniz/hf-trust-probe-1797361120"]` no `~/.claude.json`, gravado pelo próprio Claude Code (não mexi);
+  - as transcrições `~/.claude/projects/-home-mdiniz/5a68d8a1-….jsonl` e `~/.claude/projects/-home-mdiniz-hf-trust-probe-1797361120/`.
 
-**Falhas novas no Windows (run 48914548008, main em `eb78aea`, 0.9.17; ainda não conferidas uma a uma):**
-- `test/hub/server.test.ts`, "start templates (backlog idea 32)", 4 testes: espera `/home/u/.claude` e recebe `\home\u\.claude`; a lista de modelos vem com 1 item em vez de 3; a criação devolve 400 em vez de 201. Provável: caminhos POSIX montados no teste, e as skills, que o app não oferece no Windows de propósito (0.9.13); conferir se o teste deve pular ou esperar outra coisa no Windows.
-- `test/hub/pluginUpdate.test.ts` "a folder install runs nothing…" e `test/hub/updateCheck.test.ts` "hub swap after a folder update… starts the new hook.mjs hub-upgrade, detached" (0.9.17): o mock não é chamado com os argumentos esperados. Provável: caminho ou forma de iniciar o processo diferente no Windows (`windowsHide`, `.cmd`, barras).
-- Para cada uma, decidir se é só o teste (ajustar a expectativa por plataforma) ou um defeito real no Windows (corrigir o código, com versão nova). Depois, conferir que o CI do Windows fica verde.
+**4. Veredito**
+- **`main` nesta máquina:** nada quebrado na pasta pessoal. Nova sessão, Retomar, terminal e Arquivos funcionam, porque `/home` é confiável. Enganam: a recusa dos agendamentos, a dica "não confiável" dos agendamentos e os textos dos agendamentos e dos READMEs.
+- **`main` numa máquina sem pasta confiável acima da pessoal** (o caso comum, provavelmente a `/home/marcelo`):
+  - o "+" na pasta pessoal manda aceitar a confiança, o que não resolve;
+  - numa sessão de terminal na pasta pessoal, o modo terminal manda fechar a janela e Retomar, um caminho que não volta;
+  - o Retomar mostra o texto cru e repete a falha;
+  - o Reiniciar de uma sessão parada falha sem explicação.
+- **0.11.3:**
+  - corrige o "+" e o Retomar, conferido contra a saída real da 2.1.347;
+  - não quebra nada nesta máquina, porque não recusa por conta própria;
+  - deixa como estão o aviso "feche a janela e Retome" do modo terminal, o Reiniciar, os agendamentos, a dica de confiança e os textos;
+  - dois itens de "A testar no uso" da 0.11.3 não aparecem nesta máquina: "Se o Claude Code recusar" e "Pasta nunca aberta" (aqui tudo dentro de `/home` é confiável).
+
+**5. Correções propostas** (não implementadas)
+1. Juntar a 0.11.3 como está.
+2. **Textos:** passam a dizer que o Claude Code só aceita a pasta pessoal em segundo plano quando uma confiança gravada a cobre. Em geral não cobre, porque ele nunca grava a confiança da pasta pessoal. Onde mudar:
+   - os READMEs (`:78`);
+   - `locales/*.json:128` (agendamentos);
+   - o comentário de `folderCheck.ts:1-3`;
+   - no branch, o comentário de `routes/background.ts:47-50`, que fala em "some Claude Code versions" e em "2.1.347 runs background sessions there" (a versão não é a causa).
+3. **Dica de confiança:** `folderTrusted` sobe até a raiz, sem parar na pasta pessoal, como o Claude Code faz. Assim a dica bate com ele quando `/home` ou `/` é confiável.
+4. **Agendamentos na pasta pessoal**, para o autor escolher:
+   - (a) manter a recusa, só com o texto corrigido (o mais simples);
+   - (b) aceitar quando `folderTrusted` da pasta pessoal for verdadeiro (uma pasta acima confiável) e recusar com o texto novo quando não for.
+
+   Nos dois casos, o erro de execução `home-folder` já existe.
+5. **Reiniciar:** `runManage` reconhece a recusa da pasta pessoal (o mesmo `isHomeTrustError`; a saída continua só no log) e responde com o código `home-folder`, mostrado com o texto do Retomar. Antes, conferir os dois estados em que o app chama o `respawn` (sessão viva no ⋮; "Needs input" no painel geral), porque só a sessão parada foi vista recusada.
+6. **`bgRefusalCode` mais tolerante** a mudanças de texto: "not trusted" junto de "home directory" → `home-folder`, como `scheduler.ts:510` já faz.
+7. **Opcional, a conferir antes:** no painel do Retomar recusado, sugerir `claude --bg --resume <id> /ai-chat-center:cc` num terminal aberto na pasta pessoal, em vez de `claude --resume <id>`. O terminal interativo mostra o diálogo, e a sessão volta em segundo plano já ligada ao app.
+   - Só o autor pode testar, porque é preciso aceitar o diálogo de confiança, e numa máquina onde a regra vale.
+   - Conferir também se a mensagem guardada pelo `--resume` recusado ("Your message is saved…", ou seja, o `/ai-chat-center:cc`) é entregue depois.
+8. **Aviso antes, não recusa:** com o `folderTrusted` corrigido (item 3), o hub sabe pelo `.claude.json` se uma confiança gravada cobre a pasta pessoal. Quando não cobre, avisar já de antemão:
+   - no "+", ao escolher a pasta pessoal;
+   - no aviso "feche a janela e Retome" do modo terminal, numa sessão de terminal na pasta pessoal: dizer que o Retomar em segundo plano vai ser recusado e que a conversa continua com `claude --resume <id>` num terminal.
+
+   Só como dica: o caminho interativo (diálogo no terminal) não foi conferido, e a recusa de verdade (0.11.3) continua sendo a palavra final.
+9. **Não sugerir no app** "confie em `/home`" nem gravar a chave da pasta pessoal. Isso liberaria todas as pastas abaixo, com as configurações e os hooks de qualquer repositório dentro de `/home`, o que o Claude Code evita de propósito.
+
+**Para o autor conferir na outra máquina** (só leitura): `claude --version`, e se `/`, `/home` ou a pasta pessoal têm `hasTrustDialogAccepted: true` no `~/.claude.json`:
+
+```
+python3 -c "import json,os;p=json.load(open(os.path.expanduser('~/.claude.json')))['projects'];print({k:p.get(k,{}).get('hasTrustDialogAccepted') for k in ['/','/home',os.path.expanduser('~')]})"
+```
+
+**Ligação com "Retomar falhou com claude not found on the PATH":**
+- Os comandos que o hub roda na pasta pessoal (`claude agents`, `attach`, `stop`, `rm`, `respawn`) não dependem da confiança dela, então usá-la como `cwd` continua seguro.
+- A pasta pessoal sempre existe, então o caso "a pasta sumiu" não atinge as sessões dela.
+- A volta proposta naquele item (a pasta da transcrição, ou a principal) nunca deve cair na pasta pessoal: ali o `--bg --resume` abriria a conversa na pasta errada e, onde a regra vale, seria recusado.
 
 ### Retomar e troca de conversa: pontos em aberto (conversar com calma antes de desenvolver)
 Combinado com o autor (2026-12-08): é um dos pontos em aberto do app. Antes de mandar qualquer parte para o dev, revisar o conjunto com ele. Os itens:
@@ -182,26 +290,58 @@ Juntado com o ponto de segurança do PATH da revisão de 2026-11-27 (2026-12-07)
 
 Combinado com o autor (2026-12-07): o dev **investiga primeiro e para**, sem mudar código. Escreve aqui a causa do erro do Retomar e cada lugar onde o hub roda `claude` ou `script` e como o acha, propõe a correção e espera a aprovação do autor.
 
-**Investigação (dev agendado, 2026-12-14, sobre a 0.10.3; nenhum código mudou):**
+**Investigação (2026-12-15, sobre a 0.11.2; sem mudança de código).**
 
-- **Causa provável do erro: a pasta da sessão não existia mais, não o `claude`.** O Retomar roda `claude --bg --resume` com `cwd` = a pasta gravada na inscrição (`src/hub/bgSessions.ts:221`). Quando o `cwd` não existe, o Node falha o `spawn` com o mesmo `ENOENT` de "comando não achado" (`spawn claude ENOENT`), e `runClaudeProcess` traduz todo `ENOENT` para `claude not found on the PATH` (`src/hub/bgSessions.ts:166`). Reproduzido hoje: `runClaudeProcess(['--version'], '<pasta que não existe>')` devolve `{ error: 'claude not found on the PATH' }`; com a pasta pessoal, sai com código 0. Isso explica por que o modo terminal e o `claude agents` funcionavam no mesmo hub: os dois rodam com `cwd` = pasta pessoal. O caso provável é uma sessão cujo `/cc` rodou num worktree já apagado, o mesmo do item "'Retomar' de uma sessão cujo `/cc` rodou num worktree já apagado" (2026-12-13), que é a mesma falha vista de outro lado. Não dá para confirmar com a `cf06539f`: o `hub.log` de 2026-12-04 já foi rodado e a transcrição dela não existe mais.
-- **O risco do PATH relativo é real.** Também reproduzido hoje: com `.` no PATH, `spawn('claude')` com `cwd` numa pasta que tem um `claude` executável roda o da pasta, e o `script -qfec "claude attach …"` também. Hoje o PATH desta máquina não tem entradas relativas; o risco é para quem tiver. O hub já remove as entradas vazias (`withClaudeDirs` faz `filter(Boolean)` em `src/core/claudePath.ts:53`, rodado em `src/hub/main.ts:376`), mas mantém `.` e outras relativas, e todo filho herda esse PATH (também o `wake.sh` dos Agendamentos, que grava o PATH: `src/hub/scheduler/osScheduler.ts:312`).
-- **Onde o hub roda `claude` ou `script`, e como acha** (todos pelo nome, no PATH do hub = PATH herdado + pastas comuns no fim; no Windows, com `NoDefaultCurrentDirectoryInExePath`):
-  - `claude --bg --resume` (Retomar): `resumeInBackground`, `cwd` = pasta da inscrição. **Falha com pasta apagada.**
-  - `claude --bg` (nova sessão, e cada execução dos Agendamentos): `startInBackground` (`src/hub/bgSessions.ts:286`), `cwd` = pasta escolhida. A rota aceita sem conferir uma pasta que já está na lista de pastas recentes (`src/hub/routes/background.ts:219`): pasta recente apagada dá o mesmo erro enganoso. Os Agendamentos conferem a pasta antes (`folderCheck.ts`).
-  - `claude stop|respawn|rm` (`manageBackground`, `bgSessions.ts:189`) e `claude plugin marketplace update` / `plugin update` (`src/hub/pluginUpdate.ts:76`): `cwd` = pasta pessoal.
-  - `claude agents --json [--all]` (`src/core/claudeAgents.ts`, usado pelo hub em `status.ts` e pelos hooks em `claudePid.ts`): `execFile`, `cwd` = pasta pessoal; nos hooks, o PATH é o da sessão do Claude, sem as pastas comuns.
-  - `claude logs <bgId>` (tela da sessão, `src/hub/sessionScreen.ts:176`): `cwd` = pasta pessoal.
-  - `claude -p` ("Configurar com o Claude", `src/hub/scheduler/draftChat.ts:67`): `cwd` = pasta vazia criada pelo hub; mesma tradução de `ENOENT`.
-  - `script … claude attach <id>`: modo terminal (`src/hub/terminal.ts:311`) e digitar comandos (`typeCommand`, `bgSessions.ts:347`), `cwd` = pasta pessoal. No Linux o `-c` passa pelo `sh`, que procura o `claude` no PATH do filho.
-  - Abrir no terminal (`src/hub/openTerminal.ts`): emulador do Linux com `claude attach` (`linuxTerminal`), `.command` do macOS com `cd <pasta>; exec claude attach` (`macCommandScript`, linha 114) e `cmd.exe /k claude attach` no Windows, todos com `cwd` = pasta da sessão. Já confere a pasta antes (`folder-missing`, linha 162).
-  - O próprio hub (`src/hooks/ensureHub.ts:121`) e a status line rodam pelo caminho completo do Node (`process.execPath`): sem risco.
-- **Correção proposta (para o autor aprovar):**
-  1. **Erro certo para pasta apagada.** `runClaudeProcess` confere o `cwd` antes do `spawn`; se não for uma pasta, devolve um erro com código `folder-missing` ("a pasta da sessão não existe mais") em vez de rodar. Só um `ENOENT` com a pasta existente vira `claude-missing`. A rota de nova sessão confere também as pastas recentes. O app mostra, no Retomar e em Nova sessão, "A pasta desta sessão foi apagada: <pasta>" (en e pt-BR). Testes: `runClaudeProcess` com pasta inexistente, rota de retomar com `folder-missing`, texto no app.
-  2. **Decisão do autor:** quando a pasta apagada era um worktree em `.claude/worktrees/<nome>`, o Retomar deve (a) só avisar, ou (b) oferecer "Retomar na pasta do repositório" (a raiz do repositório, se ainda existir)? A (b) depende de o `claude --resume` achar a conversa gravada com a pasta do worktree quando roda na raiz do repositório: precisa de teste ao vivo antes. Sugestão: fazer (a) agora e deixar (b) no item do worktree apagado.
-  3. **PATH sem entradas relativas.** Em `withClaudeDirs` (`src/core/claudePath.ts`), descartar também as entradas que não são caminhos absolutos (`.`, `bin`, `./node_modules/.bin`). Como o hub grava o PATH em `process.env.PATH` no início, isso vale de uma vez para todos os filhos acima, inclusive o `sh` do `script`, os emuladores de terminal e o `wake.sh`. Nos hooks, aplicar o mesmo filtro só no `env` do `runClaudeAgentsJson` (não mexer no PATH do processo do hook). Registrar no `hub.log` quando alguma entrada for descartada. Teste em `test/core/claudePath.test.ts`.
-  4. **Caminho completo do `claude`: não recomendo agora.** Com o item 3, o nome só é procurado em pastas absolutas, que é o que o caminho completo daria. Gravar o caminho uma vez tem custo: o instalador do Claude Code troca o executável a cada versão (o `~/.local/bin/claude` aponta para `versions/<X>`), e no Linux o `script -c` precisaria do caminho com aspas no texto do `sh`. Fica como opção se o autor preferir.
-  - Custo estimado de 1 + 3 (com 2a): pequeno, uma versão de patch. Não mexe no modelo de segurança das mensagens nem no `PROTOCOL`.
+**1. Causa do erro do Retomar: a pasta da sessão não existia mais, não o `claude`.**
+- A busca da 0.6.13 não é só do `claude agents`: o `main()` do hub reescreve o `process.env.PATH` do processo inteiro (`src/hub/main.ts:381`, `withClaudeDirs`), e todo filho herda. O Retomar já usa esse PATH (`cleanEnv(process.env)` em `runClaudeProcess`). Tanto que a rota do Retomar roda antes o `claude agents` (`routes/sessions.ts:108`) e ele funcionou nas quatro tentativas.
+- O Retomar roda `claude --bg --resume <sid> /ai-chat-center:cc` com `cwd: reg.cwd`, a pasta gravada no registro (`bgSessions.ts:220-222` → `runBg` → `runClaudeProcess`, spawn em `bgSessions.ts:145`). No Node, um `cwd` que não existe dá o **mesmo** `ENOENT` de um comando que não existe (`spawn claude ENOENT`), e `bgSessions.ts:167` traduz todo `ENOENT` para "claude not found on the PATH".
+- O registro de `cf06539f` tinha `cwd` = `.claude/worktrees/backlog-overview-items`. Pela transcrição, essa worktree foi criada às 15:30 UTC e apagada às 15:32 UTC (`ExitWorktree`, depois `git worktree remove` e `git branch -d`, que deu certo). O Retomar foi às 17:59 UTC, numa pasta que já não existia. O `claude agents` e o modo terminal rodam com `cwd` = pasta pessoal, por isso funcionavam.
+- Como a pasta da worktree foi parar no registro: o `/cc` (14:43 UTC) gravou `backlog-slash-list`. Depois, o único código que muda o `cwd` de um registro é o `TranscriptLocator` do hub (`src/hub/transcriptLocation.ts:53-55`): quando a transcrição some do caminho gravado (o Claude Code a muda de pasta ao entrar/sair de uma worktree), ele a acha de novo e grava como `cwd` o da **última linha** da transcrição. O código de 2026-12-04 tinha os mesmos gravadores (o `register` só no `/cc on`; o waiter grava só pid e `transcriptPath`). O registro termina com `transcriptPath` na pasta principal e `cwd` na worktree: isso combina com o hub ter seguido a transcrição para a worktree às 15:30 e de volta às 15:32, e na volta ter lido como última linha uma ainda escrita dentro da worktree (a do `ExitWorktree`), antes da linha seguinte com a pasta principal. Depois disso a transcrição não mudou mais de lugar e nada corrigiu o `cwd`. **Provável, não confirmado:** é dedução do código e dos horários; as pastas de projeto das worktrees em `~/.claude/projects` já não existem.
+- **Reproduzido** com o código atual (`resumeInBackground` empacotado com esbuild em `/tmp`, `spawn` de verdade): PATH reduzido `/usr/bin:/bin` → `findClaude` = null e `claude --version` falha; o mesmo PATH depois do `withClaudeDirs` → acha `~/.local/bin/claude` e `claude --version` funciona; Retomar com esse PATH bom e uma pasta inexistente → `{"ok":false,"error":"claude not found on the PATH"}`. Nenhuma sessão foi criada (o spawn falha antes de rodar). Não subi hub nem sessão: a reprodução chama a própria função do Retomar.
+
+**2. Onde o hub roda `claude` ou `script`** (todos pelo nome; "PATH do hub" = PATH herdado + pastas comuns no fim, com entradas vazias removidas e entradas relativas como `.` mantidas):
+
+| O quê | Arquivo:linha | Como acha o executável | cwd | Exposto a PATH relativo |
+|---|---|---|---|---|
+| Retomar | `bgSessions.ts:220` → `:145` (rota `routes/sessions.ts:117`) | `spawn('claude')`, PATH do hub | pasta do registro (`reg.cwd`) | **sim, na pasta do projeto** |
+| Nova sessão (+) | `bgSessions.ts:309` → `:145` (rota `routes/background.ts:275`) | idem | pasta escolhida | **sim, na pasta do projeto** |
+| Execução de agendamento | `scheduler/scheduler.ts:496` (mesmo `startInBackground`) | idem | pasta do agendamento (conferida antes) | **sim, na pasta do projeto** |
+| Abrir no terminal | `openTerminal.ts:216` (argv em `:78`, macOS `:114`, Windows `:187`) | o terminal acha só nas entradas absolutas; o `claude attach` é achado pelo terminal (Linux: deve ser o PATH do hub, mas não testado; alguns terminais abrem a janela por um processo servidor), pelo shell de login do Terminal.app (macOS, PATH do perfil do usuário, não o do hub) ou pelo `cmd.exe` (Windows) | pasta da sessão | **sim, na pasta do projeto** (Linux/macOS) |
+| Parar, reiniciar, remover | `bgSessions.ts:190` (rota `routes/background.ts:199`; agendamentos `scheduler.ts:561` rm e `:658` stop) | `spawn('claude')`, PATH do hub | pasta pessoal | só um `claude` solto na pasta pessoal |
+| Atualizar o plugin | `pluginUpdate.ts:78` e `:81` | idem | pasta pessoal | idem |
+| `claude agents --json` (hub e hooks) | `core/claudeAgents.ts:20` | `execFile('claude')`, PATH do hub (nos hooks, o PATH da sessão) | pasta pessoal | idem |
+| `claude logs` (tela da sessão) | `sessionScreen.ts:176` (rota `routes/sidePanel.ts:28`) | `spawn('claude', shell:false)`; não roda no Windows | pasta pessoal | idem |
+| Digitar comando (`/reload-plugins`, `/cc`, comandos do app) | `bgSessions.ts:353` (rotas `routes/background.ts:108`, `:389`, `:470`) | `spawn('script')` pelo PATH; o `claude attach` dentro dele: Linux `sh -c "claude attach <id>"` (o `$SHELL` do usuário; o zsh lê `~/.zshenv`), macOS o `script` BSD faz execvp | pasta pessoal | idem |
+| Troca de modo de permissão | `modeSwitch.ts:168` (rota `routes/background.ts:500`) | igual ao anterior | pasta pessoal | idem |
+| Modo terminal | `terminal.ts:335` | igual ao anterior | pasta pessoal | idem |
+| "Configurar com o Claude" (agendamentos) | `scheduler/draftChat.ts:67` | `spawn('claude')`, PATH do hub | `~/.ai-chat-center/drafts` | só um `claude` nessa pasta do app |
+
+Fora do pedido, pelo nome e sem `cwd` (vale o do hub, a pasta pessoal, `hooks/ensureHub.ts:115`): `ps`, `pgrep` e `stty` do modo terminal (`terminal.ts:497`, chamados em `:502`, `:510`, `:536-540`). O `wake.sh` dos agendamentos grava o PATH do hub como está (`scheduler/osScheduler.ts:311-330`), com as entradas relativas junto.
+
+**3. Segurança.** Testado nesta máquina com um `claude` falso numa pasta de projeto em `/tmp` (`spawn` e `script -qfec`, `cwd` = essa pasta):
+- Linux (testado; macOS não testado, mas a busca do `execvp` é a mesma): o filho faz `chdir` antes de procurar no PATH, então uma entrada relativa vale para a pasta do projeto. `.` antes da pasta do `claude` de verdade → roda o falso; `:` no começo, `::` no meio ou `:` no fim → roda o falso no PATH cru; `node_modules/.bin` antes → roda o `claude` de `node_modules/.bin` do projeto (um projeto que tem o `@anthropic-ai/claude-code` como dependência já basta, sem má intenção).
+- O hub de hoje já se protege em parte, sem querer: o `withClaudeDirs` faz `filter(Boolean)`, então entradas **vazias** somem no `main()` (testado: depois dele roda o `claude` de verdade). Entradas relativas **não vazias** (`.`, `node_modules/.bin`, `bin`) continuam e ganham quando vêm antes da pasta do `claude`.
+- Expostos de verdade (cwd = pasta do projeto): Retomar, Nova sessão, execução de agendamento e Abrir no terminal. No macOS, o Abrir no terminal usa o PATH do perfil do shell (o `.command` faz `cd <pasta>` e `exec claude attach`), que o hub não controla. Os outros rodam na pasta pessoal ou na pasta do app: só pesariam com um `claude` solto em `~` (risco baixo, mas é a mesma busca).
+- Windows: todo `claude` passa pelo `cmd.exe` (`shell: true` em `runClaudeProcess`, `claudeAgents.ts`, `draftChat.ts`; `cmd.exe /k` no Abrir no terminal) com `NoDefaultCurrentDirectoryInExePath=1` no ambiente, que o `cmd.exe` respeita (documentado pela Microsoft; não testado aqui). Isso só tira a busca **implícita** na pasta atual: um `.` ou outra entrada relativa **explícita** no PATH continua valendo. `claude logs`, digitar comando, troca de modo e modo terminal não rodam no Windows. Não conferido nesta máquina: (a) se um Windows Terminal (`wt.exe`) já aberto passa o ambiente de quem chamou (com a variável) para a aba nova; o caminho com `start` herda; (b) o Node acha o shell por `ComSpec`; sem `ComSpec` ele procura `cmd.exe` pelo nome, e a busca do libuv olha a pasta atual primeiro.
+
+**4. Correção proposta** (duas partes, podem ir juntas):
+- **a) Retomar com pasta que sumiu** (o erro visto; perguntas respondidas pelo autor em 2026-12-15):
+  - Antes do spawn, o Retomar confere que `reg.cwd` é uma pasta. Se não for, **não recusa logo**: tenta a pasta da última linha da transcrição (`transcriptCwd`; no caso de `cf06539f`, a pasta principal). Se essa também não existir, volta em direção à pasta principal: um caminho dentro de `<repo>/.claude/worktrees/<nome>` vira `<repo>`. Usa a primeira que existir e grava no registro o `cwd` corrigido.
+  - Isso cobre também o item "'Retomar' de uma sessão cujo `/cc` rodou num worktree já apagado" (visto em 2026-12-13 com a `12ba146b`), juntado aqui em 2026-12-15.
+  - Só quando nenhuma existe responde `folder-missing`, e o app diz "a pasta desta sessão não existe mais (<pasta>)".
+  - A conferir ao vivo: o `claude --resume <id>` rodado na pasta principal acha a conversa (a transcrição está na pasta de projeto da principal, então deve achar).
+  - O `TranscriptLocator`, depois de seguir uma transcrição movida, lê o `cwd` de novo (na consulta seguinte, para não pegar a última linha ainda escrita na worktree). Se a pasta achada não existir mais (uma worktree apagada), volta em direção à principal da mesma forma.
+  - O mesmo teste de pasta em `startInBackground` e `draftChat`, sem a volta (a pasta vem do formulário). No `runClaudeProcess`, um `ENOENT` só vira "claude not found" se a pasta existe.
+  - Testes: Retomar com `reg.cwd` apagado usa a pasta da transcrição; com as duas apagadas, usa a principal; sem nenhuma, `folder-missing`. `TranscriptLocator` corrige o `cwd` depois de seguir a transcrição e volta à principal quando a pasta sumiu.
+- **b) Um só `claude`, com caminho completo**: `resolveClaude()` em `src/core/claudePath.ts`, usado por todos os lugares da tabela.
+  - Ordem: entradas **absolutas** do PATH (o `findClaude` já ignora as relativas), depois as pastas comuns (`claudeDirs`). Por último, o executável de uma sessão viva (`/proc/<pid>/exe` no Linux; no macOS `ps -o comm=`) só como reserva: no instalador nativo ele aponta para `~/.local/share/claude/versions/<versão>`, que fica velho na próxima atualização. Pelo mesmo motivo, guardar o caminho do link (`~/.local/bin/claude`), não o `realpath`.
+  - Validar: caminho absoluto, arquivo comum executável (seguindo o link).
+  - Cache: em memória no hub; um `stat` antes de cada uso; se falhar, procurar de novo; uma nova busca no máximo a cada 5 min enquanto não achar (o log já é limitado a uma vez a cada 5 min).
+  - Não achou: nunca cair para o `claude` pelo nome. Todas as rotas respondem o mesmo `claude-missing` (503) que o app já mostra; o agendamento já tem esse código.
+  - `script`: também pelo caminho completo (procurado só nas entradas absolutas: `/usr/bin/script`, `/bin/script`). Dentro dele, o caminho do `claude` vai no lugar do nome: no Linux dentro da string do `-c` com `shQuote`; no macOS como argumento; no Abrir no terminal no argv (Linux) e no `.command` (`exec '<caminho>' attach <id>`, macOS).
+  - Além disso, o `main()` tira do PATH toda entrada não absoluta antes do `withClaudeDirs` (e diz no log uma vez quais tirou). Isso cobre o que roda dentro de outro programa (o shell do `script -c`, o terminal) e o `wake.sh`. Não cobre o Terminal.app do macOS (PATH do perfil): lá só o caminho completo resolve.
+  - Windows: o instalador nativo dá um `claude.exe` (`%USERPROFILE%\.local\bin`), que pode rodar direto pelo caminho completo e sem shell. O npm dá um `claude.cmd`, que ainda precisa do `cmd.exe`: caminho completo entre aspas, `NoDefaultCurrentDirectoryInExePath` mantido e `shell` apontando para `%SystemRoot%\System32\cmd.exe` (não depender do `ComSpec`). No `cmd /k` do Abrir no terminal, o caminho com espaço (`C:\Users\Nome Sobrenome\…`) precisa de cuidado com as aspas: testar no Windows antes.
+  - Testes: `resolveClaude` com sistema de arquivos falso (ordem, relativas ignoradas, link, não achou, cache e nova busca); PATH sem entradas relativas no `main()`; Retomar com pasta inexistente responde `folder-missing`; `scriptArgs` e `openTerminal` com o caminho completo.
 
 ### Entender o painel geral: de onde vem cada dado (pedido em 2026-12-08)
 
@@ -282,12 +422,6 @@ Seis pontos feitos na 0.9.0. Sobrou:
 - `typeCommand` (comandos do app e o `/cc` do "Conectar") ainda não passa o `CLAUDE_CONFIG_DIR` da sessão; o `claude attach` passou a receber na 0.9.0. Junto do item "pasta de configuração diferente da padrão".
 - Na rota de comandos, a conferência de "terminal aberto" vem antes da espera da sessão ocupada: um terminal aberto durante essa espera ainda pode cruzar com o comando. Conferir de novo logo antes de digitar.
 
-### "Retomar" de uma sessão cujo `/cc` rodou num worktree já apagado (visto em 2026-12-13, 0.10.2)
-
-Achado ao corrigir a 0.10.2: o Retomar roda `claude --resume` com o `cwd` gravado na inscrição (`src/hub/bgSessions.ts:221`), a pasta onde o `/cc` rodou por último. Numa sessão que reconectou dentro de um worktree depois apagado (como a `12ba146b` hoje), essa pasta não existe mais, então o Retomar provavelmente falha. Não testado. Investigar: confirmar ao vivo e ver se o Retomar deve usar a pasta do projeto (o repositório do worktree) ou avisar que a pasta foi apagada.
-
-Confirmado sem teste ao vivo em 2026-12-14 (investigação do item "'Retomar' falhou com 'claude not found on the PATH'"): com a pasta apagada, o Retomar falha com a mensagem enganosa `claude not found on the PATH`. A correção proposta e a decisão pendente estão naquele item.
-
 ### Marca do "ritmo" nas barras de uso (pedido em 2026-12-14)
 
 O que se viu: a página de uso do Claude mostra, em cada barra (sessão de 5 horas e semana), um tracinho vertical na posição do tempo já passado da janela, com a legenda "Agora: 1 h 48 min de 5 h" ou "Agora: dia 3 de 7". Se a barra passa do tracinho, o uso está mais rápido que o ritmo que dura até o reinício. Se fica antes, sobra folga. O autor quer o mesmo no app.
@@ -303,13 +437,6 @@ Sugestão:
 ### Revisão de todas as cenas de fundo (pedido em 2026-12-11)
 
 Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escritório e Mina, com os sinais da sessão da 0.9.15). Conferir nos temas claro e escuro, no celular, em conversa longa e com a lista de sessões aberta e fechada: legibilidade das mensagens por cima, desempenho (CPU com o app parado), consistência de estilo entre as cenas e se os sinais (contexto, agentes, uso de 5 h, cache frio, fila) são entendidos sem explicação. Detalhar com o autor o que mais o incomoda antes de mandar para o dev.
-
-### Trocar o modo de permissão pelo app (pedido em 2026-12-11)
-
-Hoje o app só mostra o modo (ex.: "auto mode"), lido do `permission_mode` que o Claude Code manda nos hooks (`src/hooks/hook.ts` grava em `meta/<sid>.json`). O autor quer trocar pelo app: planejador (plan), aceitar edições, padrão, auto etc., como o Shift+Tab faz no terminal.
-- Sugestão: um menu no chip do modo. Em sessão em segundo plano e no modo terminal, o hub manda o atalho (Shift+Tab) ou o comando equivalente pela tela da sessão, como já faz com `/model` e `/effort`, e confere o modo novo no próximo hook. No "+" (nova sessão), um campo de modo inicial (`--permission-mode`).
-- Investigar antes: se existe comando de barra para cada modo (ex.: `/plan`) ou só o ciclo do Shift+Tab; se o ciclo depende das configurações (modos liberados, `bypassPermissions` desligado); o que dá para fazer numa sessão de janela (provavelmente só mostrar "troque no terminal").
-- Segurança: trocar o modo muda o que o Claude faz sem perguntar. Decidir com o autor se fica só no modo terminal (como responder permissões) e se `bypassPermissions` fica de fora do app.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
@@ -481,6 +608,31 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## A testar no uso
 
+- 0.11.3 (recusa do Claude Code na pasta pessoal). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho). O app só reage quando o próprio Claude Code recusa. Na máquina do autor a pasta pessoal funciona (teste de 2026-12-15) porque `/home` é confiável ali, não por causa da versão do Claude Code; por isso a recusa não aparece nesta máquina.
+  - **Pasta pessoal continua funcionando:** "+" → pasta pessoal → Iniciar: a sessão abre normalmente (o app não recusa nada por conta própria). Numa sessão de terminal na pasta pessoal, o ícone do terminal continua oferecendo "feche a janela e Retome", e o Retomar em segundo plano depois do `/exit` funciona.
+  - **Se o Claude Code recusar** (só onde ele ainda responde "The home directory is trusted one session at a time"): no "+", o erro diz que o Claude Code recusou uma sessão em segundo plano nesta pasta e sugere uma subpasta ou um terminal nela, sem o texto "aceite a confiança". No Retomar, o painel "Sessão encerrada" troca a mensagem em inglês pela explicação, mostra `claude --resume <id>` com o botão de copiar e não oferece "Retomar em segundo plano" (nem no menu ⋮) enquanto o erro aparece (5 min).
+  - **Pasta nunca aberta:** "+" numa subpasta que nunca abriu no Claude Code: o app continua dizendo para abrir um terminal nela, rodar `claude` e aceitar.
+  - **Atenção (investigação de 2026-12-15):** na máquina do autor, `projects["/home"].hasTrustDialogAccepted` é `true`, então tudo dentro de `/home` é confiável, inclusive a pasta pessoal. Os dois itens acima ("Se o Claude Code recusar" e "Pasta nunca aberta") não aparecem aqui. Onde conferir:
+    - na outra máquina (`/home/marcelo`);
+    - ou com um HOME falso, como fez o Claude: hubs com `HOME=/tmp/…/home/u` e um `.claude.json` sem confiança (ver o item "Pasta pessoal: quando o Claude Code recusa `claude --bg` nela").
+
+    Pelo HOME falso, o hub do branch já respondeu `home-folder` no "+" e no Retomar, e `untrusted` na subpasta. Falta ver as telas.
+
+- 0.11.2 (trocar o modo de permissão pelo app). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho). Conferir nos temas claro e escuro e no celular. Nunca aceite o aviso de "Ignorar permissões" numa sessão de teste (ele grava no `~/.claude/settings.json`); remova as sessões de teste (`claude rm`).
+  - **Sessão em segundo plano, modo chat:** chip do modo (embaixo do campo) → Planejamento. O chip mostra "Trocando…" e depois "Planejamento"; no modo terminal (ou `claude attach`), o rodapé diz `⏸ plan mode on`. Depois Aceitar edições e de volta a Manual (passa por Automático no caminho, sem parar). Mande uma mensagem: o chip continua igual depois do turno (o hook confirma).
+  - **Mensagem durante a troca:** escolha um modo e mande uma mensagem logo em seguida: ela só sai quando o chip deixa de dizer "Trocando…".
+  - **Sessão ocupada:** com um turno rodando, o menu abre com as opções apagadas e "Disponível quando a sessão terminar o turno".
+  - **Modo terminal:** o chip aparece no cabeçalho, à esquerda da busca, sem mexer nos outros botões. Troque para Planejamento vendo o rodapé mudar na tela. Enquanto troca, as teclas digitadas esperam e saem depois. No celular, o menu abre inteiro dentro da tela.
+  - **Ignorar permissões:** no modo chat, apagado com "Só no modo terminal". No modo terminal, numa sessão que você iniciou à mão com `claude --bg --allow-dangerously-skip-permissions` (pule este teste se ela pedir para aceitar o aviso), a linha pede "Roda tudo sem perguntar. Trocar?" e troca. Numa sessão iniciada pelo app, o app diz "Esse modo não está disponível nesta sessão" e a linha fica apagada.
+  - **Sessão de janela:** o menu abre com as explicações, tudo apagado e "Esta sessão roda numa janela de terminal: troque por lá (Shift+Tab)".
+  - **Nova sessão já em Planejamento:** "+" → Modo inicial: Planejamento → Iniciar; o chip mostra Planejamento depois da primeira mensagem (antes, o modo ainda não chegou de nenhum hook).
+  - **Diálogo aberto:** com uma pergunta ou um pedido de permissão na tela da sessão (no modo terminal), tente trocar: o app recusa ("A sessão está mostrando uma pergunta ou um menu") sem apertar nada. Não deu para capturar essas telas na fase 1 (a verificação automática bloqueou mandar prompts para a sessão de teste); a regra é a caixa do prompt entre duas linhas e nenhum `❯` de menu perto dela.
+
+- 0.11.1 (painel do subagente empurrava o app para cima). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho).
+  - ✅ 2026-12-15 (autor) **Mesmo caminho do autor, janela maximizada:** painel de subagentes → um subagente com muitas ações (de preferência com alguma que falhou, "erro" na linha) → abrir o grupo "N ações" → rolar até o fim com a roda e continuar rolando. Só a transcrição do subagente rola; a lista, a conversa e o painel não sobem e não sobra faixa vazia embaixo. Sem barra de rolagem horizontal no painel: comandos Bash longos terminam em "…" e o comando inteiro aparece ao parar o mouse em cima.
+  - **Janela menor** (metade da tela) e **celular**: o mesmo caminho; no celular o painel cobre a tela e rola só por dentro.
+  - **Celular com o teclado aberto:** tocar no campo de mensagem com o teclado virtual; o campo continua visível acima do teclado e, ao fechar o teclado, o app volta ao lugar (a página agora não rola: conferir no Android e, se houver, no iPhone).
+  - **O resto que dependia da rolagem da página:** diálogos (nova sessão, Cenas), menus (⋮ da conversa, lista de comandos do `/`; também numa janela baixa e no celular deitado, já que um menu que passe da borda agora é cortado em vez de a página rolar até ele), modo terminal e exportar em PDF (todas as páginas saem). Painéis de arquivos, diff, código e PDF com conteúdo grande, nos temas claro e escuro.
 - 0.11.0 (rodada de design: cabeçalho, rodapé da lista, linha da conversa, rodapé do campo, diálogos e Configurações em página). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho). Conferir em cada caso nos temas claro e escuro, numa conversa com fundo de cena e numa janela estreita (celular ou janela pequena). Quadros "P1" a "P6" da seção "Fase 2" do artefato "AI Chat Center — telas do app".
   - ✅ 2026-12-14 (autor) **Cabeçalho parado (P1):** numa sessão em segundo plano, alterne Chat → Terminal → Chat várias vezes clicando sempre no mesmo lugar: a busca e o seletor não mudam de posição; no terminal a busca fica apagada e, passando o mouse, diz "A busca funciona no modo chat"; o selo "terminal aberto" não aparece mais. O estado ("parada", "trabalhando…", "aguardando você no terminal") fica ao lado do nome e continua abrindo os subagentes. Com o painel lateral aberto, os nomes "Chat" e "Terminal" somem (só ícones) e nada fica cortado. O ícone de copiar o `claude attach` e o do branch são desenhos, não mais ⧉ e ⎇.
   - ✅ 2026-12-14 (autor) **Rodapé da lista (P2):** com `/cc usage on`, o uso de 5 horas fica em três linhas sem quebrar ("Uso de 5 horas" e o %, a barra, "reinicia em …"), com 30% e com 85% (o % e a barra ficam laranja a partir de 80%). Lista recolhida: só o %.
@@ -658,7 +810,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 - ✅ 2026-12-08 (Claude, hub isolado, Claude Code 2.1.340): permissão aprovada pelo app, Tab aceita a sugestão, Esc interrompe, a roda do mouse rola, a visão de agentes é bloqueada e nenhum `claude attach` sobra.
 - 0.8.0 (modo terminal; rode `/cc` depois do `/reload-plugins` e ligue com `/ai-chat-center:cc terminal on`): roteiro completo em `docs/testing/terminal-mode.md`. Principais: entrar e sair pelo ícone; aprovar uma permissão pelo app; Esc e Tab; comandos com `/` (e o que `/exit`, `/clear` e `/resume` fazem); rolar; temas claro e escuro e conversa com fundo; redimensionar com um terminal de verdade aberto na mesma sessão; visão de agentes bloqueada; o link do `/cc` mascarado; nada de `claude attach` sobrando.
 
-- Windows: conferir se uma mensagem nova da fila aparece no app em poucos segundos. Se demorar até ~10 s, é o `stat` da pasta que não muda no Windows (ver "CI vermelho no Windows" em "A fazer").
+- 0.11.3 (Windows): conferir se uma mensagem nova da fila aparece no app em poucos segundos, e não depois de até ~10 s. A 0.11.3 relê no Windows a lista das pastas de estado a cada conferência (ver "CI vermelho no Windows" em "Feito").
 
 - 0.5.0 a 0.7.0: ✅ validadas pelo uso (autor, 2026-12-07). Fora do Linux segue sem teste: 0.6.1 app sem Chrome (macOS só com Safari, "Adicionar ao Dock" e o `#pair=`; Windows sem Chrome nem Edge pelo `rundll32`); comandos `/…` das sessões em segundo plano no macOS (no Windows ficam para depois).
 - Atalho no macOS: ainda não testado; o autor está procurando alguém com Mac (`docs/testing/launcher-windows-macos.md`).
@@ -677,6 +829,10 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## Feito
 
+- 0.11.3 ("CI vermelho no Windows", visto em 2026-12-04 e 2026-12-05): os jobs `test (windows-latest, 22 e 24)` falhavam desde a 0.6.17. Das 6 falhas da run 49448152819, todas eram **só o teste**: caminhos POSIX montados no teste (`pluginUpdate` e `updateCheck`, agora com `path.join`), testes de skills que rodavam com a plataforma da máquina quando o Windows não oferece skills de propósito (agora fixam `platform: 'linux'`) e o nome curto `RUNNER~1` no teste do modelo de agente (agora `fs.realpathSync.native`). Em 2026-12-12 já tinham sido corrigidos `claudeCodeFixtures` (`fileURLToPath`) e o teste do `FileCache` (`utimes`). **Defeito real:** o `FileCache` no Windows confiava no `stat` das pastas, que no NTFS pode não mudar quando entra um arquivo; uma mensagem nova da fila podia levar até ~10 s para aparecer no app. Agora, no Windows, a lista das pastas de estado é relida a cada conferência (no máximo a cada 200 ms); o conteúdo dos arquivos continua seguindo o `stat`. Conferido no CI: run 49625153993 (main em `94cadd7`) toda verde, inclusive `npm -w ui test` e `npm run test:build` no Windows, que não rodavam enquanto o `npm test` falhava (três jobs do macOS foram cancelados por falta de máquina e passaram ao rodar de novo).
+- 0.11.3 ("Sessão em segundo plano na pasta pessoal não abre", visto em 2026-12-11 na 0.9.16 em `/home/marcelo`): o Claude Code respondeu "Workspace not trusted. The home directory is trusted one session at a time…" ao `claude --bg` (nova sessão e Retomar), e o app mandava aceitar a confiança, o que não resolvia. **Mudança de escopo:** a primeira versão desta correção recusava a pasta pessoal antes de chamar o Claude Code e escondia o Retomar e o modo terminal das sessões dela. Em 2026-12-15 o autor abriu pelo app uma sessão em segundo plano em `/home/mdiniz` com o Claude Code 2.1.347 e `hasTrustDialogAccepted: false`, e ela funcionou: a regra não vale sempre. A causa foi achada depois: nesta máquina, `/home` é confiável, e essa confiança cobre a pasta pessoal (ver o item em aberto). Então o app só reage à recusa de verdade (`isHomeTrustError`, conferido antes do `isUntrustedError`, porque a mesma mensagem diz "not trusted"): na nova sessão, o código `home-folder` e um texto traduzido (o Claude Code recusou uma sessão em segundo plano nesta pasta; usar uma subpasta ou um terminal nela) no lugar do "aceite a confiança"; no Retomar, `resumeErrorCode: 'home-folder'`, e o painel "Sessão encerrada" mostra a explicação e `claude --resume <id>` com botão de copiar, sem "Retomar em segundo plano" (painel e menu ⋮) só enquanto esse erro aparece. Uma pasta só não aceita continua com `untrusted`. Em aberto: item "Pasta pessoal: quando o Claude Code recusa `claude --bg` nela".
+- 0.11.2 ("Trocar o modo de permissão pelo app", pedido em 2026-12-11; referência do Claude Desktop de 2026-12-15): o chip do modo abre o menu "Modo de permissão" com Automático, Manual, Aceitar edições, Planejamento e Ignorar permissões, uma linha de explicação cada, ✓ no atual e atalhos 1 a 5; no "+", o campo "Modo inicial" (sem Ignorar permissões). Spec `docs/superpowers/specs/2026-12-15-permission-mode-design.md`. Achados: só o Shift+Tab troca o modo (o `/plan` existe, mas escreve na conversa); nenhum hook avisa a troca, então o hub aperta uma vez por vez e confere o rodapé da tela (`⏸ plan mode on`…) antes de apertar de novo, e só com o prompt livre. No modo chat isso vai por um `claude attach` próprio; no modo terminal, pelo terminal aberto (com o ticket dele), que é o único caminho para Ignorar permissões. Decisões do autor (2026-12-15): confirmação só para Ignorar permissões; sessão ocupada recusa; o app segura mensagens durante a troca; o "+" não oferece liberar Ignorar permissões; nomes do Desktop (agendamentos mantêm os seus); no modo chat a troca nunca para em Ignorar permissões. Telas reais da 2.1.347 em `test/fixtures/claude-code/2.1.347/mode-screens/`. Visto pelo Claude em 2026-12-15 (Claude Code 2.1.347), numa sessão em segundo plano de teste sem `/cc` e sem prompt, já removida: o caminho do modo chat (`claude attach` próprio, Shift+Tab, rodapé conferido) foi de Manual a Planejamento (2 toques), a Aceitar edições (3) e de volta a Manual (3), e o modo ficou de um attach para o outro. Não visto: a rota inteira pelo app, o modo terminal e a tela com um pedido de permissão.
+- 0.11.1 (painel do subagente empurrava o app para cima, visto em 2026-12-15 na 0.11.0): causa achada reproduzindo num Chrome sem janela. A transcrição do subagente rolava por dentro, mas não era uma caixa posicionada; as etiquetas para leitor de tela das linhas de ação que falharam (`sr-only`, posição absoluta) ficavam presas à página, na altura delas dentro da lista aberta, e a página passava da altura da janela (2681 px numa janela de 876). Ao chegar ao fim da transcrição, a roda passava para a página e o app inteiro subia. A conversa não tinha o problema porque a caixa dela já era posicionada. A barra horizontal vinha do grupo de ações, que tinha 600 px fixos mesmo num painel mais estreito. Correção: a transcrição (e as outras caixas do painel) seguram o que é posicionado dentro delas; a transcrição rola só a si mesma (sem `scrollIntoView`); o grupo de ações fica no máximo da largura do painel; `html` e `body` não rolam e o `#root` corta o que ainda vazar (a exportação em PDF continua imprimindo todas as páginas).
 - 0.11.0 (rodada de design; "Rever o layout da parte superior" e "Revisão das Configurações", ambos pedidos em 2026-12-11): maquete no artefato "AI Chat Center — telas do app" (fase 1, telas da 0.10.2; fase 2, propostas P1 a P6), aprovadas pelo autor em 2026-12-14 (P1 A, P2 A, P3, P4, P5, P6 e os acertos rápidos). Cabeçalho da conversa com as ferramentas num grupo fixo à direita (antes a busca sumia no modo terminal, o seletor mudava de lugar e o clique seguinte caía na busca); uso de 5 horas em três linhas fixas; subagentes no canto do avatar; rodapé do campo com dica curta, chips iguais e versão do plugin só quando difere; um componente de diálogo para o app inteiro; Configurações como página com Aparência, Cenas, Conversas, Avisos, Sessões e Sobre (a prévia dos estágios das cenas continua no diálogo de Cenas, por cima da conversa); "1 ativo/1 pausado" e nomes dos modelos no formulário de agendamento. A opção B do cabeçalho (abas) e a do rodapé (atalhos com nome) não foram escolhidas. Spec `docs/superpowers/specs/2026-12-14-design-round-design.md`.
 - 2026-12-13: as tarefas agendadas do Claude Desktop (vigia do CHANGELOG e dev agendado, montadas em 2026-12-06) foram trocadas por Agendamentos do próprio app (0.10.0): "Changelog do Claude Code", todo dia às 08:06, e "AI Chat Center - Dev Agendado", todo dia às 09:06, na pasta do repositório. As do Desktop eram rotinas da nuvem e nunca conseguiram rodar comandos neste computador. As regras combinadas em 2026-12-06 continuam: um item por execução, worktree `.claude/worktrees/dev-agendado`, branch `auto/dev-agendado`, sem push e sem merge, parada com 5 itens sem revisão.
 - 0.10.2: Arquivos diziam "Pasta não encontrada" numa sessão que passou por um worktree (visto em 2026-12-13, 0.10.1). Causa: o topo do painel mostrava a pasta atual da sessão (do `claude agents`), mas as rotas de arquivos usavam só o `cwd` da inscrição, gravado pelo `/cc`; a sessão tinha reconectado dentro de um worktree depois apagado. Correção (versão simples aprovada pelo autor): `file`, `files/list` e `files/exists` usam a pasta que o `claude agents` lista para essa mesma sessão (id exato, pasta absoluta), e a da inscrição quando ela não aparece ou a consulta falha; uma pasta só por vez, mais os anexos; a resposta do `claude agents` fica guardada 5 s nessas rotas. A inscrição não muda (o Retomar usa o `cwd` dela). Pasta da sessão que não existe mais: 404 `folder-gone` com a pasta, e o app diz "A sessão estava em <pasta>, que não existe mais"; sessão desconhecida ou removida: 404 `no-session`, "Esta sessão não existe mais"; arquivo ou pasta ausente dentro de uma pasta que existe continua "não encontrado". As regras de arquivos privados, pastas com ponto da pasta pessoal, nomes de segredos, `node_modules`, links para fora e `~/Library` não mudaram.

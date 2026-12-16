@@ -31,6 +31,8 @@ import {
   type ResumeResult,
 } from '../bgSessions.js';
 import { configDirOf, sameFolder } from '../folders.js';
+import { modeAnswer, modeLogLine, openAttachScreen, storeModeResult, switchMode, type ModeResult, type ModeScreen } from '../modeSwitch.js';
+import { toNewSessionMode, toTarget } from '../../shared/permissionModes.js';
 import { FolderError, resolveHomeFolder } from '../folderBrowse.js';
 import { openTerminal, type OpenTerminalResult, type TerminalTarget } from '../openTerminal.js';
 import type { TerminalManager } from '../terminal.js';
@@ -40,6 +42,18 @@ import type { HubContext, Route, SessionRoute } from './context.js';
 
 /** `claude --bg` refused the folder: it was never trusted in Claude Code ("Workspace not trusted"). */
 export const isUntrustedError = (error: string) => /not trusted|trust (this|the) folder|trust dialog/i.test(error);
+
+/**
+ * `claude --bg` refused the home folder: some Claude Code versions trust it one interactive session at a time ("The
+ * home directory is trusted one session at a time"), so accepting the trust dialog there does not help. Only this
+ * answer counts: the hub never refuses the home folder by itself (2.1.347 runs background sessions there). Checked
+ * first: the same message also says "not trusted".
+ */
+export const isHomeTrustError = (error: string) => /home (directory|folder) is trusted one session at a time/i.test(error);
+
+/** The code the app gets for a refused `claude --bg`: the home folder, a folder never trusted, or none. */
+export const bgRefusalCode = (error: string): 'home-folder' | 'untrusted' | undefined =>
+  isHomeTrustError(error) ? 'home-folder' : isUntrustedError(error) ? 'untrusted' : undefined;
 
 /**
  * After a connect typed into a background session, how long another one for the same session is refused: the
@@ -61,6 +75,8 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
   const manage = opts.bg?.manage ?? ((a: BgAction, id: string, configDir: string | undefined) => manageBackground(a, id, configDir));
   const update = opts.bg?.updatePlugin ?? ((configDir: string | undefined) => updatePlugin(configDir));
   const home = opts.bg?.home ?? os.homedir();
+  const attachScreen = opts.bg?.modeScreen ?? ((id: string) => openAttachScreen(id));
+  const runSwitch = opts.bg?.switchMode ?? ((screen: ModeScreen, target: Parameters<typeof switchMode>[1]) => switchMode(screen, target));
   /** The Update button runs one update at a time, whichever session asked. */
   let updating = false;
   /**
@@ -244,13 +260,16 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       // any folder inside the home folder (spec 2026-11-25-any-folder).
       const body = (await readJsonBody(req)) as Record<string, unknown> | null;
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'invalid body');
-      const { cwd, name, model, effort, worktree, template } = body;
+      const { cwd, name, model, effort, worktree, template, permissionMode } = body;
       const opt = (v: unknown) => v === undefined || v === null || v === '';
       if (typeof cwd !== 'string') throw new HttpError(400, 'invalid folder');
       if (!opt(name) && !isSessionName(name)) throw new HttpError(400, 'invalid name');
       if (!opt(model) && !isModel(model)) throw new HttpError(400, 'invalid model');
       if (!opt(effort) && !isEffort(effort)) throw new HttpError(400, 'invalid effort');
       if (!opt(worktree) && !isWorktreeName(worktree)) throw new HttpError(400, 'invalid worktree name');
+      // The initial permission mode (spec 2026-12-15-permission-mode): never Bypass from the app.
+      const initialMode = opt(permissionMode) ? undefined : toNewSessionMode(permissionMode);
+      if (initialMode === null) throw new HttpError(400, 'invalid permission mode', 'invalid-mode');
       const tpl = template as { kind?: unknown; name?: unknown } | null | undefined;
       if (!opt(tpl) && (typeof tpl !== 'object' || Array.isArray(tpl) || !isTemplateKind(tpl?.kind) || !isTemplateName(tpl?.name))) {
         throw new HttpError(400, 'invalid template');
@@ -272,13 +291,15 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
         model: opt(model) ? undefined : (model as string),
         effort: opt(effort) ? undefined : (effort as NewSession['effort']),
         ...(chosen?.kind === 'agent' ? { agent: chosen.name } : {}),
+        ...(initialMode ? { initialMode } : {}),
         // A folder with no earlier session gets undefined: the default config dir, never passed explicitly
         // (see configDirFor, fix 291854c).
         configDir: configDirOf(await listRegistrations(), dir, bgPlatform),
       });
       if (!r.ok) {
         log(`new session in ${dir} failed: ${r.error}`);
-        return sendJson(res, 502, isUntrustedError(r.error) ? { error: r.error, code: 'untrusted' } : { error: r.error });
+        const code = bgRefusalCode(r.error);
+        return sendJson(res, 502, code ? { error: r.error, code } : { error: r.error });
       }
       fanOut({ type: 'sessions' });
       if (chosen?.kind === 'skill') {
@@ -468,6 +489,44 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
         typing.delete(sid);
       }
       return sendJson(res, 200, { ok: true });
+    }
+    if (m[2] === 'permission-mode' && method === 'POST') {
+      // Switches the permission mode from chat mode (spec 2026-12-15-permission-mode): Shift+Tab pressed through
+      // `claude attach`, each press checked on screen. Only a mode of the fixed list; Bypass only in terminal mode.
+      const body = (await readJsonBody(req)) as { mode?: unknown } | null;
+      const target = toTarget(body && typeof body === 'object' && !Array.isArray(body) ? body.mode : undefined);
+      if (!target) throw new HttpError(400, 'invalid mode', 'invalid-mode');
+      if (target === 'bypassPermissions') throw new HttpError(403, 'bypass permissions is switched only in terminal mode', 'bypass-terminal-only');
+      const reg = await getRegistration(sid);
+      if (!reg || !isActive(reg)) throw new HttpError(404, 'no such session');
+      if (bgPlatform === 'win32') throw new HttpError(501, 'not available on Windows yet');
+      const live = await listLive();
+      if (live === null) throw liveFailed();
+      const l = live.find((x) => x.sessionId === sid);
+      if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(409, 'not a background session', 'not-background');
+      const blocked = await typeBlocked(sid, { ...l, bgId: l.bgId });
+      if (blocked === 'terminal-open') throw new HttpError(409, 'a terminal is open', 'terminal-open');
+      if (blocked) throw new HttpError(409, 'session is busy', 'busy');
+      typing.add(sid);
+      let r: ModeResult;
+      try {
+        const a = await attachScreen(l.bgId);
+        try {
+          r = await runSwitch(a.screen, target);
+        } finally {
+          a.close();
+        }
+      } catch (e) {
+        if (e instanceof CommandUnsupportedError) throw new HttpError(501, 'not available on Windows yet');
+        log(`permission mode of ${sid} to ${target} failed: ${(e as Error).message}`);
+        throw new HttpError(502, 'could not reach the session', 'not-confirmed');
+      } finally {
+        typing.delete(sid);
+      }
+      log(modeLogLine(sid, target, r));
+      await storeModeResult(sid, r, fanOut, log);
+      const answer = modeAnswer(r);
+      return sendJson(res, answer.status, answer.body);
     }
     if (m[2] === 'plugin-update' && method === 'POST') {
       // The Update button (backlog idea 29), offered where the app shows a session on an older plugin: updates

@@ -1285,6 +1285,13 @@ describe('resume endpoint (background sessions)', () => {
     const u = await start(fakeProvider(), { bg: { listLive: async () => [live({ sessionId: 'c7aea875-0000-4000-8000-000000000003', kind: 'background', bgId: '12d07505' })], resume } });
     expect((await post(u)).status).toBe(202);
   });
+  it('Claude Code refusing the home folder in the background gives the code home-folder (the app explains it)', async () => {
+    await markDisconnected('s1', 'exited');
+    const msg = 'Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory.';
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: false as const, error: msg }) } });
+    expect((await post(u)).status).toBe(202);
+    await vi.waitFor(() => expect(resumeView('s1', null)).toEqual({ resumeError: msg, resumeErrorCode: 'home-folder' }), { timeout: 5000 });
+  });
   it('404 for unknown or removed sessions; 401 without token', async () => {
     const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: true as const }) } });
     expect((await post(u, 'nope')).status).toBe(404);
@@ -1812,16 +1819,20 @@ describe('start templates (backlog idea 32)', () => {
     fs.writeFileSync(file, text);
   };
   beforeEach(() => {
-    me = fs.realpathSync(tmpDir('acc-me-'));
+    // The native realpath, like the hub's: on Windows it also expands 8.3 short names (RUNNER~1).
+    me = fs.realpathSync.native(tmpDir('acc-me-'));
     proj = path.join(me, 'proj');
     write(path.join(me, '.claude', 'skills', 'coordinator', 'SKILL.md'), '---\nname: coordinator\ndescription: Coordinates developer agents.\n---\nTHE BODY\n');
     write(path.join(me, '.claude', 'agents', 'r.md'), '---\nname: code-reviewer\ndescription: Reviews code\n---\nTHE PROMPT\n');
     write(path.join(proj, '.claude', 'skills', 'release', 'SKILL.md'), '---\ndescription: Releases\n---\n');
   });
+  // Skills are not offered on Windows (0.9.13): the tests of skill templates pin a platform that has them, so
+  // they run the same on every host; the Windows tests below pin win32.
+  const SKILLS = 'linux' as const;
   const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: proj, kind: 'background', sessionId: SID, bgId: BG, name: 'n', status: 'idle', ...over });
 
   it('lists the user and folder templates (names and descriptions only) for a folder inside the home folder', async () => {
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me } });
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me, platform: SKILLS } });
     const r = await list(u, proj);
     expect(r.status).toBe(200);
     expect(JSON.parse(r.body)).toEqual({
@@ -1884,7 +1895,7 @@ describe('start templates (backlog idea 32)', () => {
       looks++;
       return looks < 3 ? [] : [bgLive()];
     };
-    const u = await start(fakeProvider(), { bg: { listLive, start: startFn, type, home: me, templateWatch: { intervalMs: 1, sleep: () => new Promise((res) => setTimeout(res, 1)) } } });
+    const u = await start(fakeProvider(), { bg: { listLive, start: startFn, type, home: me, platform: SKILLS, templateWatch: { intervalMs: 1, sleep: () => new Promise((res) => setTimeout(res, 1)) } } });
     const r = await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator' } });
     expect(r.status).toBe(201);
     expect(JSON.parse(r.body)).toEqual({ ok: true, bgId: BG, template: 'pending' });
@@ -1899,7 +1910,7 @@ describe('start templates (backlog idea 32)', () => {
 
   it('a skill template without a short id from claude --bg says it was not typed', async () => {
     const type = vi.fn(async () => {});
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => ({ ok: true as const }), type, home: me } });
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => ({ ok: true as const }), type, home: me, platform: SKILLS } });
     const r = await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator' } });
     expect(r.status).toBe(201);
     expect(JSON.parse(r.body)).toEqual({ ok: true, template: 'not-typed' });
@@ -1981,6 +1992,21 @@ describe('folder browser and any folder (spec 2026-11-25-any-folder)', () => {
       expect(r.body).not.toContain(root);
     }
     expect(startFn).not.toHaveBeenCalled();
+  });
+
+  it('the home folder itself is left to Claude Code: the hub does not refuse it (2.1.347 runs background sessions there)', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: 'abcd1234' }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, home: me } });
+    expect((await post(u, { cwd: me })).status).toBe(201);
+    expect(startFn).toHaveBeenCalledWith(expect.objectContaining({ cwd: me }));
+  });
+
+  it('502 with code "home-folder" when claude --bg refuses with the home folder message (not "untrusted")', async () => {
+    const msg = 'Error: Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory.';
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => ({ ok: false as const, error: msg }), home: me } });
+    const r = await post(u, { cwd: path.join(me, 'new-proj') });
+    expect(r.status).toBe(502);
+    expect(JSON.parse(r.body)).toEqual({ error: msg, code: 'home-folder' });
   });
 
   it('502 with code "untrusted" when claude --bg refuses the folder as not trusted', async () => {

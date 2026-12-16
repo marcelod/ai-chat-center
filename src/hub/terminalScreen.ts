@@ -186,6 +186,11 @@ export class TerminalMirror {
     return out;
   }
 
+  /** The visible rows as text, unmasked: only for the hub's own checks (the mode switch), never sent. */
+  visibleRows(): string[] {
+    return this.text();
+  }
+
   /** The text of the cursor's row, unmasked: only for the hub's own checks, never sent. */
   promptLine(): string {
     const b = this.term.buffer.active;

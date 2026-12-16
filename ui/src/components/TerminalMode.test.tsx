@@ -11,11 +11,14 @@ import type { PendingMessage } from '../useLiveSessions';
 // Terminal mode (spec 2026-12-03-terminal-mode): the per-conversation Chat/Terminal toggle.
 
 vi.mock('./TerminalView', () => ({
-  default: ({ sessionId, onBackToChat }: { sessionId: string; onBackToChat(): void }) => (
+  default: ({ sessionId, onBackToChat, onTicket }: { sessionId: string; onBackToChat(): void; onTicket?: (t: string | null) => void }) => (
     <div data-testid="terminal-view-stub">
       terminal of {sessionId}
       <button type="button" onClick={onBackToChat}>
         stub back
+      </button>
+      <button type="button" onClick={() => onTicket?.('T1')}>
+        stub open
       </button>
     </div>
   ),
@@ -31,7 +34,7 @@ const session = (over: Partial<SessionView> = {}): SessionView => ({
   ...over,
 });
 
-function setup(s = session(), opts: { terminalAvailable?: boolean; pending?: PendingMessage[] } = {}) {
+function setup(s = session(), opts: { terminalAvailable?: boolean; pending?: PendingMessage[]; onSwitchMode?: (m: string, ticket?: string) => Promise<string> } = {}) {
   return render(
     <LangProvider lang="en">
       <ChatView
@@ -43,6 +46,7 @@ function setup(s = session(), opts: { terminalAvailable?: boolean; pending?: Pen
         onBack={() => {}}
         onCommand={async () => {}}
         terminalAvailable={opts.terminalAvailable ?? true}
+        onSwitchMode={opts.onSwitchMode}
       />
     </LangProvider>,
   );
@@ -202,5 +206,35 @@ describe('session list', () => {
       </LangProvider>,
     );
     expect(screen.getAllByText('in terminal mode')).toHaveLength(1);
+  });
+});
+
+describe('permission mode in terminal mode (spec 2026-12-15-permission-mode)', () => {
+  it('the chip moves to the header, first in the tools; it switches through the open terminal, Bypass included', async () => {
+    const onSwitchMode = vi.fn(async (m: string) => m);
+    setup(session({ mode: 'plan' }), { onSwitchMode });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Terminal mode' }));
+    await screen.findByTestId('terminal-view-stub');
+    const tools = screen.getByTestId('header-tools');
+    // Before the terminal is open (no ticket yet) the chip only shows the mode.
+    expect(within(tools).queryByRole('button', { name: /^Switch the permission mode/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'stub open' }));
+    const chip = within(tools).getByRole('button', { name: 'Switch the permission mode: Plan' });
+    expect(tools.firstElementChild).toContainElement(chip);
+    await user.click(chip);
+    await user.click(screen.getByRole('menuitemradio', { name: /^Bypass permissions/ }));
+    await user.click(screen.getByRole('button', { name: 'Switch' }));
+    expect(onSwitchMode).toHaveBeenCalledWith('bypassPermissions', 'T1');
+  });
+
+  it('a busy session: the header chip says to wait for the turn, or to use Shift+Tab in the terminal', async () => {
+    setup(session({ mode: 'auto', state: 'busy' }), { onSwitchMode: vi.fn(async (m: string) => m) });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Terminal mode' }));
+    await user.click(await screen.findByRole('button', { name: 'stub open' }));
+    await user.click(screen.getByRole('button', { name: 'Switch the permission mode: Automatic' }));
+    expect(screen.getByRole('menuitemradio', { name: /^Plan/ })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('mode-menu-reason')).toHaveTextContent('or press Shift+Tab in the terminal');
   });
 });

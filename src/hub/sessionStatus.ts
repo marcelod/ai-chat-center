@@ -149,6 +149,7 @@ export function sessionsSignature({ connected, others, usage }: SessionsResponse
       s.context ?? null,
       s.resuming ?? false,
       s.resumeError ?? null,
+      s.resumeErrorCode ?? null,
       s.continuedAs ?? null,
       s.continuedFrom ?? null,
       s.agentsWorking ?? 0,

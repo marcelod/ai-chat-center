@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.347
+▝▜██████▀  Opus 5.5 with medium effort · Claude Pro
+ ▝▝   ▝▝   ~/project
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                  Advisor Tool (experimental) is on and may use more tokens · /advisor
+──────────────────────────────────────────────────────────────────────────────────────────────────── mode-fixture ─
+❯ Try "refactor types.ts"
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  user@host:~/project
+  project (main) | 🤖 Opus 5.5 | ⏱ 0m | 🧠 medium
+  ⏸ plan mode on (shift+tab to cycle) · ← 5 agents
+
+
+
+
+
+
+
+
+
+

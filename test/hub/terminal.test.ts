@@ -48,6 +48,7 @@ function stubMirror(): StubMirror {
     },
     isAgentView: () => m.agent,
     promptLine: () => m.prompt,
+    visibleRows: () => ['ROWS'],
     modes: () => ({ mouse: 'none', sgrMouse: false, focus: false, bracketedPaste: false, appCursor: false, cursorVisible: true }),
     cursor: () => ({ x: 0, y: 0 }),
     dispose: vi.fn(),
@@ -186,6 +187,24 @@ describe('TerminalManager', () => {
     t.input('sid-1', 'ls\r');
     await settle();
     expect(children[0].written.join('')).toBe('ls\r');
+  });
+
+  it('a permission mode switch writes only Shift+Tab, reads the mirror, and holds the keys of the person until released', async () => {
+    const t = manager();
+    expect(t.modeScreen('sid-1')).toBeNull(); // no terminal open
+    t.open('sid-1', '0123abcd', 120, 40);
+    const ms = t.modeScreen('sid-1')!;
+    expect(ms).not.toBeNull();
+    expect(t.modeScreen('sid-1')).toBeNull(); // one switch at a time
+    expect(await ms.screen.rows()).toEqual(['ROWS']);
+    await ms.screen.shiftTab();
+    expect(t.input('sid-1', 'hi\r')).toBe(false); // held: the app sends it again
+    await settle();
+    expect(children[0].written.join('')).toBe('\x1b[Z');
+    ms.release();
+    expect(t.input('sid-1', 'hi\r')).toBe(true);
+    await settle();
+    expect(children[0].written.join('')).toBe('\x1b[Zhi\r');
   });
 
   it('respects the pipe: while the attach does not read, keys queue up to a cap, then are refused whole', async () => {

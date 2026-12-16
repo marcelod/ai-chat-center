@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.0";
+var VERSION = "0.11.3";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -955,6 +955,10 @@ function isCcCommand(prompt) {
   if (arg === "updates off") return "updates-off";
   return "unknown";
 }
+
+// src/shared/permissionModes.ts
+var PERMISSION_TARGETS = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];
+var KNOWN_MODES = [...PERMISSION_TARGETS, "dontAsk"];
 
 // src/hub/bgSessions.ts
 var BG_ID_RE = /^[0-9a-f]{8}$/;

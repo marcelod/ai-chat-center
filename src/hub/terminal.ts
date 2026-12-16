@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { cleanEnv, configDirFor, isBgId, scriptArgs, type Spawn } from './bgSessions.js';
 import { TerminalMirror } from './terminalScreen.js';
+import { SHIFT_TAB, type ModeScreen } from './modeSwitch.js';
 import { paths } from '../core/paths.js';
 
 /** 'left': `/exit` or `/quit` was typed; in an attach it leaves for the agents view, so the app goes back to chat. */
@@ -118,6 +119,8 @@ interface Term {
 
 export class TerminalManager {
   private terms = new Map<string, Term>();
+  /** Sessions whose terminal is in a permission mode switch (spec 2026-12-15-permission-mode). */
+  private switching = new Set<string>();
   private spawnFn: Spawn;
   private platform: NodeJS.Platform;
   private log: (m: string) => void;
@@ -245,6 +248,9 @@ export class TerminalManager {
   input(sid: string, data: string): boolean {
     const t = this.terms.get(sid);
     if (!t || t.reopening || t.closed) return true;
+    // A permission mode switch is pressing Shift+Tab: the person's keys wait (the app sends them again), so typed
+    // text cannot start a turn in a mode the switch only passes through.
+    if (this.switching.has(sid)) return false;
     // The agents view may be drawn already while its frame waits for the throttle: no key may act on it.
     if (t.mirror.isAgentView()) {
       this.reopen(t);
@@ -262,6 +268,24 @@ export class TerminalManager {
     }
     stdin.write(data);
     return true;
+  }
+
+  /**
+   * The open terminal's screen for a permission mode switch: its rows from the mirror, and Shift+Tab written
+   * straight to the attach. Null when no terminal is open (or one switch already runs). `release` must be called
+   * at the end: until then the person's keys are held back (input() answers false).
+   */
+  modeScreen(sid: string): { screen: ModeScreen; release: () => void } | null {
+    const t = this.terms.get(sid);
+    if (!t || t.closed || t.reopening || this.switching.has(sid)) return null;
+    this.switching.add(sid);
+    const screen: ModeScreen = {
+      rows: () => (t.closed || t.reopening ? [] : t.mirror.visibleRows()),
+      shiftTab: () => {
+        if (!t.closed && !t.reopening) t.child.stdin?.write(SHIFT_TAB);
+      },
+    };
+    return { screen, release: () => this.switching.delete(sid) };
   }
 
   resize(sid: string, cols: number, rows: number): void {

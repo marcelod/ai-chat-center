@@ -181,7 +181,7 @@ export function SubagentList({ load, onOpen, now, since, historyOpen, onHistoryO
   const { running, recent, history } = groupSubagents(value, since);
   const current = [...running, ...recent];
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="relative min-h-0 flex-1 overflow-y-auto">
       {running.length === 0 && <p className="px-4 py-3 text-sm text-muted">{t('ui.panel.noneRunning')}</p>}
       {current.length > 0 && (
         <ul className={`divide-y divide-line ${running.length === 0 ? 'border-t border-line' : ''}`}>
@@ -222,12 +222,14 @@ export function SubagentList({ load, onOpen, now, since, historyOpen, onHistoryO
 export function SubagentTranscript({ load, title, finished }: { load: () => Promise<ChatEvent[]>; title: string; finished?: boolean }) {
   const t = useT();
   const { value, error } = usePolled(load, SUBAGENTS_POLL_MS, { maxMs: SUBAGENT_IDLE_POLL_MS, stop: finished });
-  const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   /** Whether the reader is at (or near) the end; the first load always goes there. */
   const atEnd = useRef(true);
   const count = value?.length ?? 0;
   useEffect(() => {
-    if (atEnd.current) end.current?.scrollIntoView?.({ block: 'end' });
+    // Only this box scrolls: scrollIntoView would also move every scrollable ancestor, the page included.
+    const el = box.current;
+    if (atEnd.current && el) el.scrollTop = el.scrollHeight;
   }, [count]);
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
     const box = e.currentTarget;
@@ -252,9 +254,11 @@ export function SubagentTranscript({ load, title, finished }: { load: () => Prom
     }
   };
   return (
-    <div data-testid="subagent-transcript" onScroll={onScroll} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-page px-3 py-4">
+    // `relative`: the box holds its absolutely placed descendants (the screen-reader labels of the action rows).
+    // Without it they hang off the page at their place far down the transcript, the page grows taller than the
+    // window and the wheel scrolls the whole app up (live test 2026-12-15).
+    <div ref={box} data-testid="subagent-transcript" onScroll={onScroll} className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-page px-3 py-4">
       {value.length === 0 ? <PanelMessage>{t('ui.panel.noMessages')}</PanelMessage> : value.map(render)}
-      <div ref={end} />
     </div>
   );
 }

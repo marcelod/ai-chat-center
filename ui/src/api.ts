@@ -249,7 +249,8 @@ export async function browseFolders(path?: string, hidden = false): Promise<Fold
   return request<FolderListing>(`/api/folders/browse${qs ? `?${qs}` : ''}`);
 }
 /** `template`: a start template the hub listed for the folder (backlog idea 32). */
-export type NewSessionInput = { cwd: string; name?: string; model?: string; effort?: string; worktree?: string; template?: { kind: StartTemplateKind; name: string } };
+/** `permissionMode`: the initial mode (spec 2026-12-15-permission-mode); never Bypass. */
+export type NewSessionInput = { cwd: string; name?: string; model?: string; effort?: string; permissionMode?: string; worktree?: string; template?: { kind: StartTemplateKind; name: string } };
 
 /** The start templates (skills and agents) the hub offers for a new session in `cwd`: names and descriptions only. */
 export async function listTemplates(cwd: string): Promise<StartTemplatesResponse> {
@@ -258,7 +259,8 @@ export async function listTemplates(cwd: string): Promise<StartTemplatesResponse
 /**
  * Starts a new background session that connects to the app at once. Resolves to its short id when
  * `claude --bg` showed one. Rejects with ApiError (`detail`: the output of `claude --bg` on a 502; `code`
- * `untrusted` when the folder was never trusted in Claude Code; `not-git` on a 400 for a worktree outside git).
+ * `untrusted` when the folder was never trusted in Claude Code; `home-folder` when Claude Code refused a background
+ * session in the home folder ("trusted one session at a time"); `not-git` on a 400 for a worktree outside git).
  */
 export async function newSession(input: NewSessionInput): Promise<{ bgId?: string }> {
   const check = await verifyHub();
@@ -469,6 +471,21 @@ export async function sendCommand(sid: string, text: string): Promise<void> {
   }
   if (check === 'unreachable') throw new ApiError(0);
   await request<unknown>(`/api/sessions/${encodeURIComponent(sid)}/command`, { method: 'POST', body: JSON.stringify({ text }) });
+}
+/**
+ * Switches the permission mode of a background session from chat mode (spec 2026-12-15-permission-mode) and
+ * resolves to the mode the hub read on screen. Rejects with ApiError: 400, 403 `bypass-terminal-only`, 409 (`busy`,
+ * `terminal-open`, `not-background`, `mode-unavailable`, `not-at-prompt`), 501 Windows, 502 `not-confirmed`.
+ */
+export async function switchPermissionMode(sid: string, mode: string): Promise<string> {
+  const check = await verifyHub();
+  if (check === 'mismatch') {
+    dropToken();
+    throw new ApiError(401);
+  }
+  if (check === 'unreachable') throw new ApiError(0);
+  const r = await request<{ mode: string }>(`/api/sessions/${encodeURIComponent(sid)}/permission-mode`, { method: 'POST', body: JSON.stringify({ mode }) });
+  return r.mode;
 }
 /**
  * The Update button (backlog idea 29): the hub updates AI Chat Center in the session's Claude config dir, then
@@ -705,6 +722,19 @@ async function terminalSend(sid: string, ticket: string, sub: string, init: Requ
   });
   if (res.status === 401) dropToken();
   if (!res.ok) throw new ApiError(res.status, await errorCode(res));
+}
+
+/** Switches the permission mode through the open terminal (its ticket): Bypass permissions is allowed only here. */
+export async function terminalSwitchMode(sid: string, ticket: string, mode: string): Promise<string> {
+  const res = await fetch(`${terminalPath(sid)}/mode`, {
+    method: 'POST',
+    body: JSON.stringify({ mode }),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token ?? ''}`, 'X-Terminal-Ticket': ticket },
+  });
+  if (res.status === 401) dropToken();
+  if (!res.ok) throw new ApiError(res.status, await errorCode(res));
+  const j = (await res.json()) as { mode?: unknown };
+  return typeof j.mode === 'string' ? j.mode : mode;
 }
 
 export const terminalInput = (sid: string, ticket: string, data: string) =>

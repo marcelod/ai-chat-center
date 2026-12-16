@@ -189,7 +189,7 @@ function FileView({ path, line, load }: { path: string; line?: number; load: (pa
           </button>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="relative min-h-0 flex-1 overflow-auto">
         {state.status === 'loading' && <PanelMessage>{t('ui.panel.loading')}</PanelMessage>}
         {state.status === 'error' && <PanelMessage alert>{t(state.key, state.vars)}</PanelMessage>}
         {state.status === 'image' && (
@@ -223,7 +223,7 @@ function DiffPanel({ title, diff }: { title: string; diff: ToolDiff }) {
           {title}
         </p>
       )}
-      <div data-testid="panel-diff" className="min-h-0 flex-1 overflow-auto py-2 font-mono text-xs leading-5">
+      <div data-testid="panel-diff" className="relative min-h-0 flex-1 overflow-auto py-2 font-mono text-xs leading-5">
         <div className="min-w-max">
           <DiffLines diff={diff} />
         </div>

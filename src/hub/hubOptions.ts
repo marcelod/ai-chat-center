@@ -8,6 +8,8 @@ import type { TerminalManager } from './terminal.js';
 import type { HubUpdates } from './updateCheck/index.js';
 import type { OsScheduler } from './scheduler/osScheduler.js';
 import type { DraftModel } from './scheduler/draftChat.js';
+import type { ModeResult, ModeScreen } from './modeSwitch.js';
+import type { PermissionTarget } from '../shared/permissionModes.js';
 
 export interface HubOptions {
   provider: Provider;
@@ -81,5 +83,9 @@ export interface HubOptions {
     terminals?: TerminalManager | ((secrets: () => string[]) => TerminalManager);
     /** How often an open terminal rechecks terminal mode and the secrets to mask (default: TERMINAL_WATCH_MS). */
     terminalWatchMs?: number;
+    /** The screen of a background session for a permission mode switch from chat mode (default: openAttachScreen). */
+    modeScreen?: (bgId: string) => Promise<{ screen: ModeScreen; close: () => void }>;
+    /** The Shift+Tab loop of a permission mode switch (default: switchMode with its real timings). */
+    switchMode?: (screen: ModeScreen, target: PermissionTarget) => Promise<ModeResult>;
   };
 }

@@ -12,7 +12,7 @@ A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep 
 - **Every connected session in one window:** messages, replies, the actions Claude ran and the agents it talked to.
 - **Messages while Claude works** wait in a queue and are delivered when the turn ends, or right away with "Send now".
 - **Session state** (working, idle, waiting for you), an overview panel and optional browser notifications.
-- **Background sessions:** start, resume, stop and remove them, run slash commands, switch model and effort.
+- **Background sessions:** start, resume, stop and remove them, run slash commands, switch model, effort and permission mode.
 - **Terminal mode:** a background session's real Claude Code screen inside the app (see below).
 - **Schedules:** tasks Claude runs on this computer every day, on chosen weekdays or once a month, each run kept as a conversation (see below).
 - **Side panel:** the files Claude mentions, the session's folder, its subagents and its terminal screen.
@@ -65,6 +65,8 @@ These settings apply to every session, and only a command typed in the terminal 
 
 Sessions started with the app's **+** button, or resumed from the app, run as Claude Code background sessions (`claude --bg`). The app can run slash commands in them, switch their model and effort, and open them in a terminal from the ⋮ menu. A session you opened in a terminal receives only messages: type slash commands in its terminal. As in Claude Code, `/model` and `/effort` from the app also become the default for new sessions (`~/.claude/settings.json`).
 
+The permission mode chip under the message field opens a menu to switch it: Manual, Accept edits, Plan, Automatic or Bypass permissions, each explained in one line. The app presses Shift+Tab in the session for you, so only the modes that session offers can be chosen, and only between turns. Bypass permissions is switched only in terminal mode, and only in a session started with it allowed. A new session can start in any of the other four (**Initial mode**).
+
 New sessions can start in any folder under your home folder; a folder you never opened in Claude Code must be trusted first (run `claude` there once). In a git folder, a new session can run isolated in its own worktree; removing that session also deletes its worktree. A new session can also start from a template: one of your Claude Code agents (`~/.claude/agents` or the folder's `.claude/agents`), or a skill (`~/.claude/skills` or the folder's `.claude/skills`), which the app types as `/<name>` once the session has connected (not on Windows yet).
 
 ### Schedules
@@ -103,6 +105,7 @@ Everything stays on your computer: the hub listens only on 127.0.0.1 and the plu
 ## Limitations
 
 - Permission prompts are approved in the terminal or in terminal mode, not in chat mode.
+- The permission mode of a session in a terminal window is switched there (Shift+Tab).
 - A multiple-choice question from a turn you started in the terminal is answered in the terminal.
 - App messages wait for the turn to end (unless sent with "Send now"). After a session sits idle for more than 24 hours, they wait for its next turn.
 - After `/compact`, Claude may forget the connection: run `/cc` again.
