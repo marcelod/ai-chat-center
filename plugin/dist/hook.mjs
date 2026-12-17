@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.4";
+var VERSION = "0.11.5";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1355,6 +1355,7 @@ var en_default = {
     settingsPage: { close: "Close settings", back: "Back to the list", appearance: "Appearance", scenes: "Scenes", scenesHint: "The stage preview is in \u22EE \u2192 Background \u2192 Adjust scenes\u2026, over the conversation.", conversations: "Conversations", notifications: "Notifications", sessions: "Sessions", about: "About" },
     dialog: { close: "Close this window" },
     chatMenu: { label: "Conversation actions", rename: "Rename", remove: "Remove from app", confirmRemove: "Remove? Confirm", removeFailed: "Couldn't remove", pin: "Pin to top", unpin: "Unpin", disconnect: "Disconnect", confirmDisconnect: "Disconnect? Confirm", pinFailed: "Couldn't change the pin", disconnectFailed: "Couldn't disconnect", resume: "Resume in the background", openTerminal: "Open in a terminal", stop: "Stop session", confirmStop: "Stop? Confirm", stopFailed: "Couldn't stop", respawn: "Restart session", respawnFailed: "Couldn't restart", rm: "Remove from Claude Code", confirmRm: "Remove from Claude Code? Confirm", rmFailed: "Couldn't remove from Claude Code" },
+    split: { openBeside: "Open beside", rowMenu: "More options for {name}", close: "Close this side", showOther: "Show the other conversation: {name}", switchLabel: "Conversations side by side", divider: "Width of the two conversations", dividerHint: "Drag to resize; double-click to split in half", dropBeside: "Drop to open beside", dropHere: "Drop to open here" },
     export: { menu: "Export conversation", markdown: "Markdown (.md)", pdf: "PDF", failed: "Couldn't export", folder: "Folder", branch: "Branch", exportedAt: "Exported", claude: "Claude", toAgent: "Claude \u2192 {name}", attachments: "Attachments", images: "Images: {n}", untitled: "conversation" },
     background: {
       menu: "Background",
@@ -1826,6 +1827,7 @@ var pt_BR_default = {
     settingsPage: { close: "Fechar as configura\xE7\xF5es", back: "Voltar para a lista", appearance: "Apar\xEAncia", scenes: "Cenas", scenesHint: "A pr\xE9via dos est\xE1gios fica em \u22EE \u2192 Fundo \u2192 Ajustar cenas\u2026, por cima da conversa.", conversations: "Conversas", notifications: "Avisos", sessions: "Sess\xF5es", about: "Sobre" },
     dialog: { close: "Fechar esta janela" },
     chatMenu: { label: "A\xE7\xF5es da conversa", rename: "Renomear", remove: "Remover do app", confirmRemove: "Remover? Confirmar", removeFailed: "N\xE3o foi poss\xEDvel remover", pin: "Fixar no topo", unpin: "Desafixar", disconnect: "Desconectar", confirmDisconnect: "Desconectar? Confirmar", pinFailed: "N\xE3o foi poss\xEDvel alterar a fixa\xE7\xE3o", disconnectFailed: "N\xE3o foi poss\xEDvel desconectar", resume: "Retomar em segundo plano", openTerminal: "Abrir no terminal", stop: "Parar sess\xE3o", confirmStop: "Parar? Confirmar", stopFailed: "N\xE3o foi poss\xEDvel parar", respawn: "Reiniciar sess\xE3o", respawnFailed: "N\xE3o foi poss\xEDvel reiniciar", rm: "Remover do Claude Code", confirmRm: "Remover do Claude Code? Confirmar", rmFailed: "N\xE3o foi poss\xEDvel remover do Claude Code" },
+    split: { openBeside: "Abrir ao lado", rowMenu: "Mais op\xE7\xF5es de {name}", close: "Fechar este lado", showOther: "Mostrar a outra conversa: {name}", switchLabel: "Conversas lado a lado", divider: "Largura das duas conversas", dividerHint: "Arraste para ajustar; clique duas vezes para dividir ao meio", dropBeside: "Solte para abrir ao lado", dropHere: "Solte para abrir aqui" },
     export: { menu: "Exportar conversa", markdown: "Markdown (.md)", pdf: "PDF", failed: "N\xE3o foi poss\xEDvel exportar", folder: "Pasta", branch: "Branch", exportedAt: "Exportada em", claude: "Claude", toAgent: "Claude \u2192 {name}", attachments: "Anexos", images: "Imagens: {n}", untitled: "conversa" },
     background: {
       menu: "Fundo",
