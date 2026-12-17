@@ -8063,7 +8063,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.11.4";
+var VERSION = "0.11.5";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -15534,6 +15534,7 @@ import os16 from "node:os";
 var SCHEDULE_MODES = ["auto", "manual"];
 var FINAL_STATUSES = ["done", "failed", "timed-out", "stopped", "skipped", "missed"];
 var isFinal = (s) => FINAL_STATUSES.includes(s);
+var coversMissed = (r) => r.trigger === "manual" && !(isFinal(r.status) && !r.deliveredAt);
 var MAX_NAME2 = 80;
 var MAX_PROMPT = MAX_MESSAGE_TEXT;
 var MIN_MINUTES = 5;
@@ -16062,6 +16063,32 @@ var firstLine = (text) => {
   const plain = line.replace(/^[#>*\-\s]+/, "").replace(/\*\*/g, "");
   return plain.length > MAX_SUMMARY ? `${plain.slice(0, MAX_SUMMARY - 1)}\u2026` : plain;
 };
+var slotTime = (r) => Date.parse(r.slot ?? r.firedAt);
+function coverMissed(f, run2) {
+  const start = Date.parse(run2.firedAt);
+  for (const m of f.runs)
+    if (m.status === "missed" && m.decision === "pending" && slotTime(m) < start) {
+      m.decision = "covered";
+      m.coveredBy = run2.id;
+      m.coveredAt = run2.firedAt;
+    }
+}
+function uncoverMissed(f, runId) {
+  let back = false;
+  for (const m of f.runs)
+    if (m.status === "missed" && m.decision === "covered" && m.coveredBy === runId) {
+      m.decision = "pending";
+      delete m.coveredBy;
+      delete m.coveredAt;
+      back = true;
+    }
+  if (!back) return;
+  const pending = f.runs.filter((m) => m.status === "missed" && m.decision === "pending");
+  if (pending.length < 2) return;
+  const keep = pending.reduce((a, b) => slotTime(b) > slotTime(a) ? b : a);
+  keep.missedCount = pending.reduce((n, m) => n + (m.missedCount ?? 1), 0);
+  f.runs = f.runs.filter((m) => m === keep || !pending.includes(m));
+}
 function trimRuns(f, keep) {
   const gone = [];
   while (f.runs.length > keep) {
@@ -16292,6 +16319,7 @@ var Scheduler = class {
       const f = await readRuns(s.id);
       if (f.runs.some((r) => !isFinal(r.status))) throw new ScheduleError("busy");
       f.runs.unshift(run2);
+      if (run2.trigger === "manual") coverMissed(f, run2);
       const removed = trimRuns(f, s.keepRuns);
       await writeRuns(s.id, f);
       return removed;
@@ -16351,7 +16379,10 @@ var Scheduler = class {
           if (now - latest > LATE_GRACE_MS) {
             const count = slotsBetween(s, last, now);
             const pending = f.runs.find((r) => r.status === "missed" && r.decision === "pending");
-            if (pending) {
+            const cover = f.runs.find((r) => coversMissed(r) && (!isFinal(r.status) || Date.parse(r.firedAt) > latest));
+            if (cover) {
+              f.runs.unshift({ id: newId(), slot, trigger: "schedule", firedAt: nowIso, status: "missed", missedCount: count, decision: "covered", coveredBy: cover.id, coveredAt: cover.firedAt });
+            } else if (pending) {
               pending.slot = slot;
               pending.missedCount = (pending.missedCount ?? 1) + count;
             } else if (s.askMissed || active) {
@@ -16457,10 +16488,16 @@ var Scheduler = class {
     });
   }
   finish(id, runId, status, extra = {}) {
-    return this.patchRun(id, runId, (r) => {
+    return withSchedulesLock(async () => {
+      const f = await readRuns(id);
+      const r = f.runs.find((x) => x.id === runId);
+      if (!r) return null;
       Object.assign(r, extra);
       r.status = status;
       r.endedAt = new Date(this.d.now()).toISOString();
+      if (!r.deliveredAt) uncoverMissed(f, runId);
+      await writeRuns(id, f);
+      return r;
     });
   }
   /** Removes the sessions of runs dropped from a history. Never throws. */

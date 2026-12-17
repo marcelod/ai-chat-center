@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.5
+
+- Running a schedule by hand also answers its missed run: the "did not run" question and the orange notice go away, and the history shows "Covered by the manual run at HH:MM"
+- A missed run is not asked about when a run started by hand is still going, or already ran after the missed time
+- Run now on a schedule with a missed run says it also resolves that run
+- A missed run already answered in another tab leaves the question without an error
+
 ## 0.11.4
 
 - Settings has a new Plugin section with the `/ai-chat-center:cc` options: opening the app in its own window and looking for a new version can be turned on and off there
