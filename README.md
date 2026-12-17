@@ -74,7 +74,7 @@ New sessions can start in any folder under your home folder; a folder you never 
 The alarm clock next to the overview button opens **Schedules**. A schedule is a task (what Claude should do), a folder, when it runs (every day, chosen weekdays or one day of the month, at a time), the model and effort, and one of two permission modes: **Automatic** (Claude Code approves what is safe by itself and stops on anything risky) or **Ask everything**. "Configure with Claude instead" lets you describe the task in a chat; Claude only fills a draft, and you confirm it as with the form.
 
 - Each run is a new background session that gets the task as its first message. Its conversation shows only under Schedules, with a notification when it ends, fails or waits for you (with the app's notifications on). A run is stopped after its maximum time (30 minutes by default); the last 32 runs are kept (up to 200), and older ones are removed with their sessions.
-- The computer's scheduler (a systemd user timer or cron on Linux, launchd on macOS, Task Scheduler on Windows) starts AI Chat Center a couple of minutes before each run; nothing else runs from it. A run missed while the computer was off is asked about when the app opens, and recorded either way.
+- The computer's scheduler (a systemd user timer or cron on Linux, launchd on macOS, Task Scheduler on Windows) starts AI Chat Center a couple of minutes before each run; nothing else runs from it. A run missed while the computer was off is asked about when the app opens, unless you ran the schedule by hand after it, and recorded either way.
 - Schedules cannot use your home folder (Claude Code does not allow background sessions there), and a folder must be trusted in Claude Code first.
 
 ### Terminal mode
