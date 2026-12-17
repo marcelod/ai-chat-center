@@ -111,7 +111,7 @@ Combinado com o autor (2026-12-17):
 - **Painel geral, Agendamentos e Configurações** ocupam a área toda, como hoje; ao fechar, a divisão volta como estava.
 - **Na fila:** liberado para o dev agendado; o subagente de design faz.
 
-Textos novos nos dois idiomas ("Abrir ao lado", fechar a metade, alternar entre as duas). Conferir nos temas claro e escuro, com cena de fundo nas duas metades e a mesma conversa não pode abrir nas duas metades.
+Textos novos nos dois idiomas ("Abrir ao lado", fechar a metade, alternar entre as duas). A mesma conversa não abre nas duas metades (arrastar a que já está aberta não divide). Conferir nos temas claro e escuro e com cena de fundo nas duas metades.
 
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
