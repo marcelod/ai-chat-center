@@ -10,6 +10,7 @@ O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimen
 
 1. ✅ feito na 0.11.4 (branch `auto/dev-agendado`). **Marca do "ritmo" nas barras de uso** (item em "A fazer", liberado em 2026-12-14). Só o medidor de uso do rodapé da lista (`ui/src/components/UsageMeter.tsx`): tracinho nas barras de 5 horas e da semana na posição do tempo passado da janela (início = `resets_at` − 5 h ou − 7 dias), legenda "Agora: 1 h 48 min de 5 h" e "Agora: dia 3 de 7" nos dois idiomas, e a barra muda de cor quando o uso passa do tracinho. Sem mexer nas cenas nem no painel geral. Testes do medidor, nos temas claro e escuro, e com uma janela já reiniciada (sem tracinho).
 2. ⛔ parado: investigação pronta, aguardando aprovação do autor. As duas perguntas da investigação foram respondidas pelo autor em 2026-12-15 (ver o item); a implementação ainda não foi aprovada. **"Retomar" falhou com "claude not found on the PATH"**, junto com o ponto de segurança do PATH (liberado em 2026-12-07). **Só investigar:** não mudar código. Escrever no item a causa, os lugares onde o hub roda `claude`/`script` e a correção proposta, e marcar aqui "⛔ parado: investigação pronta, aguardando aprovação do autor". A investigação conta como o item do dia.
+3. **Conversas lado a lado** (item em "A fazer", liberado em 2026-12-17). Tudo combinado no item: duas conversas, abertas arrastando da lista ou por "Abrir ao lado" no ⋮, metade ativa, divisão lembrada, tela estreita volta a uma só. Só a interface (`ui/`), sem mudar o hub. Testes da divisão, dos dois jeitos de abrir, da tela estreita e da divisão lembrada, nos temas claro e escuro e com cena de fundo nas duas metades.
 
 ### Do changelog do Claude Code (a revisar)
 
@@ -95,6 +96,22 @@ Vale trazer para o app:
 - O Remote Control passou a mostrar quanto o branch está atrás da base e quando o pull request tem commits novos. O app poderia mostrar o mesmo no topo da conversa (branch atrás/à frente da base).
 
 Sem efeito: 97 linhas.
+
+### Conversas lado a lado (pedido em 2026-12-16)
+
+O autor quer arrastar uma conversa para dentro do app e abri-la ao lado da que está aberta. Hoje o app mostra uma conversa por vez (`selectedId` em `ui/src/App.tsx`); o único arrastar que existe é o de anexos para a caixa de mensagem. Cada conversa já funciona sozinha (cabeçalho, mensagens, fila e caixa de mensagem próprios), então é uma mudança só da interface; o hub não muda.
+
+Combinado com o autor (2026-12-17):
+- **Duas conversas no máximo**, uma à esquerda e uma à direita, com um divisor arrastável para ajustar a largura.
+- **Como abrir:** arrastar uma conversa da lista para a borda direita da conversa aberta divide a tela; ou "Abrir ao lado" no menu ⋮ da conversa na lista. Um jeito de fechar a metade (botão no cabeçalho dela) volta a uma conversa só.
+- **Metade ativa:** a última clicada, com borda destacada. Clicar numa conversa da lista troca a conversa da metade ativa; os atalhos (Ctrl+F e outros) valem para ela.
+- **Tela estreita e celular:** abaixo de uma largura mínima, mostra só a conversa ativa, com um botão para alternar entre as duas; ao alargar a janela, a divisão volta.
+- **Lembrar:** o app reabre com as mesmas duas conversas e a mesma largura do divisor. Se uma delas foi removida, volta a uma só.
+- **Cenas de fundo:** cada metade mostra o fundo da própria conversa, como hoje.
+- **Painel geral, Agendamentos e Configurações** ocupam a área toda, como hoje; ao fechar, a divisão volta como estava.
+- **Na fila:** liberado para o dev agendado; o subagente de design faz.
+
+Textos novos nos dois idiomas ("Abrir ao lado", fechar a metade, alternar entre as duas). Conferir nos temas claro e escuro, com cena de fundo nas duas metades e a mesma conversa não pode abrir nas duas metades.
 
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
