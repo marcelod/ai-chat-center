@@ -42,7 +42,7 @@ const sessions: SessionsResponse = {
   ],
   others: [{ pid: 2, cwd: '/home/me/proj', kind: 'background', sessionId: 'run2', name: 'Starting run', status: 'busy', bgId: 'aaaa0001', scheduleId: 'abc123def456' }],
 };
-const schedules = (missed: boolean): SchedulesResponse => ({
+const schedules = (missed: boolean | 'covered'): SchedulesResponse => ({
   osScheduler: 'systemd',
   maxKeepRuns: 200,
   schedules: [
@@ -63,7 +63,19 @@ const schedules = (missed: boolean): SchedulesResponse => ({
       createdAt: '2026-12-01T00:00:00Z',
       updatedAt: '2026-12-01T00:00:00Z',
       runs: [
-        ...(missed ? [{ id: 'miss00000001', trigger: 'schedule' as const, firedAt: '2026-12-11T08:07:00Z', slot: '2026-12-11T08:07:00Z', status: 'missed' as const, decision: 'pending' as const }] : []),
+        ...(missed
+          ? [
+              {
+                id: 'miss00000001',
+                trigger: 'schedule' as const,
+                firedAt: '2026-12-11T08:07:00Z',
+                slot: '2026-12-11T08:07:00Z',
+                status: 'missed' as const,
+                decision: missed === 'covered' ? ('covered' as const) : ('pending' as const),
+                ...(missed === 'covered' ? { coveredBy: 'run000000001', coveredAt: '2026-12-11T09:12:00Z' } : {}),
+              },
+            ]
+          : []),
         { id: 'run000000001', trigger: 'schedule', firedAt: '2026-12-10T08:07:00Z', status: 'done', sessionId: 'run1', summary: 'All good' },
       ],
     },
@@ -109,5 +121,29 @@ describe('App with schedules', () => {
     expect(api.decideMissed).toHaveBeenCalledWith('abc123def456', 'miss00000001', 'skip');
     await user.click(within(dialog).getByRole('button', { name: 'Decide later' }));
     expect(screen.queryByTestId('missed-dialog')).not.toBeInTheDocument();
+  });
+
+  it('a missed run covered by a manual run is not asked and not counted (backlog 2026-12-16)', async () => {
+    vi.mocked(api.listSchedules).mockResolvedValue(schedules('covered'));
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText('billing-api');
+    await user.click(screen.getByTestId('schedules-button'));
+    await user.click(await screen.findByRole('button', { name: 'Changelog' }));
+    expect(within(await screen.findByTestId('schedule-runs')).getByText(/^Covered by the manual run at \d\d:\d\d$/)).toBeInTheDocument();
+    expect(screen.queryByTestId('missed-dialog')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('schedules-count')).not.toBeInTheDocument();
+  });
+
+  it('a question already answered elsewhere (not-missed) leaves the dialog without an error', async () => {
+    vi.mocked(api.listSchedules).mockResolvedValue(schedules(true));
+    vi.mocked(api.decideMissed).mockRejectedValueOnce(Object.assign(new Error('not-missed'), { status: 409, code: 'not-missed' }));
+    const user = userEvent.setup();
+    render(<App />);
+    const dialog = await screen.findByTestId('missed-dialog');
+    vi.mocked(api.listSchedules).mockResolvedValue(schedules('covered'));
+    await user.click(within(dialog).getByRole('button', { name: 'Skip' }));
+    await waitFor(() => expect(screen.queryByTestId('missed-dialog')).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

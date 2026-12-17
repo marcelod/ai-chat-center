@@ -24,7 +24,7 @@ import { useWhatsNew } from './whatsNew';
 import { useNewVersionNotice } from './components/PluginUpdate';
 import { INITIAL_SCHEDULES_VIEW, SchedulesPanel, type ScheduleActions, type SchedulesView } from './components/SchedulesPanel';
 import { MissedDialog, WindowsNotice } from './components/ScheduleDialogs';
-import { attentionCount, missedRuns, saveWindowsNoticeSeen, useScheduleNotifications, useSchedules, windowsNoticeSeen } from './schedules';
+import { attentionCount, isNotMissed, missedRuns, saveWindowsNoticeSeen, useScheduleNotifications, useSchedules, windowsNoticeSeen } from './schedules';
 
 /** What the schedule pages call (spec 2026-12-12-scheduled-tasks). */
 const SCHEDULE_ACTIONS: ScheduleActions = {
@@ -290,7 +290,12 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
         <MissedDialog
           items={missed}
           onDecide={async (item, action) => {
-            await api.decideMissed(item.schedule.id, item.run.id, action);
+            try {
+              await api.decideMissed(item.schedule.id, item.run.id, action);
+            } catch (e) {
+              // Already answered (a manual run covered it, or another tab): drop it from the dialog, no error.
+              if (!isNotMissed(e)) throw e;
+            }
             await sched.refresh();
           }}
           onLater={() => setMissedAsked(true)}

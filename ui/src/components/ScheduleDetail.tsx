@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Run, ScheduleView, SchedulesResponse } from '@shared/schedules';
 import { useLang, useT } from '../i18n';
 import { formatDuration } from '../format';
-import { frequencyText, isActiveRun, modelText, runDetail, runDuration, scheduleErrorText, whenText } from '../schedules';
+import { clockText, frequencyText, isActiveRun, modelText, pendingMissed, runDetail, runDuration, scheduleErrorText, whenText } from '../schedules';
 import { BackIcon, MoreIcon } from './icons';
 import { StatePill, type ScheduleActions } from './SchedulesPanel';
 import { ConfirmDelete } from './ScheduleDialogs';
@@ -69,6 +69,9 @@ export function ScheduleDetail({ s, data, now, onBack, onEdit, onDuplicate, onDe
     }
   };
   const running = s.runs.some(isActiveRun);
+  // Run now also answers a pending missed run (the hub marks it covered): said here, no second confirmation.
+  const missed = s.invalid || running ? undefined : pendingMissed(s);
+  const missedAt = missed ? clockText(missed.slot ?? missed.firedAt, lang) : '';
   const osName = data.osScheduler ? t(`ui.schedules.os.${data.osScheduler}`) : null;
   const wake = !osName
     ? t('ui.schedules.detail.wakeNone')
@@ -179,6 +182,11 @@ export function ScheduleDetail({ s, data, now, onBack, onEdit, onDuplicate, onDe
             </div>
           </div>
         </div>
+        {missedAt && (
+          <p data-testid="run-now-covers" className="text-xs text-muted md:text-right md:text-[13px]">
+            {t('ui.schedules.detail.runNowCovers', { time: missedAt })}
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}
@@ -230,7 +238,7 @@ export function ScheduleDetail({ s, data, now, onBack, onEdit, onDuplicate, onDe
                           {r.trigger === 'manual' && <span className="ml-1.5 font-normal text-muted">({t('ui.schedules.run.manual')})</span>}
                           {(r.trigger === 'late' || r.trigger === 'missed') && <span className="ml-1.5 font-normal text-muted">({t('ui.schedules.run.late')})</span>}
                         </div>
-                        <div className="truncate text-xs text-muted">{runDetail(r, t)}</div>
+                        <div className="truncate text-xs text-muted">{runDetail(r, t, lang)}</div>
                       </div>
                       {r.sessionId ? (
                         <button type="button" onClick={() => onOpenRun(r.sessionId!)} className="h-8 rounded-lg border border-line bg-surface px-3 text-xs font-semibold hover:bg-field">

@@ -48,12 +48,26 @@ function actions(o: Partial<ScheduleActions> = {}): ScheduleActions {
   };
 }
 
-function Harness({ data, a, start = { kind: 'list' }, onOpenRun = () => {}, onClose = () => {} }: { data: SchedulesResponse; a: ScheduleActions; start?: SchedulesView; onOpenRun?: (sid: string) => void; onClose?: () => void }) {
+function Harness({
+  data,
+  a,
+  start = { kind: 'list' },
+  onOpenRun = () => {},
+  onClose = () => {},
+  refresh = async () => {},
+}: {
+  data: SchedulesResponse;
+  a: ScheduleActions;
+  start?: SchedulesView;
+  onOpenRun?: (sid: string) => void;
+  onClose?: () => void;
+  refresh?: () => Promise<void>;
+}) {
   const [view, setView] = useState<SchedulesView>(start);
   return (
     <LangProvider lang="en">
       <div data-testid="view">{view.kind}</div>
-      <SchedulesPanel data={data} view={view} onView={setView} onClose={onClose} onOpenRun={onOpenRun} actions={a} refresh={async () => {}} />
+      <SchedulesPanel data={data} view={view} onView={setView} onClose={onClose} onOpenRun={onOpenRun} actions={a} refresh={refresh} />
     </LangProvider>
   );
 }
@@ -245,6 +259,54 @@ describe('Quick fixes of the design round 0.11.0', () => {
     const select = screen.getByLabelText('Model') as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual(['Default', 'Opus', 'Sonnet', 'Haiku', 'Fable']);
     expect(select).toHaveValue('opus');
+  });
+});
+
+describe('A missed run covered by a manual run (backlog 2026-12-16)', () => {
+  const at = (h: number, m: number) => new Date(2026, 11, 16, h, m).toISOString();
+  const pending = () => run({ id: 'miss00000001', status: 'missed', decision: 'pending', slot: at(7, 6), firedAt: at(9, 11) });
+
+  it('the history says which manual run covered it; no banner and no missed count', () => {
+    const runs = [run({ id: 'man000000001', trigger: 'manual', firedAt: at(9, 12) }), run({ id: 'miss00000001', status: 'missed', decision: 'covered', slot: at(7, 6), firedAt: at(9, 11), coveredBy: 'man000000001', coveredAt: at(9, 12) })];
+    const { unmount } = render(<Harness data={resp([sched({ runs })])} a={actions()} />);
+    expect(screen.queryByTestId('missed-banner')).not.toBeInTheDocument();
+    expect(screen.getByTestId('schedules-summary')).not.toHaveTextContent(/missed/);
+    unmount();
+    render(<Harness data={resp([sched({ runs })])} a={actions()} start={{ kind: 'detail', id: 'abc123def456' }} />);
+    expect(within(screen.getByTestId('schedule-runs')).getByText('Covered by the manual run at 09:12')).toBeInTheDocument();
+    expect(screen.queryByTestId('run-now-covers')).not.toBeInTheDocument();
+  });
+
+  it('Run now with a pending missed run says it resolves that run too, with no second confirmation', async () => {
+    const user = userEvent.setup();
+    const a = actions();
+    render(<Harness data={resp([sched({ runs: [pending()] })])} a={a} start={{ kind: 'detail', id: 'abc123def456' }} />);
+    expect(screen.getByTestId('run-now-covers')).toHaveTextContent('This also resolves the 07:06 run that did not run.');
+    await user.click(screen.getByRole('button', { name: 'Run now' }));
+    expect(a.run).toHaveBeenCalledWith('abc123def456');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('the line is in Portuguese too, and not shown while a run goes', () => {
+    const { unmount } = render(
+      <LangProvider lang="pt-BR">
+        <SchedulesPanel data={resp([sched({ runs: [pending()] })])} view={{ kind: 'detail', id: 'abc123def456' }} onView={() => {}} onClose={() => {}} onOpenRun={() => {}} actions={actions()} refresh={async () => {}} />
+      </LangProvider>,
+    );
+    expect(screen.getByTestId('run-now-covers')).toHaveTextContent('Isso também resolve a execução das 07:06 que não rodou.');
+    unmount();
+    render(<Harness data={resp([sched({ runs: [run({ id: 'run000000009', status: 'running' }), pending()] })])} a={actions()} start={{ kind: 'detail', id: 'abc123def456' }} />);
+    expect(screen.queryByTestId('run-now-covers')).not.toBeInTheDocument();
+  });
+
+  it('the banner drops a missed run already answered (not-missed) without an error', async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn(async () => {});
+    const a = actions({ decide: vi.fn(async () => Promise.reject(Object.assign(new Error('not-missed'), { status: 409, code: 'not-missed' }))) });
+    render(<Harness data={resp([sched({ runs: [pending()] })])} a={a} refresh={refresh} />);
+    await user.click(within(screen.getByTestId('missed-banner')).getByRole('button', { name: 'Skip' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

@@ -151,6 +151,12 @@ export function modelText(s: Pick<ScheduleView, 'model' | 'effort'>, t: T): stri
   return s.effort ? `${model} · ${t(`ui.schedules.effort.${s.effort}`)}` : model;
 }
 
+/** "08:07": the local hour and minute of a time, or '' when it does not read. */
+export function clockText(iso: string | undefined, lang: Language): string {
+  const d = new Date(iso ?? '');
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+}
+
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
 /** "today 08:07", "yesterday 09:07", "tomorrow 08:07", "Sat 13/12 08:07". */
@@ -174,9 +180,10 @@ export function runDuration(r: Run, now = Date.now()): number | null {
 }
 
 /** The second line of a run: Claude's summary, the error, or the missed decision. */
-export function runDetail(r: Run, t: T): string {
+export function runDetail(r: Run, t: T, lang: Language = 'en'): string {
   if (r.status === 'missed') {
-    const base = t(`ui.schedules.run.missed.${r.decision ?? 'pending'}`);
+    const time = r.decision === 'covered' ? clockText(r.coveredAt, lang) : '';
+    const base = r.decision === 'covered' && !time ? t('ui.schedules.run.missed.coveredNoTime') : t(`ui.schedules.run.missed.${r.decision ?? 'pending'}`, { time });
     return r.missedCount && r.missedCount > 1 ? `${base} · ${t('ui.schedules.run.times', { n: r.missedCount })}` : base;
   }
   if (r.error) return t(`ui.schedules.run.error.${r.error}`);
@@ -189,6 +196,9 @@ export const errorFields = (e: unknown): string[] => {
   const f = (e as { fields?: unknown } | null)?.fields;
   return Array.isArray(f) ? f.filter((x): x is string => typeof x === 'string') : [];
 };
+
+/** The hub said the missed run is no longer pending (a manual run covered it, or another tab decided it). */
+export const isNotMissed = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === 'not-missed';
 
 /** The translated message of a hub error on save or an action. */
 export function scheduleErrorText(e: unknown, t: T): string {

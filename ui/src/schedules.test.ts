@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Run, ScheduleView, SchedulesResponse } from '@shared/schedules';
 import { translate } from './i18n';
-import { attentionCount, cardState, frequencyText, missedRuns, modelText, runAlert, runDetail, scheduleErrorText, weekdayNames, whenText } from './schedules';
+import { attentionCount, cardState, frequencyText, isNotMissed, missedRuns, modelText, runAlert, runDetail, scheduleErrorText, weekdayNames, whenText } from './schedules';
 
 // Spec 2026-12-12-scheduled-tasks: what the app derives from the schedule list.
 
@@ -50,6 +50,16 @@ describe('card state', () => {
     const items = missedRuns(resp([sched({ runs: [pending] }), sched({ id: 'b', runs: [run({ status: 'missed', decision: 'skipped' })] }), sched({ id: 'c', invalid: true, runs: [pending] })]));
     expect(items.map((i) => i.schedule.id)).toEqual(['abc123def456']);
   });
+
+  it('a missed run covered by a manual run is not asked nor counted (backlog 2026-12-16)', () => {
+    const covered = run({ status: 'missed', decision: 'covered', coveredBy: 'man000000001', coveredAt: '2026-12-12T12:12:00Z' });
+    const data = resp([sched({ runs: [run({ id: 'man000000001', trigger: 'manual' }), covered] })]);
+    expect(missedRuns(data)).toEqual([]);
+    expect(attentionCount(data)).toBe(0);
+    expect(isNotMissed({ code: 'not-missed' })).toBe(true);
+    expect(isNotMissed({ code: 'busy' })).toBe(false);
+    expect(isNotMissed(null)).toBe(false);
+  });
 });
 
 describe('texts', () => {
@@ -79,6 +89,11 @@ describe('texts', () => {
     expect(runDetail(run({ status: 'failed', error: 'home-folder' }), t)).toMatch(/home folder/);
     expect(runDetail(run({ status: 'missed', decision: 'skipped', missedCount: 3 }), t)).toBe('The computer was off; you chose to skip · 3 times');
     expect(runDetail(run({ status: 'stopped' }), t)).toBe('The session ended');
+    // Covered by a manual run: its local time (built in the machine's zone, as the dates above).
+    const at = new Date(2026, 11, 16, 9, 12).toISOString();
+    expect(runDetail(run({ status: 'missed', decision: 'covered', coveredAt: at }), t, 'en')).toBe('Covered by the manual run at 09:12');
+    expect(runDetail(run({ status: 'missed', decision: 'covered', coveredAt: at, missedCount: 2 }), (k, v) => translate('pt-BR', k, v), 'pt-BR')).toBe('Coberta pela execução manual das 09:12 · 2 vezes');
+    expect(runDetail(run({ status: 'missed', decision: 'covered' }), t)).toBe('Covered by a manual run');
   });
 
   it('hub errors become fixed texts', () => {

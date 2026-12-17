@@ -4,7 +4,7 @@ import type { Folder, FolderListing } from '../api';
 import { useLang, useT } from '../i18n';
 import { shortPath } from '../overview';
 import { formatDuration } from '../format';
-import { cardState, frequencyText, isActiveRun, lastRun, missedRuns, modelText, runDetail, runDuration, scheduleErrorText, whenText, type CardState } from '../schedules';
+import { cardState, frequencyText, isActiveRun, isNotMissed, lastRun, missedRuns, modelText, runDetail, runDuration, scheduleErrorText, whenText, type CardState } from '../schedules';
 import { BackIcon, CloseIcon } from './icons';
 import { ScheduleDetail } from './ScheduleDetail';
 import { ScheduleForm } from './ScheduleForm';
@@ -80,7 +80,7 @@ function Card({ s, now, onOpen, onOpenRun }: { s: ScheduleView; now: number; onO
   const result = (r: NonNullable<typeof last>) => {
     const d = runDuration(r, now);
     const mark = r.status === 'done' ? '✓' : r.status === 'failed' || r.status === 'timed-out' ? '✕' : '–';
-    return `${mark} ${whenText(r.slot ?? r.firedAt, lang, t)}${d !== null && r.status !== 'missed' ? ` · ${formatDuration(d, t)}` : ''} · ${runDetail(r, t)}`;
+    return `${mark} ${whenText(r.slot ?? r.firedAt, lang, t)}${d !== null && r.status !== 'missed' ? ` · ${formatDuration(d, t)}` : ''} · ${runDetail(r, t, lang)}`;
   };
   return (
     <li className={`relative flex flex-col gap-2.5 rounded-xl border p-4 hover:border-accent ${frame}`} data-schedule={s.id}>
@@ -229,7 +229,9 @@ export function SchedulesPanel({ data, failed, view, onView, onClose, onOpenRun,
       await actions.decide(first.schedule.id, first.run.id, action);
       await refresh();
     } catch (e) {
-      setBannerError(scheduleErrorText(e, t));
+      // Already answered (a manual run covered it, or another tab): the next list drops it, no error.
+      if (isNotMissed(e)) await refresh().catch(() => {});
+      else setBannerError(scheduleErrorText(e, t));
     } finally {
       setBannerBusy(false);
     }
