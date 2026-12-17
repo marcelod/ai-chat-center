@@ -16,9 +16,9 @@ O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimen
 
 A tarefa agendada de análise escreve aqui o que achou em cada versão nova do Claude Code. O autor decide o que passa para "A fazer" ou para "Liberado para o dev agendado" e apaga o resto.
 
-Última versão analisada: 2.1.348 (analisada em 2026-12-16; a anterior era a 2.1.347)
+Última versão analisada: 2.1.351 (analisada em 2026-12-17; a anterior era a 2.1.348)
 
-Instalada em 2026-12-16: 2.1.348 (todas as versões abaixo já valem na máquina do autor).
+Instalada em 2026-12-17: 2.1.351 (todas as versões abaixo já valem na máquina do autor).
 
 #### 2.1.339 (analisada em 2026-12-13)
 
@@ -96,6 +96,32 @@ Vale trazer para o app:
 - O Remote Control passou a mostrar quanto o branch está atrás da base e quando o pull request tem commits novos. O app poderia mostrar o mesmo no topo da conversa (branch atrás/à frente da base).
 
 Sem efeito: 97 linhas.
+
+#### 2.1.349 (analisada em 2026-12-17)
+
+Pode quebrar o app:
+- O pedido de rede da sandbox mudou: o comando para um site não liberado falha na hora e um cartão pergunta no fim do turno (`Ctrl+X O` libera nesta sessão, `Ctrl+X Y` sempre). É o mesmo caso do pedido do modo auto da 2.1.347: a sessão fica parada num pedido que talvez não gere notificação `permission_prompt` (`src/hooks/hook.ts:375`, matcher em `plugin/hooks/hooks.json`). Conferir junto com aquele item da 2.1.347.
+- Novo pedido de login quando um servidor MCP ou um conector do claude.ai pede autenticação no meio de uma ferramenta. A sessão fica esperando: conferir se isso gera notificação `elicitation_*` (marcada como "esperando" em `src/hooks/hook.ts:375`) ou nenhuma, e nesse caso o app mostra a sessão como ocupada.
+- `git status`, `diff` e `log` do Claude passam a pedir permissão, menos no modo auto. Sessões em segundo plano criadas pelo app fora do modo auto vão parar mais vezes em "Precisa de você" (`permission_prompt`, já tratado): nada a mudar, só aparece mais.
+- Ctrl+C no prompt parado não encerra mais os agentes em segundo plano de vez. O modo terminal abre a visão de agentes com Ctrl+C duas vezes (`src/hub/terminalScreen.ts`): conferir que continua abrindo.
+- Sessões em segundo plano e a visão de agentes agora indicam `claude respawn` em vez de um reinício que não aplicava a atualização. O app já reinicia com `claude respawn <bgId>` (`BG_ACTIONS` em `src/hub/bgSessions.ts`, diálogo de sessões paradas): só melhora.
+- Uma sessão retomada depois de o Claude Code cair no meio de uma resposta não repete mais um comando ou edição às cegas (o Claude é avisado). Vale para o "Retomar" do app (`src/hub/bgSessions.ts`): só melhora.
+- Plugins: sessões interativas deixam de carregar plugins não instalados do `enabledPlugins` de um projeto, e a abertura deixa de baixar um plugin quando só o projeto declara o marketplace. O autor declara o marketplace `ai-chat-center` no `~/.claude/settings.json` (lido por `src/core/pluginInstall.ts`): sem efeito.
+- Sugestões de prompt aparecem menos depois de 8 turnos seguidos iniciados por tarefas em segundo plano, só na nuvem, no app desktop e no VS Code. O app lê sugestões de sessões de terminal e em segundo plano (`src/hub/nextSuggestion.ts`): sem efeito hoje; se passar a valer no terminal, os turnos acordados pelo waiter (`asyncRewake`) podem contar. Ligado ao item "Sugestão aparecer mais vezes no app".
+
+Vale trazer para o app:
+- Com o cartão da sandbox, o app poderia mostrar "Permitir nesta sessão" e "Permitir sempre" e mandar `Ctrl+X O` ou `Ctrl+X Y` pelo modo terminal. Ligado ao item da 2.1.347 e ao item "Trocar o modo de permissão pelo app".
+- O pedido de login do MCP ou conector poderia aparecer em "Precisa de você" com o nome do servidor, se a notificação trouxer esse dado.
+
+Sem efeito: 78 linhas.
+
+#### 2.1.350 (analisada em 2026-12-17)
+
+Sem efeito: 1 linha ("Bug fixes and reliability improvements").
+
+#### 2.1.351 (analisada em 2026-12-17)
+
+Sem efeito: 1 linha ("Bug fixes and reliability improvements").
 
 ### Conversas lado a lado (pedido em 2026-12-16)
 
