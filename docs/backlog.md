@@ -141,6 +141,8 @@ Textos novos nos dois idiomas ("Abrir ao lado", fechar a metade, alternar entre 
 
 ### Código de pareamento na linha de comando do navegador (da revisão de 2026-11-27; detalhado em 2026-12-17)
 
+⛔ parado: investigação pronta, aguardando aprovação do autor. Investigado pelo Claude em 2026-12-17 (caminho 1, com o caminho 2 como reserva), no código da `main` (0.11.4). Só investigação: nenhum código mudou. Resultado em "Investigação (2026-12-17)", no fim do item.
+
 **Como é hoje:** o `/cc` e o ícone não põem o token na janela; o hook troca o token por um código de uso único (`POST /api/pair-code`, `src/hub/pairing.ts`: 32 bytes, vale 60 s, no máximo 5 pendentes) e abre `http://127.0.0.1:<porta>/#pair=<código>` (`src/hooks/openWindow.ts`: `--app=<url>` no Chrome/Chromium/Edge, ou o navegador padrão). A página troca o código pelo token em `POST /api/pair` (`src/hub/routes/public.ts`, rota sem token) e guarda o token no `sessionStorage` (`ui/src/api.ts`).
 
 **O risco:** o código fica na linha de comando do navegador, que outro usuário do mesmo computador lê (`ps`, `/proc/<pid>/cmdline`; nesta máquina o `/proc` não tem `hidepid`). Quem o usar antes da janela recebe o token e pode mandar mensagens e comandos às sessões. Com o Chrome fechado, o processo novo guarda essa linha a vida toda, mas o código já gasto não serve. Só pesa em computador com outras contas de usuário; outro processo da mesma conta já lê os arquivos de `~/.ai-chat-center` de qualquer jeito.
@@ -151,6 +153,98 @@ Textos novos nos dois idiomas ("Abrir ao lado", fechar a metade, alternar entre 
 3. Encurtar a validade do código (60 s → 10 s): só diminui a janela.
 
 Combinado com o autor (2026-12-17): investigar primeiro o caminho 1 e parar para a aprovação dele antes de implementar.
+
+#### Investigação (2026-12-17)
+
+Testado nesta máquina (Ubuntu, GNOME em Wayland, Google Chrome 154.0.8037.97). O Chromium não está instalado; no lugar dele foi testado o Brave 154 (mesmo motor), que o app não procura. Tudo com um servidor descartável em 127.0.0.1:7795 e códigos falsos, e uma vez com um hub isolado (`AI_CHAT_CENTER_HOME` temporário, porta 7796, `AI_CHAT_CENTER_NO_UPDATE_CHECK=1`) e um código de verdade desse hub, nunca impresso. Os perfis descartáveis foram apagados no fim. Marcado em cada ponto: **testado** ou **só leitura** (documentação e código do Chromium lidos de memória, sem teste).
+
+**1. `--app=file://…` com `location.replace` para `http://127.0.0.1:<porta>/#pair=<código>`**
+- **Funciona (testado, Chrome e Brave).** A janela abre direto na página do app, com `#pair=` e o código inteiro (64 caracteres) no fragmento. O Chrome não bloqueia a ida de `file://` para `http://127.0.0.1`: sem aviso de rede local, sem pedido de permissão. A navegação chega ao servidor como `Sec-Fetch-Site: cross-site`, sem `Origin` e sem `Referer`, e passa pela checagem de Host/Origin do hub.
+- **Continua janela de app, sem barra (testado).** Depois do redirecionamento, a página vê `display-mode: standalone` (o que o `useWindowSize.ts` usa para dimensionar a janela) e só a barra de título acima dela: 46 px no perfil descartável, igual à janela aberta hoje com `--app=http://…`. Uma aba comum no mesmo perfil dá 110 px (abas e barra de endereço). Captura da janela por XWayland (`--ozone-platform=x11`): barra de título do sistema com o título da página, sem abas, sem barra de endereço. `history.length` é 1: não dá para "voltar" para o arquivo.
+- **Chrome fechado (testado com perfil descartável, que se comporta como um Chrome ainda não aberto):** abre a janela de app e carrega a página. O mesmo com um HOME falso (pasta de dados padrão, como a do autor), em Wayland e em X11.
+- **Chrome já aberto (testado):** com um perfil descartável já aberto, tanto com uma janela de app quanto com uma janela comum, o segundo comando entrega o pedido ao Chrome aberto e sai na hora; abre uma janela de app nova e separada, não uma aba.
+- **No perfil real do autor, com o Chrome dele aberto (testado, com o servidor descartável e código falso):** igual. Janela de app, `standalone`, 65 px acima da página, os mesmos 65 px da janela aberta do jeito de hoje. O caso "Chrome do autor fechado" não foi testado, para não fechar o navegador dele; o HOME falso cobre a pasta de dados padrão.
+- **De ponta a ponta com o hub isolado (testado):** código pedido em `/api/pair-code`, arquivo 0600 gravado, Chrome aberto com `--app=file://…`. Em cerca de 0,5 s a página trocou o código pelo token e o hub passou a responder `{live: true}` (uma página do app aberta). Repetir o mesmo código depois deu 400 (gasto). O arquivo foi apagado em seguida e a janela continuou funcionando.
+- **Um efeito colateral (testado):** o Chrome dá à janela um nome de app tirado da URL do `--app`, e esse nome não muda com o redirecionamento.
+  - Em Wayland (lido com `WAYLAND_DEBUG=client`), o `app_id` hoje é `chrome-127.0.0.1__-Default`, igual ao `APP_WM_CLASS` do `src/hooks/launcher.ts`. Com o arquivo, passa a ser `chrome-__<caminho do arquivo com / trocado por _>-Default`, por exemplo `chrome-__home_marcelo_.ai-chat-center_window_open.html-Default`.
+  - Em X11, o `WM_CLASS` muda do mesmo jeito.
+  - Consequência: o `StartupWMClass` do ícone do app no Linux deixa de bater. A janela aparece com o ícone genérico do Chrome na barra do GNOME, e clicar no ícone do app abre outra janela em vez de trazer a aberta. Por isso o arquivo precisa de um **caminho fixo**, e o `StartupWMClass` passa a ser calculado a partir dele.
+  - No Windows o atalho do menu Iniciar não define `AppUserModelID` (`launcherWin.ts`), e no macOS o app tem um pacote próprio: nada a ajustar nesses dois.
+- **Snap (testado com o Firefox snap; o Chromium snap só por leitura):** um navegador em snap não lê arquivos em pastas ocultas da pasta pessoal. O AppArmor negou a abertura do arquivo (`apparmor="DENIED" … profile="snap.firefox.firefox" … open.html`), e a página nunca chegou ao servidor. O mesmo arquivo numa pasta não oculta abriu e redirecionou.
+  - O Chromium do Ubuntu é snap (`/snap/bin/chromium`, e `chromium-browser` chama o snap), e o `findBrowser` procura `chromium` e `chromium-browser`: com o arquivo em `~/.ai-chat-center`, ele abriria uma página de erro.
+  - O snap também tem um `/tmp` próprio.
+
+**2. Navegador padrão**
+- **Linux, `xdg-open file://…` (testado, com código falso; abriu uma aba no Chrome do autor):** funcionou. Abriu uma aba no Chrome aberto, que foi para a página com o código. Mas o `xdg-open` de um arquivo `.html` usa o programa de `text/html`, não o de `http`.
+  - Aqui os dois são o Chrome. Em outra máquina, pode ser um editor ou o Firefox snap, que não lê a pasta oculta (ver acima).
+  - No WSL, o navegador do Windows não lê `file:///home/…`.
+- **macOS (só leitura):**
+  - Chrome e Edge com `--app=file:///Users/<conta>/.ai-chat-center/…` devem se comportar como no Linux (mesmo código do Chromium). A pasta não é das protegidas pelo macOS (Mesa, Documentos, Transferências), então não deve aparecer pedido de permissão.
+  - `open arquivo.html` usa o programa de `public.html`, em geral o navegador padrão, mas pode ser um editor.
+  - Do Safari, só se sabe que ele permite ir de `file://` para `http://` no topo da página. A restrição de arquivos locais dele vale para pedidos da página, não para navegação. Não testado.
+  - Com `open <url>`, o navegador recebe a URL pelo sistema, não pela linha de comando: o código fica só na linha do `open`, que dura uma fração de segundo.
+  - Não conferido se o `ps` do macOS mostra a linha de comando dos processos de outra conta (acredito que sim).
+- **Windows (só leitura):**
+  - Chrome e Edge com `--app=file:///C:/Users/<conta>/.ai-chat-center/…`: mesmo comportamento do Chromium. O caminho deve sair de `url.pathToFileURL`, que trata espaços, acentos e a letra do disco.
+  - `rundll32 url.dll,FileProtocolHandler <arquivo>.html` (e `start`) usa a associação de `.html`: em geral o navegador padrão, mas pode ser um editor.
+  - Uma política da empresa pode bloquear `file://` no Chrome ou no Edge (`URLBlocklist`).
+  - Pesa a favor: no Windows uma conta comum não lê a linha de comando dos processos de outra conta (precisa de administrador). O risco deste item é quase só de Linux e macOS.
+
+**3. Onde gravar e quando apagar**
+- **Onde:** `~/.ai-chat-center/window/open.html`. Num caminho fixo, por causa do nome da janela (ponto 1). Pasta criada com `ensureDir` (0700), arquivo gravado com 0600 por arquivo temporário e `rename`, para o Chrome nunca ler um arquivo pela metade.
+  - A pasta `~/.ai-chat-center` do autor já é 0700.
+  - Com `AI_CHAT_CENTER_HOME`, o caminho (e o nome da janela) segue essa pasta.
+- **Windows:** o `mode` do Node não vale lá. A pasta fica em `%USERPROFILE%\.ai-chat-center` e herda a permissão do perfil (a própria conta, SYSTEM e Administradores), que outra conta comum não lê. Não precisa de `icacls`: tirar a herança só arriscaria quebrar backup e antivírus, e o `token` já fica na mesma pasta com a mesma proteção.
+- **Quando apagar:**
+  - O código vale 60 s e só uma vez (`PAIR_TTL_MS` em `src/hub/pairing.ts`), e quem lê o arquivo já lê o `token` ao lado. Apagar é só arrumação, não segurança.
+  - O hook não pode esperar o navegador (atrasaria a resposta do `/cc`). Proposta: o hub apaga o arquivo quando troca um código e o arquivo ainda guarda aquele mesmo código (o Chrome já o leu, porque a página carregou); o hub também apaga na partida. O hook, antes de gravar, apaga um arquivo velho (mais de 60 s).
+  - **Corrida conhecida:** dois `/cc` no mesmo segundo, sem janela aberta, gravam o mesmo arquivo. A segunda gravação pode vencer antes de o primeiro Chrome ler, e uma das janelas pede o link (o código dela já foi gasto pela outra). É raro, porque o segundo `/cc` costuma achar a janela aberta (`{live: true}`); fica aceito e registrado no log.
+
+**4. O que aparece na linha de comando (testado)**
+- O processo do Chrome aberto pelo comando (o caso "Chrome fechado", que vive enquanto o navegador estiver aberto) mostra só o caminho do arquivo. Em `/proc/<pid>/cmdline`: `/opt/google/chrome/chrome --user-data-dir=… --app=file:///…/open.html --new-window`, sem código.
+- Com o Chrome já aberto, o segundo processo sai em menos de 0,3 s, e o que ele mostra é o mesmo caminho.
+- O caminho revela só o nome da conta, que já é público.
+
+**5. Caminho 2 como reserva (só leitura do código)**
+- **O que faz:** o `createPairing` passa a guardar por alguns minutos, até um limite pequeno, os códigos já gastos. Um `redeem` de código gasto diz "alguém usou antes". Só detecta o roubo, não o impede: quem roubou já teve o token por alguns segundos.
+- **Custo de trocar o token na hora:** médio.
+  - O token é lido uma vez na partida (`rotateToken` em `src/hub/main.ts`) e fica preso em várias funções: `tokenOk` no `server.ts`, `public.ts` (`/api/pair` e a prova do `/api/health`), `background.ts` e as listas de segredos a esconder nos logs.
+  - Trocar em tempo de execução pede um "guardador" do token lido por todos. Pede também regravar o arquivo `token` (que o hook lê em `ensureHub`) e fechar os fluxos já abertos (`/api/stream` e o terminal), que continuariam valendo para quem roubou.
+  - Todas as páginas abertas teriam de parear de novo. A janela legítima já estaria pedindo o link, porque o código dela foi gasto.
+  - Mais: um aviso no app (textos novos nos dois idiomas) e testes do hub.
+- **Alternativa mais barata:** ao detectar, o hub registra no log e encerra. O próximo `/cc` sobe um hub novo, que já gera token novo na partida. Mas cai o que depende do hub: telas de terminal e agendamentos até o próximo `/cc`.
+- **Recomendação:** fazer o caminho 1 agora e deixar o 2 para depois, só se o autor quiser cobrir os casos que ficam de fora: snap, navegador padrão e WSL.
+
+**Correção proposta**
+- **No `launchAppWindow` (`src/hooks/openWindow.ts`):** quando acha Chrome, Chromium ou Edge, grava o trampolim e abre `--app=<pathToFileURL(arquivo)>` com `--new-window`.
+  - O trampolim é um HTML mínimo com `<title>AI Chat Center</title>`, `<meta name="referrer" content="no-referrer">`, `<meta name="color-scheme" content="light dark">` (sem clarão branco no tema escuro) e `location.replace("http://127.0.0.1:<porta>/#pair=<código>")`.
+  - A página do app continua igual: lê `#pair=`, troca o código e o tira da URL.
+- **Fica como hoje (URL com `#pair=` no comando):**
+  - quando o navegador achado é snap (caminho real em `/snap/`, no `/usr/bin/snap` ou um script que chama o snap);
+  - quando não dá para gravar o arquivo (registrado no log);
+  - no navegador padrão (`xdg-open`, `open`, `rundll32`), porque o arquivo pode abrir num editor ou num navegador que não lê a pasta;
+  - no WSL.
+- **Ícone do Linux (`src/hooks/launcher.ts`):** `StartupWMClass` passa a ser calculado do caminho do arquivo (`chrome-` + `_` + caminho com `/` trocado por `_` + `-Default`), no lugar da constante `APP_WM_CLASS`. O ícone já é regravado a cada `/cc` com a opção ligada.
+  - Conferir ao vivo com uma pasta pessoal com espaço ou acento: o Chrome pode codificar o caminho (`%20`).
+- **Hub:** `src/core/paths.ts` ganha o caminho do trampolim. `src/hub/pairing.ts` (ou `public.ts`) apaga o arquivo quando o código trocado é o que está nele, e o `main.ts` apaga na partida.
+- **Documentação:** README e README.pt-BR só se citarem a linha de comando do navegador (conferir); `docs/testing/release-checklist.md` §3 passa a dizer que `ps -eo args | grep -- --app=` mostra `file://…/open.html`, sem `#pair=`.
+- **Arquivos que mudariam:** `src/hooks/openWindow.ts`, `src/hooks/launcher.ts`, `src/core/paths.ts`, `src/hub/pairing.ts` ou `src/hub/routes/public.ts`, `src/hub/main.ts`, `docs/testing/release-checklist.md` e, se preciso, os READMEs. Muda o `plugin/dist`: a mesma entrega leva a subida de versão (`package.json`, `ui/package.json`, `plugin/.claude-plugin/plugin.json`, `src/core/version.ts`), a entrada no `CHANGELOG.md` e o `plugin/dist` refeito, tudo num commit só. O `PROTOCOL` não muda.
+
+**Testes planejados**
+- `test/hooks/openWindow.test.ts`:
+  - com Chrome achado, grava o arquivo (0600, pasta 0700, fora do Windows) com o código e a porta, e chama o `spawn` com `--app=file://…`, sem o código em nenhum argumento;
+  - caminho do Windows vira `file:///C:/…`;
+  - com browser snap, ou com falha ao gravar, volta à URL de hoje;
+  - navegador padrão e WSL continuam com a URL;
+  - uma gravação substitui a anterior de forma atômica;
+  - arquivo velho é apagado.
+- `test/hooks/launcher.test.ts`: `StartupWMClass` calculado do caminho, inclusive com `AI_CHAT_CENTER_HOME`.
+- `test/hub/pairing.test.ts` (ou um teste da rota): trocar o código apaga o arquivo só quando ele guarda esse código; um código diferente não apaga; a partida do hub apaga o que sobrou.
+- No uso:
+  - `/cc` com o Chrome aberto e com o Chrome fechado: janela de app sem barra, entra sem pedir o link;
+  - `ps -eo args | grep -- --app=` sem `#pair=`;
+  - o arquivo some depois que a janela abre;
+  - o ícone do GNOME agrupa a janela e, clicado, traz a janela aberta.
 
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
