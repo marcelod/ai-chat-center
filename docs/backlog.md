@@ -139,6 +139,19 @@ Combinado com o autor (2026-12-17):
 
 Textos novos nos dois idiomas ("Abrir ao lado", fechar a metade, alternar entre as duas). A mesma conversa não abre nas duas metades (arrastar a que já está aberta não divide). Conferir nos temas claro e escuro e com cena de fundo nas duas metades.
 
+### Código de pareamento na linha de comando do navegador (da revisão de 2026-11-27; detalhado em 2026-12-17)
+
+**Como é hoje:** o `/cc` e o ícone não põem o token na janela; o hook troca o token por um código de uso único (`POST /api/pair-code`, `src/hub/pairing.ts`: 32 bytes, vale 60 s, no máximo 5 pendentes) e abre `http://127.0.0.1:<porta>/#pair=<código>` (`src/hooks/openWindow.ts`: `--app=<url>` no Chrome/Chromium/Edge, ou o navegador padrão). A página troca o código pelo token em `POST /api/pair` (`src/hub/routes/public.ts`, rota sem token) e guarda o token no `sessionStorage` (`ui/src/api.ts`).
+
+**O risco:** o código fica na linha de comando do navegador, que outro usuário do mesmo computador lê (`ps`, `/proc/<pid>/cmdline`; nesta máquina o `/proc` não tem `hidepid`). Quem o usar antes da janela recebe o token e pode mandar mensagens e comandos às sessões. Com o Chrome fechado, o processo novo guarda essa linha a vida toda, mas o código já gasto não serve. Só pesa em computador com outras contas de usuário; outro processo da mesma conta já lê os arquivos de `~/.ai-chat-center` de qualquer jeito.
+
+**Caminhos:**
+1. **Trampolim por arquivo (preferido, a investigar):** o hook grava um HTML em `~/.ai-chat-center` (pasta 0700, arquivo 0600) que leva à página com o código no fragmento (`location.replace`), abre a janela com `--app=file:///…` e apaga o arquivo depois de alguns segundos. A linha de comando mostra só o caminho, que outro usuário não consegue ler. Dúvidas: se a janela `--app` aceita sair de `file://` para `http://127.0.0.1` sem virar aba comum nem mostrar barra; macOS (Chrome e o `open` do Safari) e Windows (Chrome, Edge, navegador padrão); quando apagar o arquivo sem correr com o navegador.
+2. **Detectar o roubo (reserva):** o hub guarda por uns minutos os códigos já gastos; se a janela tentar um código gasto, alguém o usou antes: o hub troca o token na hora (como em `rotateToken`), registra no log e o app avisa. Não impede os primeiros segundos.
+3. Encurtar a validade do código (60 s → 10 s): só diminui a janela.
+
+Combinado com o autor (2026-12-17): investigar primeiro o caminho 1 e parar para a aprovação dele antes de implementar.
+
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
 O Claude Code aposenta uma sessão em segundo plano parada há cerca de uma hora (`bg retire <id>: settled, idle 61m` no `~/.claude/daemon.log`). Hoje o app só diz "Sessão encerrada", e parece que algo deu errado.
@@ -455,7 +468,7 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 **Para depois:**
 - Velocidade do hub, conversa longa, partida do hub e busca entre conversas: feitos na 0.6.19; o que sobrou está em "Rodada de desempenho" abaixo.
 - Pasta de configuração do Claude diferente da padrão: sessões nunca marcadas encerradas nem ocupadas; `usage on` guarda uma só linha de status original para todas; limpeza de paradas roda `claude rm` na pasta padrão.
-- Segurança: código de pareamento na linha de comando do navegador (só pesa em máquina com outros usuários). O ponto de `claude`/`script` achados pelo PATH foi juntado ao item "Retomar falhou com claude not found on the PATH" em 2026-12-07. (Corrigidos na 0.6.13: `/cc answers on` digitado pelo app, `statusline.json` sem assinatura, CSP sem `base-uri`/`form-action`.)
+- Segurança: código de pareamento na linha de comando do navegador → virou item próprio em 2026-12-17 ("Código de pareamento na linha de comando do navegador"). O ponto de `claude`/`script` achados pelo PATH foi juntado ao item "Retomar falhou com claude not found on the PATH" em 2026-12-07. (Corrigidos na 0.6.13: `/cc answers on` digitado pelo app, `statusline.json` sem assinatura, CSP sem `base-uri`/`form-action`.)
 - Arquitetura (teste de versão, aviso de formato novo e divisão de `server.ts` e `provider.ts` feitos na 0.9.0): hub importa de hooks e vice-versa; formato do bloco do app e extração de texto repetidos em três lugares.
 
 ### Sugestão aparecer mais vezes no app
