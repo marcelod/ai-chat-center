@@ -41,6 +41,12 @@ export type RunStatus = 'starting' | 'running' | 'waiting' | 'done' | 'failed' |
 export const FINAL_STATUSES: readonly RunStatus[] = ['done', 'failed', 'timed-out', 'stopped', 'skipped', 'missed'];
 export const isFinal = (s: RunStatus) => FINAL_STATUSES.includes(s);
 
+/**
+ * A manual run that covers a missed slot (its task done by hand): one still under way, or one whose task was
+ * delivered. A run that ended without its task delivered (it never started or connected) covers nothing.
+ */
+export const coversMissed = (r: Run) => r.trigger === 'manual' && !(isFinal(r.status) && !r.deliveredAt);
+
 /** Why a run failed or was skipped: a fixed code the app translates (never claude's own text). */
 export type RunError =
   | 'home-folder'
@@ -70,9 +76,14 @@ export type Run = {
   /** First line of Claude's last reply (done) or what it asks (waiting), short. */
   summary?: string;
   error?: RunError;
-  /** A missed record: how many slots it stands for, and what the person decided. */
+  /**
+   * A missed record: how many slots it stands for, and what the person decided. `covered`: a manual run that started
+   * after the slot did the task, so nothing is asked (`coveredBy` is that run's id, `coveredAt` its start).
+   */
   missedCount?: number;
-  decision?: 'pending' | 'skipped' | 'ran';
+  decision?: 'pending' | 'skipped' | 'ran' | 'covered';
+  coveredBy?: string;
+  coveredAt?: string;
 };
 
 /** What GET /api/schedules gives for each schedule. */

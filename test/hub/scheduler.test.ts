@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmpDir } from '../helpers/tmp.js';
-import { readRuns, readSchedules, scheduleDir, writeSchedules } from '../../src/core/schedules.js';
+import { readRuns, readSchedules, scheduleDir, writeRuns, writeSchedules } from '../../src/core/schedules.js';
 import { CONNECT_TIMEOUT_MS, HOLD_BEFORE_MS, runSessionName, ScheduleError, Scheduler, START_STALE_MS, trimRuns, type SchedulerDeps } from '../../src/hub/scheduler/scheduler.js';
 import type { ChatEvent, SessionView } from '../../src/shared/types.js';
-import type { ScheduleDraft } from '../../src/shared/schedules.js';
+import type { Run, ScheduleDraft } from '../../src/shared/schedules.js';
 import type { OsScheduler } from '../../src/hub/scheduler/osScheduler.js';
 import { installSecret } from '../../src/core/secret.js';
 
@@ -105,6 +105,12 @@ function fake(o: Partial<SchedulerDeps> = {}): Fake {
     ...o,
   };
   return { ...f, deps };
+}
+
+/** Replaces a schedule's history (keeps its last slot). */
+async function setRuns(id: string, runs: Run[]) {
+  const f = await readRuns(id);
+  await writeRuns(id, { ...f, runs });
 }
 
 const view = (o: Partial<SessionView>): SessionView => ({ sessionId: 's1', name: 'x', cwd: '/home/u/proj', state: 'idle', pendingAppMessageIds: [], ...o });
@@ -415,6 +421,172 @@ describe('scheduler: following a run', () => {
     expect(runs).toHaveLength(2);
     expect(f.managed).toEqual(['rm bbbb0000']);
     expect(f.removed).toEqual(['s0']);
+  });
+});
+
+describe('scheduler: a manual run covers a missed run (backlog 2026-12-16)', () => {
+  /** A schedule with one pending missed run (the 08:07 slot, seen at 09:00). */
+  async function withMissed(o: Partial<SchedulerDeps> = {}) {
+    const f = fake(o);
+    const s = new Scheduler(f.deps);
+    const made = await s.create(draft());
+    now = Date.parse('2026-12-12T12:00:00Z');
+    await s.tick();
+    const missed = (await readRuns(made.id)).runs[0];
+    expect(missed).toMatchObject({ status: 'missed', decision: 'pending' });
+    now = Date.parse('2026-12-12T12:01:00Z');
+    return { f, s, id: made.id, missed };
+  }
+
+  it('Run now answers the pending missed run: covered, with the manual run id and time; deciding it again is not-missed', async () => {
+    const { s, id, missed } = await withMissed();
+    const run = await s.runNow(id);
+    await s.settled();
+    const runs = (await readRuns(id)).runs;
+    expect(runs[0]).toMatchObject({ id: run.id, trigger: 'manual', status: 'running' });
+    expect(runs[1]).toMatchObject({ id: missed.id, status: 'missed', decision: 'covered', coveredBy: run.id, coveredAt: '2026-12-12T12:01:00.000Z' });
+    await expect(s.decideMissed(id, missed.id, 'skip')).rejects.toMatchObject({ code: 'not-missed' });
+    await expect(s.decideMissed(id, missed.id, 'run')).rejects.toMatchObject({ code: 'not-missed' });
+    expect((await readRuns(id)).runs[1].decision).toBe('covered');
+  });
+
+  it('a Run now that fails to start leaves the missed run pending', async () => {
+    const { f, s, id, missed } = await withMissed({ start: async () => ({ ok: false, error: 'claude not found on the PATH' }) });
+    await s.runNow(id);
+    await s.settled();
+    const runs = (await readRuns(id)).runs;
+    expect(runs[0]).toMatchObject({ trigger: 'manual', status: 'failed', error: 'claude-missing' });
+    expect(runs[1]).toMatchObject({ id: missed.id, decision: 'pending' });
+    expect(runs[1].coveredBy).toBeUndefined();
+    expect(runs[1].coveredAt).toBeUndefined();
+    // The same with a missing folder, and with a session that never connects.
+    f.deps.checkFolder = async () => {
+      throw new ScheduleError('folder-missing');
+    };
+    await s.runNow(id);
+    await s.settled();
+    expect((await readRuns(id)).runs.find((r) => r.id === missed.id)?.decision).toBe('pending');
+    f.deps.checkFolder = async (cwd) => cwd;
+    f.deps.start = async () => ({ ok: true, bgId: 'aaaa0001' });
+    await s.runNow(id);
+    await s.settled();
+    expect((await readRuns(id)).runs.find((r) => r.id === missed.id)?.decision).toBe('covered');
+    now += CONNECT_TIMEOUT_MS + 1000;
+    await s.pollRuns();
+    expect((await readRuns(id)).runs[0]).toMatchObject({ status: 'failed', error: 'not-connected' });
+    expect((await readRuns(id)).runs.find((r) => r.id === missed.id)?.decision).toBe('pending');
+  });
+
+  it('a manual run under way when the check finds the missed slot: recorded as covered, no question, no late run', async () => {
+    for (const askMissed of [true, false]) {
+      now = T0;
+      const f = fake();
+      const s = new Scheduler(f.deps);
+      const made = await s.create(draft({ askMissed }));
+      now = Date.parse('2026-12-12T11:50:00Z');
+      const run = await s.runNow(made.id);
+      await s.settled();
+      now = Date.parse('2026-12-12T12:00:00Z');
+      await s.tick();
+      await s.settled();
+      expect(f.starts).toHaveLength(1);
+      const runs = (await readRuns(made.id)).runs;
+      expect(runs).toHaveLength(2);
+      expect(runs[0]).toMatchObject({ status: 'missed', decision: 'covered', coveredBy: run.id, coveredAt: '2026-12-12T11:50:00.000Z', slot: '2026-12-12T11:07:00.000Z' });
+      expect(runs.some((r) => r.decision === 'pending')).toBe(false);
+    }
+  });
+
+  it('a manual run done after the slot covers it too; one that never started does not', async () => {
+    const f = fake();
+    const s = new Scheduler(f.deps);
+    const made = await s.create(draft());
+    now = Date.parse('2026-12-12T11:30:00Z');
+    const run = await s.runNow(made.id);
+    await s.settled();
+    f.live.push({ bgId: 'aaaa0001', sessionId: 's1' });
+    f.connected.add('s1');
+    f.views.set('s1', view({ state: 'busy' }));
+    await s.pollRuns();
+    await s.pollRuns();
+    f.views.set('s1', view({}));
+    f.events.set('s1', [
+      { kind: 'user', id: 'u1', ts: 't', text: 'task', origin: 'app', appMessageId: 'm1' },
+      { kind: 'assistant', id: 'a1', ts: 't', text: 'Done.' },
+    ]);
+    await s.pollRuns();
+    expect((await readRuns(made.id)).runs[0]).toMatchObject({ id: run.id, status: 'done' });
+    // The hub slept through the check: it finds the 08:07 slot at 09:00.
+    now = Date.parse('2026-12-12T12:00:00Z');
+    await s.tick();
+    expect((await readRuns(made.id)).runs[0]).toMatchObject({ status: 'missed', decision: 'covered', coveredBy: run.id });
+
+    // A second schedule whose manual run failed to start: its missed slot is still asked.
+    now = T0;
+    const g = fake({ start: async () => ({ ok: false, error: 'boom' }) });
+    const t = new Scheduler(g.deps);
+    const other = await t.create(draft({ name: 'Other' }));
+    now = Date.parse('2026-12-12T11:30:00Z');
+    await t.runNow(other.id);
+    await t.settled();
+    now = Date.parse('2026-12-12T12:00:00Z');
+    await t.tick();
+    expect((await readRuns(other.id)).runs[0]).toMatchObject({ status: 'missed', decision: 'pending' });
+  });
+
+  it('several missed slots merged into one question are all covered by the same manual run', async () => {
+    const f = fake();
+    const s = new Scheduler(f.deps);
+    const made = await s.create(draft());
+    now = Date.parse('2026-12-12T12:00:00Z');
+    await s.tick();
+    now = Date.parse('2026-12-14T12:00:00Z');
+    await s.tick();
+    const missed = (await readRuns(made.id)).runs.filter((r) => r.status === 'missed');
+    expect(missed).toHaveLength(1);
+    expect(missed[0]).toMatchObject({ decision: 'pending', missedCount: 3 });
+    const run = await s.runNow(made.id);
+    await s.settled();
+    const after = (await readRuns(made.id)).runs.filter((r) => r.status === 'missed');
+    expect(after).toEqual([expect.objectContaining({ id: missed[0].id, decision: 'covered', missedCount: 3, coveredBy: run.id })]);
+  });
+
+  it('a run that covered two missed records and then dies starting: they are asked again as one question', async () => {
+    const { f, s, id } = await withMissed({ start: () => new Promise(() => {}) });
+    const run = await s.runNow(id);
+    now = Date.parse('2026-12-13T12:00:00Z'); // the next day's slot is missed while the run is still starting
+    await s.tick();
+    expect((await readRuns(id)).runs.filter((r) => r.decision === 'covered').map((r) => r.coveredBy)).toEqual([run.id, run.id]);
+    await new Scheduler(f.deps).pollRuns(); // the next hub: the start is stale
+    const runs = (await readRuns(id)).runs;
+    expect(runs.find((r) => r.id === run.id)).toMatchObject({ status: 'failed', error: 'interrupted' });
+    const back = runs.filter((r) => r.status === 'missed');
+    expect(back).toEqual([expect.objectContaining({ decision: 'pending', missedCount: 2, slot: '2026-12-13T11:07:00.000Z' })]);
+  });
+
+  it('a missed run of a slot after the manual run started is not covered by it', async () => {
+    const f = fake();
+    const s = new Scheduler(f.deps);
+    const made = await s.create(draft());
+    // A missed record whose slot is later than the manual run (a clock moved back): stays pending.
+    await setRuns(made.id, [{ id: 'miss00000001', slot: '2026-12-12T13:07:00.000Z', trigger: 'schedule', firedAt: '2026-12-12T13:30:00.000Z', status: 'missed', missedCount: 1, decision: 'pending' }]);
+    now = Date.parse('2026-12-12T12:00:00Z');
+    await s.runNow(made.id);
+    await s.settled();
+    expect((await readRuns(made.id)).runs.find((r) => r.id === 'miss00000001')?.decision).toBe('pending');
+  });
+
+  it('a history written before 0.11.5 (no covered fields) reads the same', async () => {
+    const f = fake();
+    const s = new Scheduler(f.deps);
+    const made = await s.create(draft());
+    const old = [
+      { id: 'done00000001', trigger: 'manual', firedAt: '2026-12-11T12:00:00.000Z', status: 'done', deliveredAt: '2026-12-11T12:00:10.000Z', endedAt: '2026-12-11T12:05:00.000Z' },
+      { id: 'miss00000001', slot: '2026-12-11T11:07:00.000Z', trigger: 'schedule', firedAt: '2026-12-11T11:30:00.000Z', status: 'missed', missedCount: 1, decision: 'skipped' },
+    ];
+    await setRuns(made.id, old as never);
+    expect((await readRuns(made.id)).runs).toEqual(old);
+    expect((await s.list()).schedules[0].runs).toEqual(old);
   });
 });
 

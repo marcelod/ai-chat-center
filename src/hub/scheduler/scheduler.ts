@@ -7,6 +7,7 @@ import type { BgAction, NewSession, ResumeResult, StartResult } from '../bgSessi
 import { isSessionName } from '../bgSessions.js';
 import {
   cleanDraft,
+  coversMissed,
   draftProblems,
   isFinal,
   isRunId,
@@ -112,6 +113,40 @@ const firstLine = (text: string) => {
   const plain = line.replace(/^[#>*\-\s]+/, '').replace(/\*\*/g, '');
   return plain.length > MAX_SUMMARY ? `${plain.slice(0, MAX_SUMMARY - 1)}…` : plain;
 };
+
+const slotTime = (r: Run) => Date.parse(r.slot ?? r.firedAt);
+
+/** Marks the pending missed records with a slot before `run` started as covered by it (a manual run). */
+export function coverMissed(f: RunsFile, run: Run): void {
+  const start = Date.parse(run.firedAt);
+  for (const m of f.runs)
+    if (m.status === 'missed' && m.decision === 'pending' && slotTime(m) < start) {
+      m.decision = 'covered';
+      m.coveredBy = run.id;
+      m.coveredAt = run.firedAt;
+    }
+}
+
+/**
+ * The missed records `runId` covered go back to pending (it ended without its task delivered). Several pending
+ * records of one schedule are folded into the newest, as the check does: one question per schedule.
+ */
+export function uncoverMissed(f: RunsFile, runId: string): void {
+  let back = false;
+  for (const m of f.runs)
+    if (m.status === 'missed' && m.decision === 'covered' && m.coveredBy === runId) {
+      m.decision = 'pending';
+      delete m.coveredBy;
+      delete m.coveredAt;
+      back = true;
+    }
+  if (!back) return;
+  const pending = f.runs.filter((m) => m.status === 'missed' && m.decision === 'pending');
+  if (pending.length < 2) return;
+  const keep = pending.reduce((a, b) => (slotTime(b) > slotTime(a) ? b : a));
+  keep.missedCount = pending.reduce((n, m) => n + (m.missedCount ?? 1), 0);
+  f.runs = f.runs.filter((m) => m === keep || !pending.includes(m));
+}
 
 /** Keeps at most `keep` records: the oldest finished ones go first. Returns the removed ones. */
 export function trimRuns(f: RunsFile, keep: number): Run[] {
@@ -364,6 +399,8 @@ export class Scheduler {
       const f = await readRuns(s.id);
       if (f.runs.some((r) => !isFinal(r.status))) throw new ScheduleError('busy');
       f.runs.unshift(run);
+      // Run now also answers a missed run of an earlier slot (the task is being done now).
+      if (run.trigger === 'manual') coverMissed(f, run);
       const removed = trimRuns(f, s.keepRuns);
       await writeRuns(s.id, f);
       return removed;
@@ -428,7 +465,11 @@ export class Scheduler {
           if (now - latest > LATE_GRACE_MS) {
             const count = slotsBetween(s, last, now);
             const pending = f.runs.find((r) => r.status === 'missed' && r.decision === 'pending');
-            if (pending) {
+            // A manual run under way, or one that did the task after the slot: the slot needs no question.
+            const cover = f.runs.find((r) => coversMissed(r) && (!isFinal(r.status) || Date.parse(r.firedAt) > latest));
+            if (cover) {
+              f.runs.unshift({ id: newId(), slot, trigger: 'schedule', firedAt: nowIso, status: 'missed', missedCount: count, decision: 'covered', coveredBy: cover.id, coveredAt: cover.firedAt });
+            } else if (pending) {
               // Several missed runs of one schedule are one question.
               pending.slot = slot;
               pending.missedCount = (pending.missedCount ?? 1) + count;
@@ -546,10 +587,17 @@ export class Scheduler {
   }
 
   private finish(id: string, runId: string, status: Run['status'], extra: Partial<Run> = {}): Promise<Run | null> {
-    return this.patchRun(id, runId, (r) => {
+    return withSchedulesLock(async () => {
+      const f = await readRuns(id);
+      const r = f.runs.find((x) => x.id === runId);
+      if (!r) return null;
       Object.assign(r, extra);
       r.status = status;
       r.endedAt = new Date(this.d.now()).toISOString();
+      // A run that ended without its task delivered did not do the missed runs it covered: ask them again.
+      if (!r.deliveredAt) uncoverMissed(f, runId);
+      await writeRuns(id, f);
+      return r;
     });
   }
 
