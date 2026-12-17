@@ -7,7 +7,7 @@ import type { PendingMessage } from '../useLiveSessions';
 import { ActionsGroup } from './ActionsGroup';
 import { QuestionCard } from './QuestionCard';
 import { Composer } from './Composer';
-import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CopyIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
+import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CloseIcon, CopyIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
 import { ModeMenu, type ModeBlock } from './ModeMenu';
 import type { PermissionTarget } from '@shared/permissionModes';
 import { lastReplyAsksForTerminal } from '../terminalAsk';
@@ -111,6 +111,13 @@ type Props = {
    * conversation itself. `n` makes each request new.
    */
   focusRequest?: { kind: 'reply' | 'view'; n: number };
+  /**
+   * Side-by-side conversations: false in the half that is not the active one, whose window-wide keys (Escape on
+   * the side panel) are left to the active half. Default true.
+   */
+  active?: boolean;
+  /** Closes this half of two conversations side by side (an X at the end of the header); absent: no X. */
+  onCloseSide?: () => void;
 };
 
 const NEAR_BOTTOM = 80;
@@ -705,7 +712,7 @@ export const EventRow = memo(function EventRow({ event: e, pendingQuestion, answ
   }
 });
 
-export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, onOpenTerminal, onSwitchMode, onUpdatePlugin, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, onOpenTerminal, onSwitchMode, onUpdatePlugin, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, active = true, onCloseSide, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
@@ -805,7 +812,8 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
   };
   const panelOpen = panelStack.length > 0 && !!panel;
   useEffect(() => {
-    if (!panelOpen) return;
+    // With two conversations side by side, only the active half answers keys pressed anywhere in the window.
+    if (!panelOpen || !active) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (e.key !== 'Escape' || e.defaultPrevented || el?.closest?.('input, textarea, [role="menu"], [role="dialog"]')) return;
@@ -813,7 +821,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [panelOpen]);
+  }, [panelOpen, active]);
   const existing = useExistingFiles(session.sessionId, events, panel?.filesExist);
   // One object while the known files stay the same: the bubbles that read it are memoized.
   const fileLinks: FileLinks | null = useMemo(
@@ -1132,6 +1140,21 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
                   </span>
                 </button>
               </div>
+            </>
+          )}
+          {onCloseSide && (
+            <>
+              <span aria-hidden="true" className="h-6 w-px bg-line" />
+              <button
+                type="button"
+                data-testid="close-side"
+                aria-label={t('ui.split.close')}
+                title={t('ui.split.close')}
+                onClick={onCloseSide}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-field hover:text-ink"
+              >
+                <CloseIcon width={18} height={18} />
+              </button>
             </>
           )}
         </div>
