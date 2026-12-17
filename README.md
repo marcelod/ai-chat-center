@@ -10,6 +10,7 @@ A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep 
 ## Features
 
 - **Every connected session in one window:** messages, replies, the actions Claude ran and the agents it talked to.
+- **Two conversations side by side:** drag one from the list onto the open conversation, or choose "Open beside" in its ⋮ menu; a narrow window shows one at a time.
 - **Messages while Claude works** wait in a queue and are delivered when the turn ends, or right away with "Send now".
 - **Session state** (working, idle, waiting for you), an overview panel and optional browser notifications.
 - **Background sessions:** start, resume, stop and remove them, run slash commands, switch model, effort and permission mode.
