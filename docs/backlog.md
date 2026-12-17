@@ -141,7 +141,9 @@ Textos novos nos dois idiomas ("Abrir ao lado", fechar a metade, alternar entre 
 
 ### Código de pareamento na linha de comando do navegador (da revisão de 2026-11-27; detalhado em 2026-12-17)
 
-⛔ parado: investigação pronta, aguardando aprovação do autor. Investigado pelo Claude em 2026-12-17 (caminho 1, com o caminho 2 como reserva), no código da `main` (0.11.4). Só investigação: nenhum código mudou. Resultado em "Investigação (2026-12-17)", no fim do item.
+⛔ parado: investigação pronta, aguardando aprovação do autor. Investigado pelo Claude em 2026-12-17 (caminho 1, com o caminho 2 como reserva), no código da `main` (0.11.4). Só investigação: nenhum código mudou. Resultado em "Investigação (2026-12-17)"; o autor quis a correção sem os efeitos colaterais do trampolim, e as alternativas estão em "Alternativas sem efeitos colaterais (2026-12-17)", no fim do item (recomendação: conferir o dono da conexão no `/api/pair`).
+
+> 2026-12-17: a investigação anterior usou o perfil real do Chrome do autor por engano; deixou 2 janelas de app e 1 aba 'pairtest app' e entradas de histórico com códigos falsos para 127.0.0.1 e file://; regra: testes só com perfis descartáveis.
 
 **Como é hoje:** o `/cc` e o ícone não põem o token na janela; o hook troca o token por um código de uso único (`POST /api/pair-code`, `src/hub/pairing.ts`: 32 bytes, vale 60 s, no máximo 5 pendentes) e abre `http://127.0.0.1:<porta>/#pair=<código>` (`src/hooks/openWindow.ts`: `--app=<url>` no Chrome/Chromium/Edge, ou o navegador padrão). A página troca o código pelo token em `POST /api/pair` (`src/hub/routes/public.ts`, rota sem token) e guarda o token no `sessionStorage` (`ui/src/api.ts`).
 
@@ -245,6 +247,100 @@ Testado nesta máquina (Ubuntu, GNOME em Wayland, Google Chrome 154.0.8037.97). 
   - `ps -eo args | grep -- --app=` sem `#pair=`;
   - o arquivo some depois que a janela abre;
   - o ícone do GNOME agrupa a janela e, clicado, traz a janela aberta.
+
+#### Alternativas sem efeitos colaterais (2026-12-17)
+
+O autor quer o código fora do alcance de outras contas, mas sem os três efeitos do trampolim: (a) a janela deixa de agrupar no ícone do app no GNOME, porque o `app_id` passa a vir do caminho do arquivo; (b) navegador em snap não lê pasta oculta; (c) `xdg-open` de `.html` usa o programa de `text/html`.
+
+Testado nesta máquina (Ubuntu, GNOME em Wayland, Google Chrome 154), só com perfis descartáveis (`--user-data-dir` numa pasta temporária, apagada no fim), um HOME falso, servidores descartáveis em 127.0.0.1:7801 e 7802 e códigos falsos (o protótipo do 7802 gerou o seu, nunca impresso). Para simular outra conta, um contêiner Docker descartável (`php:8.3-cli`, que já estava na máquina, `--network host --pid host --user 4242`). Nenhum navegador do autor, nenhum `xdg-open`, nenhum hub dele. Marcado em cada ponto: **testado** ou **só leitura**.
+
+**0. O risco, medido (testado)**
+- Outra conta (uid 4242, no contêiner com `--pid host`) leu em `/proc/<pid>/cmdline` a linha de um Chrome descartável e achou `app=http://127.0.0.1:7801/#pair=<código falso>`. O `/proc` daqui não tem `hidepid`.
+- A mesma conta não leu `/proc/<pid>/environ` desse Chrome (negado): variáveis de ambiente não vazam para outra conta. Mas o Chrome não lê URL de variável de ambiente, então isso não serve de canal.
+- **Linux:** qualquer conta lê a linha de comando de qualquer processo, salvo com `hidepid`.
+- **macOS (só leitura):** uma conta comum só lê os argumentos dos próprios processos (o `sysctl` `KERN_PROCARGS2` exige a mesma conta ou root; o `ps` mostra só o nome dos processos alheios). Fontes: fórum de desenvolvedores da Apple e a documentação do `getargv`. O risco deste item quase não existe no macOS.
+- **Windows (só leitura):** uma conta comum não lê a linha de comando dos processos de outra conta (precisa de administrador). Quase não existe também.
+- **No notebook do autor:** só uma conta de pessoa (uid 1000). As outras contas são de serviços do sistema (por exemplo `systemd-resolve`, uid 991) e contêineres Docker, que só leem o `/proc` da máquina com `--pid host`. O risco é um serviço ou contêiner comprometido, não outra pessoa: baixo. Num computador com várias pessoas (laboratório, servidor com área de trabalho remota), é real.
+- **Vida do código:** uso único, 60 s, no máximo 5 pendentes (`src/hub/pairing.ts`). A janela troca o código em cerca de 0,5 s, e depois disso o código não serve mais. Quem rouba precisa vigiar o `/proc` e ganhar essa corrida de meio segundo: fácil para quem já está na máquina e quer isso.
+
+**1. Opções do Chrome para fixar o nome da janela (testado): não resolvem**
+- **Wayland:** `--class=AiChatCenter --name=AiChatCenter` num Chrome recém-aberto: o `app_id` continua `chrome-127.0.0.1__-Default` (lido com `WAYLAND_DEBUG=client` em `xdg_toplevel.set_app_id`). Nada muda o `app_id` de uma janela `--app`.
+- **X11 (`--ozone-platform=x11`, lido com `xprop WM_CLASS`):**
+  - sem `--class`: `"127.0.0.1", "Google-chrome"`;
+  - com `--class=AiChatCenter`: `"127.0.0.1", "AiChatCenter"`; só a segunda parte muda;
+  - trampolim por arquivo: `"home_…_open.html", "Google-chrome"`.
+- **Com o Chrome já aberto:** o `--class` do segundo comando é ignorado. A janela é criada pelo processo que já estava aberto, com as opções dele.
+- **Pior (só leitura):** o `--class` vale para o processo inteiro. Se o `/cc` abrisse o Chrome com ele, todas as janelas comuns desse Chrome passariam a se agrupar no ícone do AI Chat Center até o navegador fechar.
+- **Confirmado (testado):** o `app_id` vem só do host e do caminho da URL do `--app`. Porta, `?query` e `#fragmento` não entram: `--app=http://127.0.0.1:7801/?q=1#pair=…` dá o mesmo `chrome-127.0.0.1__-Default` da porta do hub. Qualquer solução que mantenha `--app=http://127.0.0.1:<porta>/` mantém o agrupamento de hoje.
+
+**2. Manter a mesma URL e tirar o segredo da linha de comando**
+- **(i) Arquivo 0600 + a página provar alguma coisa (só leitura): não fecha.** Uma página em `http://127.0.0.1` não lê arquivo local, e qualquer conta alcança 127.0.0.1. O que a página tem e outra conta não tem é o perfil do navegador, por exemplo uma chave guardada no `localStorage` no primeiro pareamento.
+  - O primeiro pareamento continua precisando de um canal seguro.
+  - O `localStorage` é da origem `http://127.0.0.1:<porta>`: quem ocupar a porta enquanto o hub estiver parado lê essa chave.
+  - Uma chave que dura entre partidas do hub piora o que hoje é um token que muda a cada partida. Descartado.
+- **(ii) Primeira página que chega vence + código de confirmação (só leitura).**
+  - Sem prova, quem vigia o hub chega antes da janela. Só funciona se a pessoa **digitar** na janela um código curto mostrado só no terminal (mensagem do `/cc`), com poucas tentativas.
+  - Impede o roubo, mas custa digitar um código a cada janela nova, também pelo ícone do app, que não tem terminal. Caro para o uso diário.
+- **(iii) Código de uso único + detectar o roubo + trocar o token (caminho 2, só leitura):** custo médio, já descrito em "Investigação (2026-12-17)", ponto 5. Só detecta, não impede.
+- **(iv) Esconder a linha de comando:**
+  - **`--remote-debugging-pipe` ou `--remote-debugging-port` para mandar a URL depois de abrir (testado, com HOME falso): não dá.** Na pasta de dados padrão, o Chrome recusa: "DevTools remote debugging requires a non-default data directory". Mesmo numa pasta própria, só vale para um Chrome que o hook abre. E um canal de depuração aberto dá controle total do navegador.
+  - **Variável de ambiente ou entrada padrão:** o Chrome não lê URL por aí (só leitura).
+  - **Chrome já aberto:** o segundo processo entrega a URL ao Chrome aberto por um socket da própria conta e sai em menos de 0,3 s (testado na investigação anterior). Mas quem vigia o `/proc` pega esse processo. Não resolve.
+  - **`hidepid=2` no `/proc`:** resolve para a máquina toda, mas é configuração do sistema, não do app. Pode atrapalhar ferramentas do GNOME e do systemd. Só uma dica para quem administra máquina compartilhada.
+- **(v) Novo, e o recomendado: o hub confere de que conta vem a conexão do `/api/pair` (testado com um protótipo descartável).**
+  - No Linux, `/proc/net/tcp` lista cada conexão TCP com o uid de quem a abriu. Qualquer conta lê esse arquivo, sem privilégio.
+  - O hub acha a linha da conexão do pedido (local `127.0.0.1:<porta do cliente>`, remota `127.0.0.1:<porta do hub>`). Se o uid não for o dele, responde 403 antes de olhar o código, e o código continua valendo para a janela certa.
+  - **O que foi testado:**
+    - a consulta acha o uid certo para o `curl` e para o Chrome descartável (1000), e para outra conta (4242, no contêiner). Também aparecem uids de serviços do sistema (991, 0);
+    - leva de 1 a 2,5 ms;
+    - protótipo com código de uso único: a outra conta mandou o código certo e levou 403. Em seguida, a janela de app do Chrome descartável, aberta com o mesmo código, levou 200.
+  - **Efeitos colaterais: nenhum dos três.** A URL e o `--app` não mudam, então o `app_id` fica `chrome-127.0.0.1__-Default` e o ícone continua agrupando. Funciona com snap, com navegador padrão (`xdg-open`) e com Firefox, porque o navegador roda na mesma conta (snap e Flatpak só confinam, não trocam o uid; só leitura).
+  - **Segurança:**
+    - o código na linha de comando continua visível, mas não serve para outra conta;
+    - o código continua existindo, contra páginas da web no navegador da própria pessoa;
+    - quem é da mesma conta já lia o `token` em `~/.ai-chat-center`, então nada piora.
+  - **Limites (só leitura):**
+    - **WSL:** o navegador do Windows chega pelo repasse de portas do WSL, cuja conexão do lado do Linux é de outro processo (provavelmente root). Lá a conferência fica desligada, como hoje. O WSL quase sempre tem uma só pessoa.
+    - **macOS e Windows:** sem `/proc/net/tcp` e sem necessidade (ponto 0). Fica como hoje.
+    - **Se o `/proc/net/tcp` não puder ser lido** (kernel endurecido): volta ao comportamento de hoje e registra no log uma vez.
+    - **Se puder ser lido e a conexão não estiver lá:** recusa. Também procurar em `/proc/net/tcp6`, para um cliente que use socket IPv6 com endereço `::ffff:127.0.0.1`.
+  - **Custo:** pequeno. Um módulo de umas 40 linhas, uma checagem numa rota e testes com o arquivo injetado. Não muda a UI, os textos, o `PROTOCOL` nem o formato de mensagens.
+
+**3. Se mesmo assim for o trampolim, o efeito (b) (só leitura das regras do AppArmor desta máquina)**
+- O perfil do Firefox snap libera `@{HOME}/[^s.]**` (a pasta pessoal sem as ocultas e sem a `snap`), `@{HOME}/snap/<nome>/**` e `/run/user/<uid>/snap.<nome>/**`.
+- Para um Chromium snap, o arquivo iria em `~/snap/chromium/common/` (que existe depois do primeiro uso do snap) ou em `/run/user/<uid>/snap.chromium/`.
+- Mas o `app_id` continuaria vindo do caminho, e (c) continuaria igual. O trampolim resolve menos e custa mais que a opção (v).
+
+**Recomendação**
+- **Fazer a opção (v)** e deixar de lado o trampolim e a troca de token na hora:
+  - no Linux (fora do WSL), o `/api/pair` só aceita conexões da mesma conta do hub;
+  - macOS, Windows e WSL ficam como hoje, porque lá outra conta não lê a linha de comando ou a conferência não se aplica.
+- Resolve o risco do item sem mudar a janela, o ícone, o snap ou o navegador padrão, e sem clique a mais.
+- Se o autor quiser cobrir também o WSL e kernels sem `/proc/net/tcp`, somar depois a detecção do roubo (caminho 2). Não parece valer o custo agora.
+- **Arquivos que mudariam:**
+  - novo `src/hub/peerUid.ts`: lê `/proc/net/tcp` e `/proc/net/tcp6` e devolve o uid ou "desconhecido", com a leitura injetável;
+  - `src/hub/routes/public.ts`: confere antes do `pairing.redeem` e responde 403;
+  - `src/hub/server.ts` ou `routes/context.ts`: liga a checagem e a desliga fora do Linux e no WSL. A detecção de WSL hoje está em `src/hooks/openWindow.ts` e iria para `src/core`;
+  - `docs/testing/release-checklist.md` §3: o `ps` ainda mostra `#pair=`, e o passo novo é tentar o código como outra conta e receber 403;
+  - os READMEs não citam a linha de comando: não mudam.
+- **Entrega:** muda o `plugin/dist`, então vai com a subida de versão (`package.json`, `ui/package.json`, `plugin/.claude-plugin/plugin.json`, `src/core/version.ts`), uma linha no `CHANGELOG.md` (algo como "On Linux, a pairing code seen by another account on the same computer no longer opens the app") e o `plugin/dist` refeito, num commit só.
+
+**Testes planejados**
+- `test/hub/peerUid.test.ts`, com conteúdo de `/proc/net/tcp` e `tcp6` injetado:
+  - acha o uid da conexão certa;
+  - endereço em hexadecimal invertido;
+  - `::ffff:127.0.0.1` no `tcp6`;
+  - conexão ausente dá "desconhecido";
+  - arquivo ilegível dá "sem conferência".
+- Teste da rota `/api/pair`:
+  - uid de outra conta dá 403 e o código continua valendo;
+  - uid igual troca o código;
+  - fora do Linux e no WSL não confere;
+  - arquivo ilegível troca e registra no log uma vez, sem o código.
+- **No uso, pelo autor:**
+  - `/cc` com o Chrome aberto e com o Chrome fechado: a janela entra sem pedir o link e continua agrupada no ícone;
+  - `ps -eo args | grep -- --app=` ainda mostra `#pair=` (é esperado);
+  - prova da outra conta, opcional, com um hub isolado (`AI_CHAT_CENTER_HOME`/`AI_CHAT_CENTER_PORT`): tirar o código do `ps` sem imprimi-lo e mandá-lo de um contêiner descartável com outro uid (`docker run --rm --network host --user 4242 …`) deve dar 403, e a janela abre normalmente.
 
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
