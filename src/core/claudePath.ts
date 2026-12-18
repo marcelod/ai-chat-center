@@ -68,26 +68,6 @@ export function withClaudeDirs(PATH: string | undefined, dirs: string[], platfor
   return have.join(sep);
 }
 
-/** The first `claude` executable on `PATH`, or null. */
-export function findClaude(PATH: string | undefined, platform: NodeJS.Platform): string | null {
-  const sep = platform === 'win32' ? ';' : ':';
-  const names = platform === 'win32' ? ['claude.exe', 'claude.cmd', 'claude.bat'] : ['claude'];
-  for (const dir of (PATH ?? '').split(sep)) {
-    if (!dir || !path.isAbsolute(dir)) continue;
-    for (const n of names) {
-      const f = path.join(dir, n);
-      try {
-        const st = fs.statSync(f);
-        if (!st.isFile()) continue;
-        if (platform !== 'win32') fs.accessSync(f, fs.constants.X_OK);
-        return f;
-      } catch {
-        // not here
-      }
-    }
-  }
-  return null;
-}
 
 const pathFor = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win32 : path.posix);
 
@@ -121,9 +101,15 @@ export interface ExecFs {
 const realFs: ExecFs = { stat: (p) => fs.statSync(p), access: (p) => fs.accessSync(p, fs.constants.X_OK) };
 
 /**
- * Characters cmd.exe reads as syntax even in a quoted path (`%` and `!` expand, `"` ends the quote) or that break
- * the single quoted word `cmd /k` and Windows Terminal take (`& ( ) ^ ; < > |`). A `claude.cmd` (npm) runs only
- * through cmd.exe, so one in such a folder cannot be run safely; refused, never escaped.
+ * Characters cmd.exe reads even inside a quoted path: `%` and `!` expand, `"` ends the quote. A `claude.cmd` (npm)
+ * runs only through cmd.exe, as one quoted word of `cmd /d /s /c "…"`, so one in such a folder cannot be run safely:
+ * refused, never escaped. `& ( ) ^ ; < > |` are literal there.
+ */
+export const CMD_QUOTED_UNSAFE = /[%!"\x00-\x1f]/;
+
+/**
+ * For Open in terminal: also the characters that break the single quoted word `cmd /k` keeps as it is, and the
+ * command line Windows Terminal splits (`& ( ) ^ ; < > |`). Refused, never escaped.
  */
 export const CMD_UNSAFE = /[&()^%!";<>|\x00-\x1f]/;
 
@@ -133,9 +119,9 @@ export function isUsableExecutable(p: string, platform: NodeJS.Platform, xfs: Ex
   if (!p || !pathFor(platform).isAbsolute(p) || /[\x00-\x1f]/.test(p)) return false;
   if (platform === 'win32') {
     const ext = path.win32.extname(p).toLowerCase();
-    if (p.includes('"') || p.includes('%')) return false;
+    if (p.includes('"')) return false;
     if (ext === '.cmd' || ext === '.bat') {
-      if (CMD_UNSAFE.test(p)) return false;
+      if (CMD_QUOTED_UNSAFE.test(p)) return false;
     } else if (ext !== '.exe') return false;
   }
   try {

@@ -324,6 +324,13 @@ describe('typeCommand', () => {
 });
 
 describe('startInBackground: the folder', () => {
+  it('a Windows network folder is refused without looking at the share', async () => {
+    const r = recorder((c) => c.emit('close', 0));
+    let looked = false;
+    const res = await startInBackground({ cwd: '\\\\srv\\share\\p' }, { ...okWin, isDir: () => ((looked = true), false), spawn: r.spawn, platform: 'win32', env: WENV });
+    expect(res).toMatchObject({ ok: false, error: expect.stringContaining('network folder') });
+    expect(looked).toBe(false);
+  });
   it('a folder that is gone is folder-missing before anything runs', async () => {
     const r = recorder((c) => c.emit('close', 0));
     expect(await startInBackground({ cwd: '/gone' }, { ...ok, isDir: () => false, spawn: r.spawn, platform: 'linux', env: {} })).toEqual({
