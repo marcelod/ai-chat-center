@@ -156,6 +156,8 @@ Textos novos nos dois idiomas ("Abrir ao lado", fechar a metade, alternar entre 
 
 Combinado com o autor (2026-12-17): investigar primeiro o caminho 1 e parar para a aprovação dele antes de implementar.
 
+Combinado com o autor (2026-12-18): aprovada a opção (v) de "Alternativas sem efeitos colaterais": no Linux (fora do WSL) o `/api/pair` só aceita conexões da mesma conta do hub. Sem trampolim e sem troca de token na hora. Implementar depois da junção da `main` com a origin e o `auto/dev-agendado`.
+
 #### Investigação (2026-12-17)
 
 Testado nesta máquina (Ubuntu, GNOME em Wayland, Google Chrome 154.0.8037.97). O Chromium não está instalado; no lugar dele foi testado o Brave 154 (mesmo motor), que o app não procura. Tudo com um servidor descartável em 127.0.0.1:7795 e códigos falsos, e uma vez com um hub isolado (`AI_CHAT_CENTER_HOME` temporário, porta 7796, `AI_CHAT_CENTER_NO_UPDATE_CHECK=1`) e um código de verdade desse hub, nunca impresso. Os perfis descartáveis foram apagados no fim. Marcado em cada ponto: **testado** ou **só leitura** (documentação e código do Chromium lidos de memória, sem teste).
