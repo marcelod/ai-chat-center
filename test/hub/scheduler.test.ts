@@ -293,6 +293,15 @@ describe('scheduler: firing', () => {
     await s.runNow(made.id);
     await s.settled();
     expect((await readRuns(made.id)).runs[0]).toMatchObject({ status: 'failed', error: 'claude-missing' });
+    // The start's own codes (0.11.9): the folder gone between the check and the start, claude nowhere.
+    f.deps.start = async () => ({ ok: false, error: 'the folder does not exist', code: 'folder-missing' });
+    await s.runNow(made.id);
+    await s.settled();
+    expect((await readRuns(made.id)).runs[0]).toMatchObject({ status: 'failed', error: 'folder-missing' });
+    f.deps.start = async () => ({ ok: false, error: 'x', code: 'claude-missing' });
+    await s.runNow(made.id);
+    await s.settled();
+    expect((await readRuns(made.id)).runs[0]).toMatchObject({ status: 'failed', error: 'claude-missing' });
     f.deps.checkFolder = async () => {
       throw new ScheduleError('folder-missing');
     };

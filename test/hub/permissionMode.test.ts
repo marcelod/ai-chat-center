@@ -162,10 +162,13 @@ describe('the attach used from chat mode', () => {
     const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
     child.stdin.on('data', (d) => written.push(String(d)));
     const spawn = vi.fn((_cmd: string, _args: string[]) => child);
-    const p = openAttachScreen('5e1b5e9b', { spawn: spawn as never, platform: 'linux', env: {}, settleMs: 0 });
+    const CL = '/home/u/.local/bin/claude';
+    const p = openAttachScreen('5e1b5e9b', { spawn: spawn as never, claude: () => CL, script: () => '/usr/bin/script', platform: 'linux', env: {}, settleMs: 0 });
     child.stdout.write(screen('idle-plan').join('\r\n'));
     const { screen: s, close } = await p;
-    expect(spawn.mock.calls[0][0]).toBe('script');
+    // script and claude by their full paths, never by name.
+    expect(spawn.mock.calls[0][0]).toBe('/usr/bin/script');
+    expect(spawn.mock.calls[0][1]).toEqual(['-qfec', `'${CL}' attach 5e1b5e9b`, '/dev/null']);
     expect(readModeScreen(await s.rows())).toEqual({ prompt: true, mode: 'plan' });
     await s.shiftTab();
     await new Promise((r) => setImmediate(r));
@@ -225,7 +228,7 @@ function terminals(session: FakeSession | null) {
 }
 
 async function start(bg: HubOptions['bg']) {
-  hub = await createHub({ provider: provider(), token: TOKEN, port: 0, staticDir: path.join(home, 'nope'), pollMs: 20, log: (m) => logs.push(m), bg: { platform: 'linux', ...bg } });
+  hub = await createHub({ provider: provider(), token: TOKEN, port: 0, staticDir: path.join(home, 'nope'), pollMs: 20, log: (m) => logs.push(m), bg: { platform: 'linux', claude: () => '/usr/bin/claude', ...bg } });
   return new URL(hub.url);
 }
 function req(u: URL, p: string, o: { method?: string; headers?: Record<string, string>; body?: string } = {}) {

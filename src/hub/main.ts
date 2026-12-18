@@ -17,7 +17,7 @@ import { installSecret } from '../core/secret.js';
 import { loggedLiveLookup, type LiveList } from './status.js';
 import os from 'node:os';
 import { VERSION } from '../core/version.js';
-import { claudeDirs, findClaude, withClaudeDirs } from '../core/claudePath.js';
+import { absolutePathEntries, claudeDirs, resolveClaude, setClaudeLog, withClaudeDirs } from '../core/claudePath.js';
 import { createUpdateChecker, startHubSwap, type HubUpdates, type UpdateChecker } from './updateCheck/index.js';
 import { hubInstall, installedVersion } from './updateCheck/install.js';
 import { checkMarketplace } from './updateCheck/marketplace.js';
@@ -80,6 +80,8 @@ export interface StartHubOptions {
    * main() passes realSchedules (the system scheduler and the wake script).
    */
   schedules?: (distDir: string) => NonNullable<HubOptions['schedules']>;
+  /** The relative PATH entries main() dropped (see sanitizedPath), noted once in the hub log. */
+  droppedPath?: string[];
 }
 
 /** The real scheduled tasks: this system's scheduler, waking the hub through <state>/bin/wake.sh (or wake.cmd). */
@@ -222,9 +224,10 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     // The build copies CHANGELOG.md next to the bundle (plugin/dist): "What's new" reads it from there.
     const changelogFile = path.join(here, 'CHANGELOG.md');
     // One lookup for the provider and the routes; failed lookups are logged at most once per 5 minutes.
-    if (!opts.listLive && findClaude(process.env.PATH, process.platform) === null) {
-      log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ''})`);
-    }
+    if (opts.droppedPath?.length) log(`PATH: relative entries dropped (never searched for claude or any other program): ${JSON.stringify(opts.droppedPath)}`);
+    // Where claude is (or that it is nowhere) goes to this log, once per search.
+    setClaudeLog(log);
+    if (!opts.listLive) resolveClaude();
     const listLive = opts.listLive ?? loggedLiveLookup(log);
     // The scheduler is made with the HTTP server (it uses its routes' helpers); the provider asks it through this.
     let scheduler: Scheduler | undefined;
@@ -375,13 +378,22 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
   }
 }
 
+/**
+ * The hub's PATH: only its absolute entries (a relative one would point inside the project a child runs in), then
+ * the usual install folders it lacks, so `claude` is found when started from the launcher icon, whose desktop PATH
+ * often lacks ~/.local/bin (see core/claudePath.ts). Every child gets it, and so does the schedules' wake script.
+ */
+export function sanitizedPath(PATH: string | undefined, platform: NodeJS.Platform, dirs: string[]): { PATH: string; dropped: string[] } {
+  const abs = absolutePathEntries(PATH, platform);
+  return { PATH: withClaudeDirs(abs.PATH, dirs, platform), dropped: abs.dropped };
+}
+
 export async function main(): Promise<void> {
-  // Started from the launcher icon, the hub gets the desktop's PATH, often without ~/.local/bin (see
-  // core/claudePath.ts): add the usual install folders so `claude` is found, here and in every child.
-  process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os.homedir(), process.platform, process.execPath), process.platform);
+  const { PATH, dropped } = sanitizedPath(process.env.PATH, process.platform, claudeDirs(os.homedir(), process.platform, process.execPath));
+  process.env.PATH = PATH;
   let hub: Awaited<ReturnType<typeof startHub>> = null;
   const stop = () => void (hub ? hub.close() : Promise.resolve()).finally(() => process.exit(0));
-  hub = await startHub({ onIdle: stop, onReplaced: stop, updateChecker: realUpdateChecker, schedules: realSchedules });
+  hub = await startHub({ onIdle: stop, onReplaced: stop, updateChecker: realUpdateChecker, schedules: realSchedules, droppedPath: dropped });
   if (!hub) process.exit(0);
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

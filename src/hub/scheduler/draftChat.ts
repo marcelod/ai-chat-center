@@ -6,7 +6,8 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { cleanEnv, type Spawn } from '../bgSessions.js';
+import { cleanEnv, folderExists, FOLDER_MISSING, type RunFailure, type Spawn } from '../bgSessions.js';
+import { CLAUDE_MISSING, ClaudeMissingError, claudeCommand, resolveClaude, type ClaudeResolver } from '../../core/claudePath.js';
 import { paths } from '../../core/paths.js';
 import {
   MAX_KEEP,
@@ -24,8 +25,8 @@ import {
 
 export type DraftMessage = { role: 'user' | 'assistant'; text: string };
 export type DraftAnswer = { reply: string; draft: Partial<ScheduleDraft> };
-/** One model call: the whole prompt in, Claude's text answer out. */
-export type DraftModel = (prompt: string) => Promise<{ ok: true; text: string } | { ok: false; error: string }>;
+/** One model call: the whole prompt in, Claude's text answer out (`code`: why it did not run, when known). */
+export type DraftModel = (prompt: string) => Promise<{ ok: true; text: string } | { ok: false; error: string; code?: RunFailure }>;
 
 export const MAX_DRAFT_MESSAGES = 20;
 export const MAX_DRAFT_TEXT = 4000;
@@ -42,21 +43,33 @@ export class DraftError extends Error {
 export const DRAFT_ARGS = ['-p', '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--output-format', 'json', '--model', 'sonnet'];
 
 /** Runs `claude -p` (DRAFT_ARGS) in `cwd` with `prompt` on stdin; the `result` text of its JSON answer. */
-export function claudeDraftModel(o: { cwd: () => Promise<string>; spawn?: Spawn; platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; timeoutMs?: number } ): DraftModel {
+export function claudeDraftModel(o: {
+  cwd: () => Promise<string>;
+  spawn?: Spawn;
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  timeoutMs?: number;
+  /** The full path of `claude` (default: resolveClaude). */
+  claude?: ClaudeResolver;
+  /** Whether a folder exists (default: stat). */
+  isDir?: (p: string) => boolean;
+}): DraftModel {
   return async (prompt) => {
     const platform = o.platform ?? process.platform;
     const win = platform === 'win32';
     const spawn = o.spawn ?? (nodeSpawn as Spawn);
+    const isDir = o.isDir ?? folderExists;
     const cwd = await o.cwd();
-    // Windows: the .cmd shim needs the shell; the line holds only the constant arguments above ('' quoted as "").
-    const cmd = win ? ['claude', ...DRAFT_ARGS.map((a) => (a === '' ? '""' : a))].join(' ') : 'claude';
+    if (!isDir(cwd)) return { ok: false, error: FOLDER_MISSING, code: 'folder-missing' };
+    const exe = (o.claude ?? resolveClaude)();
+    if (!exe) return { ok: false, error: CLAUDE_MISSING, code: 'claude-missing' };
     const env = cleanEnv(o.env ?? process.env);
     if (win) env.NoDefaultCurrentDirectoryInExePath = '1';
     return new Promise((resolve) => {
       let out = '';
       let err = '';
       let done = false;
-      const finish = (r: { ok: true; text: string } | { ok: false; error: string }) => {
+      const finish = (r: { ok: true; text: string } | { ok: false; error: string; code?: RunFailure }) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
@@ -64,7 +77,9 @@ export function claudeDraftModel(o: { cwd: () => Promise<string>; spawn?: Spawn;
       };
       let child;
       try {
-        child = spawn(cmd, win ? [] : DRAFT_ARGS, { cwd, env, shell: win, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+        // Windows' claude.cmd: one command line for cmd.exe, of the constant arguments above ('' quoted as "").
+        const c = claudeCommand(exe, DRAFT_ARGS, platform, env);
+        child = spawn(c.file, c.args, { cwd, env, shell: c.shell, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
       } catch (e) {
         return resolve({ ok: false, error: (e as Error).message });
       }
@@ -78,7 +93,11 @@ export function claudeDraftModel(o: { cwd: () => Promise<string>; spawn?: Spawn;
       child.stderr?.on('data', (d: Buffer | string) => {
         if (err.length < 2000) err += String(d);
       });
-      child.on('error', (e: NodeJS.ErrnoException) => finish({ ok: false, error: e.code === 'ENOENT' ? 'claude not found on the PATH' : e.message }));
+      // ENOENT is also a folder that vanished meanwhile (see bgSessions.runClaudeProcess).
+      child.on('error', (e: NodeJS.ErrnoException) => {
+        if (e.code !== 'ENOENT') return finish({ ok: false, error: e.message });
+        finish(isDir(cwd) ? { ok: false, error: CLAUDE_MISSING, code: 'claude-missing' } : { ok: false, error: FOLDER_MISSING, code: 'folder-missing' });
+      });
       child.on('close', (code: number | null) => {
         if (code !== 0) return finish({ ok: false, error: `claude -p exited with ${code}: ${(err || out).trim().split('\n')[0]?.slice(0, 200) ?? ''}` });
         try {
@@ -215,6 +234,7 @@ export class DraftChat {
       const r = await this.d.model(prompt);
       if (!r.ok) {
         this.d.log(`schedules: configure with Claude failed: ${r.error}`);
+        if (r.code === 'claude-missing') throw new ClaudeMissingError();
         throw new DraftError('failed');
       }
       const parsed = parseAnswer(r.text);

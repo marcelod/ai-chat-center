@@ -547,13 +547,16 @@ export class Scheduler {
       }
       if (!r.ok) {
         this.d.log(`schedules: ${s.id} run ${run.id} could not start: ${r.error}`);
-        const error: RunError = /not trusted|trust (this|the) folder|trust dialog/i.test(r.error)
-          ? /home directory/i.test(r.error)
-            ? 'home-folder'
-            : 'untrusted'
-          : /not found on the PATH/i.test(r.error)
-            ? 'claude-missing'
-            : 'start-failed';
+        // The hub's own codes first (claude nowhere, the folder gone), then Claude Code's refusals by their text.
+        const error: RunError =
+          r.code ??
+          (/not trusted|trust (this|the) folder|trust dialog/i.test(r.error)
+            ? /home directory/i.test(r.error)
+              ? 'home-folder'
+              : 'untrusted'
+            : /not found on the PATH/i.test(r.error)
+              ? 'claude-missing'
+              : 'start-failed');
         await this.finish(s.id, run.id, 'failed', { error });
         return;
       }

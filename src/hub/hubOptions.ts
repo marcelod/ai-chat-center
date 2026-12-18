@@ -61,6 +61,8 @@ export interface HubOptions {
   };
   /** For tests: background sessions (spec 2026-11-24-background-sessions). Defaults: the real commands. */
   bg?: {
+    /** The full path of `claude`, or null when it is nowhere (default: resolveClaude). Routes answer `claude-missing` without it. */
+    claude?: () => string | null;
     listLive?: () => Promise<LiveList | null>;
     resume?: (reg: Registration) => Promise<ResumeResult>;
     type?: (id: string, text: string) => Promise<void>;

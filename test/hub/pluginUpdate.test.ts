@@ -5,6 +5,7 @@ import { PassThrough } from 'node:stream';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import type { Spawn } from '../../src/hub/bgSessions.js';
 import { resultLine, shortError, updatePlugin } from '../../src/hub/pluginUpdate.js';
+import { ClaudeMissingError } from '../../src/core/claudePath.js';
 
 // The outputs below were captured from Claude Code 2.1.340 (`--json`) against a test git marketplace in an isolated
 // CLAUDE_CONFIG_DIR (backlog idea 29). On failure the JSON line is on stdout and a ✘ line on stderr.
@@ -45,15 +46,17 @@ function fakeSpawn(steps: Step[]) {
   return { spawn, calls };
 }
 const remote = async () => ({ kind: 'remote' as const, autoUpdate: false });
-const deps = (spawn: Spawn, over: object = {}) => ({ spawn, platform: 'linux' as const, env: {}, home: '/home/u', readInstall: remote, ...over });
+/** claude by its full path (resolveClaude), never by name. */
+const CL = '/home/u/.local/bin/claude';
+const deps = (spawn: Spawn, over: object = {}) => ({ spawn, claude: () => CL, isDir: () => true, platform: 'linux' as const, env: {}, home: '/home/u', readInstall: remote, ...over });
 
 describe('updatePlugin', () => {
   it('refreshes the marketplace, then updates the plugin, with fixed arguments, from the home folder, never -y', async () => {
     const { spawn, calls } = fakeSpawn([{ stdout: MKT_OK }, { stdout: UPDATED }]);
     expect(await updatePlugin('/cfg', deps(spawn))).toEqual({ outcome: 'updated', from: '0.9.9', to: '0.9.10' });
     expect(calls.map((c) => [c.cmd, ...c.args])).toEqual([
-      ['claude', 'plugin', 'marketplace', 'update', 'ai-chat-center', '--json'],
-      ['claude', 'plugin', 'update', 'ai-chat-center@ai-chat-center', '--json'],
+      [CL, 'plugin', 'marketplace', 'update', 'ai-chat-center', '--json'],
+      [CL, 'plugin', 'update', 'ai-chat-center@ai-chat-center', '--json'],
     ]);
     for (const c of calls) {
       expect(c.opts.cwd).toBe('/home/u');
@@ -113,16 +116,21 @@ describe('updatePlugin', () => {
 
   it('claude missing, or a step that does not end in time', async () => {
     const missing = fakeSpawn([{ error: Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' }) }]);
-    expect(await updatePlugin('/cfg', deps(missing.spawn))).toEqual({ outcome: 'failed', error: 'claude not found on the PATH' });
+    // The route answers claude-missing (503), as every other one that runs claude.
+    await expect(updatePlugin('/cfg', deps(missing.spawn))).rejects.toBeInstanceOf(ClaudeMissingError);
+    const none = fakeSpawn([]);
+    await expect(updatePlugin('/cfg', deps(none.spawn, { claude: () => null }))).rejects.toBeInstanceOf(ClaudeMissingError);
+    expect(none.calls).toHaveLength(0);
     const hang = fakeSpawn([{ hang: true }]);
     expect(await updatePlugin('/cfg', deps(hang.spawn, { timeoutMs: 20 }))).toEqual({ outcome: 'failed', error: 'claude plugin did not answer in 0 s' });
   });
 
   it('Windows: one command line for the shell, from validated constants only', async () => {
     const { spawn, calls } = fakeSpawn([{ stdout: MKT_OK }, { stdout: UP_TO_DATE }]);
-    await updatePlugin('C:\\cfg', deps(spawn, { platform: 'win32', home: 'C:\\Users\\u' }));
-    expect(calls.map((c) => c.cmd)).toEqual(['claude plugin marketplace update ai-chat-center --json', 'claude plugin update "ai-chat-center@ai-chat-center" --json']);
-    expect(calls[0].opts.shell).toBe(true);
+    const cmd = 'C:\\Users\\u\\AppData\\Roaming\\npm\\claude.cmd';
+    await updatePlugin('C:\\cfg', deps(spawn, { platform: 'win32', home: 'C:\\Users\\u', claude: () => cmd, env: { SystemRoot: 'C:\\Windows' } }));
+    expect(calls.map((c) => c.cmd)).toEqual([`"${cmd}" plugin marketplace update ai-chat-center --json`, `"${cmd}" plugin update "ai-chat-center@ai-chat-center" --json`]);
+    expect(calls[0].opts.shell).toBe('C:\\Windows\\System32\\cmd.exe');
     expect(calls[0].opts.env?.NoDefaultCurrentDirectoryInExePath).toBe('1');
   });
 });

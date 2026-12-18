@@ -10,7 +10,8 @@ import { isAgentId, listSubagents, subagentEvents, subagentsDir } from '../subag
 import { readScreen, screenText } from '../sessionScreen.js';
 import { fileHttpError, HttpError, readJsonBody, sendJson } from '../http.js';
 import { LiveCache, LIVE_TTL_MS } from '../liveCache.js';
-import type { HubContext, Route } from './context.js';
+import { claudeMissingHttp, type HubContext, type Route } from './context.js';
+import { ClaudeMissingError } from '../../core/claudePath.js';
 
 /** Whether the folder itself is gone (missing, or no longer a folder); a folder that cannot be read is not. */
 async function folderGone(dir: string): Promise<boolean> {
@@ -121,6 +122,7 @@ export function createSidePanelRoutes(ctx: HubContext): Route {
           raw = await screenOf(l.bgId, reg.configDir);
         } catch (e) {
           log(`screen of ${sid} failed: ${(e as Error).message}`);
+          if (e instanceof ClaudeMissingError) throw claudeMissingHttp();
           throw new HttpError(502, 'could not read the session screen');
         }
         const secret = await loadSecret({ tries: 1 });
