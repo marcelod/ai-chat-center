@@ -223,6 +223,7 @@ describe('open in a terminal (backlog 2026-11-25)', () => {
       [errCode(502, 'no-terminal'), /No terminal program found\. Run in a terminal: claude attach 5e1b5e9b/],
       [errCode(409, 'not-background'), /no longer runs in the background/],
       [errCode(409, 'folder-missing'), /folder of this session no longer exists/],
+      [errCode(503, 'claude-missing'), /can't find the claude command/],
       [errCode(502, 'spawn-failed'), /Could not open a terminal\. Run in a terminal: claude attach 5e1b5e9b/],
     ];
     for (const [e, text] of cases) {
