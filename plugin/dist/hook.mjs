@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.5";
+var VERSION = "0.11.6";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1671,7 +1671,12 @@ var en_default = {
       detachedHelp: "The status line no longer goes through AI Chat Center, so these numbers stopped updating. Type /ai-chat-center:cc usage on in a session to fix it.",
       updated: "Updated at {time} (from a session's status line)",
       hours: "{h}h{m}",
-      minutes: "{m} min"
+      minutes: "{m} min",
+      elapsedHours: "{h} h {m} min",
+      elapsedWholeHours: "{h} h",
+      paceNow: "Now: {elapsed} of 5 h",
+      paceDay: "Now: day {day} of 7",
+      abovePace: "above pace"
     },
     notifications: {
       enable: "System notifications",
@@ -2137,7 +2142,12 @@ var pt_BR_default = {
       detachedHelp: "A status line n\xE3o passa mais pelo AI Chat Center, ent\xE3o estes n\xFAmeros pararam de atualizar. Digite /ai-chat-center:cc usage on numa sess\xE3o para corrigir.",
       updated: "Atualizado \xE0s {time} (pela status line de uma sess\xE3o)",
       hours: "{h}h{m}",
-      minutes: "{m} min"
+      minutes: "{m} min",
+      elapsedHours: "{h} h {m} min",
+      elapsedWholeHours: "{h} h",
+      paceNow: "Agora: {elapsed} de 5 h",
+      paceDay: "Agora: dia {day} de 7",
+      abovePace: "acima do ritmo"
     },
     notifications: {
       enable: "Notifica\xE7\xF5es do sistema",

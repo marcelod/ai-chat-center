@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.6
+
+- The usage bars show a small mark for how much of the window has passed ("Now: 1 h 48 min of 5 h", "Now: day 3 of 7"), and a bar turns amber when your usage runs ahead of it
+
 ## 0.11.5
 
 - Running a schedule by hand also answers its missed run: the "did not run" question and the orange notice go away, and the history shows "Covered by the manual run at HH:MM"
