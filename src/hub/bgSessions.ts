@@ -3,9 +3,12 @@
 // through `claude attach <id>` in a pseudo-terminal made by `script`. Every contact with those commands is
 // here: their output is not a stable API, so any surprise ends in an error, never in something stuck.
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Registration } from '../core/registry.js';
+import { CLAUDE_MISSING, ClaudeMissingError, claudeCommand, resolveClaude, resolveScript, type ClaudeResolver } from '../core/claudePath.js';
+import { shQuote } from '../hooks/launcherMac.js';
 import { assertSessionId } from '../core/paths.js';
 import { toNewSessionMode, type NewSessionMode } from '../shared/permissionModes.js';
 
@@ -66,11 +69,30 @@ export interface BgDeps {
   env?: NodeJS.ProcessEnv;
   /** The home folder (default os.homedir()), for configDirFor. */
   home?: string;
+  /** The full path of `claude`, or null when it is nowhere (default: resolveClaude). */
+  claude?: ClaudeResolver;
+  /** Whether a folder exists (default: stat). */
+  isDir?: (p: string) => boolean;
 }
 
+/** Why a run did not start, when the hub knows: `claude` is nowhere, or the folder it should run in is gone. */
+export type RunFailure = 'claude-missing' | 'folder-missing';
+
 /** `copyId`: the resume started a copy of the conversation under a new background session with that short id. */
-export type ResumeResult = { ok: true; copyId?: string } | { ok: false; error: string };
-export type StartResult = { ok: true; bgId?: string } | { ok: false; error: string };
+export type ResumeResult = { ok: true; copyId?: string } | { ok: false; error: string; code?: RunFailure };
+export type StartResult = { ok: true; bgId?: string } | { ok: false; error: string; code?: RunFailure };
+
+/** Whether `p` is an existing folder (fs.statSync, following a link). */
+export function folderExists(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** The message of a run refused because its folder is gone (code `folder-missing`). */
+export const FOLDER_MISSING = 'the folder does not exist';
 
 /** A Windows network path (`\\server\share\…`, also written `//server/share/…`). */
 export const isUncPath = (p: string) => /^[\\/]{2}[^\\/]/.test(p);
@@ -86,7 +108,7 @@ const MAX_STDOUT = 64 * 1024;
  * exit 0 is success, with its output (the short id is in it); anything else gives the first lines of its
  * output as the error ("Workspace not trusted", claude missing...).
  */
-async function runBg(args: string[], cwd: string, configDir: string | undefined, deps: BgDeps): Promise<{ ok: true; out: string } | { ok: false; error: string }> {
+async function runBg(args: string[], cwd: string, configDir: string | undefined, deps: BgDeps): Promise<{ ok: true; out: string } | { ok: false; error: string; code?: RunFailure }> {
   // cmd.exe cannot use a network folder as its current folder: it warns and runs in %windir%, so the session
   // would start in C:\Windows. The folder never goes on the command line (pushd would need it there).
   if ((deps.platform ?? process.platform) === 'win32' && isUncPath(cwd)) return { ok: false, error: UNC_ERROR };
@@ -103,28 +125,32 @@ async function runClaude(
   configDir: string | undefined,
   deps: BgDeps,
   timeoutMs: number,
-): Promise<{ ok: true; out: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; out: string } | { ok: false; error: string; code?: RunFailure }> {
   const r = await runClaudeProcess(argv, cwd, configDir, deps, timeoutMs);
-  if ('error' in r) return { ok: false, error: r.error };
+  if ('error' in r) return { ok: false, error: r.error, ...(r.code ? { code: r.code } : {}) };
   if (r.code === 0) return { ok: true, out: r.out };
   return { ok: false, error: r.out.trim().slice(0, MAX_ERROR) || `claude exited with code ${r.code}` };
 }
 
-/** How `claude` ended: its exit code, stdout and stderr interleaved (`out`), and stdout alone, without terminal escapes. */
-export type ClaudeRun = { code: number | null; out: string; stdout: string } | { error: string };
+/**
+ * How `claude` ended: its exit code, stdout and stderr interleaved (`out`), and stdout alone, without terminal escapes;
+ * or why it did not run (`code` when the hub knows: claude nowhere, or the folder gone).
+ */
+export type ClaudeRun = { code: number | null; out: string; stdout: string } | { error: string; code?: RunFailure };
 
 /**
  * Runs `claude <argv>` in `cwd` and gives its exit code and output, or `error` when it could not run or did not end
- * in time (then it is killed). `out` keeps the first 2000 characters, `stdout` the first 64 KB. Windows: `claude` is
- * a .cmd shim and needs the shell; the line is built from validated values only (see winQuote, and
- * runClaudeAgentsJson for why it is one string).
+ * in time (then it is killed). `out` keeps the first 2000 characters, `stdout` the first 64 KB. `claude` goes by its
+ * full path (resolveClaude): when it is nowhere nothing runs. Windows: a `claude.cmd` needs cmd.exe; the line is
+ * built from validated values only (see claudeCommand).
  */
 export function runClaudeProcess(argv: string[], cwd: string, configDir: string | undefined, deps: BgDeps, timeoutMs: number): Promise<ClaudeRun> {
   const platform = deps.platform ?? process.platform;
   const win = platform === 'win32';
   const spawn = deps.spawn ?? (nodeSpawn as Spawn);
-  const cmd = win ? ['claude', ...argv.map(winQuote)].join(' ') : 'claude';
-  const args = win ? [] : argv;
+  const exe = (deps.claude ?? resolveClaude)();
+  if (!exe) return Promise.resolve({ error: CLAUDE_MISSING, code: 'claude-missing' });
+  const isDir = deps.isDir ?? folderExists;
   const label = `claude ${argv[0] ?? ''}`.trim();
   return new Promise((resolve) => {
     let out = '';
@@ -142,10 +168,11 @@ export function runClaudeProcess(argv: string[], cwd: string, configDir: string 
     // own claude.cmd would run; this variable turns that off (as in openTerminal).
     if (win) env.NoDefaultCurrentDirectoryInExePath = '1';
     try {
-      child = spawn(cmd, args, {
+      const c = claudeCommand(exe, argv, platform, env);
+      child = spawn(c.file, c.args, {
         cwd,
         env,
-        shell: win,
+        shell: c.shell,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
@@ -164,7 +191,12 @@ export function runClaudeProcess(argv: string[], cwd: string, configDir: string 
       collect(d);
     });
     child.stderr?.on('data', collect);
-    child.on('error', (e) => finish({ error: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'claude not found on the PATH' : e.message }));
+    // Node gives the same ENOENT for a folder that does not exist as for a command that does not: "claude not
+    // found" only when the folder is there (a Resume in a deleted worktree said so, backlog 2026-12-04).
+    child.on('error', (e) => {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return finish({ error: e.message });
+      finish(isDir(cwd) ? { error: CLAUDE_MISSING, code: 'claude-missing' } : { error: FOLDER_MISSING, code: 'folder-missing' });
+    });
     child.on('close', (code) => finish({ code, out: stripAnsi(out), stdout: stripAnsi(stdout) }));
   });
 }
@@ -189,11 +221,6 @@ export async function manageBackground(action: BgAction, id: string, configDir: 
   if (!isBgId(id)) throw new Error('invalid background session id');
   const r = await runClaude([action, id], deps.home ?? os.homedir(), configDir, deps, deps.timeoutMs ?? MANAGE_TIMEOUT_MS);
   return r.ok ? { ok: true } : r;
-}
-
-/** Quotes one argument for the Windows command line. Only ever given values checked by the validators here. */
-function winQuote(a: string): string {
-  return /^[\w:./-]+$/.test(a) ? a : `"${a}"`;
 }
 
 /**
@@ -294,6 +321,8 @@ export async function startInBackground(s: NewSession, deps: BgDeps = {}): Promi
   if (s.agent !== undefined && !isAgentName(s.agent)) throw new Error('invalid agent');
   if (s.permissionMode !== undefined && !isPermissionMode(s.permissionMode)) throw new Error('invalid permission mode');
   if (s.initialMode !== undefined && toNewSessionMode(s.initialMode) === null) throw new Error('invalid permission mode');
+  // A folder that is gone would only give spawn's ENOENT (see runClaudeProcess): said as such, before anything runs.
+  if (!(deps.isDir ?? folderExists)(s.cwd)) return { ok: false, error: FOLDER_MISSING, code: 'folder-missing' };
   // The CLI takes `manual` for Manual; the app (and the hooks) call it `default`.
   const mode = s.permissionMode ?? (s.initialMode === 'default' ? 'manual' : s.initialMode);
   const args = [
@@ -321,6 +350,8 @@ export class CommandUnsupportedError extends Error {
 }
 
 export interface TypeDeps extends BgDeps {
+  /** The full path of `script` (default: resolveScript). */
+  script?: ClaudeResolver;
   /** How long to wait for the prompt (❯) to show. */
   promptTimeoutMs?: number;
   /** Pause after the prompt shows, before typing (the screen is still drawing). */
@@ -330,12 +361,26 @@ export interface TypeDeps extends BgDeps {
   afterMs?: number;
 }
 
-/** `script` arguments that run `claude attach <id>` in a pseudo-terminal (util-linux on Linux, BSD on macOS). */
-export function scriptArgs(id: string, platform: NodeJS.Platform): string[] {
+/**
+ * `script` arguments that run `claude attach <id>` in a pseudo-terminal (util-linux on Linux, BSD on macOS), with
+ * `claude` given by its full path.
+ */
+export function scriptArgs(id: string, platform: NodeJS.Platform, claude: string): string[] {
   if (!isBgId(id)) throw new Error('invalid background session id');
-  if (platform === 'darwin') return ['-q', '/dev/null', 'claude', 'attach', id];
-  // util-linux runs the -c line through the shell: it holds a constant and a validated 8-hex id only.
-  return ['-qfec', `claude attach ${id}`, '/dev/null'];
+  if (!path.posix.isAbsolute(claude)) throw new Error('claude must be a full path');
+  if (platform === 'darwin') return ['-q', '/dev/null', claude, 'attach', id];
+  // util-linux runs the -c line through the user's shell: it holds the single-quoted path of claude, a constant
+  // and a validated 8-hex id only.
+  return ['-qfec', `${shQuote(claude)} attach ${id}`, '/dev/null'];
+}
+
+/** `script` and its arguments for `claude attach <id>`; throws ClaudeMissingError when either is nowhere. */
+export function attachCommand(id: string, platform: NodeJS.Platform, deps: { claude?: ClaudeResolver; script?: ClaudeResolver } = {}): { file: string; args: string[] } {
+  const claude = (deps.claude ?? resolveClaude)();
+  if (!claude) throw new ClaudeMissingError();
+  const script = (deps.script ?? resolveScript)();
+  if (!script) throw new ClaudeMissingError('script');
+  return { file: script, args: scriptArgs(id, platform, claude) };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -348,9 +393,9 @@ export async function typeCommand(id: string, text: string, deps: TypeDeps = {})
   const platform = deps.platform ?? process.platform;
   if (platform === 'win32') throw new CommandUnsupportedError();
   if (!isValidCommand(text)) throw new Error('invalid command');
-  const args = scriptArgs(id, platform);
+  const cmd = attachCommand(id, platform, deps);
   const spawn = deps.spawn ?? (nodeSpawn as Spawn);
-  const child = spawn('script', args, {
+  const child = spawn(cmd.file, cmd.args, {
     cwd: os.homedir(),
     env: { ...cleanEnv(deps.env ?? process.env), TERM: 'xterm-256color', COLUMNS: '120', LINES: '40' },
     stdio: ['pipe', 'pipe', 'pipe'],

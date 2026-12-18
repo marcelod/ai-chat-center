@@ -25,6 +25,9 @@ function fakeSpawn(answer: (c: Fake) => void) {
 }
 
 const folder = async (cwd: string) => (cwd.startsWith('/home/u/') ? cwd : null);
+/** claude by its full path (resolveClaude), never by name; the draft folder exists. */
+const CL = '/home/u/.local/bin/claude';
+const ok = { claude: () => CL, isDir: () => true };
 
 describe('claudeDraftModel', () => {
   it('runs claude -p with no tools, no MCP, no slash commands and nothing saved; the prompt goes on stdin', async () => {
@@ -32,9 +35,9 @@ describe('claudeDraftModel', () => {
       c.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: '{"reply":"hi","draft":{}}' }));
       c.emit('close', 0);
     });
-    const model = claudeDraftModel({ cwd: async () => '/state/drafts', spawn: f.spawn as never, platform: 'linux', env: { PATH: '/bin', CLAUDECODE: '1' } });
+    const model = claudeDraftModel({ ...ok, cwd: async () => '/state/drafts', spawn: f.spawn as never, platform: 'linux', env: { PATH: '/bin', CLAUDECODE: '1' } });
     expect(await model('the prompt')).toEqual({ ok: true, text: '{"reply":"hi","draft":{}}' });
-    expect(f.calls[0].cmd).toBe('claude');
+    expect(f.calls[0].cmd).toBe(CL);
     expect(f.calls[0].args).toEqual(DRAFT_ARGS);
     expect(DRAFT_ARGS).toEqual(expect.arrayContaining(['-p', '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence']));
     expect(f.calls[0].opts).toMatchObject({ cwd: '/state/drafts', shell: false });
@@ -43,7 +46,7 @@ describe('claudeDraftModel', () => {
   });
 
   it('an error answer, a bad exit or text that is not JSON fail', async () => {
-    const run = async (answer: (c: Fake) => void) => claudeDraftModel({ cwd: async () => '/d', spawn: fakeSpawn(answer).spawn as never, platform: 'linux', env: {} })('p');
+    const run = async (answer: (c: Fake) => void) => claudeDraftModel({ ...ok, cwd: async () => '/d', spawn: fakeSpawn(answer).spawn as never, platform: 'linux', env: {} })('p');
     expect(await run((c) => (c.stdout.write(JSON.stringify({ is_error: true, result: 'x' })), c.emit('close', 0)))).toMatchObject({ ok: false });
     expect(await run((c) => (c.stderr.write('Not logged in'), c.emit('close', 1)))).toMatchObject({ ok: false, error: expect.stringContaining('Not logged in') });
     expect(await run((c) => (c.stdout.write('hello'), c.emit('close', 0)))).toMatchObject({ ok: false });
@@ -51,9 +54,27 @@ describe('claudeDraftModel', () => {
 
   it('Windows: one constant command line through the shell', async () => {
     const f = fakeSpawn((c) => (c.stdout.write(JSON.stringify({ result: '{}' })), c.emit('close', 0)));
-    await claudeDraftModel({ cwd: async () => 'C:\\d', spawn: f.spawn as never, platform: 'win32', env: {} })('p');
-    expect(f.calls[0].cmd).toBe('claude -p --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence --output-format json --model sonnet');
-    expect(f.calls[0].opts.shell).toBe(true);
+    const cmd = 'C:\\Users\\u\\AppData\\Roaming\\npm\\claude.cmd';
+    await claudeDraftModel({ claude: () => cmd, isDir: () => true, cwd: async () => 'C:\\d', spawn: f.spawn as never, platform: 'win32', env: { SystemRoot: 'C:\\Windows' } })('p');
+    expect(f.calls[0].cmd).toBe(`"${cmd}" -p --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence --output-format json --model sonnet`);
+    expect(f.calls[0].args).toEqual([]);
+    expect(f.calls[0].opts.shell).toBe('C:\\Windows\\System32\\cmd.exe');
+    expect(f.calls[0].opts.env).toMatchObject({ NoDefaultCurrentDirectoryInExePath: '1' });
+  });
+
+  // Backlog "Retomar falhou com claude not found on the PATH" (0.11.9).
+  it('claude nowhere, or the folder gone, runs nothing and says which; ENOENT in an existing folder is claude-missing', async () => {
+    const f = fakeSpawn((c) => c.emit('close', 0));
+    expect(await claudeDraftModel({ ...ok, claude: () => null, cwd: async () => '/d', spawn: f.spawn as never, platform: 'linux', env: {} })('p')).toMatchObject({ ok: false, code: 'claude-missing' });
+    expect(await claudeDraftModel({ ...ok, isDir: () => false, cwd: async () => '/d', spawn: f.spawn as never, platform: 'linux', env: {} })('p')).toMatchObject({ ok: false, code: 'folder-missing' });
+    expect(f.calls).toHaveLength(0);
+    const enoent = fakeSpawn(() => {});
+    const spawn = (cmd: string, args: string[], opts: SpawnOptions) => {
+      const c = enoent.spawn(cmd, args, opts);
+      setImmediate(() => c.emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' })));
+      return c;
+    };
+    expect(await claudeDraftModel({ ...ok, cwd: async () => '/d', spawn: spawn as never, platform: 'linux', env: {} })('p')).toMatchObject({ ok: false, code: 'claude-missing' });
   });
 });
 

@@ -37,7 +37,8 @@ import { FolderError, resolveHomeFolder } from '../folderBrowse.js';
 import { openTerminal, type OpenTerminalResult, type TerminalTarget } from '../openTerminal.js';
 import type { TerminalManager } from '../terminal.js';
 import { folderHttpError, HttpError, readJsonBody, sendJson } from '../http.js';
-import type { HubContext, Route, SessionRoute } from './context.js';
+import { claudeMissingHttp, type HubContext, type Route, type SessionRoute } from './context.js';
+import { ClaudeMissingError } from '../../core/claudePath.js';
 
 
 /** `claude --bg` refused the folder: it was never trusted in Claude Code ("Workspace not trusted"). */
@@ -67,7 +68,7 @@ export const CONNECT_COOLDOWN_MS = 15_000;
  * `/api/sessions/<id>/…` actions after the hub has checked the session id.
  */
 export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManager): { route: Route; session: SessionRoute; stop: () => void } {
-  const { opts, provider, log, now, bgPlatform, listLive, liveFailed, isGit, folders, fanOut, typing } = ctx;
+  const { opts, provider, log, now, bgPlatform, listLive, liveFailed, requireClaude, isGit, folders, fanOut, typing } = ctx;
   const type = opts.bg?.type ?? ((id: string, text: string) => typeCommand(id, text));
   const start = opts.bg?.start ?? ((s: NewSession) => startInBackground(s));
   const openTerm = opts.bg?.openTerminal ?? ((t: TerminalTarget) => openTerminal(t));
@@ -135,6 +136,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
     try {
       result = await update(configDir);
     } catch (e) {
+      if (e instanceof ClaudeMissingError) throw claudeMissingHttp();
       result = { outcome: 'failed', error: (e as Error).message };
     }
     if (result.outcome === 'failed') {
@@ -216,6 +218,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
     }
     if (!r.ok) {
       log(`claude ${action} ${bgId} failed: ${r.error}`);
+      if (r.code === 'claude-missing') throw claudeMissingHttp();
       throw new HttpError(502, `claude ${action} failed`, 'claude-failed');
     }
   };
@@ -284,6 +287,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       }
       // An isolated session (idea 8): `claude --worktree` needs a git repository.
       if (!opt(worktree) && !(await isGit(dir).catch(() => false))) throw new HttpError(400, 'not a git folder', 'not-git');
+      requireClaude();
       const r = await start({
         cwd: dir,
         name: opt(name) ? undefined : (name as string),
@@ -298,6 +302,8 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       });
       if (!r.ok) {
         log(`new session in ${dir} failed: ${r.error}`);
+        if (r.code === 'claude-missing') throw claudeMissingHttp();
+        if (r.code === 'folder-missing') throw new HttpError(400, 'the folder does not exist', 'folder-missing');
         const code = bgRefusalCode(r.error);
         return sendJson(res, 502, code ? { error: r.error, code } : { error: r.error });
       }
@@ -364,6 +370,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
     }
     if (p === '/api/background/stopped' && method === 'GET') {
       // Background sessions Claude Code lists that no longer run: the app offers to remove them (claude rm).
+      requireClaude();
       const list = await listStopped();
       if (list === null) throw new HttpError(503, 'could not list background sessions');
       return sendJson(res, 200, { sessions: list });
@@ -403,6 +410,10 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       } catch (e) {
         connectTries.delete(id);
         if (e instanceof CommandUnsupportedError) throw new HttpError(501, 'not available on Windows yet');
+        if (e instanceof ClaudeMissingError) {
+          log(`connect of ${id} failed: ${e.message}`);
+          throw claudeMissingHttp();
+        }
         log(`connect of ${id} failed: ${(e as Error).message}`);
         throw new HttpError(502, 'could not type the command', 'type-failed');
       } finally {
@@ -415,6 +426,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       req.resume();
       const id = bgRm[1];
       if (!isBgId(id)) throw new HttpError(400, 'invalid background session id');
+      requireClaude();
       // Only a session that no longer runs: a running one is removed from its own ⋮ menu, after a confirmation.
       const list = await listStopped();
       if (list === null) throw new HttpError(503, 'could not list background sessions');
@@ -442,6 +454,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       req.resume();
       const id = bgRespawn[1];
       if (!isBgId(id)) throw new HttpError(400, 'invalid background session id');
+      requireClaude();
       const list = await listStopped();
       if (list === null) throw new HttpError(503, 'could not list background sessions');
       if (!list.some((x) => x.bgId === id && x.state === 'blocked')) {
@@ -484,6 +497,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       } catch (e) {
         if (e instanceof CommandUnsupportedError) throw new HttpError(501, 'not available on Windows yet');
         log(`command for ${sid} failed: ${(e as Error).message}`);
+        if (e instanceof ClaudeMissingError) throw claudeMissingHttp();
         throw new HttpError(502, 'could not type the command');
       } finally {
         typing.delete(sid);
@@ -519,6 +533,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       } catch (e) {
         if (e instanceof CommandUnsupportedError) throw new HttpError(501, 'not available on Windows yet');
         log(`permission mode of ${sid} to ${target} failed: ${(e as Error).message}`);
+        if (e instanceof ClaudeMissingError) throw claudeMissingHttp();
         throw new HttpError(502, 'could not reach the session', 'not-confirmed');
       } finally {
         typing.delete(sid);
@@ -559,6 +574,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       const action: BgAction = m[2];
       const reg = await getRegistration(sid);
       if (!reg || isRemoved(reg)) throw new HttpError(404, 'no such session');
+      requireClaude();
       let bgId: string | undefined;
       if (isActive(reg)) {
         const live = await listLive();
@@ -601,6 +617,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       if (!r.ok) {
         log(`open terminal for ${sid} failed: ${r.error}`);
         if (r.code === 'folder-missing') throw new HttpError(409, 'the session folder no longer exists', 'folder-missing');
+        if (r.code === 'claude-missing') throw claudeMissingHttp();
         throw new HttpError(502, r.code === 'no-terminal' ? 'no terminal program found' : 'could not open a terminal', r.code);
       }
       return sendJson(res, 200, { ok: true });

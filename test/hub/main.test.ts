@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { startHub } from '../../src/hub/main.js';
+import { sanitizedPath, startHub } from '../../src/hub/main.js';
 import { ensureHub } from '../../src/hooks/ensureHub.js';
 import { tmpDir } from '../helpers/tmp.js';
 import { VERSION } from '../../src/core/version.js';
@@ -519,6 +519,28 @@ describe('main', () => {
 
 // Audit R5-L3: after an upgrade from 0.1.0 the secret did not exist until the first send, so the waiter
 // could not judge (and report) the old unsigned messages: they showed as pending forever.
+// Backlog "Retomar falhou com claude not found on the PATH" (0.11.9): a relative PATH entry would point inside the
+// project a child of the hub runs in (the shell of `script -c`, a terminal, the wake script).
+describe.skipIf(process.platform === 'win32')("main's PATH", () => {
+  it('drops every relative entry before adding the install folders, and says which it dropped', () => {
+    const d = tmpDir('acc-bin-');
+    expect(sanitizedPath('.:/usr/bin::node_modules/.bin:bin:/bin', 'linux', [d, 'relative'])).toEqual({
+      PATH: `/usr/bin:/bin:${d}`,
+      dropped: ['.', 'node_modules/.bin', 'bin'],
+    });
+  });
+  it('the hub log notes the dropped entries once', async () => {
+    const h = await startHub({ listLive: async () => [], droppedPath: ['.', 'node_modules/.bin'] });
+    try {
+      const log = await fsp.readFile(path.join(home, 'logs', 'hub.log'), 'utf8');
+      expect(log.match(/relative entries dropped/g)).toHaveLength(1);
+      expect(log).toContain('[".","node_modules/.bin"]');
+    } finally {
+      await h?.close();
+    }
+  });
+});
+
 describe('install secret', () => {
   it('the hub creates the install secret when it starts (before hub.json names it)', async () => {
     expect(fs.existsSync(path.join(home, 'install-secret'))).toBe(false);

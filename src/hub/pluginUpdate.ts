@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { MARKETPLACE, PLUGIN_ID, readMarketplaceInstall, type MarketplaceInstall } from '../core/pluginInstall.js';
 import { runClaudeProcess, type BgDeps, type ClaudeRun } from './bgSessions.js';
+import { ClaudeMissingError } from '../core/claudePath.js';
 import type { PluginUpdateResult } from '../shared/types.js';
 
 /** Longer than the 120 s Claude Code gives a git clone or fetch of a marketplace. */
@@ -76,6 +77,8 @@ export async function updatePlugin(configDir: string | undefined, deps: PluginUp
   const timeout = deps.timeoutMs ?? STEP_TIMEOUT_MS;
   // Never `-y`: that would accept a command a marketplace declares, which only a person may approve.
   const refresh = await runClaudeProcess(['plugin', 'marketplace', 'update', MARKETPLACE, '--json'], home, configDir, deps, timeout);
+  // Not found: the route answers `claude-missing`, as every other one that runs claude.
+  if ('error' in refresh && refresh.code === 'claude-missing') throw new ClaudeMissingError();
   const rj = 'error' in refresh ? null : resultLine(refresh.stdout);
   if ('error' in refresh || refresh.code !== 0 || rj?.outcome === 'failed') return failure(refresh, rj);
   const update = await runClaudeProcess(['plugin', 'update', PLUGIN_ID, '--json'], home, configDir, deps, timeout);

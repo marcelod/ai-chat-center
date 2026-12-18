@@ -9,7 +9,8 @@ import fs from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cleanEnv, configDirFor, isBgId, scriptArgs, type Spawn } from './bgSessions.js';
+import { attachCommand, cleanEnv, configDirFor, isBgId, type Spawn } from './bgSessions.js';
+import type { ClaudeResolver } from '../core/claudePath.js';
 import { TerminalMirror } from './terminalScreen.js';
 import { SHIFT_TAB, type ModeScreen } from './modeSwitch.js';
 import { paths } from '../core/paths.js';
@@ -31,6 +32,9 @@ export interface TerminalSubscriber {
 
 export interface TerminalDeps {
   spawn?: Spawn;
+  /** The full paths of `claude` and `script` (defaults: resolveClaude, resolveScript). */
+  claude?: ClaudeResolver;
+  script?: ClaudeResolver;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   /** The home folder (default os.homedir()), for configDirFor. */
@@ -149,6 +153,8 @@ export class TerminalManager {
       return { ticket: have.ticket, lease: this.newLease(have) };
     }
     if (this.terms.size >= (this.deps.maxOpen ?? 2)) throw new TooManyTerminalsError();
+    // `claude` or `script` nowhere: ClaudeMissingError before anything is kept (the route answers claude-missing).
+    attachCommand(bgId, this.platform, this.deps);
     const c = clamp(cols, MIN_COLS, MAX_COLS);
     const r = clamp(rows, MIN_ROWS, MAX_ROWS);
     const t: Term = {
@@ -332,7 +338,14 @@ export class TerminalManager {
 
   private start(t: Term): void {
     const env = { ...cleanEnv(this.deps.env ?? process.env, t.configDir), TERM: 'xterm-256color', COLORTERM: 'truecolor', COLUMNS: String(t.cols), LINES: String(t.rows) };
-    const child = this.spawnFn('script', scriptArgs(t.bgId, this.platform), { cwd: os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let cmd: { file: string; args: string[] };
+    try {
+      cmd = attachCommand(t.bgId, this.platform, this.deps);
+    } catch (e) {
+      this.log(`terminal for ${t.sid}: ${(e as Error).message}`);
+      return this.close(t.sid, 'error');
+    }
+    const child = this.spawnFn(cmd.file, cmd.args, { cwd: os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
     t.child = child;
     t.attachPid = null;
     child.stdout?.on('data', (d: Buffer | string) => {

@@ -5,7 +5,8 @@ import { getRegistration, isActive, isRemoved, listRegistrations, trustedKeys } 
 import { loadSecret } from '../../core/secret.js';
 import { TerminalManager, TooManyTerminalsError, MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, type CloseReason } from '../terminal.js';
 import { HttpError, readJsonBody, readRawBody, sendJson } from '../http.js';
-import type { HubContext, Route } from './context.js';
+import { claudeMissingHttp, type HubContext, type Route } from './context.js';
+import { ClaudeMissingError } from '../../core/claudePath.js';
 import { isBusy } from '../../core/busy.js';
 import { toTarget } from '../../shared/permissionModes.js';
 import { modeAnswer, modeLogLine, storeModeResult, switchMode, type ModeResult } from '../modeSwitch.js';
@@ -113,6 +114,10 @@ export function createTerminalRoutes(ctx: HubContext): { route: Route; terminals
         return sendJson(res, 200, opened);
       } catch (e) {
         if (e instanceof TooManyTerminalsError) throw new HttpError(429, 'too many open terminals', 'too-many-terminals');
+        if (e instanceof ClaudeMissingError) {
+          log(`terminal for ${sid}: ${e.message}`);
+          throw claudeMissingHttp();
+        }
         throw e;
       }
     }

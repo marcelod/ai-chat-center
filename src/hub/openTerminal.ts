@@ -3,13 +3,14 @@
 // dialog, an interactive command). Closing that terminal detaches only: the session keeps running.
 // No shell is ever given text: every process gets an argument array, and the only variable values are the
 // 8-hex id (validated) and the session's folder (from the registry, absolute, passed as its own argument
-// or as the process cwd). `claude` is found the way bgSessions runs it: by name, through the PATH of the
-// terminal's own shell environment.
+// or as the process cwd). `claude` goes by its full path (resolveClaude), never by name: the terminal's shell would
+// look it up after its chdir into the project, where a relative PATH entry points inside it.
 import { spawn as nodeSpawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cleanEnv, configDirFor, isBgId, type Spawn } from './bgSessions.js';
+import { CLAUDE_MISSING, CMD_UNSAFE, resolveClaude, winCmdExe, type ClaudeResolver } from '../core/claudePath.js';
 import { isExecutableFile } from '../hooks/openWindow.js';
 import { shQuote } from '../hooks/launcherMac.js';
 
@@ -64,18 +65,22 @@ function findInPath(name: string, dirs: string[], exists: (p: string) => boolean
   return null;
 }
 
+/** A path that needs no quoting in a command line a terminal splits itself (`x-terminal-emulator -e "<line>"`). */
+const PLAIN_PATH = /^[A-Za-z0-9_./+-]+$/;
+
 /**
- * The first Linux terminal found in an absolute PATH entry, with its arguments; null when there is none.
- * `realpath` resolves `x-terminal-emulator` to the terminal behind it (default: fs.realpathSync).
+ * The first Linux terminal found in an absolute PATH entry, with its arguments; null when there is none. `claude`:
+ * its full path. `realpath` resolves `x-terminal-emulator` to the terminal behind it (default: fs.realpathSync).
  */
 export function linuxTerminal(
   id: string,
   cwd: string,
+  claude: string,
   env: Env,
   exists: (p: string) => boolean,
   realpath: (p: string) => string = fs.realpathSync,
 ): TerminalCommand | null {
-  const run = ['claude', 'attach', id];
+  const run = [claude, 'attach', id];
   // Only absolute PATH entries: a relative one would resolve against the hub's cwd.
   const dirs = (env.PATH ?? '').split(path.posix.delimiter).filter((d) => path.posix.isAbsolute(d));
   for (const [name, argsFor] of LINUX_TERMINALS) {
@@ -95,23 +100,26 @@ export function linuxTerminal(
     const known = LINUX_TERMINALS.find(([name]) => name === base);
     if (known) return { cmd: target, args: known[1](cwd, run) };
   }
-  return { cmd: x, args: ['-e', run.join(' ')] };
+  // One string the terminal splits (shell words): the path single-quoted unless it has nothing to quote.
+  return { cmd: x, args: ['-e', `${PLAIN_PATH.test(claude) ? claude : shQuote(claude)} attach ${id}`] };
 }
 
 /**
  * The `.command` script Terminal.app runs on macOS: it removes itself (and its private folder) first, sets
- * the config dir of the session when it has its own, goes to the folder and execs `claude attach <id>`.
+ * the config dir of the session when it has its own, goes to the folder and execs `claude attach <id>`, claude by
+ * its full path (Terminal's login shell has the PATH of the user's profile, which the hub does not control).
  * Every path is a single-quoted shell word (shQuote); the id is 8 hex characters.
  */
-export function macCommandScript(id: string, cwd: string, file: string, configDir?: string): string {
+export function macCommandScript(id: string, cwd: string, file: string, claude: string, configDir?: string): string {
   if (!isBgId(id)) throw new Error('invalid background session id');
+  if (!path.posix.isAbsolute(claude)) throw new Error('claude must be a full path');
   return [
     '#!/bin/sh',
     `rm -f ${shQuote(file)}`,
     `rmdir ${shQuote(path.posix.dirname(file))} 2>/dev/null`,
     ...(configDir ? [`export CLAUDE_CONFIG_DIR=${shQuote(configDir)}`] : []),
     `cd ${shQuote(cwd)} || exit 1`,
-    `exec claude attach ${id}`,
+    `exec ${shQuote(claude)} attach ${id}`,
     '',
   ].join('\n');
 }
@@ -121,6 +129,8 @@ export interface OpenTerminalDeps {
   platform?: NodeJS.Platform;
   env?: Env;
   home?: string;
+  /** The full path of `claude` (default: resolveClaude). */
+  claude?: ClaudeResolver;
   /** Whether a terminal program exists (Linux, Windows). */
   exists?: (p: string) => boolean;
   /** Linux: resolves `x-terminal-emulator` to the real terminal (default: fs.realpathSync). */
@@ -132,7 +142,7 @@ export interface OpenTerminalDeps {
   writeFile?: (p: string, data: string, mode: number) => void;
 }
 
-export type OpenTerminalResult = { ok: true } | { ok: false; code: 'no-terminal' | 'spawn-failed' | 'folder-missing'; error: string };
+export type OpenTerminalResult = { ok: true } | { ok: false; code: 'no-terminal' | 'spawn-failed' | 'folder-missing' | 'claude-missing'; error: string };
 
 export interface TerminalTarget {
   bgId: string;
@@ -160,6 +170,8 @@ export async function openTerminal(t: TerminalTarget, deps: OpenTerminalDeps = {
     isDir = false;
   }
   if (!isDir) return { ok: false, code: 'folder-missing', error: 'the session folder does not exist' };
+  const claude = (deps.claude ?? resolveClaude)();
+  if (!claude) return { ok: false, code: 'claude-missing', error: CLAUDE_MISSING };
 
   let cmd: string;
   let args: string[];
@@ -171,20 +183,22 @@ export async function openTerminal(t: TerminalTarget, deps: OpenTerminalDeps = {
     try {
       dir = (deps.mkdtemp ?? (() => fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-center-term-'))))();
       const file = path.posix.join(dir, `attach-${t.bgId}.command`);
-      (deps.writeFile ?? ((p, d, mode) => fs.writeFileSync(p, d, { mode, flag: 'wx' })))(file, macCommandScript(t.bgId, t.cwd, file, configDir), 0o700);
+      (deps.writeFile ?? ((p, d, mode) => fs.writeFileSync(p, d, { mode, flag: 'wx' })))(file, macCommandScript(t.bgId, t.cwd, file, claude, configDir), 0o700);
       cmd = '/usr/bin/open';
       args = ['-a', 'Terminal', file];
     } catch (e) {
       return { ok: false, code: 'spawn-failed', error: `could not write the terminal script: ${(e as Error).message}` };
     }
   } else if (platform === 'win32') {
-    // cmd.exe /k (not `claude` directly): `claude` may be a .cmd shim, which only a shell resolves. Its
-    // command line holds constants and the validated id only; the folder is the process cwd, never text
-    // on a command line (cmd.exe would expand % and & in it, even in quotes).
-    const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
-    if (!root || !path.win32.isAbsolute(root)) return { ok: false, code: 'no-terminal', error: 'SystemRoot is not set' };
-    const cmdExe = path.win32.join(root, 'System32', 'cmd.exe');
-    const run = [cmdExe, '/k', 'claude', 'attach', t.bgId];
+    // cmd.exe /k (not `claude` directly): `claude` may be a .cmd shim, which only a shell runs, and the window
+    // stays open after the attach ends. Its command line holds claude's full path (one word, quoted by Node when it
+    // has a space: cmd /k keeps exactly one quoted word as it is), constants and the validated id; the folder is the
+    // process cwd, never text on a command line (cmd.exe would expand % and & in it, even in quotes). A path with a
+    // character cmd.exe or Windows Terminal reads as syntax is refused, never escaped.
+    const cmdExe = winCmdExe(env as NodeJS.ProcessEnv);
+    if (!cmdExe) return { ok: false, code: 'no-terminal', error: 'SystemRoot is not set' };
+    if (CMD_UNSAFE.test(claude)) return { ok: false, code: 'spawn-failed', error: 'the path of claude has characters cmd.exe cannot take' };
+    const run = [cmdExe, '/k', claude, 'attach', t.bgId];
     // cmd.exe looks for a bare `claude` in its cwd (the session folder) before the PATH, which would run a
     // `claude.cmd`/`claude.exe` planted in a project; this makes it search the PATH only.
     procEnv = { ...procEnv, NoDefaultCurrentDirectoryInExePath: '1' };
@@ -204,7 +218,7 @@ export async function openTerminal(t: TerminalTarget, deps: OpenTerminalDeps = {
       args = ['/d', '/c', 'start', '', ...run];
     }
   } else {
-    const term = linuxTerminal(t.bgId, t.cwd, env, deps.exists ?? ((p) => isExecutableFile(p, platform)), deps.realpath);
+    const term = linuxTerminal(t.bgId, t.cwd, claude, env, deps.exists ?? ((p) => isExecutableFile(p, platform)), deps.realpath);
     if (!term) return { ok: false, code: 'no-terminal', error: 'no terminal program found' };
     cmd = term.cmd;
     args = term.args;

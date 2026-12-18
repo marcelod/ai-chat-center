@@ -8,7 +8,8 @@ import os from 'node:os';
 import xtermHeadless from '@xterm/headless';
 import unicode11 from '@xterm/addon-unicode11';
 import type { KnownMode, PermissionTarget } from '../shared/permissionModes.js';
-import { cleanEnv, CommandUnsupportedError, scriptArgs, type Spawn } from './bgSessions.js';
+import { attachCommand, cleanEnv, CommandUnsupportedError, type Spawn } from './bgSessions.js';
+import type { ClaudeResolver } from '../core/claudePath.js';
 import { setMode } from '../core/meta.js';
 
 /** Shift+Tab as a terminal sends it (CSI Z, back tab). The only key the hub ever sends to switch. */
@@ -143,6 +144,9 @@ export async function switchMode(screen: ModeScreen, target: PermissionTarget, o
 
 export interface AttachScreenDeps {
   spawn?: Spawn;
+  /** The full paths of `claude` and `script` (defaults: resolveClaude, resolveScript). */
+  claude?: ClaudeResolver;
+  script?: ClaudeResolver;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   /** How long to wait for the prompt (❯) to show. */
@@ -158,14 +162,14 @@ export interface AttachScreenDeps {
 export async function openAttachScreen(id: string, deps: AttachScreenDeps = {}): Promise<{ screen: ModeScreen; close: () => void }> {
   const platform = deps.platform ?? process.platform;
   if (platform === 'win32') throw new CommandUnsupportedError();
-  const args = scriptArgs(id, platform);
+  const cmd = attachCommand(id, platform, deps);
   const spawn = deps.spawn ?? (nodeSpawn as Spawn);
   const cols = 120;
   const rows = 40;
   const term = new xtermHeadless.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true, logLevel: 'off' });
   term.loadAddon(new unicode11.Unicode11Addon());
   term.unicode.activeVersion = '11';
-  const child = spawn('script', args, {
+  const child = spawn(cmd.file, cmd.args, {
     cwd: os.homedir(),
     env: { ...cleanEnv(deps.env ?? process.env), TERM: 'xterm-256color', COLUMNS: String(cols), LINES: String(rows) },
     stdio: ['pipe', 'pipe', 'pipe'],
