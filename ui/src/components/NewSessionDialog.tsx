@@ -139,6 +139,7 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
       else if (code === 'not-git') setError(t('ui.newSession.notGit'));
       else if (code === 'unknown-template') setError(t('ui.newSession.templateGone'));
       else if (code === 'template-unavailable') setError(t('ui.newSession.templateNoSkillsWindows'));
+      else if (code === 'claude-missing') setError(t('ui.claudeMissing'));
       else if (typeof code === 'string' && code.startsWith('folder-')) setError(t(folderErrorKey(err)));
       else setError(typeof detail === 'string' && detail ? t('ui.newSession.failedWith', { error: detail }) : t('ui.newSession.failed'));
       setBusy(false);

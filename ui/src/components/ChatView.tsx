@@ -332,12 +332,13 @@ function ResumeCommand({ sessionId }: { sessionId: string }) {
 /** The last Resume was refused by Claude Code because of the home folder (SessionView.resumeErrorCode). */
 const homeRefused = (s: SessionView) => s.resumeErrorCode === 'home-folder';
 
-type TerminalOutcome = 'opened' | 'noTerminal' | 'failed' | 'notBackground' | 'folderMissing';
+type TerminalOutcome = 'opened' | 'noTerminal' | 'failed' | 'notBackground' | 'folderMissing' | 'claudeMissing';
 
 /** What the hub's refusal of "Open in a terminal" means for the user. */
 function terminalOutcome(e: unknown): TerminalOutcome {
   const code = (e as { code?: unknown } | null)?.code;
   if (code === 'folder-missing') return 'folderMissing';
+  if (code === 'claude-missing') return 'claudeMissing';
   if (statusOf(e) === 409) return 'notBackground';
   return code === 'no-terminal' ? 'noTerminal' : 'failed';
 }
@@ -1440,7 +1441,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
             role={terminal === 'opened' ? 'status' : 'alert'}
             className={`self-center rounded-full bg-field px-3 py-1 text-xs ${terminal === 'opened' ? 'text-muted' : 'text-danger'}`}
           >
-            {t(`ui.chat.terminal.${terminal}`, { cmd: `claude attach ${session.bgId}` })}
+            {terminal === 'claudeMissing' ? t('ui.claudeMissing') : t(`ui.chat.terminal.${terminal}`, { cmd: `claude attach ${session.bgId}` })}
           </p>
         )}
       </div>

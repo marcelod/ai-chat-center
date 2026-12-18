@@ -170,7 +170,18 @@ export const ChatMenu = forwardRef<HTMLButtonElement, Props>(function ChatMenu(
       await onResume();
       close(false);
     } catch (e) {
-      setFailed(t((e as { code?: unknown } | null)?.code === 'copy-running' ? 'ui.chat.resume.copyRunning' : 'ui.chat.resume.error'));
+      const code = (e as { code?: unknown } | null)?.code;
+      setFailed(
+        t(
+          code === 'copy-running'
+            ? 'ui.chat.resume.copyRunning'
+            : code === 'folder-missing'
+              ? 'ui.chat.resume.folderGone'
+              : code === 'claude-missing'
+                ? 'ui.claudeMissing'
+                : 'ui.chat.resume.error',
+        ),
+      );
     } finally {
       setBusy(false);
     }

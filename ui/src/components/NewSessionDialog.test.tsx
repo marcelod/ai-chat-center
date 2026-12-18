@@ -122,6 +122,22 @@ describe('NewSessionDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('claude nowhere (claude-missing) says so', async () => {
+    const onStart = vi.fn(async () => Promise.reject(Object.assign(new Error('503'), { status: 503, code: 'claude-missing' })));
+    open(onStart);
+    await screen.findByRole('combobox', { name: 'Folder' });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Start' }));
+    expect((await screen.findByRole('alert')).textContent).toContain("can't find the claude command");
+  });
+
+  it('a folder deleted after it was listed (folder-missing) says so', async () => {
+    const onStart = vi.fn(async () => Promise.reject(Object.assign(new Error('400'), { status: 400, code: 'folder-missing' })));
+    open(onStart);
+    await screen.findByRole('combobox', { name: 'Folder' });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Start' }));
+    expect((await screen.findByRole('alert')).textContent).toContain("This folder doesn't exist.");
+  });
+
   describe('any folder (spec 2026-11-25-any-folder)', () => {
     it('browses from the home folder, enters a subfolder, uses it and starts there', async () => {
       const { onStart } = open();
