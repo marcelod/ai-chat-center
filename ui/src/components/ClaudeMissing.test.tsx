@@ -34,4 +34,19 @@ describe('claude not found by the hub', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Resume in the background' }));
     expect((await screen.findByRole('alert')).textContent).toContain("can't find the claude command");
   });
+
+  // Backlog "Retomar falhou com claude not found on the PATH" (0.11.9): the real cause was a deleted worktree.
+  it('resume of a session whose folders are all gone says so, with the folder (not "still open in a terminal")', async () => {
+    const session: SessionView = { sessionId: 'r1', name: 'n', cwd: '/repo/.claude/worktrees/w', state: 'disconnected', pendingAppMessageIds: [] };
+    const onResume = async () => Promise.reject(Object.assign(new Error('409'), { status: 409, code: 'folder-missing' }));
+    render(
+      <LangProvider lang="en">
+        <ChatView session={session} events={[]} pending={[]} loading={false} onSend={async () => {}} onBack={() => {}} onResume={onResume} />
+      </LangProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Resume in the background' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('no longer exists (/repo/.claude/worktrees/w)');
+    expect(alert.textContent).not.toContain('still open in a terminal');
+  });
 });
