@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.7
+
+- Open a second conversation side by side: drag it from the list onto the open one, or choose "Open beside" in its ⋮ menu; the last one you clicked is the active one
+- Drag the divider to resize the two conversations; the app reopens with the same pair and width, and a narrow window shows one at a time with a switch between them
+
 ## 0.11.6
 
 - The usage bars show a small mark for how much of the window has passed ("Now: 1 h 48 min of 5 h", "Now: day 3 of 7"), and a bar turns amber when your usage runs ahead of it
