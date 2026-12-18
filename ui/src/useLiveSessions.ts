@@ -76,8 +76,23 @@ export function useLiveSessions() {
   const [pending, setPendingState] = useState<Record<string, PendingMessage[]>>({});
   const [unread, setUnread] = useState<UnreadState>(loadUnread);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /**
+   * The conversation open beside the selected one (side-by-side conversations): loaded and kept like the selected
+   * one; its replies count as seen while it shows (`besideShown`; a narrow window shows only the selected one).
+   */
+  const [besideId, setBesideId] = useState<string | null>(null);
   const [error, setError] = useState(false);
-  const [loading, setLoading] = useState(false);
+  /** The sessions whose conversation is being read from the hub. */
+  const [loadingIds, setLoadingIds] = useState<Record<string, true>>({});
+  const setLoadingOf = useCallback((sid: string, on: boolean) => {
+    setLoadingIds((cur) => {
+      if (Boolean(cur[sid]) === on) return cur;
+      const next = { ...cur };
+      if (on) next[sid] = true;
+      else delete next[sid];
+      return next;
+    });
+  }, []);
   /** Sessions whose conversation could not be read from the hub (shown with a "Try again"). */
   const [loadFailed, setLoadFailedState] = useState<Record<string, true>>({});
   const loadFailedRef = useRef(loadFailed);
@@ -93,6 +108,8 @@ export function useLiveSessions() {
 
   const unreadRef = useRef(unread);
   const selectedRef = useRef<string | null>(null);
+  const besideRef = useRef<string | null>(null);
+  const besideShown = useRef(true);
   const dataRef = useRef(data);
   const eventsRef = useRef(eventsById);
   const pendingRef = useRef(pending);
@@ -241,7 +258,8 @@ export function useLiveSessions() {
         commit(prune(res.connected.reduce((st, s) => baseline(st, s.sessionId, s.lastEvent?.ts, now), unreadRef.current), listed));
         // A session that left the list (removed from the app) takes its conversation out of the tab's memory.
         const sel0 = selectedRef.current;
-        const gone = Object.keys(eventsRef.current).filter((sid) => !listed.has(sid) && sid !== sel0);
+        const side0 = besideRef.current;
+        const gone = Object.keys(eventsRef.current).filter((sid) => !listed.has(sid) && sid !== sel0 && sid !== side0);
         if (gone.length > 0) {
           const kept = { ...eventsRef.current };
           for (const sid of gone) {
@@ -251,13 +269,18 @@ export function useLiveSessions() {
           eventsRef.current = kept;
           setEventsById(kept);
         }
-        // The open conversation left the list (removed in another window, say): show a neighbour, or the
-        // list itself at narrow width. A selection the list never had (a /cc focus request that arrived
-        // ahead of the list) stays until the session shows up.
+        // The open conversation left the list (removed in another window, say): show the one beside it, else a
+        // neighbour, or the list itself at narrow width. A selection the list never had (a /cc focus request
+        // that arrived ahead of the list) stays until the session shows up.
+        const left = (sid: string | null) => sid !== null && before.some((s) => s.sessionId === sid) && !listed.has(sid);
+        if (left(besideRef.current)) besideRef.current = null;
         const sel = selectedRef.current;
-        if (sel && before.some((s) => s.sessionId === sel) && !res.connected.some((s) => s.sessionId === sel)) {
-          selectRef.current(neighbourOf(before, sel, res.connected));
+        if (left(sel)) {
+          const side = besideRef.current;
+          besideRef.current = null;
+          selectRef.current(side ?? neighbourOf(before, sel!, res.connected));
         }
+        setBesideId(besideRef.current);
         return res;
       }
       return null;
@@ -275,7 +298,7 @@ export function useLiveSessions() {
 
   const loadEvents = useCallback(
     async (sid: string) => {
-      setLoading(true);
+      setLoadingOf(sid, true);
       try {
         putEvents(sid, await api.getEvents(sid));
         fetched.current.add(sid);
@@ -284,10 +307,10 @@ export function useLiveSessions() {
         fetched.current.delete(sid);
         setLoadFailed(sid, true);
       } finally {
-        if (selectedRef.current === sid || selectedRef.current === null) setLoading(false);
+        setLoadingOf(sid, false);
       }
     },
-    [putEvents, setLoadFailed],
+    [putEvents, setLoadFailed, setLoadingOf],
   );
 
   /** Reads the conversation again (the "Try again" of a failed load). */
@@ -305,7 +328,9 @@ export function useLiveSessions() {
         void refresh();
         return;
       }
-      commit(applyEvents(unreadRef.current, c.sessionId, c.events, selectedRef.current, new Date()));
+      // The conversation shown beside the selected one is read as it arrives, like the selected one.
+      const seen = besideShown.current && besideRef.current === c.sessionId ? c.sessionId : selectedRef.current;
+      commit(applyEvents(unreadRef.current, c.sessionId, c.events, seen, new Date()));
       putEvents(c.sessionId, c.events);
       const last = c.events[c.events.length - 1];
       if (last) {
@@ -386,14 +411,15 @@ export function useLiveSessions() {
         },
       });
     };
-    /** After a stream failure: the open conversation is read again, the others on their next open. */
+    /** After a stream failure: the open conversations are read again, the others on their next open. */
     const resyncAll = () => {
-      const sid = selectedRef.current;
       // A conversation that failed to load is tried again too: the hub answers again.
-      const keep = sid && (fetched.current.has(sid) || loadFailedRef.current[sid]);
+      const keep = [selectedRef.current, besideRef.current].filter(
+        (sid): sid is string => sid !== null && (fetched.current.has(sid) || Boolean(loadFailedRef.current[sid])),
+      );
       // Other conversations may have missed events while disconnected: refetch them on next open.
-      fetched.current = new Set(keep ? [sid] : []);
-      if (keep) void loadEvents(sid);
+      fetched.current = new Set(keep);
+      for (const sid of keep) void loadEvents(sid);
     };
     /**
      * After a clean pause the hub sends, on the first poll of the reopened stream, what it read while no
@@ -406,15 +432,15 @@ export function useLiveSessions() {
       const res = await refresh();
       if (closed) return;
       if (!res) return resyncAll();
-      const sid = selectedRef.current;
+      const open = [selectedRef.current, besideRef.current];
       for (const id of [...fetched.current]) {
         const last = res.connected.find((s) => s.sessionId === id)?.lastEvent?.id;
         if (last === undefined || held[id]?.some((e) => e.id === last)) continue;
-        if (id === sid) void loadEvents(id);
+        if (open.includes(id)) void loadEvents(id);
         else fetched.current.delete(id);
       }
-      // The open conversation had failed to load: the hub answers again, try it now.
-      if (sid && loadFailedRef.current[sid] && !fetched.current.has(sid)) reload(sid);
+      // An open conversation had failed to load: the hub answers again, try it now.
+      for (const sid of open) if (sid && loadFailedRef.current[sid] && !fetched.current.has(sid)) reload(sid);
     };
     connect();
     // A hidden tab keeps no stream open (the hub only polls, and runs `claude agents`, while a stream is
@@ -459,13 +485,57 @@ export function useLiveSessions() {
       if (id && !fetched.current.has(id)) {
         fetched.current.add(id);
         void loadEvents(id);
-      } else {
-        setLoading(false);
       }
     },
     [commit, loadEvents],
   );
   selectRef.current = select;
+
+  /** Opens `id` beside the selected conversation (null: none); the one it replaces counts as seen up to now. */
+  const setBeside = useCallback(
+    (id: string | null) => {
+      const prev = besideRef.current;
+      if (prev === id) return;
+      const nowIso = new Date().toISOString();
+      let next = unreadRef.current;
+      if (prev && besideShown.current) next = markSeen(next, prev, nowIso);
+      if (id && besideShown.current) next = markSeen(next, id, nowIso);
+      besideRef.current = id;
+      commit(next);
+      setBesideId(id);
+      if (id && !fetched.current.has(id)) {
+        fetched.current.add(id);
+        void loadEvents(id);
+      }
+    },
+    [commit, loadEvents],
+  );
+
+  /** Whether the conversation beside shows (a narrow window shows only the selected one): only then is it read. */
+  const setBesideShown = useCallback(
+    (shown: boolean) => {
+      if (besideShown.current === shown) return;
+      besideShown.current = shown;
+      const id = besideRef.current;
+      if (id) commit(markSeen(unreadRef.current, id, new Date().toISOString()));
+    },
+    [commit],
+  );
+
+  /** The conversation beside becomes the selected one, and the selected one goes beside. */
+  const swapBeside = useCallback(() => {
+    const side = besideRef.current;
+    const sel = selectedRef.current;
+    if (!side) return;
+    const nowIso = new Date().toISOString();
+    let next = markSeen(unreadRef.current, side, nowIso);
+    if (sel) next = markSeen(next, sel, nowIso);
+    selectedRef.current = side;
+    besideRef.current = sel;
+    commit(next);
+    setSelectedId(side);
+    setBesideId(sel);
+  }, [commit]);
 
   /** `now` (spec 2026-12-02-send-now): delivered into the running turn instead of at its end. */
   const send = useCallback(
@@ -552,13 +622,20 @@ export function useLiveSessions() {
       dataRef.current = next;
       setData(next);
       fetched.current.delete(sid);
-      if (selectedRef.current === sid) select(neighbourOf(before, sid, rest));
+      if (besideRef.current === sid) setBeside(null);
+      if (selectedRef.current === sid) {
+        const side = besideRef.current;
+        if (side) setBeside(null);
+        select(side ?? neighbourOf(before, sid, rest));
+      }
       // A refresh already in flight may have read the list before the removal: drop its answer, read again.
       seq.current++;
       void refresh();
     },
-    [refresh, select],
+    [refresh, select, setBeside],
   );
 
-  return { data, eventsById, pending, unread, selectedId, select, send, retry, editQueued, cancelQueued, resendQueued, restoreQueued, sendQueuedNow, remove, refresh, error, loading, loadFailed, reload };
+  const loading = selectedId !== null && Boolean(loadingIds[selectedId]);
+
+  return { data, eventsById, pending, unread, selectedId, select, besideId, setBeside, setBesideShown, swapBeside, loadingIds, send, retry, editQueued, cancelQueued, resendQueued, restoreQueued, sendQueuedNow, remove, refresh, error, loading, loadFailed, reload };
 }

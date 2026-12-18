@@ -694,3 +694,69 @@ describe('useLiveSessions remove', () => {
     expect(result.current.selectedId).toBe('s1');
   });
 });
+
+// Side-by-side conversations: the conversation beside the selected one is loaded and read like it.
+describe('useLiveSessions beside', () => {
+  const three: SessionsResponse = {
+    ...sessions,
+    connected: [...sessions.connected, { sessionId: 's3', name: 'three', cwd: '/c', state: 'idle', pendingAppMessageIds: [] }],
+  };
+
+  it('loads the conversation beside and counts its new replies as seen while it shows, not once hidden', async () => {
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.data.connected).toHaveLength(2));
+    act(() => result.current.select('s1'));
+    act(() => result.current.setBeside('s2'));
+    await waitFor(() => expect(result.current.eventsById.s2).toHaveLength(1));
+    expect(result.current.besideId).toBe('s2');
+    act(() => push({ type: 'events', sessionId: 's2', events: [a('e2', new Date(Date.now() + 1000).toISOString())] }));
+    expect(result.current.unread.counts.s2 ?? 0).toBe(0);
+    // A narrow window shows only the selected one: the other one's replies count again.
+    act(() => result.current.setBesideShown(false));
+    act(() => push({ type: 'events', sessionId: 's2', events: [a('e3', new Date(Date.now() + 2000).toISOString())] }));
+    expect(result.current.unread.counts.s2).toBe(1);
+    // Shown again: read.
+    act(() => result.current.setBesideShown(true));
+    expect(result.current.unread.counts.s2).toBe(0);
+  });
+
+  it('swaps the selected and the beside conversation', async () => {
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.data.connected).toHaveLength(2));
+    act(() => result.current.select('s1'));
+    act(() => result.current.setBeside('s2'));
+    act(() => result.current.swapBeside());
+    expect(result.current.selectedId).toBe('s2');
+    expect(result.current.besideId).toBe('s1');
+  });
+
+  it('a selected conversation that leaves the list is replaced by the one beside it; a beside one that leaves is dropped', async () => {
+    vi.mocked(api.getSessions).mockResolvedValue(three);
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.data.connected).toHaveLength(3));
+    act(() => result.current.select('s1'));
+    act(() => result.current.setBeside('s3'));
+    vi.mocked(api.getSessions).mockResolvedValue({ ...three, connected: three.connected.filter((s) => s.sessionId !== 's1') });
+    await act(async () => push({ type: 'sessions' }));
+    await waitFor(() => expect(result.current.selectedId).toBe('s3'));
+    expect(result.current.besideId).toBeNull();
+    act(() => result.current.setBeside('s2'));
+    vi.mocked(api.getSessions).mockResolvedValue({ ...three, connected: [three.connected[2]] });
+    await act(async () => push({ type: 'sessions' }));
+    await waitFor(() => expect(result.current.besideId).toBeNull());
+    expect(result.current.selectedId).toBe('s3');
+  });
+
+  it('removing the selected conversation from the app shows the one beside it', async () => {
+    vi.mocked(api.removeSession).mockResolvedValue(undefined);
+    vi.mocked(api.getSessions).mockResolvedValue(three);
+    const { result } = renderHook(() => useLiveSessions());
+    await waitFor(() => expect(result.current.data.connected).toHaveLength(3));
+    act(() => result.current.select('s1'));
+    act(() => result.current.setBeside('s3'));
+    vi.mocked(api.getSessions).mockReturnValue(new Promise(() => {}));
+    await act(() => result.current.remove('s1'));
+    expect(result.current.selectedId).toBe('s3');
+    expect(result.current.besideId).toBeNull();
+  });
+});

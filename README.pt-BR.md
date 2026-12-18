@@ -10,6 +10,7 @@ Um plugin do Claude Code com um pequeno app web local, no estilo do WhatsApp. Fi
 ## Recursos
 
 - **Todas as sessões conectadas numa janela:** mensagens, respostas, as ações que o Claude executou e os agentes com quem ele conversou.
+- **Duas conversas lado a lado:** arraste uma da lista para a conversa aberta, ou escolha "Abrir ao lado" no menu ⋮ dela; numa janela estreita, aparece uma de cada vez.
 - **Mensagens enquanto o Claude trabalha** esperam numa fila e são entregues no fim do turno, ou na hora com "Enviar agora".
 - **Estado de cada sessão** (trabalhando, parada, esperando você), um painel geral e notificações do navegador opcionais.
 - **Sessões em segundo plano:** inicie, retome, pare e remova, rode comandos `/`, troque modelo, esforço e modo de permissão.

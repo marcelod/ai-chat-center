@@ -129,3 +129,50 @@ describe('pinned conversations', () => {
     expect(document.querySelector('[data-session="a"]')).not.toHaveTextContent('Pinned');
   });
 });
+
+describe('the row ⋮ (side-by-side conversations)', () => {
+  const list = (props: Partial<Parameters<typeof SessionList>[0]> = {}) =>
+    render(
+      <LangProvider lang="en">
+        <SessionList
+          connected={[s('a', 'Alpha'), s('b', 'Beta'), s('c', 'Gamma')]}
+          others={[]}
+          unread={{}}
+          selectedId="a"
+          besideId="b"
+          onSelect={() => {}}
+          {...props}
+        />
+      </LangProvider>,
+    );
+
+  it('offers "Open beside" only for a conversation not on screen, and only with one open', async () => {
+    const onOpenBeside = vi.fn();
+    const user = userEvent.setup();
+    const { unmount } = list({ onOpenBeside });
+    expect(screen.queryByRole('button', { name: 'More options for Alpha' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More options for Beta' })).toBeNull();
+    const more = screen.getByRole('button', { name: 'More options for Gamma' });
+    await user.click(more);
+    expect(screen.getByRole('menuitem', { name: 'Open beside' })).toHaveFocus();
+    // Escape closes the menu and gives the focus back to ⋮.
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(more).toHaveFocus();
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Open beside' }));
+    expect(onOpenBeside).toHaveBeenCalledWith('c');
+    expect(screen.queryByRole('menu')).toBeNull();
+    unmount();
+    list({ onOpenBeside, selectedId: null, besideId: null });
+    expect(screen.queryByRole('button', { name: /^More options/ })).toBeNull();
+  });
+
+  it('rows are draggable only when the app takes the drag', () => {
+    const { unmount } = list();
+    expect(screen.getByText('Gamma').closest('li')).not.toHaveAttribute('draggable');
+    unmount();
+    list({ onDragSession: () => {} });
+    expect(screen.getByText('Gamma').closest('li')).toHaveAttribute('draggable', 'true');
+  });
+});

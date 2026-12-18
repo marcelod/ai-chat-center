@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { SearchHit } from '@shared/search';
 import { MIN_QUERY } from '@shared/search';
 import type { LiveSession, OtherSession, SessionView, Usage } from '@shared/types';
@@ -6,10 +6,11 @@ import { formatTime, initials, previewText } from '../format';
 import { useLang, useT, type T } from '../i18n';
 import { Logo } from './Logo';
 import { avatarStyle } from './backgrounds';
-import { AlarmIcon, ChevronIcon, GearIcon, GridIcon, PanelIcon, PinIcon, SearchIcon, WarningIcon } from './icons';
+import { AlarmIcon, ChevronIcon, GearIcon, GridIcon, MoreIcon, PanelIcon, PinIcon, SearchIcon, WarningIcon } from './icons';
 import { UsageMeter } from './UsageMeter';
 import { groupActivity, groupByProject, placeLabel, type SessionGroup } from '../groups';
 import { toggleClosedGroup, useClosedGroups, useGroupByProject, useTerminalModeIds } from '../prefs';
+import { SESSION_MIME } from '../split';
 
 type Props = {
   /** Terminal mode is available: a conversation in it says so instead of its last message. */
@@ -20,7 +21,13 @@ type Props = {
   usage?: Usage;
   unread: Record<string, number>;
   selectedId: string | null;
+  /** The conversation open beside the selected one (side-by-side conversations): its row is tinted too. */
+  besideId?: string | null;
   onSelect: (id: string) => void;
+  /** Opens a conversation beside the open one (the row's ⋮ menu); absent: no menu. */
+  onOpenBeside?: (id: string) => void;
+  /** A row is being dragged (its session id), or the drag ended (null); absent: rows are not draggable. */
+  onDragSession?: (id: string | null) => void;
   error?: boolean;
   /** The hub cannot find the `claude` command (SessionsResponse.claudeMissing). */
   claudeMissing?: boolean;
@@ -63,6 +70,72 @@ const dotColor: Record<SessionView['state'], string> = {
 };
 
 type GroupItem = { group: SessionGroup; open: boolean };
+
+/**
+ * The ⋮ of a row (side-by-side conversations): shown when the pointer is on the row or it has the focus, always on
+ * touch screens. Escape or a click outside closes it.
+ */
+function RowMenu({ name, onOpenBeside }: { name: string; onOpenBeside: () => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const item = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (open) item.current?.focus();
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      button.current?.focus();
+    } else if (e.key === 'Tab') setOpen(false);
+  };
+  return (
+    <div ref={root} onKeyDown={onKeyDown} className={`absolute right-2 top-1/2 -translate-y-1/2 ${open ? 'z-10' : ''}`}>
+      <button
+        ref={button}
+        type="button"
+        data-row-menu
+        aria-label={t('ui.split.rowMenu', { name })}
+        title={t('ui.split.rowMenu', { name })}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={`flex h-8 w-8 items-center justify-center rounded-lg bg-surface text-muted shadow-sm hover:text-ink focus:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 ${
+          open ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
+        <MoreIcon width={16} height={16} />
+      </button>
+      {open && (
+        <div role="menu" aria-label={t('ui.split.rowMenu', { name })} className="absolute right-0 top-9 w-48 rounded-xl border border-line bg-surface p-1.5 shadow-lg">
+          <button
+            ref={item}
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onOpenBeside();
+            }}
+            className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm hover:bg-field focus:bg-field focus:outline-none"
+          >
+            {t('ui.split.openBeside')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Pinned rows, then each group's header followed by its rows when open. */
 function groupedItems(sessions: SessionView[], closed: string[]): (SessionView | GroupItem)[] {
@@ -183,7 +256,7 @@ function SchedulesButton({ open, count, collapsed, onClick }: { open: boolean; c
   );
 }
 
-export function SessionList({ connected, others: allOthers, usage, unread, selectedId, onSelect, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, onSchedules, schedulesOpen = false, schedulesCount = 0, terminalAvailable = false, whatsNew, onSettings, settingsOpen = false }: Props) {
+export function SessionList({ connected, others: allOthers, usage, unread, selectedId, besideId = null, onSelect, onOpenBeside, onDragSession, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, onSchedules, schedulesOpen = false, schedulesCount = 0, terminalAvailable = false, whatsNew, onSettings, settingsOpen = false }: Props) {
   const t = useT();
   const terminalIds = useTerminalModeIds();
   // The hub also lists background sessions not connected (for the overview panel); this section keeps the
@@ -302,24 +375,43 @@ export function SessionList({ connected, others: allOthers, usage, unread, selec
           if ('group' in item) return <GroupHeader key={`group:${item.group.key}`} item={item} unread={unread} />;
           const s = item;
           const selected = s.sessionId === selectedId;
+          const beside = s.sessionId === besideId;
+          // "Open beside" for a conversation not already on screen, next to the open one.
+          const menu = onOpenBeside && !collapsed && selectedId !== null && !selected && !beside;
           const n = unread[s.sessionId] ?? 0;
           // Inside a project group: the worktree or subfolder the conversation runs in (none at the root).
           const place = grouped && !s.pinned ? placeLabel(s) : null;
           const agents = s.state === 'disconnected' ? 0 : (s.agentsWorking ?? 0);
           return (
-            <li key={s.sessionId}>
+            <li
+              key={s.sessionId}
+              className="group relative"
+              draggable={onDragSession ? true : undefined}
+              onDragStart={
+                onDragSession
+                  ? (e) => {
+                      // Only the custom type: a text type would let the drop land in a text field as the name.
+                      e.dataTransfer.setData(SESSION_MIME, s.sessionId);
+                      e.dataTransfer.effectAllowed = 'move';
+                      onDragSession(s.sessionId);
+                    }
+                  : undefined
+              }
+              onDragEnd={onDragSession ? () => onDragSession(null) : undefined}
+            >
               <button
                 type="button"
                 data-session={s.sessionId}
                 data-state={s.state}
+                data-beside={beside || undefined}
                 aria-current={selected || undefined}
                 onClick={() => onSelect(s.sessionId)}
                 title={collapsed ? s.name : undefined}
                 className={`flex min-h-[64px] w-full items-center py-2 text-left ${
                   collapsed ? 'justify-center px-2' : 'gap-3 px-4'
                 } ${
-                  selected ? 'bg-selected' : 'hover:bg-field'
-                }`}
+                  selected ? 'bg-selected' : beside ? 'bg-selected/55 hover:bg-selected' : 'hover:bg-field'
+                } ${menu ? 'group-hover:pr-12 group-focus-within:pr-12 pointer-coarse:pr-12' : ''}`}
               >
                 <span
                   data-avatar
@@ -395,6 +487,7 @@ export function SessionList({ connected, others: allOthers, usage, unread, selec
                 </span>
                 )}
               </button>
+              {menu && <RowMenu name={s.name} onOpenBeside={() => onOpenBeside(s.sessionId)} />}
             </li>
           );
         })}
