@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { SessionDisconnectedError, SessionProtocolError } from './providerApi.js';
 import { writePresence } from '../core/presence.js';
 import { createPairing } from './pairing.js';
+import { createPeerCheck } from './peerUid.js';
 import type { HubOptions } from './hubOptions.js';
 import { createStaticHandler } from './staticFiles.js';
 import { createEventStream } from './eventStream.js';
@@ -51,7 +52,7 @@ export async function createHub(
   const pairing = createPairing();
   const stream = createEventStream({ provider, pollMs, pollTimeoutMs: opts.pollTimeoutMs ?? 10_000, log });
   const ctx = createHubContext({ ...opts, log }, stream.fanOut);
-  const publicRoutes = createPublicRoutes(ctx, pairing, () => port);
+  const publicRoutes = createPublicRoutes(ctx, pairing, () => port, createPeerCheck({ ...opts.pairPeer, log }));
   const { route: windowRoutes, liveWindows } = createWindowRoutes(ctx, stream, pairing);
   const { route: terminalRoutes, terminals, stopWatch: stopTerminalWatch } = createTerminalRoutes(ctx);
   const backgroundRoutes = createBackgroundRoutes(ctx, terminals);

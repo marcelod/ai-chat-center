@@ -10,6 +10,7 @@ import type { OsScheduler } from './scheduler/osScheduler.js';
 import type { DraftModel } from './scheduler/draftChat.js';
 import type { ModeResult, ModeScreen } from './modeSwitch.js';
 import type { PermissionTarget } from '../shared/permissionModes.js';
+import type { PeerCheckOptions } from './peerUid.js';
 
 export interface HubOptions {
   provider: Provider;
@@ -27,6 +28,11 @@ export interface HubOptions {
   log?: (msg: string) => void;
   /** For tests: the clock of the window pings. */
   now?: () => number;
+  /**
+   * For tests: the pairing peer check (only the hub's own account may trade a pairing code, on Linux outside WSL):
+   * the platform, WSL, the hub's uid and the /proc/net reader. Defaults: the real ones.
+   */
+  pairPeer?: PeerCheckOptions;
   /**
    * The new version notice (spec 2026-12-10-new-version-notice): the answer of the update check, the hub's install,
    * and the folder update. Given by main; absent (tests, a hub run by hand): no notice, and `POST /api/plugin-update`
