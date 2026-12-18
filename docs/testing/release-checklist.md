@@ -39,6 +39,7 @@ For any release that changes `/cc window on|off`, the pairing code or the browse
 - `/ai-chat-center:cc window on` confirms the setting and does not say that no browser was found.
 - `/cc` connects, shows the link as usual and opens a new `--app` window (no tabs, no address bar) that loads the app without asking for the link.
 - While the window is open, `ps -eo args | grep -- --app=` shows `#pair=<code>`, never `#token=`; opening that same `#pair=` URL again (or after 60 seconds) does not log in.
+- Another account cannot trade the code (Linux, not WSL): with an isolated hub, take a fresh code (from `ps` or `POST /api/pair-code` with the token) without printing it, and send `POST /api/pair` with it from another uid, for example a throwaway `docker run --rm --network host --user 4242 --pull=never <an image already on the machine> …` with `curl` or the image's own HTTP client: it answers 403 and `logs/hub.log` says `pairing refused: … another account (uid 4242)`, with no code. The same code then still pairs from your own account (or the window opens normally). If `logs/hub.log` says `/proc/net/tcp cannot be read`, the check is off on that machine.
 - `/ai-chat-center:cc window off`, then `/cc`: no window opens.
 - With the flag on, on a machine or container with no compatible browser, `/cc` still connects and only shows the link; `logs/hook.log` holds no token.
 
