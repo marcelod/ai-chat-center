@@ -1,3 +1,4 @@
+import os from 'node:os';
 import path from 'node:path';
 import { assertSessionId } from '../../core/paths.js';
 import { setDisplayName, validDisplayName } from '../../core/names.js';
@@ -10,6 +11,8 @@ import { resumeInBackground } from '../bgSessions.js';
 import { failResume, isResuming, noteResumeCopy, startResume } from '../resumeState.js';
 import { isPendingCopy } from '../continuations.js';
 import { isHomeTrustError } from './background.js';
+import { isFolder, resumeFolder } from '../sessionFolder.js';
+import { transcriptCwd } from '../relocateTranscript.js';
 import { HttpError, readJsonBody, readRawBody, sendJson } from '../http.js';
 import type { HubContext, Route, SessionRoute } from './context.js';
 
@@ -34,7 +37,7 @@ async function copyRunning(reg: Registration, live: { sessionId: string }[]): Pr
  * background controls). An action no handler takes ends in the hub's 404.
  */
 export function createSessionRoutes(ctx: HubContext, more: SessionRoute[]): Route {
-  const { opts, provider, log, now, listLive, liveFailed, fanOut } = ctx;
+  const { opts, provider, log, now, listLive, liveFailed, requireClaude, fanOut, bgPlatform } = ctx;
   const resume = opts.bg?.resume ?? ((reg: Registration) => resumeInBackground(reg));
   return async (req, res, url) => {
     const p = url.pathname;
@@ -113,9 +116,26 @@ export function createSessionRoutes(ctx: HubContext, more: SessionRoute[]): Rout
         // another copy of the same conversation. Matched by session id: a background job that ran /clear keeps
         // its short id but holds another conversation.
         if (await copyRunning(reg, live)) throw new HttpError(409, 'a copy of this conversation is running', 'copy-running');
+        requireClaude();
+        // The registered folder may be gone (a deleted worktree): the transcript's last folder, or the main
+        // checkout, instead; none left is said as such, not as spawn's "claude not found" (backlog 2026-12-04).
+        const picked = await resumeFolder(reg.cwd, () => transcriptCwd(reg.transcriptPath), {
+          isDir: opts.bg?.folderExists ?? isFolder,
+          home: opts.bg?.home ?? os.homedir(),
+          platform: bgPlatform,
+        });
+        if (!picked) {
+          log(`resume of ${sid}: its folder no longer exists (${reg.cwd})`);
+          throw new HttpError(409, 'the session folder no longer exists', 'folder-missing');
+        }
+        let target = reg;
+        if (picked.from !== 'registered') {
+          log(`resume of ${sid}: ${reg.cwd} no longer exists, resuming in ${picked.cwd} (${picked.from === 'transcript' ? "the transcript's last folder" : 'the main checkout'})`);
+          target = (await updateRegistration(sid, { cwd: picked.cwd })) ?? { ...reg, cwd: picked.cwd };
+        }
         startResume(sid, now());
         fanOut({ type: 'sessions' });
-        void resume(reg)
+        void resume(target)
           .then(async (r) => {
             if (!r.ok) {
               log(`resume of ${sid} failed: ${r.error}`);

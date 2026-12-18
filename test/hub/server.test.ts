@@ -19,6 +19,7 @@ import { putPending, readAnswer, verifyAnswer } from '../../src/core/questions.j
 import { setBusy, clearBusy } from '../../src/core/busy.js';
 import { installSecret } from '../../src/core/secret.js';
 import { paths } from '../../src/core/paths.js';
+import { ClaudeMissingError } from '../../src/core/claudePath.js';
 import { writeStatuslineState } from '../../src/core/statuslineState.js';
 import { getDisplayName } from '../../src/core/names.js';
 import { isPinned } from '../../src/core/pins.js';
@@ -59,7 +60,9 @@ function fakeProvider(over: Partial<Provider> = {}): Provider & { pollCalls: num
 async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string; log?: (m: string) => void; updates?: HubOptions['updates']; pluginOptions?: HubOptions['pluginOptions']; pairPeer?: HubOptions['pairPeer'] } = {}) {
   // Settings → Plugin never reads the real ~/.claude/settings.json nor the test runner's environment.
   const pluginOptions = { settingsFile: path.join(home, 'claude', 'settings.json'), env: {}, ...extra.pluginOptions };
-  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg, changelogFile: extra.changelogFile, log: extra.log, updates: extra.updates, pluginOptions, pairPeer: extra.pairPeer });
+  // claude is "found" unless a test says otherwise: the routes check it before running it (never the real lookup).
+  const bg: HubOptions['bg'] = { claude: () => '/usr/bin/claude', ...extra.bg };
+  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg, changelogFile: extra.changelogFile, log: extra.log, updates: extra.updates, pluginOptions, pairPeer: extra.pairPeer });
   return new URL(hub.url);
 }
 
@@ -1417,14 +1420,18 @@ describe('attachments endpoint', () => {
 describe('resume endpoint (background sessions)', () => {
   const post = (u: URL, sid = 's1', headers: Record<string, string> = auth) => req(u, `/api/sessions/${sid}/resume`, { method: 'POST', headers });
   const live = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'interactive', sessionId: 's1', name: 'n', status: 'idle', ...over });
+  /** The folders that exist (the registered '/x' unless a test says otherwise). */
+  let dirs: Set<string>;
+  const folderExists = async (p: string) => dirs.has(p);
   beforeEach(async () => {
     resetResumeStates();
+    dirs = new Set(['/x']);
     await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42 });
   });
   it('202 starts claude --bg --resume for an ended session that no longer runs', async () => {
     await markDisconnected('s1', 'exited');
     const resume = vi.fn(async () => ({ ok: true as const }));
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [live({ sessionId: 'other' })], resume } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [live({ sessionId: 'other' })], resume } });
     const r = await post(u);
     expect(r.status).toBe(202);
     expect(resume).toHaveBeenCalledTimes(1);
@@ -1434,7 +1441,7 @@ describe('resume endpoint (background sessions)', () => {
   });
   it('409 for a connected session, and for one still running in a terminal (after /cc off)', async () => {
     const resume = vi.fn(async () => ({ ok: true as const }));
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [live()], resume } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [live()], resume } });
     expect((await post(u)).status).toBe(409);
     await markDisconnected('s1', 'off');
     expect((await post(u)).status).toBe(409);
@@ -1443,20 +1450,20 @@ describe('resume endpoint (background sessions)', () => {
   it('503 when running sessions cannot be listed: never guesses', async () => {
     await markDisconnected('s1', 'exited');
     const resume = vi.fn(async () => ({ ok: true as const }));
-    const u = await start(fakeProvider(), { bg: { listLive: async () => null, resume } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => null, resume } });
     expect((await post(u)).status).toBe(503);
     expect(resume).not.toHaveBeenCalled();
   });
   it('a failure of claude --bg becomes the resume error', async () => {
     await markDisconnected('s1', 'exited');
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: false as const, error: 'Workspace not trusted.' }) } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume: async () => ({ ok: false as const, error: 'Workspace not trusted.' }) } });
     expect((await post(u)).status).toBe(202);
     await new Promise((r) => setTimeout(r, 20));
     expect(resumeView('s1', null)).toEqual({ resumeError: 'Workspace not trusted.' });
   });
   it('a resume that started a copy records it on the session and keeps waiting for the copy', async () => {
     await markDisconnected('s1', 'clear');
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: true as const, copyId: '12d07505' }) } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume: async () => ({ ok: true as const, copyId: '12d07505' }) } });
     expect((await post(u)).status).toBe(202);
     await vi.waitFor(async () => expect((await getRegistration('s1'))?.continuedAs).toBe('12d07505'), { timeout: 5000 });
     expect(isResuming('s1')).toBe(true);
@@ -1466,7 +1473,7 @@ describe('resume endpoint (background sessions)', () => {
     await markDisconnected('s1', 'clear');
     const resume = vi.fn(async () => ({ ok: true as const }));
     let list: LiveSession[] = [live({ sessionId: COPY, kind: 'background', bgId: '12d07505' })];
-    const u = await start(fakeProvider(), { bg: { listLive: async () => list, resume } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => list, resume } });
     // The copy has not registered yet: known by its short id only.
     await updateRegistration('s1', { continuedAs: '12d07505' });
     let r = await post(u);
@@ -1487,18 +1494,78 @@ describe('resume endpoint (background sessions)', () => {
     await markDisconnected('s1', 'clear');
     await updateRegistration('s1', { continuedAs: '12d07505' });
     const resume = vi.fn(async () => ({ ok: true as const }));
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [live({ sessionId: 'c7aea875-0000-4000-8000-000000000003', kind: 'background', bgId: '12d07505' })], resume } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [live({ sessionId: 'c7aea875-0000-4000-8000-000000000003', kind: 'background', bgId: '12d07505' })], resume } });
     expect((await post(u)).status).toBe(202);
   });
   it('Claude Code refusing the home folder in the background gives the code home-folder (the app explains it)', async () => {
     await markDisconnected('s1', 'exited');
     const msg = 'Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory.';
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: false as const, error: msg }) } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume: async () => ({ ok: false as const, error: msg }) } });
     expect((await post(u)).status).toBe(202);
     await vi.waitFor(() => expect(resumeView('s1', null)).toEqual({ resumeError: msg, resumeErrorCode: 'home-folder' }), { timeout: 5000 });
   });
+  // Backlog "Retomar falhou com claude not found on the PATH" (0.11.9): the session's folder was a deleted worktree.
+  describe('a registered folder that no longer exists', () => {
+    const transcript = (cwd: string) => {
+      const f = path.join(home, 'proj', 's1.jsonl');
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, JSON.stringify({ type: 'user', cwd: '/elsewhere' }) + '\n' + JSON.stringify({ type: 'assistant', cwd }) + '\n');
+      return f;
+    };
+    it("resumes in the folder of the transcript's last line, and records it", async () => {
+      await register({ sessionId: 's1', transcriptPath: transcript('/repo'), cwd: '/repo/.claude/worktrees/w', pid: 42 });
+      await markDisconnected('s1', 'exited');
+      dirs = new Set(['/repo']);
+      const resume = vi.fn(async () => ({ ok: true as const }));
+      const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume } });
+      expect((await post(u)).status).toBe(202);
+      expect((resume.mock.calls[0] as unknown as [{ cwd: string }])[0].cwd).toBe('/repo');
+      expect((await getRegistration('s1'))?.cwd).toBe('/repo');
+    });
+    it('both gone: walks back to the main checkout of the worktree', async () => {
+      await register({ sessionId: 's1', transcriptPath: transcript('/repo/.claude/worktrees/w2/sub'), cwd: '/repo/.claude/worktrees/w', pid: 42 });
+      await markDisconnected('s1', 'exited');
+      dirs = new Set(['/repo']);
+      const resume = vi.fn(async () => ({ ok: true as const }));
+      const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume } });
+      expect((await post(u)).status).toBe(202);
+      expect((resume.mock.calls[0] as unknown as [{ cwd: string }])[0].cwd).toBe('/repo');
+      expect((await getRegistration('s1'))?.cwd).toBe('/repo');
+    });
+    it('none exists: 409 folder-missing, nothing runs and the registry keeps its folder', async () => {
+      await register({ sessionId: 's1', transcriptPath: transcript('/repo/.claude/worktrees/w'), cwd: '/repo/.claude/worktrees/w', pid: 42 });
+      await markDisconnected('s1', 'exited');
+      dirs = new Set();
+      const resume = vi.fn(async () => ({ ok: true as const }));
+      const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume } });
+      const r = await post(u);
+      expect(r.status).toBe(409);
+      expect(JSON.parse(r.body).code).toBe('folder-missing');
+      expect(resume).not.toHaveBeenCalled();
+      expect(isResuming('s1')).toBe(false);
+      expect((await getRegistration('s1'))?.cwd).toBe('/repo/.claude/worktrees/w');
+    });
+    it('never walks back to the home folder', async () => {
+      await register({ sessionId: 's1', transcriptPath: transcript('/h'), cwd: '/h/.claude/worktrees/w', pid: 42 });
+      await markDisconnected('s1', 'exited');
+      dirs = new Set(['/h']);
+      const resume = vi.fn(async () => ({ ok: true as const }));
+      const u = await start(fakeProvider(), { bg: { folderExists, home: '/h', listLive: async () => [], resume } });
+      expect(JSON.parse((await post(u)).body).code).toBe('folder-missing');
+      expect(resume).not.toHaveBeenCalled();
+    });
+  });
+  it('claude nowhere: 503 claude-missing before anything runs', async () => {
+    await markDisconnected('s1', 'exited');
+    const resume = vi.fn(async () => ({ ok: true as const }));
+    const u = await start(fakeProvider(), { bg: { claude: () => null, folderExists, listLive: async () => [], resume } });
+    const r = await post(u);
+    expect(r.status).toBe(503);
+    expect(JSON.parse(r.body).code).toBe('claude-missing');
+    expect(resume).not.toHaveBeenCalled();
+  });
   it('404 for unknown or removed sessions; 401 without token', async () => {
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: true as const }) } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume: async () => ({ ok: true as const }) } });
     expect((await post(u, 'nope')).status).toBe(404);
     expect((await post(u, 's1', {})).status).toBe(401);
     await markRemoved('s1');
@@ -2538,7 +2605,7 @@ describe('failure logs mask the secrets (0.9.0 test "Hub dividido em módulos")'
     await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/proj/x', pid: 42 });
     await markDisconnected('s1', 'exited');
     const logs: string[] = [];
-    const u = await start(fakeProvider(), { log: (m) => logs.push(m), bg: { listLive: async () => [], resume: async () => ({ ok: false as const, error: failure('nope') }) } });
+    const u = await start(fakeProvider(), { log: (m) => logs.push(m), bg: { folderExists: async () => true, listLive: async () => [], resume: async () => ({ ok: false as const, error: failure('nope') }) } });
     expect((await req(u, '/api/sessions/s1/resume', { method: 'POST', headers: auth })).status).toBe(202);
     await vi.waitFor(() => expect(logs.some((l) => l.startsWith('resume of s1'))).toBe(true));
     expect(logs.find((l) => l.startsWith('resume of s1'))).toBe(`resume of s1 failed: ${masked('nope')}`);
@@ -2839,5 +2906,72 @@ describe('new version notice: GET /api/sessions and POST /api/plugin-update (spe
     const again = await req(u, '/api/sessions/s1/plugin-update', { method: 'POST', headers: auth });
     expect(JSON.parse(again.body).outcome).toBe('folder');
     expect(updates.updateFolder).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Backlog "Retomar falhou com claude not found on the PATH" (0.11.9): every route that runs claude answers the same
+// claude-missing (503) the app explains when its full path is nowhere, and nothing runs.
+describe('claude nowhere: claude-missing (503) from every route that runs it', () => {
+  const missing = (r: { status: number; body: string }) => {
+    expect(r.status).toBe(503);
+    expect(JSON.parse(r.body).code).toBe('claude-missing');
+  };
+  const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'background', bgId: '5e1b5e9b', sessionId: 's1', name: 'n', status: 'idle', ...over });
+  beforeEach(async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/proj/a', pid: 42 });
+  });
+
+  it('new session: checked before starting; a start that says so, and a folder gone meanwhile, too', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: 'abcd1234' }));
+    let u = await start(fakeProvider(), { bg: { claude: () => null, listLive: async () => [], start: startFn, folderExists: async () => true } });
+    const post = (body: unknown) => req(u, '/api/sessions', { method: 'POST', headers: json, body: JSON.stringify(body) });
+    missing(await post({ cwd: '/proj/a' }));
+    expect(startFn).not.toHaveBeenCalled();
+    await hub?.close();
+    let result: { ok: false; error: string; code: 'claude-missing' | 'folder-missing' } = { ok: false, error: 'claude not found on the PATH', code: 'claude-missing' };
+    u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => result, folderExists: async () => true } });
+    missing(await post({ cwd: '/proj/a' }));
+    result = { ok: false, error: 'the folder does not exist', code: 'folder-missing' };
+    const r = await post({ cwd: '/proj/a' });
+    expect(r.status).toBe(400);
+    expect(JSON.parse(r.body).code).toBe('folder-missing');
+  });
+
+  it('stop, respawn, rm and the stopped list: checked first; a run that says so, too', async () => {
+    const manage = vi.fn(async () => ({ ok: true as const }));
+    const listStopped = vi.fn(async () => []);
+    let u = await start(fakeProvider(), { bg: { claude: () => null, listLive: async () => [bgLive()], manage, listStopped } });
+    for (const action of ['stop', 'respawn', 'rm']) missing(await req(u, `/api/sessions/s1/${action}`, { method: 'POST', headers: auth }));
+    missing(await req(u, '/api/background/stopped', { headers: auth }));
+    missing(await req(u, '/api/background/abcdef01/rm', { method: 'POST', headers: auth }));
+    missing(await req(u, '/api/background/abcdef01/respawn', { method: 'POST', headers: auth }));
+    expect(manage).not.toHaveBeenCalled();
+    expect(listStopped).not.toHaveBeenCalled();
+    await hub?.close();
+    u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], manage: async () => ({ ok: false as const, error: 'claude not found on the PATH', code: 'claude-missing' as const }) } });
+    missing(await req(u, '/api/sessions/s1/stop', { method: 'POST', headers: auth }));
+  });
+
+  it('open in terminal, a typed command, the session screen and the plugin update', async () => {
+    const u = await start(fakeProvider(), {
+      bg: {
+        listLive: async () => [bgLive()],
+        openTerminal: async () => ({ ok: false as const, code: 'claude-missing' as const, error: 'claude not found on the PATH' }),
+        type: async () => {
+          throw new ClaudeMissingError('script');
+        },
+        screen: async () => {
+          throw new ClaudeMissingError();
+        },
+        updatePlugin: async () => {
+          throw new ClaudeMissingError();
+        },
+        platform: 'linux',
+      },
+    });
+    missing(await req(u, '/api/sessions/s1/open-terminal', { method: 'POST', headers: auth }));
+    missing(await req(u, '/api/sessions/s1/command', { method: 'POST', headers: json, body: JSON.stringify({ text: '/compact' }) }));
+    missing(await req(u, '/api/sessions/s1/screen', { headers: auth }));
+    missing(await req(u, '/api/sessions/s1/plugin-update', { method: 'POST', headers: auth }));
   });
 });
