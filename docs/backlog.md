@@ -8,16 +8,17 @@ Itens combinados e deixados para depois. Estado em 2026-12-02, versão 0.7.0. S�
 
 O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimento pode fazer sozinha, cada um com o nome do item do backlog que tem os detalhes. A tarefa pega o primeiro sem marca, marca "✅ feito na X.Y.Z (branch `auto/dev-agendado`)" ou "⛔ parado: <dúvida>" e passa ao próximo. Regras no prompt do agendamento "AI Chat Center - Dev Agendado" do próprio app (Agendamentos, todo dia às 09:06).
 
-1. **Marca do "ritmo" nas barras de uso** (item em "A fazer", liberado em 2026-12-14). Só o medidor de uso do rodapé da lista (`ui/src/components/UsageMeter.tsx`): tracinho nas barras de 5 horas e da semana na posição do tempo passado da janela (início = `resets_at` − 5 h ou − 7 dias), legenda "Agora: 1 h 48 min de 5 h" e "Agora: dia 3 de 7" nos dois idiomas, e a barra muda de cor quando o uso passa do tracinho. Sem mexer nas cenas nem no painel geral. Testes do medidor, nos temas claro e escuro, e com uma janela já reiniciada (sem tracinho).
+1. ✅ feito na 0.11.4 (branch `auto/dev-agendado`). **Marca do "ritmo" nas barras de uso** (item em "A fazer", liberado em 2026-12-14). Só o medidor de uso do rodapé da lista (`ui/src/components/UsageMeter.tsx`): tracinho nas barras de 5 horas e da semana na posição do tempo passado da janela (início = `resets_at` − 5 h ou − 7 dias), legenda "Agora: 1 h 48 min de 5 h" e "Agora: dia 3 de 7" nos dois idiomas, e a barra muda de cor quando o uso passa do tracinho. Sem mexer nas cenas nem no painel geral. Testes do medidor, nos temas claro e escuro, e com uma janela já reiniciada (sem tracinho).
 2. ⛔ parado: investigação pronta, aguardando aprovação do autor. As duas perguntas da investigação foram respondidas pelo autor em 2026-12-15 (ver o item); a implementação ainda não foi aprovada. **"Retomar" falhou com "claude not found on the PATH"**, junto com o ponto de segurança do PATH (liberado em 2026-12-07). **Só investigar:** não mudar código. Escrever no item a causa, os lugares onde o hub roda `claude`/`script` e a correção proposta, e marcar aqui "⛔ parado: investigação pronta, aguardando aprovação do autor". A investigação conta como o item do dia.
+3. ✅ feito na 0.11.5 (branch `auto/dev-agendado`, ainda fora da `main`; a origin tem outra 0.11.5). **Conversas lado a lado** (item em "A fazer", liberado em 2026-12-17). Tudo combinado no item: duas conversas, abertas arrastando da lista ou por "Abrir ao lado" no ⋮, metade ativa, divisão lembrada, tela estreita volta a uma só. Só a interface (`ui/`), sem mudar o hub. Testes da divisão, dos dois jeitos de abrir, da tela estreita e da divisão lembrada, nos temas claro e escuro e com cena de fundo nas duas metades.
 
 ### Do changelog do Claude Code (a revisar)
 
 A tarefa agendada de análise escreve aqui o que achou em cada versão nova do Claude Code. O autor decide o que passa para "A fazer" ou para "Liberado para o dev agendado" e apaga o resto.
 
-Última versão analisada: 2.1.347 (analisada em 2026-12-15; a anterior era a 2.1.346)
+Última versão analisada: 2.1.351 (analisada em 2026-12-17; a anterior era a 2.1.348)
 
-Instalada em 2026-12-15: 2.1.347 (todas as versões abaixo já valem na máquina do autor).
+Instalada em 2026-12-17: 2.1.351 (todas as versões abaixo já valem na máquina do autor).
 
 #### 2.1.339 (analisada em 2026-12-13)
 
@@ -80,6 +81,268 @@ Vale trazer para o app:
 - A extensão do VS Code mostra os minutos que faltam para o cache do prompt expirar. O app já tem o `promptCache` com `expiresAt` (0.9.14, ideia 26; mais dados pela ideia 25): poderia mostrar a mesma contagem na conversa parada, antes de virar "cache frio".
 
 Sem efeito: 105 linhas.
+
+#### 2.1.348 (analisada em 2026-12-16)
+
+Pode quebrar o app:
+- Os hooks `UserPromptSubmit` recebem o campo novo `attachments` (imagens e documentos enviados com o prompt, com o caminho de cada imagem). O app tem hooks nesse evento (`src/hooks/hook.ts`, que responde com `hookEventName: 'UserPromptSubmit'`, e o waiter `prompt` em `src/hooks/waiter.ts`): campo a mais, nada deve quebrar; conferir que a leitura da entrada ignora campos novos.
+- Atualizar um marketplace não apaga mais mudanças locais não enviadas na pasta dele: elas vão para `~/.claude/plugins/.trash`. O botão Atualizar roda `claude plugin marketplace update ai-chat-center` (`src/hub/pluginUpdate.ts`) e o autor usa este repositório como marketplace de pasta: conferir na próxima atualização que nada do repositório vai para o `.trash`.
+- Sessões em segundo plano não são mais renomeadas depois do primeiro turno, e um nome dado não volta mais ao antigo. O app cria sessões com `-n` (`src/hub/bgSessions.ts:300`) e mostra o nome de `claude agents` (`src/hub/provider.ts`): só melhora.
+- Apagar uma sessão em segundo plano não desconecta mais a conta quando o login venceu (regressão da 2.1.347). O "Remover" do app usa `claude rm <bgId>` (`src/hub/bgSessions.ts`): só melhora.
+- A mensagem de limite de uso não se repete mais a cada vez que um aviso em segundo plano acorda o Claude no limite. O waiter acorda a sessão com `asyncRewake` (`src/hooks/waiter.ts`): só melhora.
+
+Vale trazer para o app:
+- Com o `attachments` do `UserPromptSubmit`, o hook poderia guardar o caminho das imagens enviadas no terminal, e o app mostraria a imagem na bolha da mensagem em vez de só contar quantas há (`promptParts` em `src/hub/transcript/parse.ts:246`).
+- O Remote Control passou a mostrar quanto o branch está atrás da base e quando o pull request tem commits novos. O app poderia mostrar o mesmo no topo da conversa (branch atrás/à frente da base).
+
+Sem efeito: 97 linhas.
+
+#### 2.1.349 (analisada em 2026-12-17)
+
+Pode quebrar o app:
+- O pedido de rede da sandbox mudou: o comando para um site não liberado falha na hora e um cartão pergunta no fim do turno (`Ctrl+X O` libera nesta sessão, `Ctrl+X Y` sempre). É o mesmo caso do pedido do modo auto da 2.1.347: a sessão fica parada num pedido que talvez não gere notificação `permission_prompt` (`src/hooks/hook.ts:375`, matcher em `plugin/hooks/hooks.json`). Conferir junto com aquele item da 2.1.347.
+- Novo pedido de login quando um servidor MCP ou um conector do claude.ai pede autenticação no meio de uma ferramenta. A sessão fica esperando: conferir se isso gera notificação `elicitation_*` (marcada como "esperando" em `src/hooks/hook.ts:375`) ou nenhuma, e nesse caso o app mostra a sessão como ocupada.
+- `git status`, `diff` e `log` do Claude passam a pedir permissão, menos no modo auto. Sessões em segundo plano criadas pelo app fora do modo auto vão parar mais vezes em "Precisa de você" (`permission_prompt`, já tratado): nada a mudar, só aparece mais.
+- Ctrl+C no prompt parado não encerra mais os agentes em segundo plano de vez. O modo terminal abre a visão de agentes com Ctrl+C duas vezes (`src/hub/terminalScreen.ts`): conferir que continua abrindo.
+- Sessões em segundo plano e a visão de agentes agora indicam `claude respawn` em vez de um reinício que não aplicava a atualização. O app já reinicia com `claude respawn <bgId>` (`BG_ACTIONS` em `src/hub/bgSessions.ts`, diálogo de sessões paradas): só melhora.
+- Uma sessão retomada depois de o Claude Code cair no meio de uma resposta não repete mais um comando ou edição às cegas (o Claude é avisado). Vale para o "Retomar" do app (`src/hub/bgSessions.ts`): só melhora.
+- Plugins: sessões interativas deixam de carregar plugins não instalados do `enabledPlugins` de um projeto, e a abertura deixa de baixar um plugin quando só o projeto declara o marketplace. O autor declara o marketplace `ai-chat-center` no `~/.claude/settings.json` (lido por `src/core/pluginInstall.ts`): sem efeito.
+- Sugestões de prompt aparecem menos depois de 8 turnos seguidos iniciados por tarefas em segundo plano, só na nuvem, no app desktop e no VS Code. O app lê sugestões de sessões de terminal e em segundo plano (`src/hub/nextSuggestion.ts`): sem efeito hoje; se passar a valer no terminal, os turnos acordados pelo waiter (`asyncRewake`) podem contar. Ligado ao item "Sugestão aparecer mais vezes no app".
+
+Vale trazer para o app:
+- Com o cartão da sandbox, o app poderia mostrar "Permitir nesta sessão" e "Permitir sempre" e mandar `Ctrl+X O` ou `Ctrl+X Y` pelo modo terminal. Ligado ao item da 2.1.347 e ao item "Trocar o modo de permissão pelo app".
+- O pedido de login do MCP ou conector poderia aparecer em "Precisa de você" com o nome do servidor, se a notificação trouxer esse dado.
+
+Sem efeito: 78 linhas.
+
+#### 2.1.350 (analisada em 2026-12-17)
+
+Sem efeito: 1 linha ("Bug fixes and reliability improvements").
+
+#### 2.1.351 (analisada em 2026-12-17)
+
+Sem efeito: 1 linha ("Bug fixes and reliability improvements").
+
+### Conversas lado a lado (pedido em 2026-12-16)
+
+O autor quer arrastar uma conversa para dentro do app e abri-la ao lado da que está aberta. Hoje o app mostra uma conversa por vez (`selectedId` em `ui/src/App.tsx`); o único arrastar que existe é o de anexos para a caixa de mensagem. Cada conversa já funciona sozinha (cabeçalho, mensagens, fila e caixa de mensagem próprios), então é uma mudança só da interface; o hub não muda.
+
+Combinado com o autor (2026-12-17):
+- **Duas conversas no máximo**, uma à esquerda e uma à direita, com um divisor arrastável para ajustar a largura.
+- **Como abrir:** arrastar uma conversa da lista para a borda direita da conversa aberta divide a tela; ou "Abrir ao lado" no menu ⋮ da conversa na lista. Um jeito de fechar a metade (botão no cabeçalho dela) volta a uma conversa só.
+- **Metade ativa:** a última clicada, com borda destacada. Clicar numa conversa da lista troca a conversa da metade ativa; os atalhos (Ctrl+F e outros) valem para ela.
+- **Tela estreita e celular:** abaixo de uma largura mínima, mostra só a conversa ativa, com um botão para alternar entre as duas; ao alargar a janela, a divisão volta.
+- **Lembrar:** o app reabre com as mesmas duas conversas e a mesma largura do divisor. Se uma delas foi removida, volta a uma só.
+- **Cenas de fundo:** cada metade mostra o fundo da própria conversa, como hoje.
+- **Painel geral, Agendamentos e Configurações** ocupam a área toda, como hoje; ao fechar, a divisão volta como estava.
+- **Na fila:** liberado para o dev agendado; o subagente de design faz.
+
+Textos novos nos dois idiomas ("Abrir ao lado", fechar a metade, alternar entre as duas). A mesma conversa não abre nas duas metades (arrastar a que já está aberta não divide). Conferir nos temas claro e escuro e com cena de fundo nas duas metades.
+
+### Código de pareamento na linha de comando do navegador (da revisão de 2026-11-27; detalhado em 2026-12-17)
+
+⛔ parado: investigação pronta, aguardando aprovação do autor. Investigado pelo Claude em 2026-12-17 (caminho 1, com o caminho 2 como reserva), no código da `main` (0.11.4). Só investigação: nenhum código mudou. Resultado em "Investigação (2026-12-17)"; o autor quis a correção sem os efeitos colaterais do trampolim, e as alternativas estão em "Alternativas sem efeitos colaterais (2026-12-17)", no fim do item (recomendação: conferir o dono da conexão no `/api/pair`).
+
+> 2026-12-17: a investigação anterior usou o perfil real do Chrome do autor por engano; deixou 2 janelas de app e 1 aba 'pairtest app' e entradas de histórico com códigos falsos para 127.0.0.1 e file://; regra: testes só com perfis descartáveis.
+
+**Como é hoje:** o `/cc` e o ícone não põem o token na janela; o hook troca o token por um código de uso único (`POST /api/pair-code`, `src/hub/pairing.ts`: 32 bytes, vale 60 s, no máximo 5 pendentes) e abre `http://127.0.0.1:<porta>/#pair=<código>` (`src/hooks/openWindow.ts`: `--app=<url>` no Chrome/Chromium/Edge, ou o navegador padrão). A página troca o código pelo token em `POST /api/pair` (`src/hub/routes/public.ts`, rota sem token) e guarda o token no `sessionStorage` (`ui/src/api.ts`).
+
+**O risco:** o código fica na linha de comando do navegador, que outro usuário do mesmo computador lê (`ps`, `/proc/<pid>/cmdline`; nesta máquina o `/proc` não tem `hidepid`). Quem o usar antes da janela recebe o token e pode mandar mensagens e comandos às sessões. Com o Chrome fechado, o processo novo guarda essa linha a vida toda, mas o código já gasto não serve. Só pesa em computador com outras contas de usuário; outro processo da mesma conta já lê os arquivos de `~/.ai-chat-center` de qualquer jeito.
+
+**Caminhos:**
+1. **Trampolim por arquivo (preferido, a investigar):** o hook grava um HTML em `~/.ai-chat-center` (pasta 0700, arquivo 0600) que leva à página com o código no fragmento (`location.replace`), abre a janela com `--app=file:///…` e apaga o arquivo depois de alguns segundos. A linha de comando mostra só o caminho, que outro usuário não consegue ler. Dúvidas: se a janela `--app` aceita sair de `file://` para `http://127.0.0.1` sem virar aba comum nem mostrar barra; macOS (Chrome e o `open` do Safari) e Windows (Chrome, Edge, navegador padrão); quando apagar o arquivo sem correr com o navegador.
+2. **Detectar o roubo (reserva):** o hub guarda por uns minutos os códigos já gastos; se a janela tentar um código gasto, alguém o usou antes: o hub troca o token na hora (como em `rotateToken`), registra no log e o app avisa. Não impede os primeiros segundos.
+3. Encurtar a validade do código (60 s → 10 s): só diminui a janela.
+
+Combinado com o autor (2026-12-17): investigar primeiro o caminho 1 e parar para a aprovação dele antes de implementar.
+
+Combinado com o autor (2026-12-18): aprovada a opção (v) de "Alternativas sem efeitos colaterais": no Linux (fora do WSL) o `/api/pair` só aceita conexões da mesma conta do hub. Sem trampolim e sem troca de token na hora. Implementar depois da junção da `main` com a origin e o `auto/dev-agendado`.
+
+#### Investigação (2026-12-17)
+
+Testado nesta máquina (Ubuntu, GNOME em Wayland, Google Chrome 154.0.8037.97). O Chromium não está instalado; no lugar dele foi testado o Brave 154 (mesmo motor), que o app não procura. Tudo com um servidor descartável em 127.0.0.1:7795 e códigos falsos, e uma vez com um hub isolado (`AI_CHAT_CENTER_HOME` temporário, porta 7796, `AI_CHAT_CENTER_NO_UPDATE_CHECK=1`) e um código de verdade desse hub, nunca impresso. Os perfis descartáveis foram apagados no fim. Marcado em cada ponto: **testado** ou **só leitura** (documentação e código do Chromium lidos de memória, sem teste).
+
+**1. `--app=file://…` com `location.replace` para `http://127.0.0.1:<porta>/#pair=<código>`**
+- **Funciona (testado, Chrome e Brave).** A janela abre direto na página do app, com `#pair=` e o código inteiro (64 caracteres) no fragmento. O Chrome não bloqueia a ida de `file://` para `http://127.0.0.1`: sem aviso de rede local, sem pedido de permissão. A navegação chega ao servidor como `Sec-Fetch-Site: cross-site`, sem `Origin` e sem `Referer`, e passa pela checagem de Host/Origin do hub.
+- **Continua janela de app, sem barra (testado).** Depois do redirecionamento, a página vê `display-mode: standalone` (o que o `useWindowSize.ts` usa para dimensionar a janela) e só a barra de título acima dela: 46 px no perfil descartável, igual à janela aberta hoje com `--app=http://…`. Uma aba comum no mesmo perfil dá 110 px (abas e barra de endereço). Captura da janela por XWayland (`--ozone-platform=x11`): barra de título do sistema com o título da página, sem abas, sem barra de endereço. `history.length` é 1: não dá para "voltar" para o arquivo.
+- **Chrome fechado (testado com perfil descartável, que se comporta como um Chrome ainda não aberto):** abre a janela de app e carrega a página. O mesmo com um HOME falso (pasta de dados padrão, como a do autor), em Wayland e em X11.
+- **Chrome já aberto (testado):** com um perfil descartável já aberto, tanto com uma janela de app quanto com uma janela comum, o segundo comando entrega o pedido ao Chrome aberto e sai na hora; abre uma janela de app nova e separada, não uma aba.
+- **No perfil real do autor, com o Chrome dele aberto (testado, com o servidor descartável e código falso):** igual. Janela de app, `standalone`, 65 px acima da página, os mesmos 65 px da janela aberta do jeito de hoje. O caso "Chrome do autor fechado" não foi testado, para não fechar o navegador dele; o HOME falso cobre a pasta de dados padrão.
+- **De ponta a ponta com o hub isolado (testado):** código pedido em `/api/pair-code`, arquivo 0600 gravado, Chrome aberto com `--app=file://…`. Em cerca de 0,5 s a página trocou o código pelo token e o hub passou a responder `{live: true}` (uma página do app aberta). Repetir o mesmo código depois deu 400 (gasto). O arquivo foi apagado em seguida e a janela continuou funcionando.
+- **Um efeito colateral (testado):** o Chrome dá à janela um nome de app tirado da URL do `--app`, e esse nome não muda com o redirecionamento.
+  - Em Wayland (lido com `WAYLAND_DEBUG=client`), o `app_id` hoje é `chrome-127.0.0.1__-Default`, igual ao `APP_WM_CLASS` do `src/hooks/launcher.ts`. Com o arquivo, passa a ser `chrome-__<caminho do arquivo com / trocado por _>-Default`, por exemplo `chrome-__home_marcelo_.ai-chat-center_window_open.html-Default`.
+  - Em X11, o `WM_CLASS` muda do mesmo jeito.
+  - Consequência: o `StartupWMClass` do ícone do app no Linux deixa de bater. A janela aparece com o ícone genérico do Chrome na barra do GNOME, e clicar no ícone do app abre outra janela em vez de trazer a aberta. Por isso o arquivo precisa de um **caminho fixo**, e o `StartupWMClass` passa a ser calculado a partir dele.
+  - No Windows o atalho do menu Iniciar não define `AppUserModelID` (`launcherWin.ts`), e no macOS o app tem um pacote próprio: nada a ajustar nesses dois.
+- **Snap (testado com o Firefox snap; o Chromium snap só por leitura):** um navegador em snap não lê arquivos em pastas ocultas da pasta pessoal. O AppArmor negou a abertura do arquivo (`apparmor="DENIED" … profile="snap.firefox.firefox" … open.html`), e a página nunca chegou ao servidor. O mesmo arquivo numa pasta não oculta abriu e redirecionou.
+  - O Chromium do Ubuntu é snap (`/snap/bin/chromium`, e `chromium-browser` chama o snap), e o `findBrowser` procura `chromium` e `chromium-browser`: com o arquivo em `~/.ai-chat-center`, ele abriria uma página de erro.
+  - O snap também tem um `/tmp` próprio.
+
+**2. Navegador padrão**
+- **Linux, `xdg-open file://…` (testado, com código falso; abriu uma aba no Chrome do autor):** funcionou. Abriu uma aba no Chrome aberto, que foi para a página com o código. Mas o `xdg-open` de um arquivo `.html` usa o programa de `text/html`, não o de `http`.
+  - Aqui os dois são o Chrome. Em outra máquina, pode ser um editor ou o Firefox snap, que não lê a pasta oculta (ver acima).
+  - No WSL, o navegador do Windows não lê `file:///home/…`.
+- **macOS (só leitura):**
+  - Chrome e Edge com `--app=file:///Users/<conta>/.ai-chat-center/…` devem se comportar como no Linux (mesmo código do Chromium). A pasta não é das protegidas pelo macOS (Mesa, Documentos, Transferências), então não deve aparecer pedido de permissão.
+  - `open arquivo.html` usa o programa de `public.html`, em geral o navegador padrão, mas pode ser um editor.
+  - Do Safari, só se sabe que ele permite ir de `file://` para `http://` no topo da página. A restrição de arquivos locais dele vale para pedidos da página, não para navegação. Não testado.
+  - Com `open <url>`, o navegador recebe a URL pelo sistema, não pela linha de comando: o código fica só na linha do `open`, que dura uma fração de segundo.
+  - Não conferido se o `ps` do macOS mostra a linha de comando dos processos de outra conta (acredito que sim).
+- **Windows (só leitura):**
+  - Chrome e Edge com `--app=file:///C:/Users/<conta>/.ai-chat-center/…`: mesmo comportamento do Chromium. O caminho deve sair de `url.pathToFileURL`, que trata espaços, acentos e a letra do disco.
+  - `rundll32 url.dll,FileProtocolHandler <arquivo>.html` (e `start`) usa a associação de `.html`: em geral o navegador padrão, mas pode ser um editor.
+  - Uma política da empresa pode bloquear `file://` no Chrome ou no Edge (`URLBlocklist`).
+  - Pesa a favor: no Windows uma conta comum não lê a linha de comando dos processos de outra conta (precisa de administrador). O risco deste item é quase só de Linux e macOS.
+
+**3. Onde gravar e quando apagar**
+- **Onde:** `~/.ai-chat-center/window/open.html`. Num caminho fixo, por causa do nome da janela (ponto 1). Pasta criada com `ensureDir` (0700), arquivo gravado com 0600 por arquivo temporário e `rename`, para o Chrome nunca ler um arquivo pela metade.
+  - A pasta `~/.ai-chat-center` do autor já é 0700.
+  - Com `AI_CHAT_CENTER_HOME`, o caminho (e o nome da janela) segue essa pasta.
+- **Windows:** o `mode` do Node não vale lá. A pasta fica em `%USERPROFILE%\.ai-chat-center` e herda a permissão do perfil (a própria conta, SYSTEM e Administradores), que outra conta comum não lê. Não precisa de `icacls`: tirar a herança só arriscaria quebrar backup e antivírus, e o `token` já fica na mesma pasta com a mesma proteção.
+- **Quando apagar:**
+  - O código vale 60 s e só uma vez (`PAIR_TTL_MS` em `src/hub/pairing.ts`), e quem lê o arquivo já lê o `token` ao lado. Apagar é só arrumação, não segurança.
+  - O hook não pode esperar o navegador (atrasaria a resposta do `/cc`). Proposta: o hub apaga o arquivo quando troca um código e o arquivo ainda guarda aquele mesmo código (o Chrome já o leu, porque a página carregou); o hub também apaga na partida. O hook, antes de gravar, apaga um arquivo velho (mais de 60 s).
+  - **Corrida conhecida:** dois `/cc` no mesmo segundo, sem janela aberta, gravam o mesmo arquivo. A segunda gravação pode vencer antes de o primeiro Chrome ler, e uma das janelas pede o link (o código dela já foi gasto pela outra). É raro, porque o segundo `/cc` costuma achar a janela aberta (`{live: true}`); fica aceito e registrado no log.
+
+**4. O que aparece na linha de comando (testado)**
+- O processo do Chrome aberto pelo comando (o caso "Chrome fechado", que vive enquanto o navegador estiver aberto) mostra só o caminho do arquivo. Em `/proc/<pid>/cmdline`: `/opt/google/chrome/chrome --user-data-dir=… --app=file:///…/open.html --new-window`, sem código.
+- Com o Chrome já aberto, o segundo processo sai em menos de 0,3 s, e o que ele mostra é o mesmo caminho.
+- O caminho revela só o nome da conta, que já é público.
+
+**5. Caminho 2 como reserva (só leitura do código)**
+- **O que faz:** o `createPairing` passa a guardar por alguns minutos, até um limite pequeno, os códigos já gastos. Um `redeem` de código gasto diz "alguém usou antes". Só detecta o roubo, não o impede: quem roubou já teve o token por alguns segundos.
+- **Custo de trocar o token na hora:** médio.
+  - O token é lido uma vez na partida (`rotateToken` em `src/hub/main.ts`) e fica preso em várias funções: `tokenOk` no `server.ts`, `public.ts` (`/api/pair` e a prova do `/api/health`), `background.ts` e as listas de segredos a esconder nos logs.
+  - Trocar em tempo de execução pede um "guardador" do token lido por todos. Pede também regravar o arquivo `token` (que o hook lê em `ensureHub`) e fechar os fluxos já abertos (`/api/stream` e o terminal), que continuariam valendo para quem roubou.
+  - Todas as páginas abertas teriam de parear de novo. A janela legítima já estaria pedindo o link, porque o código dela foi gasto.
+  - Mais: um aviso no app (textos novos nos dois idiomas) e testes do hub.
+- **Alternativa mais barata:** ao detectar, o hub registra no log e encerra. O próximo `/cc` sobe um hub novo, que já gera token novo na partida. Mas cai o que depende do hub: telas de terminal e agendamentos até o próximo `/cc`.
+- **Recomendação:** fazer o caminho 1 agora e deixar o 2 para depois, só se o autor quiser cobrir os casos que ficam de fora: snap, navegador padrão e WSL.
+
+**Correção proposta**
+- **No `launchAppWindow` (`src/hooks/openWindow.ts`):** quando acha Chrome, Chromium ou Edge, grava o trampolim e abre `--app=<pathToFileURL(arquivo)>` com `--new-window`.
+  - O trampolim é um HTML mínimo com `<title>AI Chat Center</title>`, `<meta name="referrer" content="no-referrer">`, `<meta name="color-scheme" content="light dark">` (sem clarão branco no tema escuro) e `location.replace("http://127.0.0.1:<porta>/#pair=<código>")`.
+  - A página do app continua igual: lê `#pair=`, troca o código e o tira da URL.
+- **Fica como hoje (URL com `#pair=` no comando):**
+  - quando o navegador achado é snap (caminho real em `/snap/`, no `/usr/bin/snap` ou um script que chama o snap);
+  - quando não dá para gravar o arquivo (registrado no log);
+  - no navegador padrão (`xdg-open`, `open`, `rundll32`), porque o arquivo pode abrir num editor ou num navegador que não lê a pasta;
+  - no WSL.
+- **Ícone do Linux (`src/hooks/launcher.ts`):** `StartupWMClass` passa a ser calculado do caminho do arquivo (`chrome-` + `_` + caminho com `/` trocado por `_` + `-Default`), no lugar da constante `APP_WM_CLASS`. O ícone já é regravado a cada `/cc` com a opção ligada.
+  - Conferir ao vivo com uma pasta pessoal com espaço ou acento: o Chrome pode codificar o caminho (`%20`).
+- **Hub:** `src/core/paths.ts` ganha o caminho do trampolim. `src/hub/pairing.ts` (ou `public.ts`) apaga o arquivo quando o código trocado é o que está nele, e o `main.ts` apaga na partida.
+- **Documentação:** README e README.pt-BR só se citarem a linha de comando do navegador (conferir); `docs/testing/release-checklist.md` §3 passa a dizer que `ps -eo args | grep -- --app=` mostra `file://…/open.html`, sem `#pair=`.
+- **Arquivos que mudariam:** `src/hooks/openWindow.ts`, `src/hooks/launcher.ts`, `src/core/paths.ts`, `src/hub/pairing.ts` ou `src/hub/routes/public.ts`, `src/hub/main.ts`, `docs/testing/release-checklist.md` e, se preciso, os READMEs. Muda o `plugin/dist`: a mesma entrega leva a subida de versão (`package.json`, `ui/package.json`, `plugin/.claude-plugin/plugin.json`, `src/core/version.ts`), a entrada no `CHANGELOG.md` e o `plugin/dist` refeito, tudo num commit só. O `PROTOCOL` não muda.
+
+**Testes planejados**
+- `test/hooks/openWindow.test.ts`:
+  - com Chrome achado, grava o arquivo (0600, pasta 0700, fora do Windows) com o código e a porta, e chama o `spawn` com `--app=file://…`, sem o código em nenhum argumento;
+  - caminho do Windows vira `file:///C:/…`;
+  - com browser snap, ou com falha ao gravar, volta à URL de hoje;
+  - navegador padrão e WSL continuam com a URL;
+  - uma gravação substitui a anterior de forma atômica;
+  - arquivo velho é apagado.
+- `test/hooks/launcher.test.ts`: `StartupWMClass` calculado do caminho, inclusive com `AI_CHAT_CENTER_HOME`.
+- `test/hub/pairing.test.ts` (ou um teste da rota): trocar o código apaga o arquivo só quando ele guarda esse código; um código diferente não apaga; a partida do hub apaga o que sobrou.
+- No uso:
+  - `/cc` com o Chrome aberto e com o Chrome fechado: janela de app sem barra, entra sem pedir o link;
+  - `ps -eo args | grep -- --app=` sem `#pair=`;
+  - o arquivo some depois que a janela abre;
+  - o ícone do GNOME agrupa a janela e, clicado, traz a janela aberta.
+
+#### Alternativas sem efeitos colaterais (2026-12-17)
+
+O autor quer o código fora do alcance de outras contas, mas sem os três efeitos do trampolim: (a) a janela deixa de agrupar no ícone do app no GNOME, porque o `app_id` passa a vir do caminho do arquivo; (b) navegador em snap não lê pasta oculta; (c) `xdg-open` de `.html` usa o programa de `text/html`.
+
+Testado nesta máquina (Ubuntu, GNOME em Wayland, Google Chrome 154), só com perfis descartáveis (`--user-data-dir` numa pasta temporária, apagada no fim), um HOME falso, servidores descartáveis em 127.0.0.1:7801 e 7802 e códigos falsos (o protótipo do 7802 gerou o seu, nunca impresso). Para simular outra conta, um contêiner Docker descartável (`php:8.3-cli`, que já estava na máquina, `--network host --pid host --user 4242`). Nenhum navegador do autor, nenhum `xdg-open`, nenhum hub dele. Marcado em cada ponto: **testado** ou **só leitura**.
+
+**0. O risco, medido (testado)**
+- Outra conta (uid 4242, no contêiner com `--pid host`) leu em `/proc/<pid>/cmdline` a linha de um Chrome descartável e achou `app=http://127.0.0.1:7801/#pair=<código falso>`. O `/proc` daqui não tem `hidepid`.
+- A mesma conta não leu `/proc/<pid>/environ` desse Chrome (negado): variáveis de ambiente não vazam para outra conta. Mas o Chrome não lê URL de variável de ambiente, então isso não serve de canal.
+- **Linux:** qualquer conta lê a linha de comando de qualquer processo, salvo com `hidepid`.
+- **macOS (só leitura):** uma conta comum só lê os argumentos dos próprios processos (o `sysctl` `KERN_PROCARGS2` exige a mesma conta ou root; o `ps` mostra só o nome dos processos alheios). Fontes: fórum de desenvolvedores da Apple e a documentação do `getargv`. O risco deste item quase não existe no macOS.
+- **Windows (só leitura):** uma conta comum não lê a linha de comando dos processos de outra conta (precisa de administrador). Quase não existe também.
+- **No notebook do autor:** só uma conta de pessoa (uid 1000). As outras contas são de serviços do sistema (por exemplo `systemd-resolve`, uid 991) e contêineres Docker, que só leem o `/proc` da máquina com `--pid host`. O risco é um serviço ou contêiner comprometido, não outra pessoa: baixo. Num computador com várias pessoas (laboratório, servidor com área de trabalho remota), é real.
+- **Vida do código:** uso único, 60 s, no máximo 5 pendentes (`src/hub/pairing.ts`). A janela troca o código em cerca de 0,5 s, e depois disso o código não serve mais. Quem rouba precisa vigiar o `/proc` e ganhar essa corrida de meio segundo: fácil para quem já está na máquina e quer isso.
+
+**1. Opções do Chrome para fixar o nome da janela (testado): não resolvem**
+- **Wayland:** `--class=AiChatCenter --name=AiChatCenter` num Chrome recém-aberto: o `app_id` continua `chrome-127.0.0.1__-Default` (lido com `WAYLAND_DEBUG=client` em `xdg_toplevel.set_app_id`). Nada muda o `app_id` de uma janela `--app`.
+- **X11 (`--ozone-platform=x11`, lido com `xprop WM_CLASS`):**
+  - sem `--class`: `"127.0.0.1", "Google-chrome"`;
+  - com `--class=AiChatCenter`: `"127.0.0.1", "AiChatCenter"`; só a segunda parte muda;
+  - trampolim por arquivo: `"home_…_open.html", "Google-chrome"`.
+- **Com o Chrome já aberto:** o `--class` do segundo comando é ignorado. A janela é criada pelo processo que já estava aberto, com as opções dele.
+- **Pior (só leitura):** o `--class` vale para o processo inteiro. Se o `/cc` abrisse o Chrome com ele, todas as janelas comuns desse Chrome passariam a se agrupar no ícone do AI Chat Center até o navegador fechar.
+- **Confirmado (testado):** o `app_id` vem só do host e do caminho da URL do `--app`. Porta, `?query` e `#fragmento` não entram: `--app=http://127.0.0.1:7801/?q=1#pair=…` dá o mesmo `chrome-127.0.0.1__-Default` da porta do hub. Qualquer solução que mantenha `--app=http://127.0.0.1:<porta>/` mantém o agrupamento de hoje.
+
+**2. Manter a mesma URL e tirar o segredo da linha de comando**
+- **(i) Arquivo 0600 + a página provar alguma coisa (só leitura): não fecha.** Uma página em `http://127.0.0.1` não lê arquivo local, e qualquer conta alcança 127.0.0.1. O que a página tem e outra conta não tem é o perfil do navegador, por exemplo uma chave guardada no `localStorage` no primeiro pareamento.
+  - O primeiro pareamento continua precisando de um canal seguro.
+  - O `localStorage` é da origem `http://127.0.0.1:<porta>`: quem ocupar a porta enquanto o hub estiver parado lê essa chave.
+  - Uma chave que dura entre partidas do hub piora o que hoje é um token que muda a cada partida. Descartado.
+- **(ii) Primeira página que chega vence + código de confirmação (só leitura).**
+  - Sem prova, quem vigia o hub chega antes da janela. Só funciona se a pessoa **digitar** na janela um código curto mostrado só no terminal (mensagem do `/cc`), com poucas tentativas.
+  - Impede o roubo, mas custa digitar um código a cada janela nova, também pelo ícone do app, que não tem terminal. Caro para o uso diário.
+- **(iii) Código de uso único + detectar o roubo + trocar o token (caminho 2, só leitura):** custo médio, já descrito em "Investigação (2026-12-17)", ponto 5. Só detecta, não impede.
+- **(iv) Esconder a linha de comando:**
+  - **`--remote-debugging-pipe` ou `--remote-debugging-port` para mandar a URL depois de abrir (testado, com HOME falso): não dá.** Na pasta de dados padrão, o Chrome recusa: "DevTools remote debugging requires a non-default data directory". Mesmo numa pasta própria, só vale para um Chrome que o hook abre. E um canal de depuração aberto dá controle total do navegador.
+  - **Variável de ambiente ou entrada padrão:** o Chrome não lê URL por aí (só leitura).
+  - **Chrome já aberto:** o segundo processo entrega a URL ao Chrome aberto por um socket da própria conta e sai em menos de 0,3 s (testado na investigação anterior). Mas quem vigia o `/proc` pega esse processo. Não resolve.
+  - **`hidepid=2` no `/proc`:** resolve para a máquina toda, mas é configuração do sistema, não do app. Pode atrapalhar ferramentas do GNOME e do systemd. Só uma dica para quem administra máquina compartilhada.
+- **(v) Novo, e o recomendado: o hub confere de que conta vem a conexão do `/api/pair` (testado com um protótipo descartável).**
+  - No Linux, `/proc/net/tcp` lista cada conexão TCP com o uid de quem a abriu. Qualquer conta lê esse arquivo, sem privilégio.
+  - O hub acha a linha da conexão do pedido (local `127.0.0.1:<porta do cliente>`, remota `127.0.0.1:<porta do hub>`). Se o uid não for o dele, responde 403 antes de olhar o código, e o código continua valendo para a janela certa.
+  - **O que foi testado:**
+    - a consulta acha o uid certo para o `curl` e para o Chrome descartável (1000), e para outra conta (4242, no contêiner). Também aparecem uids de serviços do sistema (991, 0);
+    - leva de 1 a 2,5 ms;
+    - protótipo com código de uso único: a outra conta mandou o código certo e levou 403. Em seguida, a janela de app do Chrome descartável, aberta com o mesmo código, levou 200.
+  - **Efeitos colaterais: nenhum dos três.** A URL e o `--app` não mudam, então o `app_id` fica `chrome-127.0.0.1__-Default` e o ícone continua agrupando. Funciona com snap, com navegador padrão (`xdg-open`) e com Firefox, porque o navegador roda na mesma conta (snap e Flatpak só confinam, não trocam o uid; só leitura).
+  - **Segurança:**
+    - o código na linha de comando continua visível, mas não serve para outra conta;
+    - o código continua existindo, contra páginas da web no navegador da própria pessoa;
+    - quem é da mesma conta já lia o `token` em `~/.ai-chat-center`, então nada piora.
+  - **Limites (só leitura):**
+    - **WSL:** o navegador do Windows chega pelo repasse de portas do WSL, cuja conexão do lado do Linux é de outro processo (provavelmente root). Lá a conferência fica desligada, como hoje. O WSL quase sempre tem uma só pessoa.
+    - **macOS e Windows:** sem `/proc/net/tcp` e sem necessidade (ponto 0). Fica como hoje.
+    - **Se o `/proc/net/tcp` não puder ser lido** (kernel endurecido): volta ao comportamento de hoje e registra no log uma vez.
+    - **Se puder ser lido e a conexão não estiver lá:** recusa. Também procurar em `/proc/net/tcp6`, para um cliente que use socket IPv6 com endereço `::ffff:127.0.0.1`.
+  - **Custo:** pequeno. Um módulo de umas 40 linhas, uma checagem numa rota e testes com o arquivo injetado. Não muda a UI, os textos, o `PROTOCOL` nem o formato de mensagens.
+
+**3. Se mesmo assim for o trampolim, o efeito (b) (só leitura das regras do AppArmor desta máquina)**
+- O perfil do Firefox snap libera `@{HOME}/[^s.]**` (a pasta pessoal sem as ocultas e sem a `snap`), `@{HOME}/snap/<nome>/**` e `/run/user/<uid>/snap.<nome>/**`.
+- Para um Chromium snap, o arquivo iria em `~/snap/chromium/common/` (que existe depois do primeiro uso do snap) ou em `/run/user/<uid>/snap.chromium/`.
+- Mas o `app_id` continuaria vindo do caminho, e (c) continuaria igual. O trampolim resolve menos e custa mais que a opção (v).
+
+**Recomendação**
+- **Fazer a opção (v)** e deixar de lado o trampolim e a troca de token na hora:
+  - no Linux (fora do WSL), o `/api/pair` só aceita conexões da mesma conta do hub;
+  - macOS, Windows e WSL ficam como hoje, porque lá outra conta não lê a linha de comando ou a conferência não se aplica.
+- Resolve o risco do item sem mudar a janela, o ícone, o snap ou o navegador padrão, e sem clique a mais.
+- Se o autor quiser cobrir também o WSL e kernels sem `/proc/net/tcp`, somar depois a detecção do roubo (caminho 2). Não parece valer o custo agora.
+- **Arquivos que mudariam:**
+  - novo `src/hub/peerUid.ts`: lê `/proc/net/tcp` e `/proc/net/tcp6` e devolve o uid ou "desconhecido", com a leitura injetável;
+  - `src/hub/routes/public.ts`: confere antes do `pairing.redeem` e responde 403;
+  - `src/hub/server.ts` ou `routes/context.ts`: liga a checagem e a desliga fora do Linux e no WSL. A detecção de WSL hoje está em `src/hooks/openWindow.ts` e iria para `src/core`;
+  - `docs/testing/release-checklist.md` §3: o `ps` ainda mostra `#pair=`, e o passo novo é tentar o código como outra conta e receber 403;
+  - os READMEs não citam a linha de comando: não mudam.
+- **Entrega:** muda o `plugin/dist`, então vai com a subida de versão (`package.json`, `ui/package.json`, `plugin/.claude-plugin/plugin.json`, `src/core/version.ts`), uma linha no `CHANGELOG.md` (algo como "On Linux, a pairing code seen by another account on the same computer no longer opens the app") e o `plugin/dist` refeito, num commit só.
+
+**Testes planejados**
+- `test/hub/peerUid.test.ts`, com conteúdo de `/proc/net/tcp` e `tcp6` injetado:
+  - acha o uid da conexão certa;
+  - endereço em hexadecimal invertido;
+  - `::ffff:127.0.0.1` no `tcp6`;
+  - conexão ausente dá "desconhecido";
+  - arquivo ilegível dá "sem conferência".
+- Teste da rota `/api/pair`:
+  - uid de outra conta dá 403 e o código continua valendo;
+  - uid igual troca o código;
+  - fora do Linux e no WSL não confere;
+  - arquivo ilegível troca e registra no log uma vez, sem o código.
+- **No uso, pelo autor:**
+  - `/cc` com o Chrome aberto e com o Chrome fechado: a janela entra sem pedir o link e continua agrupada no ícone;
+  - `ps -eo args | grep -- --app=` ainda mostra `#pair=` (é esperado);
+  - prova da outra conta, opcional, com um hub isolado (`AI_CHAT_CENTER_HOME`/`AI_CHAT_CENTER_PORT`): tirar o código do `ps` sem imprimi-lo e mandá-lo de um contêiner descartável com outro uid (`docker run --rm --network host --user 4242 …`) deve dar 403, e a janela abre normalmente.
 
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
@@ -397,7 +660,7 @@ Os oito itens corrigidos foram para a 0.6.12 (ver "Feito" e "A testar no uso").
 **Para depois:**
 - Velocidade do hub, conversa longa, partida do hub e busca entre conversas: feitos na 0.6.19; o que sobrou está em "Rodada de desempenho" abaixo.
 - Pasta de configuração do Claude diferente da padrão: sessões nunca marcadas encerradas nem ocupadas; `usage on` guarda uma só linha de status original para todas; limpeza de paradas roda `claude rm` na pasta padrão.
-- Segurança: código de pareamento na linha de comando do navegador (só pesa em máquina com outros usuários). O ponto de `claude`/`script` achados pelo PATH foi juntado ao item "Retomar falhou com claude not found on the PATH" em 2026-12-07. (Corrigidos na 0.6.13: `/cc answers on` digitado pelo app, `statusline.json` sem assinatura, CSP sem `base-uri`/`form-action`.)
+- Segurança: código de pareamento na linha de comando do navegador → virou item próprio em 2026-12-17 ("Código de pareamento na linha de comando do navegador"). O ponto de `claude`/`script` achados pelo PATH foi juntado ao item "Retomar falhou com claude not found on the PATH" em 2026-12-07. (Corrigidos na 0.6.13: `/cc answers on` digitado pelo app, `statusline.json` sem assinatura, CSP sem `base-uri`/`form-action`.)
 - Arquitetura (teste de versão, aviso de formato novo e divisão de `server.ts` e `provider.ts` feitos na 0.9.0): hub importa de hooks e vice-versa; formato do bloco do app e extração de texto repetidos em três lugares.
 
 ### Sugestão aparecer mais vezes no app
@@ -422,21 +685,20 @@ Seis pontos feitos na 0.9.0. Sobrou:
 - `typeCommand` (comandos do app e o `/cc` do "Conectar") ainda não passa o `CLAUDE_CONFIG_DIR` da sessão; o `claude attach` passou a receber na 0.9.0. Junto do item "pasta de configuração diferente da padrão".
 - Na rota de comandos, a conferência de "terminal aberto" vem antes da espera da sessão ocupada: um terminal aberto durante essa espera ainda pode cruzar com o comando. Conferir de novo logo antes de digitar.
 
-### Marca do "ritmo" nas barras de uso (pedido em 2026-12-14)
+### Pergunta do cache frio ao retomar vira opcional (pedido em 2026-12-17)
 
-O que se viu: a página de uso do Claude mostra, em cada barra (sessão de 5 horas e semana), um tracinho vertical na posição do tempo já passado da janela, com a legenda "Agora: 1 h 48 min de 5 h" ou "Agora: dia 3 de 7". Se a barra passa do tracinho, o uso está mais rápido que o ritmo que dura até o reinício. Se fica antes, sobra folga. O autor quer o mesmo no app.
+Visto pelo autor no teste da 0.9.14 e da 0.9.16: o aviso funciona, mas quem clica em "Retomar" sempre quer retomar, então a confirmação "Retomar mesmo assim" atrapalha mais do que ajuda.
+- Sugestão: uma opção em Configurações → Sessões, "Perguntar antes de retomar com cache frio", desligada por padrão. Desligada, o Retomar segue direto, e o custo pode continuar como uma linha informativa (como no "Responder" de uma sessão viva parada), sem bloquear.
+- Decidir com o autor: se a linha informativa fica ou some, e se o padrão é desligado.
 
-Dados: o app já tem tudo, com `usage on`. A status line traz `rate_limits.five_hour` e `rate_limits.seven_day` com `used_percentage` e `resets_at` (`src/core/usage.ts`), e o medidor do rodapé da lista (`ui/src/components/UsageMeter.tsx`) já mostra as duas janelas e o horário do reinício. A posição do tracinho = tempo passado ÷ tamanho da janela, com início = `resets_at` − 5 h (ou − 7 dias).
+### Modo terminal: pequenas quebras no desenho (visto em 2026-12-17)
 
-Sugestão:
-- Tracinho nas duas barras do medidor, com a legenda "Agora: 1 h 48 min de 5 h" e "Agora: dia 3 de 7", nos dois idiomas.
-- A barra muda de cor quando o uso passa do tracinho (acima do ritmo), sem alarde.
-- Conferir nos temas claro e escuro, no celular e com o medidor sem atualização recente (sem `usage on` não há nada a mostrar).
-- Depois, se fizer sentido: o mesmo sinal nas cenas (o recurso de cada cena) ou no painel geral.
+O autor usa o modo terminal no dia a dia e sente, de vez em quando, pequenas quebras no desenho da tela (linhas fora do lugar). Talvez rever os posicionamentos (tamanho do terminal, redesenho depois de mudar de tamanho, troca entre chat e terminal). Pedir ao autor um print ou o momento em que acontece antes de mandar para o dev. Melhoria, sem pressa.
 
 ### Revisão de todas as cenas de fundo (pedido em 2026-12-11)
 
 Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escritório e Mina, com os sinais da sessão da 0.9.15). Conferir nos temas claro e escuro, no celular, em conversa longa e com a lista de sessões aberta e fechada: legibilidade das mensagens por cima, desempenho (CPU com o app parado), consistência de estilo entre as cenas e se os sinais (contexto, agentes, uso de 5 h, cache frio, fila) são entendidos sem explicação. Detalhar com o autor o que mais o incomoda antes de mandar para o dev.
+- 2026-12-17: no teste da 0.9.15 o autor confirmou que as cenas funcionam e que a melhoria delas está no radar dele.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
@@ -608,6 +870,12 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## A testar no uso
 
+- ✅ 2026-12-17 (autor) 0.11.4 (marca do "ritmo" nas barras de uso). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho); precisa de `usage on`. Conferir nos temas claro e escuro (e nos outros temas) e no celular:
+  - **Tracinho:** no rodapé da lista, a barra de 5 horas tem um tracinho na fração do tempo passado (ex.: faltando 3h12 para o reinício, perto de 36%). Ao abrir os detalhes, o tracinho aparece também na barra da semana, com "Agora: 1 h 48 min de 5 h" e "Agora: dia 3 de 7"; confira se batem com a página de uso do Claude.
+  - **Cor:** com o uso acima do tracinho e abaixo de 80%, a barra fica âmbar e a legenda diz "· acima do ritmo"; abaixo do tracinho, azul; a partir de 80%, o laranja de antes. No tema escuro, o âmbar e o laranja são parecidos: ver se dá para distinguir.
+  - **Reinício:** depois do horário de reinício (antes da próxima atualização da status line), sem tracinho e sem legenda.
+  - **Rodapé estreito e lista recolhida:** o medidor continua em três linhas sem quebrar; o tracinho não corta nem sai da barra.
+
 - 0.11.5 (execução manual resolve a perdida). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho).
   - **Rodar à mão com uma perdida pendente:** com um agendamento com a pergunta "não rodou" pendente, abra o agendamento: perto do "Rodar agora" aparece "Isso também resolve a execução das HH:MM que não rodou." Aperte "Rodar agora" (não pede confirmação): o diálogo "N execuções não rodaram" e o aviso laranja somem, o contador do rodapé desce, e no histórico a perdida mostra "Coberta pela execução manual das HH:MM". Reinicie o app (ou o hub): a pergunta não volta.
   - **Execução manual que não começa:** com a pasta do agendamento renomeada (ou o `claude` fora do PATH), aperte "Rodar agora" com uma perdida pendente: a execução falha e a perdida volta a ser perguntada.
@@ -631,7 +899,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
     Pelo HOME falso, o hub do branch já respondeu `home-folder` no "+" e no Retomar, e `untrusted` na subpasta. Falta ver as telas.
 
-- 0.11.2 (trocar o modo de permissão pelo app). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho). Conferir nos temas claro e escuro e no celular. Nunca aceite o aviso de "Ignorar permissões" numa sessão de teste (ele grava no `~/.claude/settings.json`); remova as sessões de teste (`claude rm`).
+- ✅ 2026-12-17 (autor) 0.11.2 (trocar o modo de permissão pelo app). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho). Conferir nos temas claro e escuro e no celular. Nunca aceite o aviso de "Ignorar permissões" numa sessão de teste (ele grava no `~/.claude/settings.json`); remova as sessões de teste (`claude rm`).
   - **Sessão em segundo plano, modo chat:** chip do modo (embaixo do campo) → Planejamento. O chip mostra "Trocando…" e depois "Planejamento"; no modo terminal (ou `claude attach`), o rodapé diz `⏸ plan mode on`. Depois Aceitar edições e de volta a Manual (passa por Automático no caminho, sem parar). Mande uma mensagem: o chip continua igual depois do turno (o hook confirma).
   - **Mensagem durante a troca:** escolha um modo e mande uma mensagem logo em seguida: ela só sai quando o chip deixa de dizer "Trocando…".
   - **Sessão ocupada:** com um turno rodando, o menu abre com as opções apagadas e "Disponível quando a sessão terminar o turno".
@@ -641,12 +909,13 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
   - **Nova sessão já em Planejamento:** "+" → Modo inicial: Planejamento → Iniciar; o chip mostra Planejamento depois da primeira mensagem (antes, o modo ainda não chegou de nenhum hook).
   - **Diálogo aberto:** com uma pergunta ou um pedido de permissão na tela da sessão (no modo terminal), tente trocar: o app recusa ("A sessão está mostrando uma pergunta ou um menu") sem apertar nada. Não deu para capturar essas telas na fase 1 (a verificação automática bloqueou mandar prompts para a sessão de teste); a regra é a caixa do prompt entre duas linhas e nenhum `❯` de menu perto dela.
 
-- 0.11.1 (painel do subagente empurrava o app para cima). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho).
+- ✅ no modo chat 2026-12-17 (autor) 0.11.1 (painel do subagente empurrava o app para cima). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho).
+  - Resultado do autor (2026-12-17): Falta conferir no modo terminal.
   - ✅ 2026-12-15 (autor) **Mesmo caminho do autor, janela maximizada:** painel de subagentes → um subagente com muitas ações (de preferência com alguma que falhou, "erro" na linha) → abrir o grupo "N ações" → rolar até o fim com a roda e continuar rolando. Só a transcrição do subagente rola; a lista, a conversa e o painel não sobem e não sobra faixa vazia embaixo. Sem barra de rolagem horizontal no painel: comandos Bash longos terminam em "…" e o comando inteiro aparece ao parar o mouse em cima.
   - **Janela menor** (metade da tela) e **celular**: o mesmo caminho; no celular o painel cobre a tela e rola só por dentro.
   - **Celular com o teclado aberto:** tocar no campo de mensagem com o teclado virtual; o campo continua visível acima do teclado e, ao fechar o teclado, o app volta ao lugar (a página agora não rola: conferir no Android e, se houver, no iPhone).
   - **O resto que dependia da rolagem da página:** diálogos (nova sessão, Cenas), menus (⋮ da conversa, lista de comandos do `/`; também numa janela baixa e no celular deitado, já que um menu que passe da borda agora é cortado em vez de a página rolar até ele), modo terminal e exportar em PDF (todas as páginas saem). Painéis de arquivos, diff, código e PDF com conteúdo grande, nos temas claro e escuro.
-- 0.11.0 (rodada de design: cabeçalho, rodapé da lista, linha da conversa, rodapé do campo, diálogos e Configurações em página). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho). Conferir em cada caso nos temas claro e escuro, numa conversa com fundo de cena e numa janela estreita (celular ou janela pequena). Quadros "P1" a "P6" da seção "Fase 2" do artefato "AI Chat Center — telas do app".
+- ✅ 2026-12-17 (autor) 0.11.0 (rodada de design: cabeçalho, rodapé da lista, linha da conversa, rodapé do campo, diálogos e Configurações em página). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho). Conferir em cada caso nos temas claro e escuro, numa conversa com fundo de cena e numa janela estreita (celular ou janela pequena). Quadros "P1" a "P6" da seção "Fase 2" do artefato "AI Chat Center — telas do app".
   - ✅ 2026-12-14 (autor) **Cabeçalho parado (P1):** numa sessão em segundo plano, alterne Chat → Terminal → Chat várias vezes clicando sempre no mesmo lugar: a busca e o seletor não mudam de posição; no terminal a busca fica apagada e, passando o mouse, diz "A busca funciona no modo chat"; o selo "terminal aberto" não aparece mais. O estado ("parada", "trabalhando…", "aguardando você no terminal") fica ao lado do nome e continua abrindo os subagentes. Com o painel lateral aberto, os nomes "Chat" e "Terminal" somem (só ícones) e nada fica cortado. O ícone de copiar o `claude attach` e o do branch são desenhos, não mais ⧉ e ⎇.
   - ✅ 2026-12-14 (autor) **Rodapé da lista (P2):** com `/cc usage on`, o uso de 5 horas fica em três linhas sem quebrar ("Uso de 5 horas" e o %, a barra, "reinicia em …"), com 30% e com 85% (o % e a barra ficam laranja a partir de 80%). Lista recolhida: só o %.
   - ✅ 2026-12-14 (autor) **Linha da conversa (P3):** numa conversa com subagentes trabalhando, o número laranja aparece no canto do avatar no lugar da bolinha; o contador azul de não lidas fica sozinho à direita e a hora fica azul e em negrito. Uma conversa esperando você mostra o ícone de alerta antes do texto.
@@ -655,7 +924,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
   - ✅ 2026-12-14 (autor) **Configurações em página (P6):** o ⚙ abre a página no lugar da conversa e fica marcado; Esc e o × voltam para a conversa e o foco volta ao ⚙; no celular, a seta volta para a lista. Conferir cada opção: tema (as miniaturas), idioma, Cenas (sem a prévia, que fica no diálogo), mostrar alterações, agrupar por projeto, notificações, Limpar sessões paradas, a versão com Novidades e a linha de versão nova com Atualizar. Abrir uma conversa, o painel geral ou os agendamentos fecha a página. Numa janela estreita as duas colunas viram uma.
   - ✅ 2026-12-14 (autor) **Agendamentos:** o resumo diz "1 ativo" e "1 pausado"; no formulário, o modelo aparece como "Opus", "Sonnet"….
 
-- 0.10.2 (Arquivos usam a pasta atual da sessão). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho). Em cada caso, abra ⋮ → Arquivos:
+- ✅ 2026-12-17 (autor) 0.10.2 (Arquivos usam a pasta atual da sessão). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho). Em cada caso, abra ⋮ → Arquivos:
   - ✅ 2026-12-13 (autor) **Worktree apagado:** numa sessão, entre num worktree (EnterWorktree), reconecte com `/cc`, saia dele (ExitWorktree) e apague o worktree. O painel lista a pasta atual, a mesma mostrada no topo, sem "Pasta não encontrada".
   - ✅ 2026-12-13 (autor) **Sessão comum:** numa sessão que nunca mudou de pasta, a lista e a abertura de arquivos continuam iguais.
   - ✅ 2026-12-13 (autor) **Pasta pessoal:** numa sessão em `~`, as pastas e arquivos com ponto (`.config`, `.ssh`, `.claude`) não aparecem nem abrem.
@@ -689,7 +958,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
     - A pasta `~/Programas/ai-chat-center`, já em uso, aparecia como "o Claude Code ainda não confia nesta pasta". Causa: a inscrição guarda `~/.claude` como pasta de configuração, e a dica lia um `~/.claude/.claude.json` antigo em vez do `~/.claude.json`.
     - Em "Configurar com o Claude", enviar uma mensagem, "Preencher eu mesmo" ou "Abrir no formulário" deixava a tela inteira preta. Causa: no Chrome 154 o `scrollIntoView` devolve uma Promise, e o efeito da conversa a devolvia ao React, que a chamava como limpeza. Os efeitos de foco e rolagem passaram a ter corpo com chaves.
     - Visto na revisão: um hub de teste (outro `AI_CHAT_CENTER_HOME`) removeria os registros no agendador do sistema do hub real ao acertar os seus. Agora cada hub só lista os registros que rodam o seu próprio `wake.sh` (systemd, cron, launchd). No Windows a lista ainda vem só pelo nome da tarefa.
-- 0.9.17 (aviso de versão nova; rode `/reload-plugins` e mande uma mensagem numa sessão conectada, o hub troca sozinho). Cuidado: um hub isolado rodado deste repositório (ou de um worktree dele) por mais de 1 minuto faz `git fetch` de verdade no repositório (é uma instalação por pasta); para não buscar, use `AI_CHAT_CENTER_NO_UPDATE_CHECK=1`.
+- ✅ 2026-12-17 (autor) 0.9.17 (aviso de versão nova; rode `/reload-plugins` e mande uma mensagem numa sessão conectada, o hub troca sozinho). Cuidado: um hub isolado rodado deste repositório (ou de um worktree dele) por mais de 1 minuto faz `git fetch` de verdade no repositório (é uma instalação por pasta); para não buscar, use `AI_CHAT_CENTER_NO_UPDATE_CHECK=1`.
   - **Pasta, atualiza:** num clone de teste (fora do seu checkout) com o remoto à frente numa versão maior, registrado como marketplace de pasta num HOME de teste (o `.claude/plugins/known_marketplaces.json` desse HOME com uma fonte `directory` apontando para o clone; o hub só confirma a instalação por pasta pelo `~/.claude`, não pelo `CLAUDE_CONFIG_DIR`) e com o hub isolado (`AI_CHAT_CENTER_HOME` e `AI_CHAT_CENTER_PORT`, ver `docs/testing/release-checklist.md`): até 1 minuto depois de o hub subir aparece o cartão "Versão X disponível" no rodapé da lista e a linha no ⚙. Atualizar faz o fast-forward, o hub troca para a versão nova em alguns segundos e o app reabre sozinho (senão, `/cc`). O `hub.log` diz "the hub runs from a plugin folder (git)" ao subir.
   - **Pasta com alterações:** no clone de teste, com um arquivo rastreado alterado, Atualizar mostra o texto de "alterações não commitadas" e não mexe em nada (`git status` igual antes).
   - **Sem rede:** com a rede desligada (ou um remoto que não existe), nenhum aviso aparece e o `hub.log` tem a linha "update check: folder check: fetch-failed:… (git fetch …)" com a primeira linha do git (a linha "folder check failed (N in a row)" só tem o código), sem a pasta pessoal (vira `~`) e sem usuário ou senha de URL.
@@ -699,14 +968,16 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
   - **Cartão e ⚙:** o × esconde o cartão até a próxima versão (continua escondido depois de recarregar a página); a linha no ⚙ continua. Conferir nos temas claro e escuro, numa conversa com fundo e no celular.
   - **Limites:** Windows não testado ao vivo (o git sem janelas de senha, o `taskkill` no tempo limite; o teste do build que roda o `hub.mjs` com um HOME falso só foi visto no Linux, o CI do Windows dirá). O botão Atualizar de uma sessão de outra pasta de configuração (`CLAUDE_CONFIG_DIR`), numa instalação por pasta, avança a pasta de onde o hub roda, não a daquela sessão. Atrás de um proxy, a verificação do GitHub falha quieta (o `fetch` do Node ignora o proxy; só uma linha no log); a de pasta usa o proxy do git.
 
-- 0.9.16 (Retomar com cache frio; rode `/reload-plugins` e mande uma mensagem numa sessão conectada, o hub troca sozinho):
+- ✅ 2026-12-17 (autor) 0.9.16 (Retomar com cache frio; rode `/reload-plugins` e mande uma mensagem numa sessão conectada, o hub troca sozinho):
+  - Resultado do autor (2026-12-17): Funciona, mas a pergunta ao retomar incomoda: quem retoma sempre quer retomar. Melhoria em "A fazer" ("Pergunta do cache frio ao retomar vira opcional").
   - **Duplo clique:** numa conversa encerrada com cache frio (mais de 100 mil tokens, parada há mais de 1 h), dê um duplo clique em "Retomar em segundo plano", no painel e no menu ⋮. A caixa "Cache frio · retomar recarrega ~N tokens" aparece e fica aberta; clicar no fundo escuro não a fecha; "Retomar mesmo assim" retoma; "Cancelar" ou Esc fecham sem retomar.
   - **Com outra sessão trabalhando:** deixe uma sessão rodando comandos sem parar e repita o teste acima. A caixa precisa abrir e ficar aberta igual.
   - **Teclado:** com o foco em "Retomar", Enter abre a caixa com o foco em "Retomar mesmo assim"; segurar Enter não retoma; um Enter depois de 1 s retoma.
   - **Outras caixas:** abrir Fundo, Cenas, Nova sessão e Limpar sessões paradas com duplo clique: ficam abertas. Um clique no fundo escuro depois de 1 s fecha, como antes.
   - **Menu ⋮:** duplo clique em "Remover do app", "Parar sessão" ou "Desconectar" só pede a confirmação; um clique separado em "…? Confirmar" confirma.
 
-- 0.9.15 (ideias 36, 37 e 38; rode `/reload-plugins` e mande uma mensagem numa sessão conectada, o hub troca sozinho; para os recursos de 5 horas, `/ai-chat-center:cc usage on`):
+- ✅ 2026-12-17 (autor) 0.9.15 (ideias 36, 37 e 38; rode `/reload-plugins` e mande uma mensagem numa sessão conectada, o hub troca sozinho; para os recursos de 5 horas, `/ai-chat-center:cc usage on`):
+  - Resultado do autor (2026-12-17): Já está no radar do autor para melhorar (item "Revisão de todas as cenas de fundo").
   - **Cenas novas:** no fundo da conversa (⋮ → Fundo), escolha Escritório e Mina. Em Configurações → Cenas → Prévia, clique 0 a 4 e veja cada estágio por 10 s:
     - Escritório: 0 arrumado com café; 1 canecas; 2 pilhas, telefones tocando, impressora, gente andando; 3 luzes piscando, papéis voando, planta murcha, metade correndo; 4 alarme vermelho, impressora pegando fogo, todos em pânico (a pessoa da conversa entra em pânico na mesa dela).
     - Mina: 0 calma; 1 um carrinho; 2 dois carrinhos, pedras e gotas, mineiros andando; 3 escoras tortas, poeira, lanternas piscando; 4 luz de alerta, túnel de baixo alagando, todos fugindo para o poço.
@@ -723,7 +994,8 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
   - **Tela Cenas:** abre por Configurações → Cenas e por "Ajustar cenas…" no seletor de fundo (nessa entrada, já com a cena da conversa escolhida). Conferir: desligar "mesma configuração" e ajustar uma cena sem mexer nas outras; não dá para desmarcar o último item de "O que move a cena"; limite inválido mostra o aviso e não salva; "Voltar ao padrão"; a configuração continua depois de recarregar a página (fica no navegador, não passa para outro navegador).
   - **Não visto ao vivo:** as cenas dentro do app real (só num arnês com o véu), a animação ao longo do tempo e o uso de CPU do escritório e da mina (canvas, pausados quando a aba some e parados com "reduzir movimento").
 
-- 0.9.14 (ideia 26; rode `/reload-plugins` e digite `/cc` numa sessão, para atualizar a cópia da linha de status quando o `usage on` está ligado):
+- ✅ funciona 2026-12-17 (autor) 0.9.14 (ideia 26; rode `/reload-plugins` e digite `/cc` numa sessão, para atualizar a cópia da linha de status quando o `usage on` está ligado):
+  - Resultado do autor (2026-12-17): É o aviso que o autor quer melhorar (ver "Pergunta do cache frio ao retomar vira opcional").
   - **Responder, com `usage on`:** numa conversa conectada com mais de 100 mil tokens de contexto, parada há mais de 1 h, aparece acima da caixa "Cache frio · a próxima mensagem recarrega ~N tokens". Conferir que `~/.ai-chat-center/meta/<sid>.json` tem `promptCache` e que N fica perto da linha "Prompt cache (main)" do `/usage` no terminal. Enviar funciona normalmente, e a linha some depois da resposta.
   - **Responder, com `usage off`:** o mesmo, agora pela estimativa da transcrição (o tamanho do contexto do medidor), depois de 1 h parada.
   - **Abaixo do limite:** numa conversa com menos de 100 mil tokens, ou parada há poucos minutos, nada aparece.
@@ -732,7 +1004,8 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
   - **Tela:** o diálogo e a linha nos temas claro e escuro, e numa conversa com fundo (não foram vistos renderizados).
   - **Limites:** o "Retomar" do painel geral para sessões nunca conectadas ao app não avisa (o hub não tem dados delas). Sessões esperando resposta ou trabalhando não mostram a linha. A estimativa pela transcrição é um teto: parte do prefixo pode continuar em cache, e uma compactação reduz a recarga.
 
-- 0.9.13 (ideia 32; rode `/reload-plugins` e mande uma mensagem numa sessão conectada; o hub troca sozinho):
+- ✅ 2026-12-17 (autor) 0.9.13 (ideia 32; rode `/reload-plugins` e mande uma mensagem numa sessão conectada; o hub troca sozinho):
+  - Resultado do autor (2026-12-17): Ainda falta um refinamento (ver ideia 34, favoritos no "Modelo de início").
   - ✅ 2026-12-13 (autor) **Coordenador numa pasta git:** no "+", escolha a pasta do projeto, marque "Sessão isolada (worktree)" se quiser, e em "Modelo de início" escolha `coordinator` (grupo Skills). A sessão conecta e, alguns segundos depois do "conectado", aparece o `/coordinator` digitado e a sessão responde como coordenadora (lê o CLAUDE.md, `git worktree list`, diz que está pronta). Se não aparecer em 3 minutos, o hub desiste (motivo no log do hub) e dá para digitar `/coordinator` no chat.
   - ✅ 2026-12-13 (autor) **Nenhum:** sessão normal, como antes; o "Modelo de início" abre com a última escolha, e volta para Nenhum numa pasta que não tem aquele modelo.
   - ✅ 2026-12-13 (autor) **Agente:** crie um agente em `~/.claude/agents/<nome>.md` (com `name` e `description`) e comece uma sessão com ele. **A conferir:** se o `claude --bg --agent <nome>` conecta com o `/cc` normalmente e a sessão age como o agente (não foi testado ao vivo; nenhuma sessão real foi criada no desenvolvimento). Conferir também se o modelo do agente ou o escolhido no diálogo vale.
@@ -750,7 +1023,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
     - A versão em amarelo fica até a próxima mensagem da sessão.
     - O lembrete não lê as configurações gerenciadas nem o `DISABLE_AUTOUPDATER`.
 
-- 0.9.11 (rode `/reload-plugins` e mande uma mensagem numa sessão conectada; o hub troca sozinho), com "Agrupar por projeto" ligado no ⚙:
+- ✅ 2026-12-17 (autor) 0.9.11 (rode `/reload-plugins` e mande uma mensagem numa sessão conectada; o hub troca sozinho), com "Agrupar por projeto" ligado no ⚙:
   - **Um grupo por projeto:** as conversas em `meetaone-v4`, `meetaone-v4-investigacao-recebidas`, `meetaone-v4/.claude/worktrees/google-chat` (e numa subpasta, como `meetaone-v4/backend`) ficam num grupo só, `meetaone-v4`; `sky-trigger-nice` e `.claude/worktrees/docs-reprocesso-0812` ficam em `sky-trigger-nice`. Ao passar o mouse no grupo aparece `/home/mdiniz/Programas/meetaone-v4`.
   - **Chip:** ao lado do nome, `investigacao-recebidas`, `google-chat`, `docs-reprocesso-0812` ou `backend`; nada na raiz do projeto nem nas fixadas. Ao passar o mouse no chip aparece a pasta inteira. Conferir nos temas claro e escuro, numa linha selecionada e com o mouse em cima (o chip tem só borda), e que um nome longo não some (o chip encolhe primeiro).
   - **Grupos fechados:** um grupo de projeto que estava fechado continua fechado; os grupos de worktree antigos somem.
@@ -784,7 +1057,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 - Celular: nada testado ainda (2026-12-07). Hoje o app só abre no próprio computador (o hub escuta só em `127.0.0.1`); o Remote Control do Claude Code dá acesso às sessões, não ao app. Até a ideia 21 (ou 22), os itens "celular" abaixo dá para conferir pelo modo dispositivo do devtools do Chrome (Ctrl+Shift+M), que testa o desenho em tela estreita, não o toque de verdade.
 
-- 0.9.2 (visual do quadro de design; rode `/reload-plugins` e mande uma mensagem numa sessão conectada):
+- ✅ 2026-12-17 (autor) 0.9.2 (visual do quadro de design; rode `/reload-plugins` e mande uma mensagem numa sessão conectada):
   - ✅ 2026-12-07 **Faixa do terminal:** numa sessão em segundo plano, peça ao Claude algo que ele tenha de pedir no terminal ("rode isto no seu terminal"): aparece a faixa com `claude attach <id>`, "Abrir no modo terminal" e "Abrir no terminal"; o ícone ao lado do campo sumiu. Depois de responder, a faixa some. Conferir falsos acertos em respostas comuns.
   - ✅ 2026-12-08 (Claude, hub isolado, Claude Code 2.1.340) **Modo terminal ligado por padrão:** numa instalação nova (`AI_CHAT_CENTER_HOME` vazio) a chave Chat/Terminal aparece sem `terminal on`. Atenção: quem já tinha o `config.json` gravado por uma versão antiga tem `terminalMode: false` salvo (o app grava a configuração inteira ao trocar o idioma ou o tamanho da janela) e continua desligado até `/ai-chat-center:cc terminal on`.
   - ✅ 2026-12-07 **Configurações novas:** temas claro e escuro, Dracula, Terminal, Solarized e Nord; Tab, Enter e Espaço nos interruptores; Esc volta da tela de Tema e depois fecha. ✅ 2026-12-08 celular: a tela de Tema cabe a 390 px.
@@ -792,7 +1065,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
   - ✅ 2026-12-07 **Volta ao chat:** saindo do modo terminal, a conversa fica no fim, nas mensagens mais recentes.
 - ✅ 2026-12-08 (Claude, hub isolado, Claude Code 2.1.340): terminal, tela da sessão e exportação (Markdown e PDF) certos; a linha da chave nunca aparece, nem com ctrl+o. No celular, o link quebrado em três linhas deixava os primeiros caracteres do token à mostra: corrigido na 0.9.10.
 - 0.9.1 (só o token do app escondido): no modo terminal, peça ao Claude um comando com `localhost:<porta>/caminho` e outro com `?token=abc123` de outro sistema: aparecem inteiros. Rode `/cc` nessa sessão: o link mostra o endereço e o token como `••••`, também com a janela estreita a ponto de quebrar o link. Com o terminal aberto, rode `/cc` em outra sessão: a linha da chave aparece mascarada. Na tela da sessão (painel) e na exportação (Markdown e PDF), o mesmo: link com `#token=••••`, `curl` inteiro, hashes do git visíveis.
-- 0.9.0 (rode `/reload-plugins` e mande uma mensagem numa sessão conectada; a partir desta versão o hub troca sozinho):
+- ✅ 2026-12-17 (autor) 0.9.0 (rode `/reload-plugins` e mande uma mensagem numa sessão conectada; a partir desta versão o hub troca sozinho):
   - ✅ 2026-12-08 (Claude, hub isolado, Claude Code 2.1.340): todas as rotas respondem 200, sem erro novo no log.
   - **Hub dividido em módulos:** uso normal de tudo (conversas, comandos, terminal, painel); qualquer erro novo de rota é regressão da divisão. Os logs de falha de nova sessão, comando, abrir terminal, retomar e tela não passam pelo `redactAppSecrets` (como antes): conferir se vale padronizar. ✅ 0.9.9. Decisão do autor (2026-12-08): os logs são importantes. Padronizar a limpeza de segredos em todos eles, com cuidado para não encher o disco: manter o limite de 5 MB com rotação da 0.6.16, sem logs novos a cada ciclo.
   - ✅ 2026-12-08 (Claude, hub isolado, Claude Code 2.1.340): com o plugin instalado (0.9.9) e o do worktree (0.9.10) na mesma sessão, o `/cc` trocou o hub uma vez só para 0.9.10, e prompts depois não trocaram de volta; o app mostrou "Atualizado para 0.9.10". Falta: a janela fechar e reabrir com `window on`.
@@ -811,6 +1084,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
   - ✅ 2026-12-08 (Claude, hub isolado, Claude Code 2.1.340): sem `DISPLAY` e com `SSH_CONNECTION`, o `/cc` mostra o aviso de sem tela.
   - **Linux/WSL:** `/cc` por SSH mostra o aviso de sem tela; WSL sem WSLg continua abrindo o navegador do Windows, sem aviso; o lock num pendrive exFAT e numa pasta SMB (`AI_CHAT_CENTER_HOME` lá).
 - 0.8.6 (modo terminal, `/exit`; testado pelo autor em 2026-12-07: funciona como descrito, mas não é o que ele esperava. Ele esperava que o `/exit` fechasse a sessão e abrisse uma nova, e o app só troca do terminal para o chat. A definir com o autor): numa sessão em segundo plano no modo terminal, digite `/exit` e Enter: o app volta para o chat sozinho, sem aviso, e a sessão continua na lista (não para). Repita com `/quit`. Confira que ← com o campo vazio e Ctrl+C duas vezes continuam só reabrindo a sessão (aviso da visão de agentes), sem sair. Limite: escolher `/exit` no menu do `/` depois de digitar só `/ex` não é reconhecido; aí o hub reabre como antes.
+  - Resultado do autor (2026-12-17): O autor vai rever esta parte (2026-12-17).
 - 0.8.5 (uso de 5 horas): com `usage on`, troque a `statusLine` do `~/.claude/settings.json` por outro comando (guarde a atual). Em poucos segundos o rodapé da lista diz "Sem atualização" e o balão explica que a status line não passa mais pelo AI Chat Center e manda digitar `/ai-chat-center:cc usage on`. Rode o comando: o aviso some e o uso volta a atualizar na próxima atualização da status line. Confira os dois temas e a lista recolhida (só o percentual, com o aviso no `title`).
 - ✅ 2026-12-08 (Claude, hub isolado, Claude Code 2.1.340): o cartão aparece, "Ver novidades" lista as versões certas, o link no ⚙ mostra o histórico inteiro, tema claro legível; no celular o painel cobre a tela com Voltar e ✕.
 - ✅ 2026-12-13 (autor) 0.8.4 ("O que há de novo"): a primeira versão com o recurso não mostra o cartão, porque ainda não há versão guardada. Para ver, no devtools do app grave `acc.lastSeenVersion` com uma versão antiga (ex.: `0.8.2`) e recarregue: o cartão "Atualizado para 0.8.4 · Ver novidades" aparece no rodapé da lista. "Ver novidades" abre as entradas desde a guardada (exclusive) no painel lateral, da mais nova para a mais antiga; abrir ou fechar no ✕ some com o cartão. Confira também: o link "Novidades" ao lado da versão no ⚙ (histórico completo); temas claro e escuro; lista recolhida (o cartão some); celular (o painel cobre a tela, Voltar e ✕ fecham); numa troca de versão do hub com o app aberto, o cartão aparece sem recarregar. Limites conhecidos: a versão vista é guardada por porta, então se o hub novo subir em outra porta que não a 7777 conta como instalação nova e não mostra o cartão; Esc não fecha esse painel; fechar o cartão numa aba não o esconde nas outras até recarregar.
@@ -821,7 +1095,8 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 - ✅ 2026-12-13 (autor) 0.8.4 (painel geral, grupos): com "Agrupar por pasta", cada pasta é um cartão separado, com o cabeçalho num fundo leve. Confira nos temas claro e escuro, com grupos abertos e fechados, e no celular.
 - ✅ 2026-12-07 0.8.3 (lista do `/`): numa sessão em segundo plano, digite `/` no campo. ↓ até o último comando: a lista rola junto e o item escolhido fica sempre visível e destacado; ↑ de volta ao primeiro: a lista volta ao topo. Com o item escolhido lá embaixo, digite para filtrar (ex.: `/re`): o item destacado continua visível. Apague o `/` e digite de novo: a lista reabre no primeiro comando.
 - ✅ 2026-12-08 (Claude, hub isolado, Claude Code 2.1.340): permissão aprovada pelo app, Tab aceita a sugestão, Esc interrompe, a roda do mouse rola, a visão de agentes é bloqueada e nenhum `claude attach` sobra.
-- 0.8.0 (modo terminal; rode `/cc` depois do `/reload-plugins` e ligue com `/ai-chat-center:cc terminal on`): roteiro completo em `docs/testing/terminal-mode.md`. Principais: entrar e sair pelo ícone; aprovar uma permissão pelo app; Esc e Tab; comandos com `/` (e o que `/exit`, `/clear` e `/resume` fazem); rolar; temas claro e escuro e conversa com fundo; redimensionar com um terminal de verdade aberto na mesma sessão; visão de agentes bloqueada; o link do `/cc` mascarado; nada de `claude attach` sobrando.
+- ✅ em uso 2026-12-17 (autor) 0.8.0 (modo terminal; rode `/cc` depois do `/reload-plugins` e ligue com `/ai-chat-center:cc terminal on`): roteiro completo em `docs/testing/terminal-mode.md`. Principais: entrar e sair pelo ícone; aprovar uma permissão pelo app; Esc e Tab; comandos com `/` (e o que `/exit`, `/clear` e `/resume` fazem); rolar; temas claro e escuro e conversa com fundo; redimensionar com um terminal de verdade aberto na mesma sessão; visão de agentes bloqueada; o link do `/cc` mascarado; nada de `claude attach` sobrando.
+  - Resultado do autor (2026-12-17): O autor já usa o modo terminal, mas sente pequenas quebras de desenho de vez em quando; talvez rever os posicionamentos. Melhoria em "A fazer" ("Modo terminal: pequenas quebras no desenho").
 
 - 0.11.3 (Windows): conferir se uma mensagem nova da fila aparece no app em poucos segundos, e não depois de até ~10 s. A 0.11.3 relê no Windows a lista das pastas de estado a cada conferência (ver "CI vermelho no Windows" em "Feito").
 
@@ -841,6 +1116,8 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 - Ciclo do hub: sem intervalo maior quando nada trabalha, porque atrasaria o primeiro sinal de um prompt do terminal ou de um `/cc`; o `claude agents` segue a cada 5 s/30 s (0,14 s e 160 MB por chamada, fora do hub). Aceito pelo autor em 2026-12-04.
 
 ## Feito
+
+- 0.11.4 ("Marca do "ritmo" nas barras de uso", pedido em 2026-12-14; feito pelo dev agendado): no medidor de uso do rodapé da lista, um tracinho na barra de 5 horas (no botão e nos detalhes) e na da semana (detalhes), na posição do tempo já passado da janela (início = `resets_at` − 5 h ou − 7 dias, de 0 a 100%), recalculado a cada 30 s com o relógio. Nos detalhes, embaixo de cada barra, "Agora: 1 h 48 min de 5 h" (ou "25 min", "2 h") e "Agora: dia 3 de 7". Cores: o tracinho usa a cor do texto (`ink`) com um anel da cor do fundo, um pouco mais alto que a barra, para aparecer sobre o trilho e sobre o preenchimento em todos os temas; acima do ritmo o preenchimento fica âmbar (`busy`) e a legenda ganha "· acima do ritmo"; a partir de 80% continua o laranja de antes (`waiting`), que vence. O botão do rodapé continua com três linhas, sem texto novo; "· acima do ritmo" entra só no rótulo para leitor de tela (e no título com a lista recolhida). Janela já reiniciada: sem tracinho e sem legenda. Com os números parados (`detached`), o tracinho continua, porque vem do relógio e o uso só cresce dentro da janela. Cenas e painel geral não mudaram.
 
 - 0.11.5 ("Execução perdida continua perguntando depois de uma execução manual", visto em 2026-12-16): uma execução manual resolve a pergunta de uma perdida de horário anterior. Hub: o "Rodar agora" (`runNow`), na mesma seção sob o `schedules.lock` em que grava a execução manual, marca as perdidas pendentes com horário anterior ao início dela como `decision: 'covered'`, com `coveredBy` (id da execução manual) e `coveredAt` (início dela); várias perdidas juntadas numa pergunta (`missedCount`) ficam todas cobertas. Na verificação de horários, um horário perdido vira direto uma perdida `covered` (sem pergunta e, com "perguntar" desligado, sem execução atrasada) quando há uma execução manual em andamento ou uma que começou depois do horário e teve a tarefa entregue. Uma execução que termina sem a tarefa entregue (não começou, pasta sumiu, `claude` ausente, interrompida, não conectou) devolve as perdidas que cobria para pendente, juntadas de novo numa pergunta só. `decideMissed` numa perdida coberta responde `not-missed`, e o app (diálogo e aviso laranja) só atualiza a lista, sem erro. App: no histórico, "Coberta pela execução manual das HH:MM"; o diálogo, o aviso laranja e os contadores só contam perdidas pendentes; na tela do agendamento, com uma perdida pendente, uma linha avisa que o "Rodar agora" também a resolve (sem nova confirmação). Arquivos `runs/<id>.json` antigos são lidos igual (os campos novos são opcionais). README: a perdida não é perguntada se o agendamento foi rodado à mão depois dela.
 
