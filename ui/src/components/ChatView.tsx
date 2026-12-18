@@ -378,7 +378,7 @@ function ResumePanel({
   const t = useT();
   const lang = useLang();
   const [sending, setSending] = useState(false);
-  const [refused, setRefused] = useState<'running' | 'copyRunning' | 'claudeMissing' | 'error' | null>(null);
+  const [refused, setRefused] = useState<'running' | 'copyRunning' | 'claudeMissing' | 'folderMissing' | 'error' | null>(null);
   const resuming = (sending && !asking) || !!session.resuming;
   if (homeRefused(session) && !resuming) {
     return (
@@ -399,7 +399,18 @@ function ResumePanel({
       await onResume();
     } catch (e) {
       const code = (e as { code?: unknown } | null)?.code;
-      setRefused(code === 'copy-running' ? 'copyRunning' : statusOf(e) === 409 ? 'running' : code === 'claude-missing' ? 'claudeMissing' : 'error');
+      // Codes first: a 409 without one is "still open in a terminal".
+      setRefused(
+        code === 'copy-running'
+          ? 'copyRunning'
+          : code === 'folder-missing'
+            ? 'folderMissing'
+            : statusOf(e) === 409
+              ? 'running'
+              : code === 'claude-missing'
+                ? 'claudeMissing'
+                : 'error',
+      );
     } finally {
       setSending(false);
     }
@@ -419,7 +430,12 @@ function ResumePanel({
             {t('ui.chat.resume.failed', { error: session.resumeError })}
           </p>
         )}
-        {refused && (
+        {refused === 'folderMissing' && (
+          <p role="alert" data-folder-missing className="mt-1 break-all text-[13px] text-danger">
+            {t('ui.chat.resume.folderMissing', { folder: session.cwd })}
+          </p>
+        )}
+        {refused && refused !== 'folderMissing' && (
           <p role="alert" className="mt-1 text-[13px] text-danger">
             {t(
               refused === 'running'

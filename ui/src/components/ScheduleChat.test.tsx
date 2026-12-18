@@ -96,4 +96,12 @@ describe('Configure with Claude (screen 10)', () => {
     await user.click(screen.getByRole('button', { name: 'Open in the form' }));
     expect(screen.getByTestId('schedule-form')).toBeInTheDocument();
   });
+  it('claude nowhere (claude-missing) says so', async () => {
+    const user = userEvent.setup();
+    const ask = vi.fn<AskDraft>(async () => Promise.reject(Object.assign(new Error('503'), { code: 'claude-missing' })));
+    render(<Harness ask={ask} a={actions()} />);
+    await user.click(screen.getByRole('button', { name: 'Configure with Claude instead' }));
+    await user.type(screen.getByLabelText('Message to Claude'), 'x{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent("can't find the claude command");
+  });
 });

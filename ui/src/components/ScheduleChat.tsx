@@ -54,7 +54,15 @@ export function ScheduleChat({ ask, onBack, onUse }: Props) {
       setDraft(r.draft);
     } catch (err) {
       const code = (err as { code?: unknown } | null)?.code;
-      setError(t(typeof code === 'string' && ['draft-busy', 'draft-failed', 'draft-unreadable', 'draft-invalid'].includes(code) ? `ui.schedules.chat.errors.${code}` : 'ui.schedules.chat.errors.draft-failed'));
+      setError(
+        t(
+          code === 'claude-missing'
+            ? 'ui.claudeMissing'
+            : typeof code === 'string' && ['draft-busy', 'draft-failed', 'draft-unreadable', 'draft-invalid'].includes(code)
+              ? `ui.schedules.chat.errors.${code}`
+              : 'ui.schedules.chat.errors.draft-failed',
+        ),
+      );
     } finally {
       setBusy(false);
     }
