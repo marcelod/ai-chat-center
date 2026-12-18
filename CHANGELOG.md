@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.9
+
+- Resuming a conversation whose worktree was deleted now resumes it in the project's main folder, instead of failing with "claude not found on the PATH"
+- When a conversation's folder and its project's folder are both gone, Resume says so and shows the folder
+- The app always runs the same Claude Code, found by its full path, and never a program named claude in a project folder; if it can't find it, every action says so
+- Starting a session, opening a terminal and configuring a schedule with Claude say when the folder is gone or Claude Code can't be found
+
 ## 0.11.8
 
 - On Linux, a pairing code seen by another account on the same computer no longer opens the app
