@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.7";
+var VERSION = "0.11.8";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -144,7 +144,7 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/hook.ts
-import fs17 from "node:fs";
+import fs18 from "node:fs";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 import path17 from "node:path";
 import crypto7 from "node:crypto";
@@ -992,7 +992,7 @@ async function run(opts, replaceOnly) {
 }
 
 // src/hooks/hubUpgrade.ts
-import fs10 from "node:fs";
+import fs11 from "node:fs";
 import path11 from "node:path";
 import { spawn as spawn2 } from "node:child_process";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
@@ -1027,9 +1027,22 @@ async function saveConfig(patch) {
 }
 
 // src/hooks/openWindow.ts
-import fs9 from "node:fs";
+import fs10 from "node:fs";
 import path10 from "node:path";
 import { spawn as nodeSpawn } from "node:child_process";
+
+// src/core/wsl.ts
+import fs9 from "node:fs";
+function isWsl(env = process.env, procVersion = () => fs9.readFileSync("/proc/version", "utf8")) {
+  if (env.WSL_DISTRO_NAME || env.WSL_INTEROP) return true;
+  try {
+    return /microsoft/i.test(procVersion());
+  } catch {
+    return false;
+  }
+}
+
+// src/hooks/openWindow.ts
 var LINUX_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable"];
 var MAC_APPS = [
   "Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -1042,11 +1055,11 @@ var WIN_EXES = [
 ];
 var WIN_BASES = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
 function isExecutableFile(p, platform = process.platform, checks = {}) {
-  const stat = checks.stat ?? fs9.statSync;
-  const access = checks.access ?? fs9.accessSync;
+  const stat = checks.stat ?? fs10.statSync;
+  const access = checks.access ?? fs10.accessSync;
   try {
     if (!stat(p).isFile()) return false;
-    if (platform !== "win32") access(p, fs9.constants.X_OK);
+    if (platform !== "win32") access(p, fs10.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -1073,18 +1086,10 @@ function findBrowser(env = process.env, platform = process.platform, exists2 = (
   }
   return candidates.find(ok) ?? null;
 }
-function hasDisplay(platform = process.platform, env = process.env, procVersion = () => fs9.readFileSync("/proc/version", "utf8")) {
+function hasDisplay(platform = process.platform, env = process.env, procVersion = () => fs10.readFileSync("/proc/version", "utf8")) {
   if (platform === "darwin" || platform === "win32") return true;
   if (env.DISPLAY || env.WAYLAND_DISPLAY) return true;
   return isWsl(env, procVersion);
-}
-function isWsl(env, procVersion) {
-  if (env.WSL_DISTRO_NAME || env.WSL_INTEROP) return true;
-  try {
-    return /microsoft/i.test(procVersion());
-  } catch {
-    return false;
-  }
 }
 function findDefaultOpener(env = process.env, platform = process.platform, exists2 = (p) => isExecutableFile(p, platform)) {
   const ok = (p) => {
@@ -1179,7 +1184,7 @@ var attemptFile = () => path11.join(paths().home, "hub-upgrade.json");
 var lockFile = () => path11.join(paths().home, "hub-upgrade.lock");
 function readJsonSync(file) {
   try {
-    const j = JSON.parse(fs10.readFileSync(file, "utf8"));
+    const j = JSON.parse(fs11.readFileSync(file, "utf8"));
     return j && typeof j === "object" ? j : null;
   } catch {
     return null;
@@ -1196,10 +1201,10 @@ function hubUpgradeDue(opts = {}) {
   const last = readJsonSync(attemptFile());
   if (last && last.pid === hub.pid && last.version === version && typeof last.at === "number" && now - last.at < UPGRADE_RETRY_MS) return false;
   try {
-    fs10.mkdirSync(paths().home, { recursive: true, mode: 448 });
+    fs11.mkdirSync(paths().home, { recursive: true, mode: 448 });
     const tmp = `${attemptFile()}.${process.pid}.tmp`;
-    fs10.writeFileSync(tmp, JSON.stringify({ pid: hub.pid, version, at: now }), { mode: 384 });
-    fs10.renameSync(tmp, attemptFile());
+    fs11.writeFileSync(tmp, JSON.stringify({ pid: hub.pid, version, at: now }), { mode: 384 });
+    fs11.renameSync(tmp, attemptFile());
   } catch {
     return false;
   }
@@ -2246,15 +2251,15 @@ function isCcCommand(prompt) {
 }
 
 // src/core/pluginInstall.ts
-import fs11 from "node:fs";
+import fs12 from "node:fs";
 import path12 from "node:path";
 var MARKETPLACE = "ai-chat-center";
 var PLUGIN_ID = `ai-chat-center@${MARKETPLACE}`;
 var MAX_FILE = 1024 * 1024;
 async function readEntry(file, keyPath) {
-  const st = await fs11.promises.stat(file);
+  const st = await fs12.promises.stat(file);
   if (!st.isFile() || st.size > MAX_FILE) return null;
-  let cur = JSON.parse(await fs11.promises.readFile(file, "utf8"));
+  let cur = JSON.parse(await fs12.promises.readFile(file, "utf8"));
   for (const k of [...keyPath, MARKETPLACE]) {
     if (!cur || typeof cur !== "object" || Array.isArray(cur) || !Object.hasOwn(cur, k)) return null;
     cur = cur[k];
@@ -2322,7 +2327,7 @@ async function resolveClaudePid(sessionId, opts = {}) {
 }
 
 // src/hooks/parentClaude.ts
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 import { execFileSync } from "node:child_process";
 function isClaudeArgv(argv) {
   const base = (s) => s.split(/[\\/]/).pop() ?? "";
@@ -2343,7 +2348,7 @@ function macPsArgv(comm, args) {
 function readProcessArgv(pid, platform) {
   try {
     if (platform === "linux") {
-      return fs12.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      return fs13.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
     }
     const ps = (field) => execFileSync("ps", ["-o", field, "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
     const comm = ps("comm=");
@@ -2355,28 +2360,28 @@ function readProcessArgv(pid, platform) {
 }
 
 // src/hooks/launcher.ts
-import fs16 from "node:fs";
+import fs17 from "node:fs";
 import os5 from "node:os";
 import path16 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/hooks/launcherFiles.ts
-import fs13 from "node:fs";
+import fs14 from "node:fs";
 import path13 from "node:path";
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 function writeIfChanged(file, data, mode = 420) {
   try {
-    if (fs13.readFileSync(file).equals(data)) {
-      if (process.platform !== "win32" && (fs13.statSync(file).mode & 511) !== mode) fs13.chmodSync(file, mode);
+    if (fs14.readFileSync(file).equals(data)) {
+      if (process.platform !== "win32" && (fs14.statSync(file).mode & 511) !== mode) fs14.chmodSync(file, mode);
       return;
     }
   } catch {
   }
-  fs13.mkdirSync(path13.dirname(file), { recursive: true });
+  fs14.mkdirSync(path13.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs13.writeFileSync(tmp, data, { mode });
-  if (process.platform !== "win32") fs13.chmodSync(tmp, mode);
-  fs13.renameSync(tmp, file);
+  fs14.writeFileSync(tmp, data, { mode });
+  if (process.platform !== "win32") fs14.chmodSync(tmp, mode);
+  fs14.renameSync(tmp, file);
 }
 function pngSize(png) {
   if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE) || png.toString("latin1", 12, 16) !== "IHDR") {
@@ -2413,7 +2418,7 @@ function pngToIcns(png) {
 }
 
 // src/hooks/launcherMac.ts
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 import path14 from "node:path";
 var BUNDLE_ID = "com.ai-chat-center.launcher";
 var EXECUTABLE = "ai-chat-center";
@@ -2459,15 +2464,15 @@ var OUR_EXEC = path14.join("Contents", "MacOS", EXECUTABLE);
 var OUR_ICON = path14.join("Contents", "Resources", "icon.icns");
 function onlyOurFiles(app) {
   const walk = (rel) => {
-    for (const e of fs14.readdirSync(path14.join(app, rel), { withFileTypes: true })) {
+    for (const e of fs15.readdirSync(path14.join(app, rel), { withFileTypes: true })) {
       const r = rel ? path14.join(rel, e.name) : e.name;
       if (e.isDirectory()) {
         if (!OUR_DIRS.has(r) || !walk(r)) return false;
       } else if (!e.isFile()) {
         return false;
       } else if (r === OUR_EXEC) {
-        const st = fs14.statSync(path14.join(app, r));
-        if (st.size > 64 * 1024 || !fs14.readFileSync(path14.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
+        const st = fs15.statSync(path14.join(app, r));
+        if (st.size > 64 * 1024 || !fs15.readFileSync(path14.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
       } else if (r !== OUR_ICON) {
         return false;
       }
@@ -2475,16 +2480,16 @@ function onlyOurFiles(app) {
     return true;
   };
   try {
-    return fs14.lstatSync(app).isDirectory() && walk("");
+    return fs15.lstatSync(app).isDirectory() && walk("");
   } catch {
     return false;
   }
 }
 function ownership(p) {
-  if (!fs14.existsSync(p.app)) return "none";
+  if (!fs15.existsSync(p.app)) return "none";
   let plist;
   try {
-    plist = fs14.readFileSync(p.plist, "utf8");
+    plist = fs15.readFileSync(p.plist, "utf8");
   } catch (e) {
     const missing = e.code === "ENOENT" && !lexists(p.plist);
     return missing && onlyOurFiles(p.app) ? "partial" : "foreign";
@@ -2493,7 +2498,7 @@ function ownership(p) {
 }
 function lexists(f) {
   try {
-    fs14.lstatSync(f);
+    fs15.lstatSync(f);
     return true;
   } catch {
     return false;
@@ -2504,18 +2509,18 @@ function installMacLauncher(o) {
   if (ownership(p) === "foreign") throw new Error(`launcher: ${p.app} exists and is not ours; left alone`);
   writeIfChanged(p.plist, Buffer.from(infoPlist(), "utf8"));
   writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path14.join(o.distDir, "open.mjs")), "utf8"), 493);
-  writeIfChanged(p.icon, pngToIcns(fs14.readFileSync(path14.join(o.distDir, "ui", "icons", "icon-512.png"))));
+  writeIfChanged(p.icon, pngToIcns(fs15.readFileSync(path14.join(o.distDir, "ui", "icons", "icon-512.png"))));
   return true;
 }
 function removeMacLauncher(home) {
   const p = macLauncherPaths(home);
   const owner = ownership(p);
-  if (owner === "ours" || owner === "partial") fs14.rmSync(p.app, { recursive: true, force: true });
+  if (owner === "ours" || owner === "partial") fs15.rmSync(p.app, { recursive: true, force: true });
 }
 
 // src/hooks/launcherWin.ts
 import { spawnSync } from "node:child_process";
-import fs15 from "node:fs";
+import fs16 from "node:fs";
 import path15 from "node:path";
 function winLauncherPaths(env, home) {
   const roaming = env.APPDATA && path15.isAbsolute(env.APPDATA) ? env.APPDATA : path15.join(home, "AppData", "Roaming");
@@ -2543,7 +2548,7 @@ var SHORTCUT_SCRIPT = [
 var RETRY_AFTER_FAILURE_MS = 24 * 36e5;
 function lastFailure(file, stamp) {
   try {
-    const f = JSON.parse(fs15.readFileSync(file, "utf8"));
+    const f = JSON.parse(fs16.readFileSync(file, "utf8"));
     return f.stamp === stamp && typeof f.at === "number" ? f.at : null;
   } catch {
     return null;
@@ -2556,12 +2561,12 @@ function powershell(env) {
 }
 function installWinLauncher(o) {
   const p = winLauncherPaths(o.env, o.home);
-  writeIfChanged(p.icon, pngToIco(fs15.readFileSync(path15.join(o.distDir, "ui", "icons", "icon-256.png"))));
+  writeIfChanged(p.icon, pngToIco(fs16.readFileSync(path15.join(o.distDir, "ui", "icons", "icon-256.png"))));
   const openScript = path15.join(o.distDir, "open.mjs");
   const stamp = JSON.stringify({ node: o.node, openScript, icon: p.icon, comment: o.comment });
   let same = false;
   try {
-    same = fs15.existsSync(p.shortcut) && fs15.readFileSync(p.stamp, "utf8") === stamp;
+    same = fs16.existsSync(p.shortcut) && fs16.readFileSync(p.stamp, "utf8") === stamp;
   } catch {
   }
   if (same) return true;
@@ -2570,7 +2575,7 @@ function installWinLauncher(o) {
   if (failedAt !== null && now - failedAt >= 0 && now - failedAt < RETRY_AFTER_FAILURE_MS) {
     throw new Error(`launcher: Start menu shortcut skipped: PowerShell failed at ${new Date(failedAt).toISOString()}; next try 24 h later or when the plugin or Node path changes`);
   }
-  fs15.mkdirSync(path15.dirname(p.shortcut), { recursive: true });
+  fs16.mkdirSync(path15.dirname(p.shortcut), { recursive: true });
   const r = (o.spawn ?? defaultSpawn)(
     powershell(o.env),
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_SCRIPT],
@@ -2595,14 +2600,14 @@ function installWinLauncher(o) {
     throw new Error(`launcher: PowerShell could not create the Start menu shortcut (${r.error?.message ?? `exit ${r.status}`})`);
   }
   writeIfChanged(p.stamp, Buffer.from(stamp, "utf8"));
-  fs15.rmSync(p.failStamp, { force: true });
+  fs16.rmSync(p.failStamp, { force: true });
   return true;
 }
 function removeWinLauncher(env, home) {
   const p = winLauncherPaths(env, home);
-  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs15.rmSync(f, { force: true });
+  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs16.rmSync(f, { force: true });
   try {
-    fs15.rmdirSync(p.dir);
+    fs16.rmdirSync(p.dir);
   } catch {
   }
 }
@@ -2650,7 +2655,7 @@ function installLauncher(o = {}) {
   if (platform === "darwin") return installMacLauncher({ home, node, distDir });
   if (platform !== "linux") return false;
   const p = launcherPaths(env, home);
-  writeIfChanged(p.iconFile, fs16.readFileSync(path16.join(distDir, "ui", "icons", "icon-512.png")));
+  writeIfChanged(p.iconFile, fs17.readFileSync(path16.join(distDir, "ui", "icons", "icon-512.png")));
   const entry = desktopEntry({ node, openScript: path16.join(distDir, "open.mjs"), icon: p.iconFile, comment });
   writeIfChanged(p.desktopFile, Buffer.from(entry, "utf8"));
   return true;
@@ -2663,7 +2668,7 @@ function removeLauncher(o = {}) {
   if (platform === "darwin") return removeMacLauncher(home);
   if (platform !== "linux") return;
   const p = launcherPaths(env, home);
-  for (const f of [p.desktopFile, p.iconFile]) fs16.rmSync(f, { force: true });
+  for (const f of [p.desktopFile, p.iconFile]) fs17.rmSync(f, { force: true });
 }
 
 // src/hooks/hook.ts
@@ -2698,7 +2703,7 @@ var output = (context, systemMessage) => ({
 async function tightenHome() {
   try {
     await ensureDir(paths().home);
-    await fs17.promises.chmod(paths().home, DIR_MODE);
+    await fs18.promises.chmod(paths().home, DIR_MODE);
   } catch {
   }
 }
@@ -2725,7 +2730,7 @@ async function connect(input, resolve, ctx) {
   await setBusy(sid);
   await clearWaiting(sid);
   await clearTurnOrigin(sid);
-  await fs17.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
+  await fs18.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
   const { language, openWindow } = await loadConfig();
   const statuslineUnsigned = await refreshStatusline(ctx);
   let status;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.8
+
+- On Linux, a pairing code seen by another account on the same computer no longer opens the app
+
 ## 0.11.7
 
 - Open a second conversation side by side: drag it from the list onto the open one, or choose "Open beside" in its ⋮ menu; the last one you clicked is the active one

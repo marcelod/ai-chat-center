@@ -6930,7 +6930,7 @@ ${r3.join("\n")}
 });
 
 // src/hub/main.ts
-import fs41 from "node:fs/promises";
+import fs42 from "node:fs/promises";
 import fsSync from "node:fs";
 import path42 from "node:path";
 import crypto13 from "node:crypto";
@@ -8063,7 +8063,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.11.7";
+var VERSION = "0.11.8";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -11304,8 +11304,146 @@ function createPairing(now = Date.now) {
   };
 }
 
+// src/hub/peerUid.ts
+import fsp from "node:fs/promises";
+import os5 from "node:os";
+
+// src/core/wsl.ts
+import fs19 from "node:fs";
+function isWsl(env = process.env, procVersion = () => fs19.readFileSync("/proc/version", "utf8")) {
+  if (env.WSL_DISTRO_NAME || env.WSL_INTEROP) return true;
+  try {
+    return /microsoft/i.test(procVersion());
+  } catch {
+    return false;
+  }
+}
+
+// src/hub/peerUid.ts
+var PROC_FILES = ["/proc/net/tcp", "/proc/net/tcp6"];
+var LIVE_STATES = /* @__PURE__ */ new Set(["01", "02", "05"]);
+var hostLittleEndian = os5.endianness() === "LE";
+function ipv4Key(bytes) {
+  return "00000000000000000000ffff" + bytes.map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function addressKey(addr) {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(addr);
+  if (v4) {
+    const bytes = v4.slice(1).map(Number);
+    return bytes.every((b) => b <= 255) ? ipv4Key(bytes) : null;
+  }
+  let text = addr.replace(/%.*$/, "");
+  const tail = /^(.*:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(text);
+  if (tail) {
+    const k = addressKey(tail[2]);
+    if (!k) return null;
+    text = `${tail[1]}${k.slice(24, 28)}:${k.slice(28)}`;
+  }
+  const halves = text.split("::");
+  if (halves.length > 2) return null;
+  const groups = (s) => s === "" ? [] : s.split(":");
+  const head = groups(halves[0]);
+  const rest = halves.length === 2 ? groups(halves[1]) : [];
+  const missing = 8 - head.length - rest.length;
+  if (halves.length === 2 ? missing < 1 : missing !== 0) return null;
+  const all = [...head, ...Array(halves.length === 2 ? missing : 0).fill("0"), ...rest];
+  if (!all.every((g) => /^[0-9a-fA-F]{1,4}$/.test(g))) return null;
+  return all.map((g) => g.toLowerCase().padStart(4, "0")).join("");
+}
+function procAddressKey(hex, littleEndian = hostLittleEndian) {
+  if (!/^[0-9A-Fa-f]+$/.test(hex) || hex.length !== 8 && hex.length !== 32) return null;
+  const bytes = [];
+  for (let w = 0; w < hex.length; w += 8) {
+    const word = [0, 2, 4, 6].map((i) => parseInt(hex.slice(w + i, w + i + 2), 16));
+    bytes.push(...littleEndian ? word.reverse() : word);
+  }
+  if (bytes.length === 4) return ipv4Key(bytes);
+  return bytes.map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function procEndpoint(field2, littleEndian) {
+  const i = field2.lastIndexOf(":");
+  if (i < 0) return null;
+  const key = procAddressKey(field2.slice(0, i), littleEndian);
+  const portHex = field2.slice(i + 1);
+  if (!key || !/^[0-9A-Fa-f]{4}$/.test(portHex)) return null;
+  return [key, parseInt(portHex, 16)];
+}
+function matchingUids(text, local, remote, littleEndian = hostLittleEndian) {
+  const uids = [];
+  for (const line of text.split("\n").slice(1)) {
+    const f = line.trim().split(/\s+/);
+    if (f.length < 10) continue;
+    if (!LIVE_STATES.has(f[3].toUpperCase())) continue;
+    if (f[9] === "0") continue;
+    const l = procEndpoint(f[1], littleEndian);
+    const r = procEndpoint(f[2], littleEndian);
+    if (!l || !r) continue;
+    if (l[0] !== local[0] || l[1] !== local[1] || r[0] !== remote[0] || r[1] !== remote[1]) continue;
+    const uid = Number(f[7]);
+    if (Number.isInteger(uid) && uid >= 0) uids.push(uid);
+  }
+  return uids;
+}
+async function lookupPeerUid(conn, read = (f) => fsp.readFile(f, "utf8"), littleEndian = hostLittleEndian) {
+  const { remoteAddress, remotePort, localAddress, localPort } = conn;
+  const clientKey = remoteAddress ? addressKey(remoteAddress) : null;
+  const hubKey = localAddress ? addressKey(localAddress) : null;
+  let readAny = false;
+  const uids = /* @__PURE__ */ new Set();
+  for (const file of PROC_FILES) {
+    let text;
+    try {
+      text = await read(file);
+    } catch {
+      continue;
+    }
+    readAny = true;
+    if (!clientKey || !hubKey || !remotePort || !localPort) continue;
+    for (const uid of matchingUids(text, [clientKey, remotePort], [hubKey, localPort], littleEndian)) uids.add(uid);
+  }
+  if (!readAny) return { status: "unreadable" };
+  if (uids.size !== 1) return { status: "not-found" };
+  return { status: "found", uid: [...uids][0] };
+}
+var MAX_REFUSAL_LINES = 20;
+function createPeerCheck(o = {}) {
+  const platform = o.platform ?? process.platform;
+  const log = o.log ?? (() => {
+  });
+  let wsl;
+  let warnedUnreadable = false;
+  const refusals = /* @__PURE__ */ new Set();
+  const refuse = (reason) => {
+    if (!refusals.has(reason) && refusals.size < MAX_REFUSAL_LINES) {
+      refusals.add(reason);
+      log(`pairing refused: ${reason}`);
+    }
+    return "refused";
+  };
+  return async (conn) => {
+    if (platform !== "linux") return "unchecked";
+    wsl ??= (o.wsl ?? (() => isWsl()))();
+    if (wsl) return "unchecked";
+    const mine = (o.uid ?? (() => process.getuid?.()))();
+    if (mine === void 0) return "unchecked";
+    const lookup = () => lookupPeerUid(conn, o.read, o.littleEndian);
+    let r = await lookup();
+    if (r.status === "not-found") r = await lookup();
+    if (r.status === "unreadable") {
+      if (!warnedUnreadable) {
+        warnedUnreadable = true;
+        log("pairing: /proc/net/tcp cannot be read, so the pairing code is not limited to this account");
+      }
+      return "unchecked";
+    }
+    if (r.status === "not-found") return refuse("the connection was not found in /proc/net/tcp");
+    if (r.uid !== mine) return refuse(`the connection belongs to another account (uid ${r.uid})`);
+    return "allowed";
+  };
+}
+
 // src/hub/staticFiles.ts
-import fs19 from "node:fs/promises";
+import fs20 from "node:fs/promises";
 import path17 from "node:path";
 
 // src/hub/http.ts
@@ -11417,9 +11555,9 @@ function createStaticHandler(staticDir) {
     if (target !== root && !target.startsWith(root + path17.sep)) return sendJson(res, 404, { error: "not found" });
     const send = async (file) => {
       try {
-        const st = await fs19.stat(file);
+        const st = await fs20.stat(file);
         if (!st.isFile()) return false;
-        const data = await fs19.readFile(file);
+        const data = await fs20.readFile(file);
         const ext = path17.extname(file).toLowerCase();
         const type = MIME2[ext] ?? "application/octet-stream";
         const headers = { "Content-Type": type, "Content-Length": data.length };
@@ -11433,7 +11571,7 @@ function createStaticHandler(staticDir) {
     };
     let rootExists = true;
     try {
-      rootExists = (await fs19.stat(root)).isDirectory();
+      rootExists = (await fs20.stat(root)).isDirectory();
     } catch {
       rootExists = false;
     }
@@ -11569,13 +11707,13 @@ data: ${JSON.stringify(c)}
 }
 
 // src/hub/folders.ts
-import fs20 from "node:fs/promises";
+import fs21 from "node:fs/promises";
 import path18 from "node:path";
 var isGitFolder = async (cwd) => await gitHeadFile(cwd) !== null;
 var MAX_FOLDERS = 50;
 var isDir = async (p) => {
   try {
-    return (await fs20.stat(p)).isDirectory();
+    return (await fs21.stat(p)).isDirectory();
   } catch {
     return false;
   }
@@ -11625,7 +11763,7 @@ function createHubContext(opts, fanOut) {
 }
 
 // src/hub/routes/public.ts
-function createPublicRoutes(ctx, pairing, port) {
+function createPublicRoutes(ctx, pairing, port, peerCheck) {
   const { token } = ctx;
   return async (req, res, url) => {
     const p = url.pathname;
@@ -11638,6 +11776,9 @@ function createPublicRoutes(ctx, pairing, port) {
       return sendJson(res, 200, { ok: true, version: VERSION, pid: process.pid, proof });
     }
     if (p === "/api/pair" && method === "POST") {
+      const s = req.socket;
+      const peer = await peerCheck({ remoteAddress: s.remoteAddress, remotePort: s.remotePort, localAddress: s.localAddress, localPort: s.localPort });
+      if (peer === "refused") throw new HttpError(403, "forbidden");
       const body2 = await readJsonBody(req);
       const code2 = body2 && typeof body2 === "object" && !Array.isArray(body2) ? body2.code : void 0;
       if (typeof code2 !== "string" || !pairing.redeem(code2)) throw new HttpError(400, "invalid code");
@@ -11705,8 +11846,8 @@ function createWindowRoutes(ctx, stream, pairing) {
 import path21 from "node:path";
 
 // src/hub/folderBrowse.ts
-import fs21 from "node:fs/promises";
-import os5 from "node:os";
+import fs22 from "node:fs/promises";
+import os6 from "node:os";
 import path19 from "node:path";
 var MESSAGES = {
   invalid: "invalid folder path",
@@ -11731,7 +11872,7 @@ function isInside(root, p) {
 var errCode = (e) => e?.code;
 async function realHome(home) {
   try {
-    return { given: path19.resolve(home), real: await fs21.realpath(home) };
+    return { given: path19.resolve(home), real: await fs22.realpath(home) };
   } catch {
     throw new FolderError("not-found");
   }
@@ -11740,7 +11881,7 @@ async function assertAncestorInside(given, home) {
   let dir = path19.dirname(given);
   for (; ; ) {
     try {
-      const real = await fs21.realpath(dir);
+      const real = await fs22.realpath(dir);
       if (!isInside(home.real, real)) throw new FolderError("outside");
       return;
     } catch (e) {
@@ -11757,7 +11898,7 @@ async function resolveIn(p, home) {
   if (!isInside(home.given, given) && !isInside(home.real, given)) throw new FolderError("outside");
   let real;
   try {
-    real = await fs21.realpath(given);
+    real = await fs22.realpath(given);
   } catch (e) {
     if (errCode(e) === "EACCES" || errCode(e) === "EPERM") throw new FolderError("denied");
     if (errCode(e) === "ENOENT" || errCode(e) === "ENOTDIR") await assertAncestorInside(given, home);
@@ -11765,14 +11906,14 @@ async function resolveIn(p, home) {
   }
   if (!isInside(home.real, real)) throw new FolderError("outside");
   try {
-    if (!(await fs21.stat(real)).isDirectory()) throw new FolderError("not-found");
+    if (!(await fs22.stat(real)).isDirectory()) throw new FolderError("not-found");
   } catch (e) {
     if (e instanceof FolderError) throw e;
     throw new FolderError(errCode(e) === "EACCES" ? "denied" : "not-found");
   }
   return real;
 }
-async function resolveHomeFolder(p, home = os5.homedir()) {
+async function resolveHomeFolder(p, home = os6.homedir()) {
   return resolveIn(p, await realHome(home));
 }
 var byName = (a, b) => {
@@ -11781,12 +11922,12 @@ var byName = (a, b) => {
   return x < y ? -1 : x > y ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 };
 async function browseFolder(p, opts = {}) {
-  const home = await realHome(opts.home ?? os5.homedir());
+  const home = await realHome(opts.home ?? os6.homedir());
   const homeReal = home.real;
   const dir = p === void 0 ? homeReal : await resolveIn(p, home);
   let dirents;
   try {
-    dirents = await fs21.readdir(dir, { withFileTypes: true });
+    dirents = await fs22.readdir(dir, { withFileTypes: true });
   } catch (e) {
     throw new FolderError(errCode(e) === "EACCES" || errCode(e) === "EPERM" ? "denied" : "not-found");
   }
@@ -11797,8 +11938,8 @@ async function browseFolder(p, opts = {}) {
     if (d.isDirectory()) entries2.push({ name: d.name, path: full });
     else if (d.isSymbolicLink()) {
       try {
-        const target = await fs21.realpath(full);
-        if (isInside(homeReal, target) && (await fs21.stat(target)).isDirectory()) entries2.push({ name: d.name, path: full });
+        const target = await fs22.realpath(full);
+        if (isInside(homeReal, target) && (await fs22.stat(target)).isDirectory()) entries2.push({ name: d.name, path: full });
       } catch {
       }
     }
@@ -11814,7 +11955,7 @@ async function browseFolder(p, opts = {}) {
 }
 
 // src/hub/search.ts
-import fs22 from "node:fs/promises";
+import fs23 from "node:fs/promises";
 
 // src/shared/search.ts
 var MIN_QUERY = 2;
@@ -11904,7 +12045,7 @@ async function endedSignature(sid) {
   const reg = await getRegistration(sid).catch(() => null);
   if (!reg || isActive(reg)) return null;
   try {
-    const st = await fs22.stat(reg.transcriptPath);
+    const st = await fs23.stat(reg.transcriptPath);
     return [reg.transcriptPath, st.size, st.mtimeMs, trustedKeys(reg).join(",")].join("\0");
   } catch {
     return null;
@@ -11948,8 +12089,8 @@ async function searchAll(provider, q, cache2 = defaultCache) {
 }
 
 // src/hub/suggestions.ts
-import fs23 from "node:fs";
-import fsp from "node:fs/promises";
+import fs24 from "node:fs";
+import fsp2 from "node:fs/promises";
 import path20 from "node:path";
 import readline from "node:readline";
 
@@ -12029,8 +12170,8 @@ function candidate(text) {
 }
 async function safePath(src) {
   try {
-    const real = await fsp.realpath(src.path);
-    const root = await fsp.realpath(src.projects);
+    const real = await fsp2.realpath(src.path);
+    const root = await fsp2.realpath(src.projects);
     if (path20.extname(real).toLowerCase() !== ".jsonl" || !isInside(root, real) || real === root) return null;
     return real;
   } catch {
@@ -12039,7 +12180,7 @@ async function safePath(src) {
 }
 async function scanFile(file, size, keys, since, maxBytes, tally) {
   const start = Math.max(0, size - maxBytes);
-  const stream = fs23.createReadStream(file, { start, end: Math.max(start, size - 1), encoding: "utf8" });
+  const stream = fs24.createReadStream(file, { start, end: Math.max(start, size - 1), encoding: "utf8" });
   const lines2 = readline.createInterface({ input: stream, crlfDelay: Infinity });
   let first = start > 0;
   const queued = [];
@@ -12090,7 +12231,7 @@ async function suggestReplies(sources, opts = {}) {
     if (!file || seen.has(file)) continue;
     seen.add(file);
     try {
-      const st = await fsp.stat(file);
+      const st = await fsp2.stat(file);
       if (!st.isFile() || st.mtimeMs < since) continue;
       files.push({ file, size: st.size, mtime: st.mtimeMs, keys: src.keys });
     } catch {
@@ -12160,7 +12301,7 @@ function createFolderRoutes(ctx) {
 }
 
 // src/hub/routes/config.ts
-import fs26 from "node:fs/promises";
+import fs27 from "node:fs/promises";
 
 // src/shared/windowSize.ts
 var MIN_WINDOW_SIZE = { width: 480, height: 480 };
@@ -12226,7 +12367,7 @@ function parseChangelog(text) {
 }
 
 // src/hub/pluginOptions.ts
-import fs25 from "node:fs/promises";
+import fs26 from "node:fs/promises";
 import path24 from "node:path";
 
 // src/core/statuslineState.ts
@@ -12250,13 +12391,13 @@ async function readStatuslineState() {
 }
 
 // src/hub/updateCheck/index.ts
-import os6 from "node:os";
+import os7 from "node:os";
 import path23 from "node:path";
 import { spawn } from "node:child_process";
 
 // src/hub/updateCheck/git.ts
 import { spawn as nodeSpawn2 } from "node:child_process";
-import fs24 from "node:fs/promises";
+import fs25 from "node:fs/promises";
 import path22 from "node:path";
 var OUTPUT_CAP = 64 * 1024;
 var CONFIG_TIMEOUT_MS = 5e3;
@@ -12326,10 +12467,10 @@ function defaultKillGroup(platform, spawn3) {
 }
 async function defaultPrepare(platform) {
   const dir = emptyHooksDir();
-  await fs24.mkdir(dir, { recursive: true, mode: DIR_MODE });
+  await fs25.mkdir(dir, { recursive: true, mode: DIR_MODE });
   if (platform === "win32") {
     const askpass = failingAskpass(platform);
-    await fs24.writeFile(askpass, "@exit /b 1\r\n", { flag: "wx" }).catch((e) => {
+    await fs25.writeFile(askpass, "@exit /b 1\r\n", { flag: "wx" }).catch((e) => {
       if (e.code !== "EEXIST") throw e;
     });
   }
@@ -12423,7 +12564,7 @@ function updateCheckOffByEnv(env = process.env) {
   const v = env.AI_CHAT_CENTER_NO_UPDATE_CHECK?.trim().toLowerCase();
   return v !== void 0 && v !== "" && v !== "0" && v !== "false";
 }
-function forLog(msg, home = os6.homedir()) {
+function forLog(msg, home = os7.homedir()) {
   let s = stripUserInfo(msg);
   if (home && home !== "/") s = s.split(home).join("~");
   s = s.replace(/\s+/g, " ").trim();
@@ -12452,7 +12593,7 @@ var cacheFile = () => path23.join(paths().home, "update-check.json");
 function createUpdateChecker(deps) {
   const version = deps.version ?? VERSION;
   const now = deps.now ?? Date.now;
-  const home = deps.home ?? os6.homedir();
+  const home = deps.home ?? os7.homedir();
   const enabled = deps.enabled ?? defaultEnabled;
   const readCache = deps.readCache ?? (() => readJson(cacheFile()));
   const writeCache = deps.writeCache ?? ((c) => writeJsonAtomic(cacheFile(), c));
@@ -12619,7 +12760,7 @@ function createUpdateChecker(deps) {
 function startHubSwap(install, log, spawnFn = spawn) {
   try {
     const hookPath = path23.join(install.root, "dist", "hook.mjs");
-    const child = spawnFn(process.execPath, [hookPath, "hub-upgrade"], { detached: true, stdio: "ignore", windowsHide: true, cwd: os6.homedir() });
+    const child = spawnFn(process.execPath, [hookPath, "hub-upgrade"], { detached: true, stdio: "ignore", windowsHide: true, cwd: os7.homedir() });
     child.on("error", (e) => log(`hub swap after the folder update: the helper could not start: ${e.message}`));
     child.unref();
   } catch (e) {
@@ -12632,7 +12773,7 @@ async function usageState(deps = {}) {
   const file = deps.settingsFile ?? path24.join(claudeConfigDir(), "settings.json");
   let settings;
   try {
-    settings = JSON.parse(await fs25.readFile(file, "utf8"));
+    settings = JSON.parse(await fs26.readFile(file, "utf8"));
   } catch (e) {
     if (e.code === "ENOENT") return "off";
     return "unknown";
@@ -12699,7 +12840,7 @@ function createConfigRoutes(ctx) {
       if (!opts.changelogFile) return sendJson(res, 200, []);
       let text;
       try {
-        text = await fs26.readFile(opts.changelogFile, "utf8");
+        text = await fs27.readFile(opts.changelogFile, "utf8");
       } catch (e) {
         if (e.code === "ENOENT") return sendJson(res, 200, []);
         log(`reading the changelog failed: ${e.code ?? "error"}`);
@@ -12729,9 +12870,9 @@ function createConfigRoutes(ctx) {
 // src/hub/terminal.ts
 import { spawn as nodeSpawn4, execFile as execFile2 } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import fs27 from "node:fs";
-import { promises as fsp2 } from "node:fs";
-import os8 from "node:os";
+import fs28 from "node:fs";
+import { promises as fsp3 } from "node:fs";
+import os9 from "node:os";
 import path25 from "node:path";
 
 // src/hub/terminalScreen.ts
@@ -12983,7 +13124,7 @@ var TerminalMirror = class {
 var import_headless2 = __toESM(require_xterm_headless(), 1);
 var import_addon_unicode112 = __toESM(require_addon_unicode11(), 1);
 import { spawn as nodeSpawn3 } from "node:child_process";
-import os7 from "node:os";
+import os8 from "node:os";
 var SHIFT_TAB = "\x1B[Z";
 var FOOTER_RE = /(?:⏸|⏵⏵)\s*(manual mode|accept edits|plan mode|auto mode|bypass permissions|don['’]t ask) on\b/;
 var LABELS = {
@@ -13076,7 +13217,7 @@ async function openAttachScreen(id, deps = {}) {
   term.loadAddon(new import_addon_unicode112.default.Unicode11Addon());
   term.unicode.activeVersion = "11";
   const child = spawn3("script", args, {
-    cwd: os7.homedir(),
+    cwd: os8.homedir(),
     env: { ...cleanEnv(deps.env ?? process.env), TERM: "xterm-256color", COLUMNS: String(cols), LINES: String(rows) },
     stdio: ["pipe", "pipe", "pipe"]
   });
@@ -13372,7 +13513,7 @@ var TerminalManager = class {
   }
   start(t) {
     const env = { ...cleanEnv(this.deps.env ?? process.env, t.configDir), TERM: "xterm-256color", COLORTERM: "truecolor", COLUMNS: String(t.cols), LINES: String(t.rows) };
-    const child = this.spawnFn("script", scriptArgs(t.bgId, this.platform), { cwd: os8.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = this.spawnFn("script", scriptArgs(t.bgId, this.platform), { cwd: os9.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
     t.child = child;
     t.attachPid = null;
     child.stdout?.on("data", (d) => {
@@ -13484,8 +13625,8 @@ var TerminalManager = class {
     }
     const file = this.deps.pidFile ?? paths().terminalsFile;
     try {
-      fs27.mkdirSync(path25.dirname(file), { recursive: true, mode: 448 });
-      fs27.writeFileSync(file, JSON.stringify({ pids }), { mode: 384 });
+      fs28.mkdirSync(path25.dirname(file), { recursive: true, mode: 448 });
+      fs28.writeFileSync(file, JSON.stringify({ pids }), { mode: 384 });
     } catch (e) {
       this.log(`terminals file write failed: ${e.message}`);
     }
@@ -13494,7 +13635,7 @@ var TerminalManager = class {
 async function reapOrphans(file = paths().terminalsFile, kill = (pid, sig) => process.kill(pid, sig), cmdline = (pid) => readCmdline(pid, process.platform)) {
   let pids;
   try {
-    pids = JSON.parse(await fsp2.readFile(file, "utf8")).pids;
+    pids = JSON.parse(await fsp3.readFile(file, "utf8")).pids;
   } catch {
     pids = void 0;
   }
@@ -13509,13 +13650,13 @@ async function reapOrphans(file = paths().terminalsFile, kill = (pid, sig) => pr
       }
     }
   }
-  await fsp2.rm(file, { force: true }).catch(() => {
+  await fsp3.rm(file, { force: true }).catch(() => {
   });
 }
 var run = (cmd, args) => new Promise((resolve2, reject) => execFile2(cmd, args, { timeout: 3e3 }, (e, out) => e ? reject(e) : resolve2(String(out))));
 async function readCmdline(pid, platform) {
   try {
-    if (platform === "linux") return (await fsp2.readFile(`/proc/${pid}/cmdline`, "utf8")).split("\0").join(" ").trim() || null;
+    if (platform === "linux") return (await fsp3.readFile(`/proc/${pid}/cmdline`, "utf8")).split("\0").join(" ").trim() || null;
     return (await run("ps", ["-o", "command=", "-p", String(pid)])).trim() || null;
   } catch {
     return null;
@@ -13523,7 +13664,7 @@ async function readCmdline(pid, platform) {
 }
 async function childPids(pid, platform) {
   try {
-    const out = platform === "linux" ? await fsp2.readFile(`/proc/${pid}/task/${pid}/children`, "utf8") : await run("pgrep", ["-P", String(pid)]);
+    const out = platform === "linux" ? await fsp3.readFile(`/proc/${pid}/task/${pid}/children`, "utf8") : await run("pgrep", ["-P", String(pid)]);
     return out.split(/\s+/).filter(Boolean).map(Number).filter(Number.isInteger);
   } catch {
     return [];
@@ -13543,7 +13684,7 @@ async function resizeAttachPty(pid, cols, rows, platform) {
   const c = String(clamp2(cols, MIN_COLS, MAX_COLS));
   const r = String(clamp2(rows, MIN_ROWS, MAX_ROWS));
   if (platform === "linux") {
-    const tty = await fsp2.readlink(`/proc/${pid}/fd/0`);
+    const tty = await fsp3.readlink(`/proc/${pid}/fd/0`);
     if (!/^\/dev\/pts\/\d+$/.test(tty)) throw new Error("the attach has no pty");
     await run("stty", ["-F", tty, "cols", c, "rows", r]);
   } else {
@@ -13731,11 +13872,11 @@ data: ${JSON.stringify(data)}
 }
 
 // src/hub/routes/background.ts
-import os11 from "node:os";
+import os12 from "node:os";
 import path31 from "node:path";
 
 // src/hub/startTemplates.ts
-import fs28 from "node:fs/promises";
+import fs29 from "node:fs/promises";
 import path26 from "node:path";
 var isTemplateName = isAgentName;
 var isTemplateKind = (v) => v === "skill" || v === "agent";
@@ -13805,9 +13946,9 @@ function parseFrontmatter(text) {
 async function readHead(file) {
   let h;
   try {
-    const st = await fs28.stat(file);
+    const st = await fs29.stat(file);
     if (!st.isFile()) return null;
-    h = await fs28.open(file, "r");
+    h = await fs29.open(file, "r");
     const buf = Buffer.alloc(Math.min(HEAD_BYTES2, st.size));
     const { bytesRead } = await h.read(buf, 0, buf.length, 0);
     return buf.subarray(0, bytesRead).toString("utf8");
@@ -13820,7 +13961,7 @@ async function readHead(file) {
 }
 async function entries(dir) {
   try {
-    return (await fs28.readdir(dir)).filter((n) => !n.startsWith(".")).sort().slice(0, MAX_ENTRIES2);
+    return (await fs29.readdir(dir)).filter((n) => !n.startsWith(".")).sort().slice(0, MAX_ENTRIES2);
   } catch {
     return [];
   }
@@ -13911,19 +14052,19 @@ async function typeWhenReady(bgId, text, d) {
 }
 
 // src/hub/pluginUpdate.ts
-import os9 from "node:os";
+import os10 from "node:os";
 import path28 from "node:path";
 
 // src/core/pluginInstall.ts
-import fs29 from "node:fs";
+import fs30 from "node:fs";
 import path27 from "node:path";
 var MARKETPLACE = "ai-chat-center";
 var PLUGIN_ID = `ai-chat-center@${MARKETPLACE}`;
 var MAX_FILE = 1024 * 1024;
 async function readEntry(file, keyPath) {
-  const st = await fs29.promises.stat(file);
+  const st = await fs30.promises.stat(file);
   if (!st.isFile() || st.size > MAX_FILE) return null;
-  let cur = JSON.parse(await fs29.promises.readFile(file, "utf8"));
+  let cur = JSON.parse(await fs30.promises.readFile(file, "utf8"));
   for (const k of [...keyPath, MARKETPLACE]) {
     if (!cur || typeof cur !== "object" || Array.isArray(cur) || !Object.hasOwn(cur, k)) return null;
     cur = cur[k];
@@ -13971,7 +14112,7 @@ function failure(r, j) {
   return { outcome: "failed", error: shortError(msg ?? r.out) || `claude exited with code ${r.code}` };
 }
 async function updatePlugin(configDir, deps = {}) {
-  const home = deps.home ?? os9.homedir();
+  const home = deps.home ?? os10.homedir();
   const readInstall = deps.readInstall ?? readMarketplaceInstall;
   const install = await readInstall(configDir ?? path28.join(home, ".claude")).catch(() => null);
   if (install?.kind === "folder") return { outcome: "folder" };
@@ -14008,18 +14149,18 @@ var FOLDER_BLOCKS = [
 
 // src/hub/openTerminal.ts
 import { spawn as nodeSpawn5 } from "node:child_process";
-import fs31 from "node:fs";
-import os10 from "node:os";
+import fs32 from "node:fs";
+import os11 from "node:os";
 import path30 from "node:path";
 
 // src/hooks/openWindow.ts
-import fs30 from "node:fs";
+import fs31 from "node:fs";
 function isExecutableFile(p, platform = process.platform, checks = {}) {
-  const stat2 = checks.stat ?? fs30.statSync;
-  const access = checks.access ?? fs30.accessSync;
+  const stat2 = checks.stat ?? fs31.statSync;
+  const access = checks.access ?? fs31.accessSync;
   try {
     if (!stat2(p).isFile()) return false;
-    if (platform !== "win32") access(p, fs30.constants.X_OK);
+    if (platform !== "win32") access(p, fs31.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -14064,7 +14205,7 @@ function findInPath(name, dirs, exists2) {
   }
   return null;
 }
-function linuxTerminal(id, cwd, env, exists2, realpath = fs31.realpathSync) {
+function linuxTerminal(id, cwd, env, exists2, realpath = fs32.realpathSync) {
   const run2 = ["claude", "attach", id];
   const dirs = (env.PATH ?? "").split(path30.posix.delimiter).filter((d) => path30.posix.isAbsolute(d));
   for (const [name, argsFor] of LINUX_TERMINALS) {
@@ -14108,7 +14249,7 @@ async function openTerminal(t, deps = {}) {
   if (!isAbs(t.cwd)) return { ok: false, code: "spawn-failed", error: "the session folder is not an absolute path" };
   let isDir3 = false;
   try {
-    isDir3 = (deps.isDir ?? ((p) => fs31.statSync(p).isDirectory()))(t.cwd);
+    isDir3 = (deps.isDir ?? ((p) => fs32.statSync(p).isDirectory()))(t.cwd);
   } catch {
     isDir3 = false;
   }
@@ -14119,9 +14260,9 @@ async function openTerminal(t, deps = {}) {
   if (platform === "darwin") {
     let dir;
     try {
-      dir = (deps.mkdtemp ?? (() => fs31.mkdtempSync(path30.join(os10.tmpdir(), "ai-chat-center-term-"))))();
+      dir = (deps.mkdtemp ?? (() => fs32.mkdtempSync(path30.join(os11.tmpdir(), "ai-chat-center-term-"))))();
       const file = path30.posix.join(dir, `attach-${t.bgId}.command`);
-      (deps.writeFile ?? ((p, d, mode) => fs31.writeFileSync(p, d, { mode, flag: "wx" })))(file, macCommandScript(t.bgId, t.cwd, file, configDir), 448);
+      (deps.writeFile ?? ((p, d, mode) => fs32.writeFileSync(p, d, { mode, flag: "wx" })))(file, macCommandScript(t.bgId, t.cwd, file, configDir), 448);
       cmd = "/usr/bin/open";
       args = ["-a", "Terminal", file];
     } catch (e) {
@@ -14135,7 +14276,7 @@ async function openTerminal(t, deps = {}) {
     procEnv = { ...procEnv, NoDefaultCurrentDirectoryInExePath: "1" };
     const local = env.LOCALAPPDATA;
     const wt = local && path30.win32.isAbsolute(local) ? path30.win32.join(local, "Microsoft", "WindowsApps", "wt.exe") : null;
-    const has = deps.exists ?? ((p) => fs31.existsSync(p));
+    const has = deps.exists ?? ((p) => fs32.existsSync(p));
     if (wt && has(wt)) {
       cmd = wt;
       args = ["-d", ".", ...run2];
@@ -14184,7 +14325,7 @@ function createBackgroundRoutes(ctx, terminals) {
   const listStopped = opts.bg?.listStopped ?? (() => queryStoppedBackground());
   const manage = opts.bg?.manage ?? ((a, id, configDir) => manageBackground(a, id, configDir));
   const update = opts.bg?.updatePlugin ?? ((configDir) => updatePlugin(configDir));
-  const home = opts.bg?.home ?? os11.homedir();
+  const home = opts.bg?.home ?? os12.homedir();
   const attachScreen = opts.bg?.modeScreen ?? ((id) => openAttachScreen(id));
   const runSwitch = opts.bg?.switchMode ?? ((screen, target) => switchMode(screen, target));
   let updating = false;
@@ -14627,12 +14768,12 @@ function createBackgroundRoutes(ctx, terminals) {
 }
 
 // src/hub/routes/sidePanel.ts
-import os13 from "node:os";
-import fs33 from "node:fs/promises";
+import os14 from "node:os";
+import fs34 from "node:fs/promises";
 import path33 from "node:path";
 
 // src/hub/sessionFiles.ts
-import fs32 from "node:fs/promises";
+import fs33 from "node:fs/promises";
 import path32 from "node:path";
 
 // src/shared/fileTypes.ts
@@ -14764,7 +14905,7 @@ async function realRoots(folders) {
   const out = [];
   for (const g of folders) {
     try {
-      out.push({ given: path32.resolve(g), real: await fs32.realpath(g) });
+      out.push({ given: path32.resolve(g), real: await fs33.realpath(g) });
     } catch {
     }
   }
@@ -14796,7 +14937,7 @@ async function context(r) {
   if (r.home) {
     homes.push(path32.resolve(r.home));
     try {
-      homes.push(await fs32.realpath(r.home));
+      homes.push(await fs33.realpath(r.home));
     } catch {
     }
   }
@@ -14814,7 +14955,7 @@ async function assertAncestorInside2(given, roots) {
   let dir = path32.dirname(given);
   for (; ; ) {
     try {
-      const real = await fs32.realpath(dir);
+      const real = await fs33.realpath(dir);
       if (!insideAny(roots, real, "real")) throw new SessionFileError("outside");
       return;
     } catch (e) {
@@ -14835,7 +14976,7 @@ async function resolve(p, r, ctx) {
   assertNotPrivate(given, ctx, "given");
   let real;
   try {
-    real = await fs32.realpath(given);
+    real = await fs33.realpath(given);
   } catch (e) {
     if (errCode2(e) === "EACCES" || errCode2(e) === "EPERM") throw new SessionFileError("denied");
     await assertAncestorInside2(given, roots);
@@ -14846,7 +14987,7 @@ async function resolve(p, r, ctx) {
   assertNotPrivate(real, ctx, "real");
   let size;
   try {
-    const st = await fs32.stat(real);
+    const st = await fs33.stat(real);
     if (!st.isFile()) throw new SessionFileError("not-found");
     size = st.size;
   } catch (e) {
@@ -14857,7 +14998,7 @@ async function resolve(p, r, ctx) {
   return { real, ft, size };
 }
 async function readCapped(file, max) {
-  const fh = await fs32.open(file, "r");
+  const fh = await fs33.open(file, "r");
   try {
     const buf = Buffer.alloc(max);
     let n = 0;
@@ -14925,7 +15066,7 @@ async function listSessionFolder(rel, r, limit = MAX_LIST_ENTRIES) {
   }
   let dir;
   try {
-    dir = await fs32.realpath(given);
+    dir = await fs33.realpath(given);
   } catch (e) {
     if (errCode2(e) === "EACCES" || errCode2(e) === "EPERM") throw new SessionFileError("denied");
     await assertAncestorInside2(given, ctx.roots);
@@ -14935,8 +15076,8 @@ async function listSessionFolder(rel, r, limit = MAX_LIST_ENTRIES) {
   if (hasUnlistedSegment(root.real, dir) || isPrivate(dir, ctx.homes)) throw new SessionFileError("private");
   let dirents;
   try {
-    if (!(await fs32.stat(dir)).isDirectory()) throw new SessionFileError("not-found");
-    dirents = await fs32.readdir(dir, { withFileTypes: true });
+    if (!(await fs33.stat(dir)).isDirectory()) throw new SessionFileError("not-found");
+    dirents = await fs33.readdir(dir, { withFileTypes: true });
   } catch (e) {
     if (e instanceof SessionFileError) throw e;
     throw new SessionFileError(errCode2(e) === "EACCES" || errCode2(e) === "EPERM" ? "denied" : "not-found");
@@ -14952,9 +15093,9 @@ async function listSessionFolder(rel, r, limit = MAX_LIST_ENTRIES) {
     else if (d.isFile()) isDir3 = false;
     else if (d.isSymbolicLink()) {
       try {
-        const target = await fs32.realpath(full);
+        const target = await fs33.realpath(full);
         if (!isInside(root.real, target) || hasUnlistedSegment(root.real, target) || isPrivate(target, ctx.homes)) continue;
-        const st = await fs32.stat(target);
+        const st = await fs33.stat(target);
         if (st.isDirectory()) isDir3 = true;
         else if (st.isFile()) isDir3 = false;
         else continue;
@@ -14971,7 +15112,7 @@ async function listSessionFolder(rel, r, limit = MAX_LIST_ENTRIES) {
 // src/hub/sessionScreen.ts
 var import_headless3 = __toESM(require_xterm_headless(), 1);
 import { spawn as nodeSpawn6 } from "node:child_process";
-import os12 from "node:os";
+import os13 from "node:os";
 var MAX_SCREEN_CHARS = 2e5;
 var MAX_BYTES = 512 * 1024;
 var TIMEOUT_MS = 1e4;
@@ -15082,7 +15223,7 @@ function readScreen(bgId, deps = {}) {
     };
     try {
       child = spawn3("claude", ["logs", bgId], {
-        cwd: os12.homedir(),
+        cwd: os13.homedir(),
         env: { ...cleanEnv(deps.env ?? process.env, configDirFor(deps.configDir, void 0, platform)), COLUMNS: "200" },
         shell: false,
         windowsHide: true,
@@ -15118,7 +15259,7 @@ function readScreen(bgId, deps = {}) {
 // src/hub/routes/sidePanel.ts
 async function folderGone(dir) {
   try {
-    return !(await fs33.stat(dir)).isDirectory();
+    return !(await fs34.stat(dir)).isDirectory();
   } catch (e) {
     const code2 = e.code;
     return code2 === "ENOENT" || code2 === "ENOTDIR";
@@ -15164,7 +15305,7 @@ function createSidePanelRoutes(ctx) {
       const fileRoute = sp[2] === "file" || sp[2] === "files/list" || sp[2] === "files/exists";
       const base = fileRoute ? await sessionFolder(sid, reg.cwd) : reg.cwd;
       const attachments = sessionAttachmentsDir(sid);
-      const roots = { base, roots: [base, attachments], home: opts.bg?.home ?? os13.homedir(), open: [attachments] };
+      const roots = { base, roots: [base, attachments], home: opts.bg?.home ?? os14.homedir(), open: [attachments] };
       const asked = url.searchParams.get("path") ?? "";
       if (sp[2] === "file" && method === "GET") {
         await assertFolderThere(base, asked, attachments);
@@ -15528,7 +15669,7 @@ function createSessionRoutes(ctx, more) {
 }
 
 // src/hub/server.ts
-import os16 from "node:os";
+import os17 from "node:os";
 
 // src/shared/schedules.ts
 var SCHEDULE_MODES = ["auto", "manual"];
@@ -15681,7 +15822,7 @@ function slotsBetween(rule, after, upTo, cap = 400) {
 
 // src/core/schedules.ts
 import crypto12 from "node:crypto";
-import fs34 from "node:fs/promises";
+import fs35 from "node:fs/promises";
 import path35 from "node:path";
 var scheduleDir = () => path35.join(paths().home, "schedules");
 var schedulesFile = () => path35.join(scheduleDir(), "schedules.json");
@@ -15743,7 +15884,7 @@ async function writeRuns(id, f) {
   await writeJsonAtomic(runsFile(id), f);
 }
 async function removeRuns(id) {
-  await fs34.rm(runsFile(id), { force: true });
+  await fs35.rm(runsFile(id), { force: true });
 }
 async function withSchedulesLock(fn) {
   await ensureDir(scheduleDir());
@@ -15752,8 +15893,8 @@ async function withSchedulesLock(fn) {
 
 // src/hub/scheduler/osScheduler.ts
 import { spawn as spawn2 } from "node:child_process";
-import fs35 from "node:fs/promises";
-import os14 from "node:os";
+import fs36 from "node:fs/promises";
+import os15 from "node:os";
 import path36 from "node:path";
 var WAKE_LEAD_MIN = 2;
 function wakeRule(frequency, time) {
@@ -15825,9 +15966,9 @@ function systemdScheduler(o) {
     async install(id, rule) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
       const u = systemdUnits(id, o.script, rule);
-      await fs35.mkdir(dir, { recursive: true });
-      await fs35.writeFile(path36.join(dir, `${UNIT(id)}.service`), u.service, { mode: 420 });
-      await fs35.writeFile(path36.join(dir, `${UNIT(id)}.timer`), u.timer, { mode: 420 });
+      await fs36.mkdir(dir, { recursive: true });
+      await fs36.writeFile(path36.join(dir, `${UNIT(id)}.service`), u.service, { mode: 420 });
+      await fs36.writeFile(path36.join(dir, `${UNIT(id)}.timer`), u.timer, { mode: 420 });
       let r = await ctl("daemon-reload");
       if (r.code !== 0) throw fail("systemctl --user daemon-reload", r);
       r = await ctl("enable", "--now", `${UNIT(id)}.timer`);
@@ -15837,21 +15978,21 @@ function systemdScheduler(o) {
     async remove(id) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
       const files = [`${UNIT(id)}.timer`, `${UNIT(id)}.service`].map((f) => path36.join(dir, f));
-      const present = (await Promise.all(files.map((f) => fs35.stat(f).then(() => true, () => false)))).some(Boolean);
+      const present = (await Promise.all(files.map((f) => fs36.stat(f).then(() => true, () => false)))).some(Boolean);
       if (!present) return;
       await ctl("disable", "--now", `${UNIT(id)}.timer`);
-      for (const f of files) await fs35.rm(f, { force: true });
+      for (const f of files) await fs36.rm(f, { force: true });
       await ctl("daemon-reload");
     },
     async list() {
       let names;
       try {
-        names = await fs35.readdir(dir);
+        names = await fs36.readdir(dir);
       } catch {
         return [];
       }
       const ids = names.map((n) => /^ai-chat-center-schedule-([a-z0-9]{12})\.timer$/.exec(n)?.[1]).filter((x) => !!x);
-      const mine = await Promise.all(ids.map((id) => fs35.readFile(path36.join(dir, `${UNIT(id)}.service`), "utf8").then((t) => t.includes(unitQuote(o.script)), () => false)));
+      const mine = await Promise.all(ids.map((id) => fs36.readFile(path36.join(dir, `${UNIT(id)}.service`), "utf8").then((t) => t.includes(unitQuote(o.script)), () => false)));
       return ids.filter((_, i) => mine[i]);
     }
   };
@@ -15938,27 +16079,27 @@ function launchdScheduler(o) {
     kind: "launchd",
     async install(id, rule) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
-      await fs35.mkdir(dir, { recursive: true });
+      await fs36.mkdir(dir, { recursive: true });
       await o.run("launchctl", ["bootout", `${domain}/${LABEL(id)}`]);
-      await fs35.writeFile(file(id), launchdPlist(id, o.script, rule), { mode: 420 });
+      await fs36.writeFile(file(id), launchdPlist(id, o.script, rule), { mode: 420 });
       const r = await o.run("launchctl", ["bootstrap", domain, file(id)]);
       if (r.code !== 0) throw fail("launchctl bootstrap", r);
     },
     async remove(id) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
-      if (!await fs35.stat(file(id)).then(() => true, () => false)) return;
+      if (!await fs36.stat(file(id)).then(() => true, () => false)) return;
       await o.run("launchctl", ["bootout", `${domain}/${LABEL(id)}`]);
-      await fs35.rm(file(id), { force: true });
+      await fs36.rm(file(id), { force: true });
     },
     async list() {
       let names;
       try {
-        names = await fs35.readdir(dir);
+        names = await fs36.readdir(dir);
       } catch {
         return [];
       }
       const ids = names.map((n) => /^com\.ai-chat-center\.schedule\.([a-z0-9]{12})\.plist$/.exec(n)?.[1]).filter((x) => !!x);
-      const mine = await Promise.all(ids.map((id) => fs35.readFile(file(id), "utf8").then((t) => t.includes(`<string>${xml(o.script)}</string>`), () => false)));
+      const mine = await Promise.all(ids.map((id) => fs36.readFile(file(id), "utf8").then((t) => t.includes(`<string>${xml(o.script)}</string>`), () => false)));
       return ids.filter((_, i) => mine[i]);
     }
   };
@@ -15993,7 +16134,7 @@ function schtasksScheduler(o) {
 async function detectOsScheduler(o) {
   const platform = o.platform ?? process.platform;
   const run2 = o.run ?? realRun;
-  const home = o.home ?? os14.homedir();
+  const home = o.home ?? os15.homedir();
   if (platform === "win32") return schtasksScheduler({ run: run2, script: o.script });
   if (platform === "darwin") return launchdScheduler({ run: run2, home, script: o.script, uid: o.uid ?? process.getuid?.() ?? 501 });
   const sd = await run2("systemctl", ["--user", "show-environment"]);
@@ -16022,14 +16163,14 @@ function wakeScriptText(o) {
 var wakeScriptPath = (stateHome, platform) => path36.join(stateHome, "bin", platform === "win32" ? "wake.cmd" : "wake.sh");
 async function writeWakeScript(file, text) {
   try {
-    if (await fs35.readFile(file, "utf8") === text) return false;
+    if (await fs36.readFile(file, "utf8") === text) return false;
   } catch {
   }
-  await fs35.mkdir(path36.dirname(file), { recursive: true, mode: 448 });
+  await fs36.mkdir(path36.dirname(file), { recursive: true, mode: 448 });
   const tmp = `${file}.${process.pid}.tmp`;
-  await fs35.writeFile(tmp, text, { mode: 448 });
-  await fs35.rename(tmp, file);
-  await fs35.chmod(file, 448).catch(() => {
+  await fs36.writeFile(tmp, text, { mode: 448 });
+  await fs36.rename(tmp, file);
+  await fs36.chmod(file, 448).catch(() => {
   });
   return true;
 }
@@ -16166,7 +16307,7 @@ var Scheduler = class {
   // ---- What the app sees --------------------------------------------------------------------------------------
   async list() {
     const now = this.d.now();
-    const os19 = await this.osScheduler();
+    const os20 = await this.osScheduler();
     const out = [];
     const all = [];
     for (const { stored, schedule } of await this.verified()) {
@@ -16180,8 +16321,8 @@ var Scheduler = class {
     this.refreshSessions(all);
     return {
       schedules: out,
-      osScheduler: os19?.kind ?? null,
-      ...os19?.kind === "schtasks" ? { experimental: true } : {},
+      osScheduler: os20?.kind ?? null,
+      ...os20?.kind === "schtasks" ? { experimental: true } : {},
       ...this.wakeFailed.size ? { wakeFailed: [...this.wakeFailed] } : {},
       maxKeepRuns: MAX_KEEP
     };
@@ -16250,8 +16391,8 @@ var Scheduler = class {
       await removeRuns(id);
       return { runs: f.runs, stored: found };
     });
-    const os19 = await this.osScheduler();
-    await os19?.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
+    const os20 = await this.osScheduler();
+    await os20?.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
     this.wakeFailed.delete(id);
     await this.cleanup(typeof stored.cwd === "string" ? looseSchedule(stored) : null, runs);
     this.d.log(`schedules: deleted ${id}`);
@@ -16276,8 +16417,8 @@ var Scheduler = class {
       }
     });
     if (paused) {
-      const os19 = await this.osScheduler();
-      await os19?.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
+      const os20 = await this.osScheduler();
+      await os20?.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
       this.wakeFailed.delete(id);
     } else await this.installOs(s);
     this.d.onChange();
@@ -16330,11 +16471,11 @@ var Scheduler = class {
   }
   // ---- The OS entries -----------------------------------------------------------------------------------------
   async installOs(s) {
-    const os19 = await this.osScheduler();
-    if (!os19) return;
+    const os20 = await this.osScheduler();
+    if (!os20) return;
     try {
       await this.d.writeWake();
-      await os19.install(s.id, wakeRule(s.frequency, s.time));
+      await os20.install(s.id, wakeRule(s.frequency, s.time));
       this.wakeFailed.delete(s.id);
     } catch (e) {
       this.wakeFailed.add(s.id);
@@ -16343,14 +16484,14 @@ var Scheduler = class {
   }
   /** Every active, valid schedule has its OS entry; entries of this app with no such schedule go. */
   async syncOs() {
-    const os19 = await this.osScheduler();
-    if (!os19) return;
+    const os20 = await this.osScheduler();
+    if (!os20) return;
     try {
       await this.d.writeWake();
       const want = (await this.verified()).flatMap((v) => v.schedule && !v.schedule.paused ? [v.schedule] : []);
-      const have = new Set(await os19.list());
+      const have = new Set(await os20.list());
       for (const s of want) if (!have.has(s.id)) await this.installOs(s);
-      for (const id of have) if (!want.some((s) => s.id === id)) await os19.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
+      for (const id of have) if (!want.some((s) => s.id === id)) await os20.remove(id).catch((e) => this.d.log(`schedules: removing the system entry of ${id} failed: ${e.message}`));
     } catch (e) {
       this.d.log(`schedules: system scheduler sync failed: ${e.message}`);
     }
@@ -16663,10 +16804,10 @@ function looseSchedule(s) {
 }
 
 // src/hub/scheduler/folderCheck.ts
-import fs36 from "node:fs/promises";
-import os15 from "node:os";
+import fs37 from "node:fs/promises";
+import os16 from "node:os";
 import path37 from "node:path";
-async function scheduleFolder(cwd, home = os15.homedir()) {
+async function scheduleFolder(cwd, home = os16.homedir()) {
   let real;
   try {
     real = await resolveHomeFolder(cwd, home);
@@ -16676,21 +16817,21 @@ async function scheduleFolder(cwd, home = os15.homedir()) {
   }
   let homeReal = path37.resolve(home);
   try {
-    homeReal = await fs36.realpath(home);
+    homeReal = await fs37.realpath(home);
   } catch {
   }
   if (real === homeReal) throw new ScheduleError("home-folder");
   return real;
 }
 var MAX_CONFIG_BYTES = 32 * 1024 * 1024;
-async function folderTrusted(dir, configDir, home = os15.homedir()) {
+async function folderTrusted(dir, configDir, home = os16.homedir()) {
   const ownDir = configDirFor(configDir, home);
   const file = ownDir ? path37.join(ownDir, ".claude.json") : path37.join(home, ".claude.json");
   let projects;
   try {
-    const st = await fs36.stat(file);
+    const st = await fs37.stat(file);
     if (st.size > MAX_CONFIG_BYTES) return false;
-    projects = JSON.parse(await fs36.readFile(file, "utf8")).projects;
+    projects = JSON.parse(await fs37.readFile(file, "utf8")).projects;
   } catch {
     return false;
   }
@@ -16705,7 +16846,7 @@ async function folderTrusted(dir, configDir, home = os15.homedir()) {
 
 // src/hub/scheduler/draftChat.ts
 import { spawn as nodeSpawn7 } from "node:child_process";
-import fs37 from "node:fs/promises";
+import fs38 from "node:fs/promises";
 import path38 from "node:path";
 var MAX_DRAFT_MESSAGES = 20;
 var MAX_DRAFT_TEXT = 4e3;
@@ -16771,7 +16912,7 @@ function claudeDraftModel(o) {
 }
 async function draftFolder() {
   const dir = path38.join(paths().home, "drafts");
-  await fs37.mkdir(dir, { recursive: true, mode: 448 });
+  await fs38.mkdir(dir, { recursive: true, mode: 448 });
   return dir;
 }
 function parseAnswer(text) {
@@ -16975,7 +17116,7 @@ async function createHub(opts) {
   const pairing = createPairing();
   const stream = createEventStream({ provider, pollMs, pollTimeoutMs: opts.pollTimeoutMs ?? 1e4, log });
   const ctx = createHubContext({ ...opts, log }, stream.fanOut);
-  const publicRoutes = createPublicRoutes(ctx, pairing, () => port);
+  const publicRoutes = createPublicRoutes(ctx, pairing, () => port, createPeerCheck({ ...opts.pairPeer, log }));
   const { route: windowRoutes, liveWindows } = createWindowRoutes(ctx, stream, pairing);
   const { route: terminalRoutes, terminals, stopWatch: stopTerminalWatch } = createTerminalRoutes(ctx);
   const backgroundRoutes = createBackgroundRoutes(ctx, terminals);
@@ -17090,7 +17231,7 @@ function closeAllConnections(server, sockets) {
 }
 function createScheduler(ctx, o, fanOut) {
   const { opts, provider, log, listLive, bgPlatform } = ctx;
-  const home = opts.bg?.home ?? os16.homedir();
+  const home = opts.bg?.home ?? os17.homedir();
   return new Scheduler({
     now: ctx.now,
     log,
@@ -17116,7 +17257,7 @@ function createScheduler(ctx, o, fanOut) {
   });
 }
 function scheduleFolderCheck(ctx) {
-  const home = ctx.opts.bg?.home ?? os16.homedir();
+  const home = ctx.opts.bg?.home ?? os17.homedir();
   return async (cwd) => {
     const real = await scheduleFolder(cwd, home);
     const configDir = configDirOf(await listRegistrations(), real, ctx.bgPlatform);
@@ -17124,7 +17265,7 @@ function scheduleFolderCheck(ctx) {
   };
 }
 function createDraftChat(ctx, o) {
-  const home = ctx.opts.bg?.home ?? os16.homedir();
+  const home = ctx.opts.bg?.home ?? os17.homedir();
   return new DraftChat({
     model: o.draftModel ?? claudeDraftModel({ cwd: draftFolder, platform: ctx.bgPlatform }),
     folder: (cwd) => scheduleFolder(cwd, home).catch(() => null),
@@ -17137,10 +17278,10 @@ function createDraftChat(ctx, o) {
 }
 
 // src/hub/main.ts
-import os18 from "node:os";
+import os19 from "node:os";
 
 // src/core/claudePath.ts
-import fs38 from "node:fs";
+import fs39 from "node:fs";
 import path39 from "node:path";
 function claudeDirs(home, platform, execPath, env = process.env) {
   const dirs = [];
@@ -17153,7 +17294,7 @@ function claudeDirs(home, platform, execPath, env = process.env) {
     dirs.push(path39.dirname(execPath));
     const nvm = path39.join(home, ".nvm", "versions", "node");
     try {
-      const versions = fs38.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
+      const versions = fs39.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
         const pa = a.slice(1).split(".").map(Number);
         const pb = b.slice(1).split(".").map(Number);
         return pb[0] - pa[0] || pb[1] - pa[1] || pb[2] - pa[2];
@@ -17168,7 +17309,7 @@ function claudeDirs(home, platform, execPath, env = process.env) {
 }
 var isDir2 = (d) => {
   try {
-    return fs38.statSync(d).isDirectory();
+    return fs39.statSync(d).isDirectory();
   } catch {
     return false;
   }
@@ -17193,9 +17334,9 @@ function findClaude(PATH, platform) {
     for (const n of names) {
       const f = path39.join(dir, n);
       try {
-        const st = fs38.statSync(f);
+        const st = fs39.statSync(f);
         if (!st.isFile()) continue;
-        if (platform !== "win32") fs38.accessSync(f, fs38.constants.X_OK);
+        if (platform !== "win32") fs39.accessSync(f, fs39.constants.X_OK);
         return f;
       } catch {
       }
@@ -17205,17 +17346,17 @@ function findClaude(PATH, platform) {
 }
 
 // src/hub/updateCheck/install.ts
-import fs39 from "node:fs";
-import os17 from "node:os";
+import fs40 from "node:fs";
+import os18 from "node:os";
 import path40 from "node:path";
 import { fileURLToPath } from "node:url";
 var MAX_FILE2 = 1024 * 1024;
 var VERSION_RE2 = /^\d+\.\d+\.\d+$/;
 function readSmallFile(p) {
   try {
-    const st = fs39.statSync(p);
+    const st = fs40.statSync(p);
     if (!st.isFile() || st.size > MAX_FILE2) return void 0;
-    return fs39.readFileSync(p, "utf8");
+    return fs40.readFileSync(p, "utf8");
   } catch {
     return void 0;
   }
@@ -17295,7 +17436,7 @@ function hubInstall(opts = {}) {
     return { kind: "marketplace", configDir: cache2.configDir, repo, ...ref ? { ref } : {}, pluginPath };
   }
   if (!asObj(readJson2(path40.join(root, ".claude-plugin", "plugin.json"), readFile))) return null;
-  const configDir = opts.configDir ?? path40.join(os17.homedir(), ".claude");
+  const configDir = opts.configDir ?? path40.join(os18.homedir(), ".claude");
   const known = asObj(readJson2(path40.join(configDir, "plugins", "known_marketplaces.json"), readFile));
   for (const key of Object.keys(known ?? {})) {
     const source = asObj(field(asObj(field(known, key)), "source"));
@@ -17410,7 +17551,7 @@ async function checkMarketplace(install, deps = {}) {
 }
 
 // src/hub/updateCheck/folder.ts
-import fs40 from "node:fs/promises";
+import fs41 from "node:fs/promises";
 import path41 from "node:path";
 var CHECK_FETCH_TIMEOUT_MS = 3e4;
 var UPDATE_FETCH_TIMEOUT_MS = 12e4;
@@ -17449,7 +17590,7 @@ function fetchReason(stderr) {
 async function locate(root, git) {
   let real;
   try {
-    real = await fs40.realpath(root);
+    real = await fs41.realpath(root);
   } catch {
     throw new Stop("not-a-repo", "plugin folder not found");
   }
@@ -17457,7 +17598,7 @@ async function locate(root, git) {
   if (top.code !== 0 || !top.stdout.trim()) throw new Stop("not-a-repo", firstLine2(top.stderr));
   let topReal;
   try {
-    topReal = await fs40.realpath(top.stdout.trim());
+    topReal = await fs41.realpath(top.stdout.trim());
   } catch {
     throw new Stop("not-a-repo", "repository folder not found");
   }
@@ -17550,7 +17691,7 @@ async function inProgress(git) {
   if (r.code !== 0 || !dir) throw new Stop("not-a-repo", firstLine2(r.stderr));
   for (const name of IN_PROGRESS) {
     try {
-      await fs40.lstat(path41.join(dir, name));
+      await fs41.lstat(path41.join(dir, name));
       return true;
     } catch {
     }
@@ -17606,7 +17747,7 @@ async function holdsHub(r, now = Date.now()) {
   if (r.pid !== null) return isAlive(r.pid);
   let last = Date.parse(r.connectedAt) || 0;
   try {
-    last = Math.max(last, (await fs41.stat(r.transcriptPath)).mtimeMs);
+    last = Math.max(last, (await fs42.stat(r.transcriptPath)).mtimeMs);
   } catch {
   }
   return now - last < UNKNOWN_PID_HOLD_MS;
@@ -17642,17 +17783,17 @@ async function rotateToken() {
   await ensureDir(path42.dirname(file));
   const t = crypto13.randomBytes(32).toString("hex");
   await writeFileAtomic600(file, t);
-  await fs41.chmod(file, 384).catch(() => {
+  await fs42.chmod(file, 384).catch(() => {
   });
   return t;
 }
 async function writeFileAtomic600(file, data) {
   const tmp = `${file}.${process.pid}.${crypto13.randomUUID()}.tmp`;
   try {
-    await fs41.writeFile(tmp, data, { mode: 384 });
-    await withFsRetry(() => fs41.rename(tmp, file));
+    await fs42.writeFile(tmp, data, { mode: 384 });
+    await withFsRetry(() => fs42.rename(tmp, file));
   } catch (e) {
-    await fs41.rm(tmp, { force: true });
+    await fs42.rm(tmp, { force: true });
     throw e;
   }
 }
@@ -17662,7 +17803,7 @@ async function liveHubExists(self) {
   if (self && info2.port === self.port) return false;
   let token;
   try {
-    token = (await fs41.readFile(paths().token, "utf8")).trim();
+    token = (await fs42.readFile(paths().token, "utf8")).trim();
   } catch {
     return false;
   }
@@ -17842,7 +17983,7 @@ async function startHub(opts = {}) {
         checker?.stop();
         await started.close();
         const cur = await readJson(paths().hubJson);
-        if (cur?.pid === process.pid && cur?.port === port) await fs41.rm(paths().hubJson, { force: true });
+        if (cur?.pid === process.pid && cur?.port === port) await fs42.rm(paths().hubJson, { force: true });
         log("hub stopped");
       }
     };
@@ -17851,7 +17992,7 @@ async function startHub(opts = {}) {
   }
 }
 async function main() {
-  process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os18.homedir(), process.platform, process.execPath), process.platform);
+  process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os19.homedir(), process.platform, process.execPath), process.platform);
   let hub = null;
   const stop = () => void (hub ? hub.close() : Promise.resolve()).finally(() => process.exit(0));
   hub = await startHub({ onIdle: stop, onReplaced: stop, updateChecker: realUpdateChecker, schedules: realSchedules });
