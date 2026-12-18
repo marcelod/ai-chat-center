@@ -7,7 +7,6 @@ import {
   claudeCommand,
   claudeDirs,
   ExecutableLocator,
-  findClaude,
   isClaudeExecutable,
   isUsableExecutable,
   searchClaude,
@@ -39,14 +38,14 @@ describe.skipIf(process.platform === 'win32')('finding claude', () => {
     expect(withClaudeDirs(PATH, dirs, 'linux')).toBe(PATH); // nothing twice
   });
 
-  it('findClaude returns the first executable claude on the PATH', () => {
+  it('searchClaude on a real folder: the first executable claude on the absolute PATH entries', () => {
     const a = tmpDir('acc-a-');
     const b = tmpDir('acc-b-');
     fs.writeFileSync(path.join(a, 'claude'), '#!/bin/sh\n', { mode: 0o644 }); // not executable
     fs.writeFileSync(path.join(b, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
-    expect(findClaude(`${a}:relative:${b}`, 'linux')).toBe(path.join(b, 'claude'));
-    expect(findClaude(a, 'linux')).toBeNull();
-    expect(findClaude(undefined, 'linux')).toBeNull();
+    expect(searchClaude({ PATH: `${a}:relative:${b}`, platform: 'linux', dirs: [] })?.path).toBe(path.join(b, 'claude'));
+    expect(searchClaude({ PATH: a, platform: 'linux', dirs: [] })).toBeNull();
+    expect(searchClaude({ PATH: undefined, platform: 'linux', dirs: [] })).toBeNull();
   });
 });
 
@@ -102,13 +101,16 @@ describe('resolving claude by its full path', () => {
     expect(searchClaude({ PATH: '/usr/bin:.', platform: 'linux', dirs: ['/home/u/.local/bin'], fs: fakeFs([]), livePids: () => [], exeOf: () => null })).toBeNull();
   });
 
-  it('Windows: the PATH order, claude.exe before claude.cmd in one folder; a path cmd.exe cannot take safely is skipped', () => {
+  it('Windows: the PATH order, claude.exe before claude.cmd in one folder; a .cmd whose path cmd.exe expands is skipped', () => {
     const exe = 'C:\\Users\\u\\.local\\bin\\claude.exe';
     const cmd = 'C:\\Users\\u\\AppData\\Roaming\\npm\\claude.cmd';
-    const xfs = fakeFs([exe, cmd, 'C:\\a&b\\claude.cmd', 'C:\\p%x%\\claude.exe']);
+    const xfs = fakeFs([exe, cmd, 'C:\\p%x%\\claude.cmd', 'C:\\a!b\\claude.cmd', 'C:\\J (W) & Co\\claude.cmd', 'C:\\q%x%\\claude.exe']);
     expect(searchClaude({ PATH: 'C:\\Users\\u\\AppData\\Roaming\\npm;C:\\Users\\u\\.local\\bin', platform: 'win32', dirs: [], fs: xfs })?.path).toBe(cmd);
     expect(searchClaude({ PATH: '.;C:\\Users\\u\\.local\\bin;C:\\Users\\u\\AppData\\Roaming\\npm', platform: 'win32', dirs: [], fs: xfs })?.path).toBe(exe);
-    expect(searchClaude({ PATH: 'C:\\a&b;C:\\p%x%', platform: 'win32', dirs: [], fs: xfs })).toBeNull();
+    expect(searchClaude({ PATH: 'C:\\p%x%;C:\\a!b', platform: 'win32', dirs: [], fs: xfs })).toBeNull();
+    // Inside the quoted word of `cmd /d /s /c "…"`, & ( ) are literal; a claude.exe runs with no shell at all.
+    expect(searchClaude({ PATH: 'C:\\J (W) & Co', platform: 'win32', dirs: [], fs: xfs })?.path).toBe('C:\\J (W) & Co\\claude.cmd');
+    expect(searchClaude({ PATH: 'C:\\q%x%', platform: 'win32', dirs: [], fs: xfs })?.path).toBe('C:\\q%x%\\claude.exe');
     // A space is fine: the path is quoted as one word.
     expect(isUsableExecutable('C:\\Users\\Nome Sobrenome\\AppData\\Roaming\\npm\\claude.cmd', 'win32', fakeFs(['C:\\Users\\Nome Sobrenome\\AppData\\Roaming\\npm\\claude.cmd']))).toBe(true);
   });

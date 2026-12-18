@@ -322,7 +322,9 @@ export async function startInBackground(s: NewSession, deps: BgDeps = {}): Promi
   if (s.permissionMode !== undefined && !isPermissionMode(s.permissionMode)) throw new Error('invalid permission mode');
   if (s.initialMode !== undefined && toNewSessionMode(s.initialMode) === null) throw new Error('invalid permission mode');
   // A folder that is gone would only give spawn's ENOENT (see runClaudeProcess): said as such, before anything runs.
-  if (!(deps.isDir ?? folderExists)(s.cwd)) return { ok: false, error: FOLDER_MISSING, code: 'folder-missing' };
+  // Not for a Windows network folder: refused by runBg without touching the share (a stat could hang on it).
+  const unc = (deps.platform ?? process.platform) === 'win32' && isUncPath(s.cwd);
+  if (!unc && !(deps.isDir ?? folderExists)(s.cwd)) return { ok: false, error: FOLDER_MISSING, code: 'folder-missing' };
   // The CLI takes `manual` for Manual; the app (and the hooks) call it `default`.
   const mode = s.permissionMode ?? (s.initialMode === 'default' ? 'manual' : s.initialMode);
   const args = [
