@@ -56,10 +56,10 @@ function fakeProvider(over: Partial<Provider> = {}): Provider & { pollCalls: num
   return p;
 }
 
-async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string; log?: (m: string) => void; updates?: HubOptions['updates']; pluginOptions?: HubOptions['pluginOptions'] } = {}) {
+async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string; log?: (m: string) => void; updates?: HubOptions['updates']; pluginOptions?: HubOptions['pluginOptions']; pairPeer?: HubOptions['pairPeer'] } = {}) {
   // Settings → Plugin never reads the real ~/.claude/settings.json nor the test runner's environment.
   const pluginOptions = { settingsFile: path.join(home, 'claude', 'settings.json'), env: {}, ...extra.pluginOptions };
-  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg, changelogFile: extra.changelogFile, log: extra.log, updates: extra.updates, pluginOptions });
+  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg, changelogFile: extra.changelogFile, log: extra.log, updates: extra.updates, pluginOptions, pairPeer: extra.pairPeer });
   return new URL(hub.url);
 }
 
@@ -1063,6 +1063,94 @@ describe('pairing endpoints', () => {
     // none of the rejected attempts consumed the code
     const ok = await pair(u, { code }, { 'content-type': 'application/json', origin: `http://127.0.0.1:${u.port}` });
     expect(ok.status).toBe(200);
+  });
+});
+
+describe('pairing peer check (only the hub\'s own account trades a code, Linux outside WSL)', () => {
+  // The client side of each /api/pair connection, as the fake /proc/net/tcp reports it: the test records the port
+  // its fresh socket got and the uid that socket "belongs" to.
+  let client: { port: number; uid: number } | null = null;
+  const hex4 = (n: number) => n.toString(16).toUpperCase().padStart(4, '0');
+  const fakeProc = (u: URL) => async (file: string) => {
+    if (file !== '/proc/net/tcp') throw new Error('ENOENT');
+    const lines = ['  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode'];
+    if (client) lines.push(`   0: 0100007F:${hex4(client.port)} 0100007F:${hex4(Number(u.port))} 01 00000000:00000000 00:00000000 00000000 ${client.uid} 0 4242 1 0 100 0 0 10 0`);
+    return lines.join('\n') + '\n';
+  };
+  /** POST /api/pair on a fresh socket (agent: false), recording its local port for the fake /proc. */
+  const pairAs = (u: URL, uid: number, code: string) =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const body = JSON.stringify({ code });
+      const r = http.request(
+        { host: '127.0.0.1', port: u.port, path: '/api/pair', method: 'POST', agent: false, headers: { host: `127.0.0.1:${u.port}`, 'content-type': 'application/json' } },
+        (res) => {
+          let b = '';
+          res.on('data', (c) => (b += c));
+          res.on('end', () => resolve({ status: res.statusCode!, body: b }));
+        },
+      );
+      r.on('socket', (s) => s.once('connect', () => (client = { port: s.localPort!, uid })));
+      r.on('error', reject);
+      r.end(body);
+    });
+  const issue = async (u: URL) => JSON.parse((await req(u, '/api/pair-code', { method: 'POST', headers: auth })).body).code as string;
+  const linux = (u: () => URL, more: Partial<NonNullable<HubOptions['pairPeer']>> = {}) => ({
+    platform: 'linux' as const, wsl: () => false, uid: () => 1000, littleEndian: true, read: (f: string) => fakeProc(u())(f), ...more,
+  });
+  let url: URL;
+  beforeEach(() => { client = null; });
+
+  it('same account: trades the code as before', async () => {
+    url = await start(fakeProvider(), { pairPeer: linux(() => url) });
+    const r = await pairAs(url, 1000, await issue(url));
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ token: TOKEN });
+  });
+  it('another account: 403 without the token, and the code still works for the same account afterwards', async () => {
+    const lines: string[] = [];
+    url = await start(fakeProvider(), { pairPeer: linux(() => url), log: (m) => lines.push(m) });
+    const code = await issue(url);
+    const bad = await pairAs(url, 4242, code);
+    expect(bad.status).toBe(403);
+    expect(bad.body.includes(TOKEN)).toBe(false);
+    const ok = await pairAs(url, 1000, code);
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(ok.body)).toEqual({ token: TOKEN });
+    expect(lines.some((l) => /pairing refused: .*uid 4242/.test(l))).toBe(true);
+    expect(lines.join('\n')).not.toContain(code);
+  });
+  it('the connection not in /proc/net/tcp: 403, the code stays valid', async () => {
+    url = await start(fakeProvider(), { pairPeer: linux(() => url, { read: async (f) => (f === '/proc/net/tcp' ? 'header\n' : Promise.reject(new Error('ENOENT'))) }) });
+    const code = await issue(url);
+    expect((await pairAs(url, 1000, code)).status).toBe(403);
+  });
+  it('/proc/net/tcp unreadable: the old behaviour, and one log line without the code', async () => {
+    const lines: string[] = [];
+    url = await start(fakeProvider(), { pairPeer: linux(() => url, { read: async () => { throw new Error('EACCES'); } }), log: (m) => lines.push(m) });
+    const c1 = await issue(url);
+    const c2 = await issue(url);
+    expect((await pairAs(url, 4242, c1)).status).toBe(200);
+    expect((await pairAs(url, 4242, c2)).status).toBe(200);
+    const warned = lines.filter((l) => /cannot be read/.test(l));
+    expect(warned).toHaveLength(1);
+    expect(lines.join('\n')).not.toContain(c1);
+  });
+  it('WSL, macOS and Windows skip the check', async () => {
+    for (const more of [{ wsl: () => true }, { platform: 'darwin' as const }, { platform: 'win32' as const }]) {
+      const read = vi.fn(async (f: string) => fakeProc(url)(f));
+      url = await start(fakeProvider(), { pairPeer: linux(() => url, { ...more, read }) });
+      expect((await pairAs(url, 4242, await issue(url))).status).toBe(200);
+      expect(read).not.toHaveBeenCalled();
+      await hub?.close();
+      hub = undefined;
+    }
+  });
+  it.runIf(process.platform === 'linux')('on this Linux machine, with the real /proc, the test\'s own account pairs', async () => {
+    const lines: string[] = [];
+    url = await start(fakeProvider(), { log: (m) => lines.push(m) });
+    const r = await pairAs(url, 0, await issue(url)); // the uid recorded is unused: the real /proc is read
+    expect(r.status).toBe(200);
+    expect(lines.filter((l) => /pairing refused/.test(l))).toEqual([]);
   });
 });
 
