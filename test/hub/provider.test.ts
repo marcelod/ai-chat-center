@@ -7,7 +7,7 @@ import { readTranscriptTail } from '../../src/hub/transcript/tail.js';
 import { PROTOCOL, VERSION } from '../../src/core/version.js';
 import { listLiveSessions } from '../../src/hub/status.js';
 import type { LiveSession } from '../../src/shared/types.js';
-import { register, getRegistration, markDisconnected, markRemoved } from '../../src/core/registry.js';
+import { register, getRegistration, markDisconnected, markRemoved, updateRegistration } from '../../src/core/registry.js';
 import { setBusy } from '../../src/core/busy.js';
 import { setWaiting } from '../../src/core/waiting.js';
 import { putPending, removePending } from '../../src/core/questions.js';
@@ -1191,11 +1191,11 @@ describe('provider: transcript moved into a worktree folder', () => {
     const oldPath = path.join(oldDir, 's1.jsonl');
     fs.writeFileSync(oldPath, line('a', 'before'));
     await register({ sessionId: 's1', transcriptPath: oldPath, cwd: '/home/u/proj', pid: 1, version: VERSION, protocol: PROTOCOL, configDir: path.join(dir, 'claude') });
-    const move = () => {
+    const move = (cwd = '/home/u/proj/.claude/worktrees/site') => {
       fs.mkdirSync(newDir, { recursive: true });
       const newPath = path.join(newDir, 's1.jsonl');
       fs.renameSync(oldPath, newPath);
-      fs.appendFileSync(newPath, JSON.stringify({ type: 'assistant', uuid: 'b', cwd: '/home/u/proj/.claude/worktrees/site', timestamp: '2026-01-01T00:01:00Z', message: { role: 'assistant', content: [{ type: 'text', text: 'after' }] } }) + '\n');
+      fs.appendFileSync(newPath, JSON.stringify({ type: 'assistant', uuid: 'b', cwd, timestamp: '2026-01-01T00:01:00Z', message: { role: 'assistant', content: [{ type: 'text', text: 'after' }] } }) + '\n');
       const sub = path.join(newDir, 's1', 'subagents');
       fs.mkdirSync(sub, { recursive: true });
       return newPath;
@@ -1203,19 +1203,48 @@ describe('provider: transcript moved into a worktree folder', () => {
     return { projects, oldPath, move };
   };
 
-  it('finds the moved file, updates transcriptPath and cwd, and keeps reading without the missing warning', async () => {
+  it('finds the moved file, updates transcriptPath and keeps reading without the missing warning; the folder once the file grew', async () => {
     const { move } = await setup();
+    // The folders exist: the one of the transcript's last line is recorded only when it does.
+    const proj = path.join(dir, 'proj');
+    const site = path.join(proj, '.claude', 'worktrees', 'site');
+    fs.mkdirSync(site, { recursive: true });
+    await updateRegistration('s1', { cwd: proj });
     const connectedAt = Date.parse((await getRegistration('s1'))!.connectedAt);
     const p = new ClaudeCodeProvider(async () => [live({ cwd: undefined as unknown as string })], { now: () => connectedAt + 60_000 });
     expect((await p.listSessions()).connected[0].lastEvent?.id).toBe('a');
-    const newPath = move();
+    const newPath = move(site);
     const s = (await p.listSessions()).connected[0];
     expect(s.transcriptMissing).toBeUndefined();
     expect(s.lastEvent?.id).toBe('b');
-    const r = await getRegistration('s1');
+    let r = await getRegistration('s1');
     expect(r?.transcriptPath).toBe(newPath);
-    expect(r?.cwd).toBe('/home/u/proj/.claude/worktrees/site');
-    expect((await p.events('s1')).map((e) => e.id)).toEqual(['a', 'b']);
+    // Backlog 2026-12-04: the line written last before a move may still be from the folder the session left, so
+    // the folder is not read at once.
+    expect(r?.cwd).toBe(proj);
+    await p.listSessions();
+    expect((await getRegistration('s1'))?.cwd).toBe(proj); // the file has not grown
+    fs.appendFileSync(newPath, line('c', 'next') .replace('"uuid"', `"cwd":${JSON.stringify(site)},"uuid"`));
+    await p.listSessions();
+    r = await getRegistration('s1');
+    expect(r?.cwd).toBe(site);
+    expect((await p.events('s1')).map((e) => e.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('the folder of the last line is gone (a deleted worktree): the main checkout is recorded instead', async () => {
+    const { move } = await setup();
+    const proj = path.join(dir, 'proj');
+    fs.mkdirSync(proj, { recursive: true });
+    await updateRegistration('s1', { cwd: path.join(proj, '.claude', 'worktrees', 'old') });
+    const connectedAt = Date.parse((await getRegistration('s1'))!.connectedAt);
+    const p = new ClaudeCodeProvider(async () => [live({ cwd: undefined as unknown as string })], { now: () => connectedAt + 60_000 });
+    await p.listSessions();
+    const gone = path.join(proj, '.claude', 'worktrees', 'site');
+    const newPath = move(gone);
+    await p.listSessions();
+    fs.appendFileSync(newPath, line('c', 'next').replace('"uuid"', `"cwd":${JSON.stringify(gone)},"uuid"`));
+    await p.listSessions();
+    expect((await getRegistration('s1'))?.cwd).toBe(proj);
   });
 
   it('the poll after the move sends only the new events, not the whole history again', async () => {
