@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { SearchHit } from '@shared/search';
 import { MIN_QUERY } from '@shared/search';
 import type { LiveSession, OtherSession, SessionView, Usage } from '@shared/types';
@@ -6,12 +6,11 @@ import { formatTime, initials, previewText } from '../format';
 import { useLang, useT, type T } from '../i18n';
 import { Logo } from './Logo';
 import { avatarStyle } from './backgrounds';
-import { ChevronIcon, GridIcon, PanelIcon, PinIcon, SearchIcon } from './icons';
-import { SettingsMenu } from './SettingsMenu';
+import { AlarmIcon, ChevronIcon, GearIcon, GridIcon, MoreIcon, PanelIcon, PinIcon, SearchIcon, WarningIcon } from './icons';
 import { UsageMeter } from './UsageMeter';
-import type { Language } from '../api';
-import { groupActivity, groupByFolder, type SessionGroup } from '../groups';
+import { groupActivity, groupByProject, placeLabel, type SessionGroup } from '../groups';
 import { toggleClosedGroup, useClosedGroups, useGroupByProject, useTerminalModeIds } from '../prefs';
+import { SESSION_MIME } from '../split';
 
 type Props = {
   /** Terminal mode is available: a conversation in it says so instead of its last message. */
@@ -20,12 +19,15 @@ type Props = {
   others: OtherSession[];
   /** The account's rate-limit usage, when `/cc usage on` records it. */
   usage?: Usage;
-  /** Version of the hub, shown in the settings menu. */
-  hubVersion?: string;
   unread: Record<string, number>;
   selectedId: string | null;
+  /** The conversation open beside the selected one (side-by-side conversations): its row is tinted too. */
+  besideId?: string | null;
   onSelect: (id: string) => void;
-  onLanguage: (l: Language) => void;
+  /** Opens a conversation beside the open one (the row's ⋮ menu); absent: no menu. */
+  onOpenBeside?: (id: string) => void;
+  /** A row is being dragged (its session id), or the drag ended (null); absent: rows are not draggable. */
+  onDragSession?: (id: string | null) => void;
   error?: boolean;
   /** The hub cannot find the `claude` command (SessionsResponse.claudeMissing). */
   claudeMissing?: boolean;
@@ -33,8 +35,6 @@ type Props = {
   onToggleCollapsed?: () => void;
   /** Opens the new session dialog (spec 2026-11-25-app-batch). */
   onNewSession?: () => void;
-  /** Opens the cleanup of stopped background sessions (spec 2026-11-26-stop-respawn-rm). */
-  onCleanup?: () => void;
   /** Searches the messages of every conversation (same spec); without it the box filters names only. */
   /** The signal aborts the request when the query changes (spec 2026-12-01-perf-search). */
   onSearch?: (q: string, signal?: AbortSignal) => Promise<SearchHit[]>;
@@ -44,10 +44,16 @@ type Props = {
   overviewOpen?: boolean;
   /** Sessions waiting for the author (the panel's "Waiting for you" count), shown on the button. */
   waitingCount?: number;
+  /** Opens or closes the Schedules page (spec 2026-12-12-scheduled-tasks); absent: no button. */
+  onSchedules?: () => void;
+  schedulesOpen?: boolean;
+  /** Schedules that need the author (failed, waiting, a missed run to decide), shown on the button. */
+  schedulesCount?: number;
   /** The "What's new" card, above the footer (hidden in the collapsed list). */
   whatsNew?: ReactNode;
-  /** Opens the whole changelog (the link in the settings menu). */
-  onWhatsNew?: () => void;
+  /** Opens or closes the Settings page (design round 0.11.0); absent: no ⚙ button. */
+  onSettings?: () => void;
+  settingsOpen?: boolean;
 };
 
 /** Pause after the last key before searching the messages. */
@@ -65,9 +71,75 @@ const dotColor: Record<SessionView['state'], string> = {
 
 type GroupItem = { group: SessionGroup; open: boolean };
 
+/**
+ * The ⋮ of a row (side-by-side conversations): shown when the pointer is on the row or it has the focus, always on
+ * touch screens. Escape or a click outside closes it.
+ */
+function RowMenu({ name, onOpenBeside }: { name: string; onOpenBeside: () => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const item = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (open) item.current?.focus();
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      button.current?.focus();
+    } else if (e.key === 'Tab') setOpen(false);
+  };
+  return (
+    <div ref={root} onKeyDown={onKeyDown} className={`absolute right-2 top-1/2 -translate-y-1/2 ${open ? 'z-10' : ''}`}>
+      <button
+        ref={button}
+        type="button"
+        data-row-menu
+        aria-label={t('ui.split.rowMenu', { name })}
+        title={t('ui.split.rowMenu', { name })}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={`flex h-8 w-8 items-center justify-center rounded-lg bg-surface text-muted shadow-sm hover:text-ink focus:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 ${
+          open ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
+        <MoreIcon width={16} height={16} />
+      </button>
+      {open && (
+        <div role="menu" aria-label={t('ui.split.rowMenu', { name })} className="absolute right-0 top-9 w-48 rounded-xl border border-line bg-surface p-1.5 shadow-lg">
+          <button
+            ref={item}
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onOpenBeside();
+            }}
+            className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm hover:bg-field focus:bg-field focus:outline-none"
+          >
+            {t('ui.split.openBeside')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Pinned rows, then each group's header followed by its rows when open. */
 function groupedItems(sessions: SessionView[], closed: string[]): (SessionView | GroupItem)[] {
-  const { pinned, groups } = groupByFolder(sessions);
+  const { pinned, groups } = groupByProject(sessions);
   const out: (SessionView | GroupItem)[] = [...pinned];
   for (const group of groups) {
     const open = !closed.includes(group.key);
@@ -154,7 +226,37 @@ function OverviewButton({ open, count, collapsed, onClick }: { open: boolean; co
   );
 }
 
-export function SessionList({ connected, others: allOthers, usage, hubVersion, unread, selectedId, onSelect, onLanguage, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onCleanup, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, terminalAvailable = false, whatsNew, onWhatsNew }: Props) {
+/** The footer's alarm clock: opens the Schedules page; the red count is how many schedules need the author. */
+function SchedulesButton({ open, count, collapsed, onClick }: { open: boolean; count: number; collapsed: boolean; onClick: () => void }) {
+  const t = useT();
+  const label = count > 0 ? t('ui.schedules.openAttention', { n: count }) : t('ui.schedules.open');
+  return (
+    <button
+      type="button"
+      data-testid="schedules-button"
+      aria-label={label}
+      aria-pressed={open}
+      title={t('ui.schedules.open')}
+      onClick={onClick}
+      className={`relative my-2 flex h-10 w-11 shrink-0 items-center justify-center rounded-[10px] ${collapsed ? '' : 'ml-1'} ${
+        open ? 'bg-selected text-accent ring-2 ring-inset ring-accent' : 'text-muted hover:bg-field'
+      }`}
+    >
+      <AlarmIcon width={18} height={18} />
+      {count > 0 && (
+        <span
+          aria-hidden="true"
+          data-testid="schedules-count"
+          className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[10.5px] font-bold text-white ring-2 ring-surface"
+        >
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function SessionList({ connected, others: allOthers, usage, unread, selectedId, besideId = null, onSelect, onOpenBeside, onDragSession, error, claudeMissing = false, collapsed = false, onToggleCollapsed, onNewSession, onSearch, onOpenHit, onOverview, overviewOpen = false, waitingCount = 0, onSchedules, schedulesOpen = false, schedulesCount = 0, terminalAvailable = false, whatsNew, onSettings, settingsOpen = false }: Props) {
   const t = useT();
   const terminalIds = useTerminalModeIds();
   // The hub also lists background sessions not connected (for the overview panel); this section keeps the
@@ -194,7 +296,8 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
   // Group by project (spec 2026-11-27-group-by-project): not while searching nor in the icon-only list.
   const groupOn = useGroupByProject();
   const closedGroups = useClosedGroups();
-  const items: (SessionView | GroupItem)[] = groupOn && !q && !collapsed ? groupedItems(found, closedGroups) : rows;
+  const grouped = groupOn && !q && !collapsed;
+  const items: (SessionView | GroupItem)[] = grouped ? groupedItems(found, closedGroups) : rows;
 
   return (
     <div className="flex h-full flex-col bg-surface">
@@ -214,7 +317,21 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                 <span aria-hidden="true">+</span>
               </button>
             )}
-            <SettingsMenu onLanguage={onLanguage} usageHint={!usage?.fiveHour} version={hubVersion} onCleanup={onCleanup} onWhatsNew={onWhatsNew} />
+            {onSettings && (
+              <button
+                type="button"
+                data-testid="settings-button"
+                aria-label={t('ui.settings')}
+                title={t('ui.settings')}
+                aria-pressed={settingsOpen}
+                onClick={onSettings}
+                className={`flex h-11 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  settingsOpen ? 'bg-selected text-accent ring-2 ring-inset ring-accent' : 'text-muted hover:bg-field'
+                }`}
+              >
+                <GearIcon />
+              </button>
+            )}
           </>
         )}
         {onToggleCollapsed && (
@@ -258,21 +375,43 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
           if ('group' in item) return <GroupHeader key={`group:${item.group.key}`} item={item} unread={unread} />;
           const s = item;
           const selected = s.sessionId === selectedId;
+          const beside = s.sessionId === besideId;
+          // "Open beside" for a conversation not already on screen, next to the open one.
+          const menu = onOpenBeside && !collapsed && selectedId !== null && !selected && !beside;
           const n = unread[s.sessionId] ?? 0;
+          // Inside a project group: the worktree or subfolder the conversation runs in (none at the root).
+          const place = grouped && !s.pinned ? placeLabel(s) : null;
+          const agents = s.state === 'disconnected' ? 0 : (s.agentsWorking ?? 0);
           return (
-            <li key={s.sessionId}>
+            <li
+              key={s.sessionId}
+              className="group relative"
+              draggable={onDragSession ? true : undefined}
+              onDragStart={
+                onDragSession
+                  ? (e) => {
+                      // Only the custom type: a text type would let the drop land in a text field as the name.
+                      e.dataTransfer.setData(SESSION_MIME, s.sessionId);
+                      e.dataTransfer.effectAllowed = 'move';
+                      onDragSession(s.sessionId);
+                    }
+                  : undefined
+              }
+              onDragEnd={onDragSession ? () => onDragSession(null) : undefined}
+            >
               <button
                 type="button"
                 data-session={s.sessionId}
                 data-state={s.state}
+                data-beside={beside || undefined}
                 aria-current={selected || undefined}
                 onClick={() => onSelect(s.sessionId)}
                 title={collapsed ? s.name : undefined}
                 className={`flex min-h-[64px] w-full items-center py-2 text-left ${
                   collapsed ? 'justify-center px-2' : 'gap-3 px-4'
                 } ${
-                  selected ? 'bg-selected' : 'hover:bg-field'
-                }`}
+                  selected ? 'bg-selected' : beside ? 'bg-selected/55 hover:bg-selected' : 'hover:bg-field'
+                } ${menu ? 'group-hover:pr-12 group-focus-within:pr-12 pointer-coarse:pr-12' : ''}`}
               >
                 <span
                   data-avatar
@@ -280,12 +419,20 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                   style={avatarStyle(s.background)}
                 >
                   <span aria-hidden="true">{initials(s.name)}</span>
-                  <span
-                    aria-hidden="true"
-                    className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 ${
-                      s.state === 'idle' && (s.agentsWorking ?? 0) > 0 ? 'border-busy bg-surface' : `border-surface ${dotColor[s.state]}`
-                    }`}
-                  />
+                  {/* What belongs to the session sits on the avatar: its state dot, or the count of subagents working in
+                      its place; what is for the person (unread) stays on the right (design round 0.11.0). */}
+                  {agents > 0 ? (
+                    <span
+                      aria-hidden="true"
+                      data-agents
+                      title={agentsWorking(t, agents)}
+                      className="absolute -bottom-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-surface bg-busy px-1 text-[10px] font-bold leading-none text-[#14161c]"
+                    >
+                      {agents > 99 ? '99+' : agents}
+                    </span>
+                  ) : (
+                    <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-surface ${dotColor[s.state]}`} />
+                  )}
                   {collapsed && <span className="sr-only">{s.name}. </span>}
                   {collapsed && n > 0 && (
                     <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-contrast">
@@ -302,6 +449,15 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
                     <span className="flex-1 truncate text-[15px] font-bold">{s.name}</span>
+                    {place && (
+                      <span
+                        data-place
+                        title={s.cwd}
+                        className="max-w-[40%] shrink truncate self-center rounded-md border border-line px-1.5 text-[11px] leading-[18px] text-muted"
+                      >
+                        {place}
+                      </span>
+                    )}
                     {s.pinned && (
                       <>
                         <PinIcon width={14} height={14} className="shrink-0 text-muted" />
@@ -309,25 +465,18 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                       </>
                     )}
                     {s.lastEvent && (
-                      <time dateTime={s.lastEvent.ts} className="shrink-0 text-xs text-muted">{formatTime(s.lastEvent.ts, lang, t)}</time>
+                      <time dateTime={s.lastEvent.ts} className={`shrink-0 text-xs ${n > 0 ? 'font-semibold text-accent' : 'text-muted'}`}>
+                        {formatTime(s.lastEvent.ts, lang, t)}
+                      </time>
                     )}
                   </span>
                   <span className="flex items-center gap-2">
+                    {s.state === 'waiting' && <WarningIcon data-waiting-icon width={14} height={14} className="-mr-1 shrink-0 text-waiting-text" />}
                     <span
                       className={`flex-1 truncate text-sm ${s.state === 'waiting' ? 'text-waiting-text' : 'text-muted'}`}
                     >
                       {terminalAvailable && s.bgId && s.state !== 'disconnected' && terminalIds.includes(s.sessionId) ? t('ui.terminal.inList') : previewText(s, t)}
                     </span>
-                    {(s.agentsWorking ?? 0) > 0 && s.state !== 'disconnected' && (
-                      <span
-                        aria-hidden="true"
-                        title={agentsWorking(t, s.agentsWorking!)}
-                        className="flex h-5 shrink-0 items-center gap-1 rounded-full border border-busy px-1.5 text-[11px] font-semibold text-busy-text"
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full bg-busy" />
-                        {s.agentsWorking}
-                      </span>
-                    )}
                     {n > 0 && (
                       <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-accent-contrast">
                         <span aria-hidden="true">{n}</span>
@@ -338,6 +487,7 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
                 </span>
                 )}
               </button>
+              {menu && <RowMenu name={s.name} onOpenBeside={() => onOpenBeside(s.sessionId)} />}
             </li>
           );
         })}
@@ -408,9 +558,10 @@ export function SessionList({ connected, others: allOthers, usage, hubVersion, u
       )}
 
       {!collapsed && whatsNew}
-      {onOverview ? (
+      {onOverview || onSchedules ? (
         <div className={`flex border-t border-line ${collapsed ? 'flex-col items-center' : 'items-center gap-1'}`}>
-          <OverviewButton open={overviewOpen} count={waitingCount} collapsed={collapsed} onClick={onOverview} />
+          {onOverview && <OverviewButton open={overviewOpen} count={waitingCount} collapsed={collapsed} onClick={onOverview} />}
+          {onSchedules && <SchedulesButton open={schedulesOpen} count={schedulesCount} collapsed={collapsed} onClick={onSchedules} />}
           <UsageMeter usage={usage} collapsed={collapsed} embedded />
         </div>
       ) : (

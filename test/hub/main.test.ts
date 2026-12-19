@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { startHub } from '../../src/hub/main.js';
+import { sanitizedPath, startHub } from '../../src/hub/main.js';
 import { ensureHub } from '../../src/hooks/ensureHub.js';
 import { tmpDir } from '../helpers/tmp.js';
 import { VERSION } from '../../src/core/version.js';
@@ -246,6 +246,32 @@ describe('main', () => {
       await h!.close();
     }
   });
+  // Spec 2026-12-12-scheduled-tasks: a run under way (or one due soon) keeps the hub up; the scheduler starts only
+  // once this hub owns hub.json, and stops with it.
+  it('a scheduled run keeps the hub up; the scheduler starts after hub.json and stops with the hub', async () => {
+    const { Scheduler } = await import('../../src/hub/scheduler/scheduler.js');
+    let hold = true;
+    const hold$ = vi.spyOn(Scheduler.prototype, 'holdsHub').mockImplementation(async () => hold);
+    const start$ = vi.spyOn(Scheduler.prototype, 'start').mockImplementation(() => {
+      expect(fs.existsSync(path.join(home, 'hub.json'))).toBe(true);
+    });
+    const stop$ = vi.spyOn(Scheduler.prototype, 'stop');
+    let idle = 0;
+    const h = await startHub({ idleMs: 60, idleCheckMs: 10, onIdle: () => void idle++, schedules: () => ({ osScheduler: async () => null, writeWake: async () => {} }) });
+    try {
+      expect(start$).toHaveBeenCalledTimes(1);
+      await new Promise((r) => setTimeout(r, 150));
+      expect(idle).toBe(0);
+      hold = false;
+      await vi.waitFor(() => expect(idle).toBe(1), { timeout: 5000, interval: 10 });
+    } finally {
+      await h!.close();
+      expect(stop$).toHaveBeenCalled();
+      hold$.mockRestore();
+      start$.mockRestore();
+      stop$.mockRestore();
+    }
+  });
   // Audit S2-N3 / R2-N1: claude quit without /cc off and no browser is open. The registration must not
   // keep the hub up forever: a dead stored pid does not count as active.
   it('a registration whose stored pid is dead does not keep the hub up', async () => {
@@ -372,6 +398,36 @@ describe('main', () => {
       await h?.close();
     }
   });
+  // Backlog idea 33: the hub's provider hides the token and the install secret by value in action outputs.
+  it("a failed action's output leaves the hub's provider without the token or the install secret", async () => {
+    const { createHub } = await import('../../src/hub/server.js');
+    const { register } = await import('../../src/core/registry.js');
+    const { installSecret } = await import('../../src/core/secret.js');
+    const { PROTOCOL } = await import('../../src/core/version.js');
+    let provider: import('../../src/hub/providerApi.js').Provider | undefined;
+    let token = '';
+    const h = await startHub({ listLive: async () => [], createHub: async (o) => ((provider = o.provider), (token = o.token), createHub(o)) });
+    try {
+      const secret = await installSecret();
+      const transcript = path.join(home, 't.jsonl');
+      const at = '2026-01-01T00:00:00Z';
+      fs.writeFileSync(
+        transcript,
+        [
+          { type: 'assistant', uuid: 'a1', timestamp: at, message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'cat x' } }] } },
+          { type: 'user', uuid: 'r1', timestamp: at, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: `tok ${token}\nsec ${secret}\nfailed` }] } },
+        ].map((l) => JSON.stringify(l)).join('\n') + '\n',
+      );
+      await register({ sessionId: 's1', transcriptPath: transcript, cwd: home, pid: 1, version: VERSION, protocol: PROTOCOL });
+      const evs = await provider!.events('s1');
+      const out = evs.find((e) => e.kind === 'actions')?.kind === 'actions' ? JSON.stringify(evs) : '';
+      expect(out).toContain('failed');
+      expect(token).toMatch(/^[0-9a-f]{64}$/);
+      for (const bad of [token, secret]) expect(out).not.toContain(bad);
+    } finally {
+      await h?.close();
+    }
+  });
   it('the routes use the same live lookup as the provider', async () => {
     const { createHub } = await import('../../src/hub/server.js');
     const listLive = async () => [];
@@ -379,6 +435,57 @@ describe('main', () => {
     const h = await startHub({ listLive, createHub: async (o) => ((given = o.bg?.listLive), createHub(o)) });
     try {
       expect(given).toBe(listLive);
+    } finally {
+      await h?.close();
+    }
+  });
+  it('the update checker gets the hub log, reaches the hub options, starts, and stops with the hub; none by default', async () => {
+    const { createHub } = await import('../../src/hub/server.js');
+    const checker = {
+      start: vi.fn(async () => {}),
+      stop: vi.fn(),
+      newVersion: vi.fn(() => ({ version: '99.0.0', kind: 'folder' as const })),
+      current: vi.fn(() => '1.0.0'),
+      install: vi.fn(() => null),
+      refresh: vi.fn(),
+      onChange: vi.fn(() => () => {}),
+      tick: vi.fn(async () => {}),
+    };
+    let given: Parameters<typeof createHub>[0] | undefined;
+    let logFn: ((m: string) => void) | undefined;
+    const h = await startHub({
+      listLive: async () => [],
+      updateChecker: (log) => ((logFn = log), checker),
+      createHub: async (o) => ((given = o), createHub(o)),
+    });
+    try {
+      expect(typeof logFn).toBe('function');
+      expect(given!.updates!.newVersion()).toEqual({ version: '99.0.0', kind: 'folder' });
+      expect(checker.onChange).toHaveBeenCalled();
+      await vi.waitFor(() => expect(checker.start).toHaveBeenCalledTimes(1));
+    } finally {
+      await h!.close();
+    }
+    expect(checker.stop).toHaveBeenCalledTimes(1);
+    let bare: Parameters<typeof createHub>[0] | undefined;
+    const h2 = await startHub({ listLive: async () => [], createHub: async (o) => ((bare = o), createHub(o)) });
+    await h2!.close();
+    expect(bare!.updates).toBeUndefined();
+  });
+  it('hub.log masks the token and the install secret by value, and keeps a bare hash and an address', async () => {
+    // The temp home holds a fresh token and install secret made for this test.
+    const { createHub } = await import('../../src/hub/server.js');
+    let given: { log?: (m: string) => void; token?: string } = {};
+    const h = await startHub({ listLive: async () => [], createHub: async (o) => ((given = o), createHub(o)) });
+    try {
+      const secret = (await fsp.readFile(path.join(home, 'install-secret'), 'utf8')).trim();
+      expect(secret.length).toBeGreaterThanOrEqual(8);
+      const hash = 'deadbeef'.repeat(8);
+      given.log!(`claude agents lookup failed: ${given.token} ${secret} ${hash} http://localhost:4000/graphql`);
+      const text = await fsp.readFile(path.join(home, 'logs', 'hub.log'), 'utf8');
+      expect(text).not.toContain(given.token!);
+      expect(text).not.toContain(secret);
+      expect(text).toContain(`claude agents lookup failed: [redacted] [redacted] ${hash} http://localhost:4000/graphql`);
     } finally {
       await h?.close();
     }
@@ -412,6 +519,28 @@ describe('main', () => {
 
 // Audit R5-L3: after an upgrade from 0.1.0 the secret did not exist until the first send, so the waiter
 // could not judge (and report) the old unsigned messages: they showed as pending forever.
+// Backlog "Retomar falhou com claude not found on the PATH" (0.11.9): a relative PATH entry would point inside the
+// project a child of the hub runs in (the shell of `script -c`, a terminal, the wake script).
+describe.skipIf(process.platform === 'win32')("main's PATH", () => {
+  it('drops every relative entry before adding the install folders, and says which it dropped', () => {
+    const d = tmpDir('acc-bin-');
+    expect(sanitizedPath('.:/usr/bin::node_modules/.bin:bin:/bin', 'linux', [d, 'relative'])).toEqual({
+      PATH: `/usr/bin:/bin:${d}`,
+      dropped: ['.', 'node_modules/.bin', 'bin'],
+    });
+  });
+  it('the hub log notes the dropped entries once', async () => {
+    const h = await startHub({ listLive: async () => [], droppedPath: ['.', 'node_modules/.bin'] });
+    try {
+      const log = await fsp.readFile(path.join(home, 'logs', 'hub.log'), 'utf8');
+      expect(log.match(/relative entries dropped/g)).toHaveLength(1);
+      expect(log).toContain('[".","node_modules/.bin"]');
+    } finally {
+      await h?.close();
+    }
+  });
+});
+
 describe('install secret', () => {
   it('the hub creates the install secret when it starts (before hub.json names it)', async () => {
     expect(fs.existsSync(path.join(home, 'install-secret'))).toBe(false);

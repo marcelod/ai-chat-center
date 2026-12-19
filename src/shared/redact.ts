@@ -21,12 +21,13 @@ const CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
  * only the secrets are hidden, never an address, a hash or a command). Group 1 is kept, group 2 is the secret:
  * the app's token or pairing code in a link (`#token=…`, `#pair=…`, `?token=…`, only in the app's format, 64 hex
  * characters: another app's token shows as is), the "AI Chat Center key: …" line the hook adds to Claude's
- * context, and the `key=` of an app message tag.
+ * context, and the `key=` of an app message tag. Masking twice gives the same text (the log writer masks lines the
+ * hub has already masked).
  */
 export const SECRET_SHAPES: readonly RegExp[] = [
   /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
   /(AI Chat Center key: *)(\S+)/g,
-  /(\[AI Chat Center message id=[^\]\s]+ key=)([^\]\s]+)/g,
+  /(\[AI Chat Center message id=[^\]\s]+ key=)(?!\[redacted\])([^\]\s]+)/g,
 ];
 /** The token and the pairing codes are 64 hex characters. */
 const LINK_VALUE_LEN = 64;
@@ -49,6 +50,34 @@ export function cutLinkRest(prev: string, line: string, indent = 0): number {
 /** How many characters at the end of `line` (spaces aside) start a link value that `next` finishes (see cutLinkRest). */
 export function cutLinkHead(line: string, next: string, nextIndent = 0): number {
   return cutLinkRest(line, next, nextIndent) > 0 ? (CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0) : 0;
+}
+
+/**
+ * Link values (token or pairing code) cut over three or more lines, as a narrow terminal shows them when the
+ * program wraps the line itself, with an indent (seen at phone width: a 7-character head stayed in clear).
+ * Each middle line must be nothing but hex; the pieces must make exactly 64 hex characters. Gives, per line
+ * index, the [start, end) ranges to hide. Values cut over two lines are cutLinkRest/cutLinkHead's job.
+ */
+export function cutLinkRuns(lines: string[]): Map<number, [number, number][]> {
+  const out = new Map<number, [number, number][]>();
+  for (let i = 0; i < lines.length; i++) {
+    const end = lines[i].trimEnd();
+    const cut = CUT_LINK_VALUE.exec(end);
+    if (!cut) continue;
+    const found: [number, [number, number]][] = [[i, [end.length - cut[1].length, end.length]]];
+    let total = cut[1].length;
+    for (let j = i + 1; j < lines.length && total < LINK_VALUE_LEN; j++) {
+      const indent = lines[j].length - lines[j].trimStart().length;
+      const head = HEX_HEAD.exec(lines[j].slice(indent));
+      if (!head) break;
+      total += head[0].length;
+      found.push([j, [indent, indent + head[0].length]]);
+      if (indent + head[0].length < lines[j].trimEnd().length) break; // the line goes on: the value ends here
+    }
+    if (total !== LINK_VALUE_LEN || found.length < 3) continue;
+    for (const [k, r] of found) out.set(k, [...(out.get(k) ?? []), r]);
+  }
+  return out;
 }
 
 /** The secret parts of `text` found by their shape (SECRET_SHAPES), as [start, end) ranges. */
@@ -95,6 +124,10 @@ export function redactSecretShapes(text: string): string {
       lines[i] = lines[i].slice(0, indent) + LINK_VALUE_MASK + lines[i].slice(indent + rest);
       const prev = lines[i - 1].trimEnd();
       lines[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
+    }
+    // Values cut over three or more lines (a narrow terminal): each piece masked, right to left on a line.
+    for (const [i, ranges] of cutLinkRuns(lines)) {
+      for (const [a, b] of [...ranges].sort((x, y) => y[0] - x[0])) lines[i] = lines[i].slice(0, a) + LINK_VALUE_MASK + lines[i].slice(b);
     }
     s = lines.join('\n');
   }

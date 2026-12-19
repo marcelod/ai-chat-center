@@ -3,13 +3,15 @@ import {
   BACKGROUND_COLORS,
   BACKGROUND_GRADIENTS,
   BACKGROUND_IMAGE_MAX,
+  BACKGROUND_SCENES,
   type BackgroundPreset,
   type ChatBackground,
 } from '@shared/background';
 import { useT } from '../i18n';
 import { ApiError } from '../api';
-import { COLOR_CSS, GRADIENT_CSS, IMAGE_TYPES } from './backgrounds';
-import { useDialogKeys } from './useDialogKeys';
+import { COLOR_CSS, GRADIENT_CSS, IMAGE_TYPES, SCENE_CSS } from './backgrounds';
+import { Dialog } from './Dialog';
+import { openSceneSettings } from './SceneSettingsDialog';
 
 type Props = {
   current?: ChatBackground;
@@ -25,23 +27,22 @@ const errorOf = (e: unknown): ErrorKey =>
   e instanceof ApiError && e.status === 413 ? 'tooBig' : e instanceof ApiError && e.status === 415 ? 'badType' : 'failed';
 
 /**
- * The background picker of a conversation (⋮ menu → Background): preset colours and gradients, an image of
- * up to 5 MB, or none. A modal dialog: Escape or the close button closes it, Tab stays inside.
+ * The background picker of a conversation (⋮ menu → Background): preset colours and gradients, scenes (the
+ * weather that follows the context), an image of up to 5 MB, or none. A modal dialog: Escape or the close button closes it, Tab stays inside.
  */
 export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props) {
   const t = useT();
   const titleId = useId();
-  const panel = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<ErrorKey | null>(null);
   const [busy, setBusy] = useState(false);
 
   useLayoutEffect(() => {
     const pressed = panel.current?.querySelector<HTMLElement>('button[aria-pressed="true"]');
-    (pressed ?? panel.current?.querySelector<HTMLElement>('button'))?.focus();
+    (pressed ?? panel.current?.querySelector<HTMLElement>('[role="group"] button'))?.focus();
   }, []);
 
-  useDialogKeys(panel, onClose);
 
   const run = async (op: () => Promise<void>) => {
     if (busy) return;
@@ -66,41 +67,14 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
     void run(() => onUpload(file));
   };
 
-  const isCurrent = (kind: 'color' | 'gradient', value: string) => current?.kind === kind && current.value === value;
+  const isCurrent = (kind: 'color' | 'gradient' | 'scene', value: string) => current?.kind === kind && current.value === value;
   const swatch =
     'h-11 w-full rounded-lg border border-line aria-pressed:ring-2 aria-pressed:ring-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
   const action = 'flex min-h-11 flex-1 items-center justify-center rounded-lg border border-line px-3 text-sm hover:bg-field';
 
   return (
-    <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-busy={busy || undefined}
-        className="w-full max-w-sm rounded-xl border border-line bg-surface p-4 text-ink shadow-lg"
-      >
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 id={titleId} className="text-base font-semibold">
-            {t('ui.background.title')}
-          </h3>
-          <button
-            type="button"
-            aria-label={t('ui.background.close')}
-            onClick={onClose}
-            className="flex h-11 w-11 items-center justify-center rounded-xl text-muted hover:bg-field"
-          >
-            <span aria-hidden="true" className="text-xl leading-none">
-              ×
-            </span>
-          </button>
-        </div>
+    <Dialog title={t('ui.background.title')} onClose={onClose} closeLabel={t('ui.background.close')} busy={busy} boxRef={panel} width="sm">
+      <div>
         <p id={`${titleId}-c`} className="mb-1.5 text-xs font-semibold text-muted">
           {t('ui.background.colors')}
         </p>
@@ -121,7 +95,7 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
         <p id={`${titleId}-g`} className="mb-1.5 text-xs font-semibold text-muted">
           {t('ui.background.gradients')}
         </p>
-        <div role="group" aria-labelledby={`${titleId}-g`} className="mb-4 grid grid-cols-3 gap-2">
+        <div role="group" aria-labelledby={`${titleId}-g`} className="mb-3 grid grid-cols-3 gap-2">
           {BACKGROUND_GRADIENTS.map((id) => (
             <button
               key={id}
@@ -135,6 +109,34 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
             />
           ))}
         </div>
+        <p id={`${titleId}-s`} className="mb-1.5 text-xs font-semibold text-muted">
+          {t('ui.background.scenes')}
+        </p>
+        <div role="group" aria-labelledby={`${titleId}-s`} className="mb-1 grid grid-cols-2 gap-2">
+          {BACKGROUND_SCENES.map((id) => (
+            <button
+              key={id}
+              type="button"
+              title={t(`ui.background.sceneHint.${id}`)}
+              aria-pressed={isCurrent('scene', id)}
+              onClick={() => void run(() => onSelect({ kind: 'scene', value: id }))}
+              className={`${swatch} flex items-center px-3 text-left text-sm font-semibold text-[#14161c]`}
+              style={{ backgroundImage: SCENE_CSS[id] }}
+            >
+              {t(`ui.background.scene.${id}`)}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            openSceneSettings(current?.kind === 'scene' ? current.value : undefined);
+          }}
+          className="mb-4 min-h-9 px-1 text-sm text-accent"
+        >
+          {t('ui.sceneSettings.adjust')}
+        </button>
         <div className="flex gap-2">
           <button type="button" aria-pressed={current?.kind === 'image'} onClick={() => fileInput.current?.click()} className={action}>
             {t('ui.background.image')}
@@ -158,6 +160,6 @@ export function BackgroundPicker({ current, onSelect, onUpload, onClose }: Props
           </p>
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }

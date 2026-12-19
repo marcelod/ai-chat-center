@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { TerminalManager, TooManyTerminalsError, reapOrphans, type TerminalSubscriber } from '../../src/hub/terminal.js';
 import { scriptArgs } from '../../src/hub/bgSessions.js';
+import { ClaudeMissingError } from '../../src/core/claudePath.js';
 import type { TerminalMirror } from '../../src/hub/terminalScreen.js';
 import { tmpDir } from '../helpers/tmp.js';
 
@@ -48,6 +49,7 @@ function stubMirror(): StubMirror {
     },
     isAgentView: () => m.agent,
     promptLine: () => m.prompt,
+    visibleRows: () => ['ROWS'],
     modes: () => ({ mouse: 'none', sgrMouse: false, focus: false, bracketedPaste: false, appCursor: false, cursorVisible: true }),
     cursor: () => ({ x: 0, y: 0 }),
     dispose: vi.fn(),
@@ -68,12 +70,16 @@ let home: string;
 let children: FakeChild[];
 let mirrors: StubMirror[];
 let spawn: ReturnType<typeof vi.fn>;
+/** claude and script by their full paths (resolveClaude, resolveScript), never by name. */
+const CL = '/home/u/.local/bin/claude';
 let resizePty: ReturnType<typeof vi.fn>;
 let cmdline: ReturnType<typeof vi.fn>;
 
 function manager(extra: Partial<ConstructorParameters<typeof TerminalManager>[0]> = {}) {
   return new TerminalManager({
     spawn: spawn as never,
+    claude: () => CL,
+    script: () => '/usr/bin/script',
     platform: 'linux',
     env: { PATH: '/bin', CLAUDECODE: '1' },
     mirror: () => {
@@ -119,14 +125,21 @@ describe('TerminalManager', () => {
     expect(ticket).toMatch(/^[0-9a-f]{64}$/);
     expect(spawn).toHaveBeenCalledTimes(1);
     const [cmd, args, opts] = spawn.mock.calls[0];
-    expect(cmd).toBe('script');
-    expect(args).toEqual(scriptArgs('0123abcd', 'linux'));
+    expect(cmd).toBe('/usr/bin/script');
+    expect(args).toEqual(scriptArgs('0123abcd', 'linux', CL));
     expect(opts.env).toMatchObject({ TERM: 'xterm-256color', COLORTERM: 'truecolor', COLUMNS: '120', LINES: '40', PATH: '/bin' });
     expect(opts.env.CLAUDECODE).toBeUndefined();
     expect(t.open('sid-1', '0123abcd', 80, 24).ticket).toBe(ticket);
     expect(spawn).toHaveBeenCalledTimes(1);
     expect(t.isOpen('0123abcd')).toBe(true);
     expect(t.isOpen('99999999')).toBe(false);
+  });
+
+  it('claude nowhere: open throws ClaudeMissingError and keeps nothing', () => {
+    const t = manager({ claude: () => null });
+    expect(() => t.open('sid-1', '0123abcd', 120, 40)).toThrow(ClaudeMissingError);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(t.isOpen('0123abcd')).toBe(false);
   });
 
   it("passes the session's own CLAUDE_CONFIG_DIR to the attach (after a reopen too), never the default one", async () => {
@@ -186,6 +199,24 @@ describe('TerminalManager', () => {
     t.input('sid-1', 'ls\r');
     await settle();
     expect(children[0].written.join('')).toBe('ls\r');
+  });
+
+  it('a permission mode switch writes only Shift+Tab, reads the mirror, and holds the keys of the person until released', async () => {
+    const t = manager();
+    expect(t.modeScreen('sid-1')).toBeNull(); // no terminal open
+    t.open('sid-1', '0123abcd', 120, 40);
+    const ms = t.modeScreen('sid-1')!;
+    expect(ms).not.toBeNull();
+    expect(t.modeScreen('sid-1')).toBeNull(); // one switch at a time
+    expect(await ms.screen.rows()).toEqual(['ROWS']);
+    await ms.screen.shiftTab();
+    expect(t.input('sid-1', 'hi\r')).toBe(false); // held: the app sends it again
+    await settle();
+    expect(children[0].written.join('')).toBe('\x1b[Z');
+    ms.release();
+    expect(t.input('sid-1', 'hi\r')).toBe(true);
+    await settle();
+    expect(children[0].written.join('')).toBe('\x1b[Zhi\r');
   });
 
   it('respects the pipe: while the attach does not read, keys queue up to a cap, then are refused whole', async () => {

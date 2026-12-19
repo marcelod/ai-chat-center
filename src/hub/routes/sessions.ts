@@ -1,14 +1,35 @@
+import os from 'node:os';
 import path from 'node:path';
 import { assertSessionId } from '../../core/paths.js';
 import { setDisplayName, validDisplayName } from '../../core/names.js';
 import { setPinned } from '../../core/pins.js';
 import { readBackgroundImage, saveBackgroundImage, setBackground, validBackgroundPreset } from '../../core/background.js';
 import { BACKGROUND_IMAGE_MAX } from '../../shared/background.js';
-import { getRegistration, isActive, isRemoved, markDisconnected, markRemoved, type Registration } from '../../core/registry.js';
+import type { SessionsResponse } from '../../shared/types.js';
+import { getRegistration, isActive, isRemoved, markDisconnected, markRemoved, updateRegistration, type Registration } from '../../core/registry.js';
 import { resumeInBackground } from '../bgSessions.js';
-import { failResume, isResuming, startResume } from '../resumeState.js';
+import { failResume, isResuming, noteResumeCopy, startResume } from '../resumeState.js';
+import { isPendingCopy } from '../continuations.js';
+import { isHomeTrustError } from './background.js';
+import { isFolder, resumeFolder } from '../sessionFolder.js';
+import { transcriptCwd } from '../relocateTranscript.js';
 import { HttpError, readJsonBody, readRawBody, sendJson } from '../http.js';
 import type { HubContext, Route, SessionRoute } from './context.js';
+
+/** True when the copy an earlier resume of `reg` continued in still runs or is connected to the app. */
+async function copyRunning(reg: Registration, live: { sessionId: string }[]): Promise<boolean> {
+  const copy = reg.continuedAs;
+  if (!copy) return false;
+  if (isPendingCopy(copy)) return live.some((l) => l.sessionId.startsWith(copy));
+  if (live.some((l) => l.sessionId === copy)) return true;
+  let target: Registration | null = null;
+  try {
+    target = await getRegistration(copy);
+  } catch {
+    return false; // not a valid session id: no copy to protect
+  }
+  return !!target && isActive(target) && !isRemoved(target);
+}
 
 /**
  * The session list and `/api/sessions/<id>/<action>`: the session id is checked here, once, then the action goes
@@ -16,14 +37,19 @@ import type { HubContext, Route, SessionRoute } from './context.js';
  * background controls). An action no handler takes ends in the hub's 404.
  */
 export function createSessionRoutes(ctx: HubContext, more: SessionRoute[]): Route {
-  const { opts, provider, log, now, listLive, liveFailed, fanOut } = ctx;
+  const { opts, provider, log, now, listLive, liveFailed, requireClaude, fanOut, bgPlatform } = ctx;
   const resume = opts.bg?.resume ?? ((reg: Registration) => resumeInBackground(reg));
   return async (req, res, url) => {
     const p = url.pathname;
     const method = req.method ?? 'GET';
     // Usually the list the last poll built: the app asks for it right after a poll said it changed.
-    if (p === '/api/sessions' && method === 'GET') return sendJson(res, 200, await (provider.currentSessions ?? provider.listSessions).call(provider));
-    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
+    if (p === '/api/sessions' && method === 'GET') {
+      const list = (await (provider.currentSessions ?? provider.listSessions).call(provider)) as SessionsResponse;
+      // The new version notice rides the list (read live: the provider's snapshot may predate a check).
+      const newVersion = opts.updates?.newVersion();
+      return sendJson(res, 200, newVersion ? { ...list, newVersion } : list);
+    }
+    const m = /^\/api\/sessions\/([^/]+)\/(events|messages|name|pin|disconnect|remove|resume|command|permission-mode|plugin-update|open-terminal|stop|respawn|rm|background|background-image|attachments|questions\/([^/]+))$/.exec(p);
     if (m) {
       let sid: string;
       try {
@@ -86,13 +112,44 @@ export function createSessionRoutes(ctx: HubContext, more: SessionRoute[]): Rout
         const live = await listLive();
         if (live === null) throw liveFailed();
         if (live.some((l) => l.sessionId === sid)) throw new HttpError(409, 'session is still running');
+        // An earlier resume continued in a copy that still runs (or is connected): one more would only start
+        // another copy of the same conversation. Matched by session id: a background job that ran /clear keeps
+        // its short id but holds another conversation.
+        if (await copyRunning(reg, live)) throw new HttpError(409, 'a copy of this conversation is running', 'copy-running');
+        requireClaude();
+        // The registered folder may be gone (a deleted worktree): the transcript's last folder, or the main
+        // checkout, instead; none left is said as such, not as spawn's "claude not found" (backlog 2026-12-04).
+        const picked = await resumeFolder(reg.cwd, () => transcriptCwd(reg.transcriptPath), {
+          isDir: opts.bg?.folderExists ?? isFolder,
+          home: opts.bg?.home ?? os.homedir(),
+          platform: bgPlatform,
+        });
+        if (!picked) {
+          log(`resume of ${sid}: its folder no longer exists (${reg.cwd})`);
+          throw new HttpError(409, 'the session folder no longer exists', 'folder-missing');
+        }
+        let target = reg;
+        if (picked.from !== 'registered') {
+          log(`resume of ${sid}: ${reg.cwd} no longer exists, resuming in ${picked.cwd} (${picked.from === 'transcript' ? "the transcript's last folder" : 'the main checkout'})`);
+          target = (await updateRegistration(sid, { cwd: picked.cwd })) ?? { ...reg, cwd: picked.cwd };
+        }
         startResume(sid, now());
         fanOut({ type: 'sessions' });
-        void resume(reg)
-          .then((r) => {
+        void resume(target)
+          .then(async (r) => {
             if (!r.ok) {
               log(`resume of ${sid} failed: ${r.error}`);
-              failResume(sid, r.error, now());
+              // Claude Code refused the home folder (it may trust it one interactive session at a time): the app
+              // explains it and shows `claude --resume <id>` for a terminal there.
+              failResume(sid, r.error, now(), isHomeTrustError(r.error) ? 'home-folder' : undefined);
+              fanOut({ type: 'sessions' });
+            } else if (r.copyId) {
+              // Claude Code started a copy instead: the provider links it once its /cc registers (continuations.ts).
+              log(`resume of ${sid} started a copy as ${r.copyId}`);
+              noteResumeCopy(sid, r.copyId);
+              const cur = await getRegistration(sid);
+              if (cur && !isActive(cur)) await updateRegistration(sid, { continuedAs: r.copyId });
+              provider.invalidateSessions?.();
               fanOut({ type: 'sessions' });
             }
           })

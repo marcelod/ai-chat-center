@@ -5,7 +5,7 @@
 // (mouse, focus, bracketed paste), then the cursor. OSC (window title) and anything else never pass.
 import xtermHeadless from '@xterm/headless';
 import unicode11 from '@xterm/addon-unicode11';
-import { cutLinkHead, cutLinkRest, secretShapeRanges } from '../shared/redact.js';
+import { cutLinkHead, cutLinkRest, cutLinkRuns, secretShapeRanges } from '../shared/redact.js';
 
 type HeadlessTerminal = InstanceType<typeof xtermHeadless.Terminal>;
 type Cell = NonNullable<ReturnType<NonNullable<ReturnType<HeadlessTerminal['buffer']['active']['getLine']>>['getCell']>>;
@@ -123,6 +123,11 @@ function sgrOf(c: Cell): string {
 export class TerminalMirror {
   private term: HeadlessTerminal;
   private sentRows: string[] = [];
+  /**
+   * The size changed since the last frame: the next one clears the screen first. Sending every row is not
+   * enough: a taller view (another tab) would keep the rows below the new height.
+   */
+  private clearNext = false;
   private sentModes = new Map<number, boolean>();
   private sentCursor = '';
   private priv = new Map<number, boolean>();
@@ -153,6 +158,7 @@ export class TerminalMirror {
   resize(cols: number, rows: number): void {
     this.term.resize(cols, rows);
     this.sentRows = [];
+    this.clearNext = true;
   }
 
   cursor(): { x: number; y: number } {
@@ -178,6 +184,11 @@ export class TerminalMirror {
     const out: string[] = [];
     for (let y = 0; y < this.term.rows; y++) out.push(b.getLine(b.baseY + y)?.translateToString(true) ?? '');
     return out;
+  }
+
+  /** The visible rows as text, unmasked: only for the hub's own checks (the mode switch), never sent. */
+  visibleRows(): string[] {
+    return this.text();
   }
 
   /** The text of the cursor's row, unmasked: only for the hub's own checks, never sent. */
@@ -224,8 +235,10 @@ export class TerminalMirror {
     rows.forEach((r, y) => (r.wrapped && groups.length > 0 ? groups[groups.length - 1].push(y) : groups.push([y])));
     const texts = groups.map((g) => g.map((y) => rows[y].text).join(''));
     const secrets = this.secrets();
+    const runs = cutLinkRuns(texts);
     groups.forEach((g, i) => {
       const mask = maskRow(texts[i], texts[i + 1], texts[i - 1], secrets);
+      for (const [a, b] of runs.get(i) ?? []) for (let k = a; k < b && k < mask.length; k++) mask[k] = true;
       let at = 0;
       for (const y of g) {
         const r = rows[y];
@@ -260,8 +273,10 @@ export class TerminalMirror {
   /** The next frame: every row when `full` (a new client), else what changed since the last one; null if nothing. */
   frame(full: boolean): string | null {
     const rows = this.rows().map((r) => this.serialize(r));
-    let out = full ? `${RESET}\x1b[2J` : '';
-    let changed = full;
+    const clear = full || this.clearNext;
+    this.clearNext = false;
+    let out = clear ? `${RESET}\x1b[2J` : '';
+    let changed = clear;
     for (const n of TRACKED) {
       const on = this.priv.get(n) === true;
       if (full ? on : on !== (this.sentModes.get(n) ?? false)) {

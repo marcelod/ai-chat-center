@@ -1,6 +1,7 @@
 import { open } from 'node:fs/promises';
 import type { ChatEvent } from '../../shared/types.js';
-import { QUEUED_DEDUP_MS, TranscriptParser } from './parse.js';
+import { cacheOf, QUEUED_DEDUP_MS, TranscriptParser } from './parse.js';
+import type { TranscriptCache } from '../../shared/promptCache.js';
 
 /** How much of the end of a transcript is read first; four times more on each try that finds nothing usable. */
 export const TAIL_BYTES = 64 * 1024;
@@ -21,6 +22,13 @@ export type TranscriptTail = {
   last?: ChatEvent;
   /** The raw model id, as TranscriptReader.model() gives it. */
   model?: string;
+  /** The latest `custom-title` in the part read (TranscriptReader.customTitle): best effort, older ones are not looked for. */
+  title?: string;
+  /**
+   * The prompt cache facts of the part read (TranscriptReader.cache): the last reply is in it; a cache lifetime
+   * written only before it is not looked for (the default applies).
+   */
+  cache?: TranscriptCache;
   /** Bytes read from the end of the file (for tests and measures). */
   bytes: number;
   /** The whole file gave nothing to show and has lines it cannot read (TranscriptReader.unrecognized). */
@@ -30,6 +38,8 @@ export type TranscriptTail = {
 type Parsed = {
   last?: ChatEvent;
   model?: string;
+  title?: string;
+  cache?: TranscriptCache;
   settled: boolean;
   unrecognized?: boolean;
   /** Offset in the buffer of the first entry parsed (after the cut first line). */
@@ -47,7 +57,7 @@ export const MAX_TAIL_BYTES = 4 * 1024 * 1024;
  * Reads windows of the end of `file`, four times larger each time, until one settles or the whole file is read.
  * With `max`, a window larger than it is not parsed: `start` 0 and `r` unsettled (the caller reads the file).
  */
-async function scanTail(file: string, keys: string[] | undefined, first: number, max = Infinity, everyEvent = false): Promise<{ r: Parsed; start: number; bytes: number } | null> {
+async function scanTail(file: string, keys: string[] | undefined, first: number, max = Infinity, everyEvent = false, secrets?: () => readonly string[]): Promise<{ r: Parsed; start: number; bytes: number } | null> {
   let fh;
   try {
     fh = await open(file, 'r');
@@ -67,7 +77,7 @@ async function scanTail(file: string, keys: string[] | undefined, first: number,
         if (bytesRead === 0) break;
         got += bytesRead;
       }
-      const r = parseTail(buf.subarray(0, got), start === 0, keys, everyEvent);
+      const r = parseTail(buf.subarray(0, got), start === 0, keys, everyEvent, secrets);
       if (r.settled || start === 0) return { r, start: start + r.from, bytes: got };
     }
   } finally {
@@ -82,11 +92,12 @@ async function scanTail(file: string, keys: string[] | undefined, first: number,
  * point (see syncs) and does not depend on older entries, and it holds a model; otherwise four times as much
  * is read, up to the whole file.
  */
-export async function readTranscriptTail(file: string, keys?: string[], first = TAIL_BYTES): Promise<TranscriptTail> {
-  const found = await scanTail(file, keys, first);
+export async function readTranscriptTail(file: string, keys?: string[], first = TAIL_BYTES, secrets?: () => readonly string[]): Promise<TranscriptTail> {
+  const found = await scanTail(file, keys, first, Infinity, false, secrets);
   if (!found) return { bytes: 0 };
   const { r, bytes } = found;
-  return { ...(r.last ? { last: r.last } : {}), ...(r.model ? { model: r.model } : {}), bytes, ...(r.unrecognized ? { unrecognized: true as const } : {}) };
+  const cache = r.cache && Object.keys(r.cache).length > 0 ? { cache: r.cache } : {};
+  return { ...(r.last ? { last: r.last } : {}), ...(r.model ? { model: r.model } : {}), ...(r.title ? { title: r.title } : {}), ...cache, bytes, ...(r.unrecognized ? { unrecognized: true as const } : {}) };
 }
 
 /** Where a reader may start in a transcript so that what it gives from there is what a full read gives. */
@@ -113,7 +124,7 @@ export async function findTailStart(file: string, keys?: string[], first = TAIL_
 }
 
 /** @param everyEvent every event after the sync point must be the full read's (a reader keeps them all), not only the last. */
-function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = false): Parsed {
+function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = false, secrets?: () => readonly string[]): Parsed {
   // A cut first line is not an entry; a last line with no newline yet is left out, as TranscriptReader does.
   let from = 0;
   if (!whole) {
@@ -123,7 +134,7 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = fa
   }
   const end = buf.lastIndexOf(0x0a) + 1;
   const lines = end > from ? buf.toString('utf8', from, end).split('\n') : [];
-  const parser = new TranscriptParser(keys);
+  const parser = new TranscriptParser(keys, secrets ? { secrets } : {});
   const events = new Map<string, ChatEvent>(); // insertion order = first appearance, as TranscriptReader
   const createdAt = new Map<string, number>(); // event id -> index of the entry that created it
   let sync = -1;
@@ -159,10 +170,12 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = fa
   }
   const last = [...events.values()].at(-1);
   const model = parser.model;
+  const title = parser.customTitle;
+  const cache = cacheOf(parser);
   const hidden = new Set([...createdAt].filter(([, at]) => sync === -1 || at < sync).map(([id]) => id));
   const base = { from, hidden, firstTs };
   const no = { ...base, settled: false };
-  if (whole) return { ...base, last, model, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
+  if (whole) return { ...base, last, model, title, cache, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
   if (!last || model === undefined || sync === -1 || createdAt.get(last.id)! <= sync) return no;
   // A subagent's hand-back is named from an earlier Agent call's result.
   if (last.kind === 'agent' || parser.agentNameMisses > missesAtSync) return no;
@@ -176,5 +189,5 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = fa
     if (ev.origin === 'app' && !everyEvent) continue;
     if (!(Date.parse(ev.ts) - QUEUED_DEDUP_MS >= firstTs)) return no;
   }
-  return { ...base, last, model, settled: true };
+  return { ...base, last, model, title, cache, settled: true };
 }

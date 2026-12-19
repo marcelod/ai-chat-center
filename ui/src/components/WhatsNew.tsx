@@ -52,7 +52,7 @@ export function ChangelogView({ load, from, to }: { load: () => Promise<Changelo
   }, [from, to]);
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
+    <div className="relative min-h-0 flex-1 overflow-auto">
       {state.status === 'loading' && <PanelMessage>{t('ui.panel.loading')}</PanelMessage>}
       {state.status === 'error' && <PanelMessage alert>{t('ui.whatsNew.loadFailed')}</PanelMessage>}
       {state.status === 'ok' && state.entries.length === 0 && <PanelMessage>{t('ui.whatsNew.empty')}</PanelMessage>}

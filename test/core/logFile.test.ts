@@ -57,6 +57,19 @@ describe('createLogWriter', () => {
     expect(fs.existsSync(`${file}.1`)).toBe(true);
   });
 
+  it('masks the secrets in their known shapes in every line, and leaves hashes, addresses and ids', () => {
+    // Fake values only.
+    const file = path.join(dir, 'a.log');
+    const w = createLogWriter(file, { now: () => new Date('2026-11-30T00:00:00Z') });
+    const hash = 'deadbeef'.repeat(8);
+    w(`failed: http://127.0.0.1:7777/#token=${'f0'.repeat(32)} key: [AI Chat Center message id=m1 key=fake-key-1] AI Chat Center key: fake-key-2`);
+    w(`plain: ${hash} http://localhost:4000/graphql 5e1b5e9b`);
+    expect(fs.readFileSync(file, 'utf8')).toBe(
+      '2026-11-30T00:00:00.000Z failed: http://127.0.0.1:7777/#token=•••• key: [AI Chat Center message id=m1 key=[redacted]] AI Chat Center key: [redacted]\n' +
+        `2026-11-30T00:00:00.000Z plain: ${hash} http://localhost:4000/graphql 5e1b5e9b\n`,
+    );
+  });
+
   it('never throws when the file cannot be written', () => {
     const w = createLogWriter(path.join(dir, 'missing', 'deeper', 'a.log'));
     fs.writeFileSync(path.join(dir, 'missing'), 'a file, not a folder');

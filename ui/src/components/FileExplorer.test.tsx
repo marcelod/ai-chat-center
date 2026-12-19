@@ -125,6 +125,25 @@ describe('file explorer', () => {
     expect(await within(side).findByText("This folder can't be shown here.")).toBeTruthy();
   });
 
+  it('a session folder that no longer exists, a session gone and a folder not found each say so (backlog 2026-12-13)', async () => {
+    const fail = (o: object) => api({ listFolder: vi.fn(async () => Promise.reject(Object.assign(new Error('404'), { status: 404, ...o }))) });
+    const cases: [object, string][] = [
+      [{ code: 'folder-gone', folder: '/home/me/proj/.claude/worktrees/x' }, 'The session was in /home/me/proj/.claude/worktrees/x, which no longer exists.'],
+      [{ code: 'no-session' }, 'This session no longer exists.'],
+      [{ code: 'file-not-found' }, 'Folder not found.'],
+    ];
+    for (const [o, text] of cases) {
+      const r = render(
+        <LangProvider lang="en">
+          <ChatView session={session()} events={[]} pending={[]} loading={false} onSend={async () => {}} onBack={() => {}} panel={fail(o)} />
+        </LangProvider>,
+      );
+      const side = await openFiles();
+      expect((await within(side).findByRole('alert')).textContent).toBe(text);
+      r.unmount();
+    }
+  });
+
   it('a late answer for a folder after the session changed is dropped', async () => {
     const releases: ((l: FolderEntries) => void)[] = [];
     const listFolder = vi.fn(() => new Promise<FolderEntries>((r) => releases.push(r)));

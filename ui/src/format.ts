@@ -47,7 +47,8 @@ export function eventPreview(e: ChatEvent | undefined, t: T): string {
 
 export function previewText(s: SessionView, t: T): string {
   if (s.state === 'waiting') return t(s.waitingKind === 'question' ? 'ui.question.waiting' : 'ui.waiting');
-  if (s.state === 'disconnected') return t('ui.disconnected');
+  // A Resume that went on in a copy: "type /cc again" would send the person to the wrong conversation.
+  if (s.state === 'disconnected') return t(s.continuedAs ? 'ui.continuedPreview' : 'ui.disconnected');
   return eventPreview(s.lastEvent, t).replace(/\s+/g, ' ').trim();
 }
 

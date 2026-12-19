@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { paths } from '../core/paths.js';
 import { ensureDir, readJson, withFsRetry, writeJsonAtomic } from '../core/fsAtomic.js';
 import { createLogWriter } from '../core/logFile.js';
+import { redactAppSecrets } from '../shared/redact.js';
 import { newChallenge, proofMatches } from '../core/healthProof.js';
 import { ClaudeCodeProvider } from './provider.js';
 import { acquireLock, releaseLock, isAlive } from '../core/lock.js';
@@ -16,7 +17,14 @@ import { installSecret } from '../core/secret.js';
 import { loggedLiveLookup, type LiveList } from './status.js';
 import os from 'node:os';
 import { VERSION } from '../core/version.js';
-import { claudeDirs, findClaude, withClaudeDirs } from '../core/claudePath.js';
+import { absolutePathEntries, claudeDirs, resolveClaude, setClaudeLog, withClaudeDirs } from '../core/claudePath.js';
+import { createUpdateChecker, startHubSwap, type HubUpdates, type UpdateChecker } from './updateCheck/index.js';
+import { hubInstall, installedVersion } from './updateCheck/install.js';
+import { checkMarketplace } from './updateCheck/marketplace.js';
+import { checkFolder, updateFolder } from './updateCheck/folder.js';
+import type { HubOptions } from './hubOptions.js';
+import type { Scheduler } from './scheduler/scheduler.js';
+import { detectOsScheduler, wakeScriptPath, wakeScriptText, writeWakeScript } from './scheduler/osScheduler.js';
 
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 /** Disconnected registrations older than this are deleted (with their inbox, busy and waiting files). */
@@ -62,6 +70,40 @@ export interface StartHubOptions {
   onReplaced?: () => void;
   /** Binds the HTTP server (tests). Default: createHub. */
   createHub?: typeof createHub;
+  /**
+   * The new version check, given the hub's log. Absent: none (tests); main() passes the real one (realUpdateChecker:
+   * hubInstall, the GitHub or git checks).
+   */
+  updateChecker?: (log: (msg: string) => void) => UpdateChecker;
+  /**
+   * Scheduled tasks (spec 2026-12-12-scheduled-tasks), given the folder of the hub bundle. Absent: none (tests);
+   * main() passes realSchedules (the system scheduler and the wake script).
+   */
+  schedules?: (distDir: string) => NonNullable<HubOptions['schedules']>;
+  /** The relative PATH entries main() dropped (see sanitizedPath), noted once in the hub log. */
+  droppedPath?: string[];
+}
+
+/** The real scheduled tasks: this system's scheduler, waking the hub through <state>/bin/wake.sh (or wake.cmd). */
+export function realSchedules(distDir: string): NonNullable<HubOptions['schedules']> {
+  const script = wakeScriptPath(paths().home, process.platform);
+  return {
+    osScheduler: () => detectOsScheduler({ script }),
+    writeWake: async () => {
+      await writeWakeScript(script, wakeScriptText({ platform: process.platform, node: process.execPath, wake: path.join(distDir, 'wake.mjs'), env: process.env }));
+    },
+  };
+}
+
+/** The real update check: the install the hub runs from, the GitHub check or the plugin folder's git fetch. */
+export function realUpdateChecker(log: (msg: string) => void): UpdateChecker {
+  return createUpdateChecker({
+    install: () => hubInstall(),
+    installedVersion: (i) => installedVersion(i),
+    checkMarketplace: (i) => checkMarketplace(i),
+    checkFolder: (i, note) => checkFolder(i, { note }),
+    log,
+  });
 }
 
 async function prune(log: (m: string) => void): Promise<void> {
@@ -154,9 +196,11 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
   const logDir = paths().logDir;
   await ensureDir(logDir);
   const writeLog = createLogWriter(path.join(logDir, 'hub.log'));
-  let secret = '';
+  // The secrets known by value (the token, then the install secret once read), masked in every line with the
+  // others in their known shapes: a failure message of claude is logged as it is (redactAppSecrets).
+  const known: string[] = [];
   // Never throws (createLogWriter): logging must never crash the hub.
-  const log = (msg: string) => writeLog(secret ? msg.split(secret).join('[redacted]') : msg);
+  const log = (msg: string) => writeLog(redactAppSecrets(msg, known));
   const deferred = (when: string) => {
     log(`another live hub answers on the port in hub.json (${when}): not starting (pid ${process.pid})`);
     return null;
@@ -171,7 +215,7 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     // Terminal mode: `script`/`claude attach` processes a previous hub left when it died with a terminal open.
     await reapOrphans().catch((e) => log(`reaping old terminals failed: ${(e as Error).message}`));
     const token = await rotateToken();
-    secret = token;
+    known.push(token);
 
     const base = pickPort();
     const tries = base === 0 ? 1 : 11;
@@ -180,16 +224,47 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     // The build copies CHANGELOG.md next to the bundle (plugin/dist): "What's new" reads it from there.
     const changelogFile = path.join(here, 'CHANGELOG.md');
     // One lookup for the provider and the routes; failed lookups are logged at most once per 5 minutes.
-    if (!opts.listLive && findClaude(process.env.PATH, process.platform) === null) {
-      log(`claude not found on the PATH or in the usual install folders: background sessions and session status will not work (PATH=${process.env.PATH ?? ''})`);
-    }
+    if (opts.droppedPath?.length) log(`PATH: relative entries dropped (never searched for claude or any other program): ${JSON.stringify(opts.droppedPath)}`);
+    // Where claude is (or that it is nowhere) goes to this log, once per search.
+    setClaudeLog(log);
+    if (!opts.listLive) resolveClaude();
     const listLive = opts.listLive ?? loggedLiveLookup(log);
-    const provider = new ClaudeCodeProvider(listLive, { log });
+    // The scheduler is made with the HTTP server (it uses its routes' helpers); the provider asks it through this.
+    let scheduler: Scheduler | undefined;
+    // Action outputs leave the hub with the token and the install secret hidden (`known`, filled as they are read).
+    const provider = new ClaudeCodeProvider(listLive, {
+      log,
+      secrets: () => known,
+      scheduled: () => scheduler?.scheduled() ?? { bySession: new Map(), byBg: new Map() },
+    });
+    // The new version notice (spec 2026-12-10-new-version-notice): started once this hub owns hub.json.
+    const checker = opts.updateChecker ? opts.updateChecker(log) : null;
+    const updates: HubUpdates | undefined = checker
+      ? {
+          newVersion: () => checker.newVersion(),
+          current: () => checker.current(),
+          install: () => checker.install(),
+          refresh: () => checker.refresh(),
+          onChange: (fn) => checker.onChange(fn),
+          updateFolder: (i, note) => updateFolder(i, note ? { note } : {}),
+          swapHub: (i) => startHubSwap(i, log),
+        }
+      : undefined;
     const bind = opts.createHub ?? createHub;
     let lastErr: unknown;
     for (let i = 0; i < tries && !hub; i++) {
       try {
-        hub = await bind({ provider, token, port: base + i, staticDir, changelogFile, log, bg: { listLive } });
+        hub = await bind({
+          provider,
+          token,
+          port: base + i,
+          staticDir,
+          changelogFile,
+          log,
+          bg: { listLive },
+          ...(updates ? { updates } : {}),
+          ...(opts.schedules ? { schedules: opts.schedules(here) } : {}),
+        });
       } catch (e) {
         lastErr = e;
         // EACCES: a port inside a range Windows reserves (Hyper-V/WSL); try the next one as for a busy port.
@@ -199,6 +274,7 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     }
     if (!hub) throw lastErr;
     const port = Number(new URL(hub.url).port);
+    scheduler = hub.scheduler;
     if (await liveHubExists({ port })) {
       await hub.close();
       return deferred(`after binding port ${port}`);
@@ -207,14 +283,17 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
     // from 0.1.0 it did not exist until the first send, so old unsigned messages stayed "pending" with no
     // notice. A secret that cannot be read right now is not replaced (installSecret throws): logged only.
     try {
-      await installSecret();
+      known.push(await installSecret());
     } catch (e) {
       log(`the install secret could not be prepared: ${(e as Error).message}`);
     }
     // The version lets every hook tell, with one file read, whether this hub is older than its plugin (hubUpgrade.ts).
     await writeJsonAtomic(paths().hubJson, { pid: process.pid, port, version: VERSION });
     log(`hub listening on ${hub.url}`);
+    // Only now that this hub owns hub.json: a hub that deferred to another never fired a scheduled run.
+    hub.scheduler?.start();
     await prune(log);
+    void checker?.start().catch((e) => log(`update check: start failed: ${(e as Error).message}`));
     const pruneTimer = setInterval(() => void prune(log), PRUNE_EVERY_MS);
     // Exits used to be detected only while a browser polled, so a session closed without /cc off kept
     // its registration active (and the hub up) forever. Never overlapping; errors only logged.
@@ -241,6 +320,8 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
         // An open app page holds the hub even while hidden (a hidden page keeps no stream open).
         let held = started.clients() > 0 || (started.windows?.() ?? 0) > 0;
         for (const r of held ? [] : await listRegistrations()) if ((held = await holdsHub(r))) break;
+        // A scheduled run under way, or one due soon (the system scheduler woke this hub for it).
+        if (!held && started.scheduler) held = await started.scheduler.holdsHub();
         if (held) {
           lastUsed = Date.now();
           return;
@@ -285,6 +366,7 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
         clearInterval(exitTimer);
         clearInterval(idleTimer);
         clearInterval(ownTimer);
+        checker?.stop();
         await started.close();
         const cur = await readJson<{ pid?: number; port?: number }>(paths().hubJson);
         if (cur?.pid === process.pid && cur?.port === port) await fs.rm(paths().hubJson, { force: true });
@@ -296,13 +378,22 @@ export async function startHub(opts: StartHubOptions = {}): Promise<{ port: numb
   }
 }
 
+/**
+ * The hub's PATH: only its absolute entries (a relative one would point inside the project a child runs in), then
+ * the usual install folders it lacks, so `claude` is found when started from the launcher icon, whose desktop PATH
+ * often lacks ~/.local/bin (see core/claudePath.ts). Every child gets it, and so does the schedules' wake script.
+ */
+export function sanitizedPath(PATH: string | undefined, platform: NodeJS.Platform, dirs: string[]): { PATH: string; dropped: string[] } {
+  const abs = absolutePathEntries(PATH, platform);
+  return { PATH: withClaudeDirs(abs.PATH, dirs, platform), dropped: abs.dropped };
+}
+
 export async function main(): Promise<void> {
-  // Started from the launcher icon, the hub gets the desktop's PATH, often without ~/.local/bin (see
-  // core/claudePath.ts): add the usual install folders so `claude` is found, here and in every child.
-  process.env.PATH = withClaudeDirs(process.env.PATH, claudeDirs(os.homedir(), process.platform, process.execPath), process.platform);
+  const { PATH, dropped } = sanitizedPath(process.env.PATH, process.platform, claudeDirs(os.homedir(), process.platform, process.execPath));
+  process.env.PATH = PATH;
   let hub: Awaited<ReturnType<typeof startHub>> = null;
   const stop = () => void (hub ? hub.close() : Promise.resolve()).finally(() => process.exit(0));
-  hub = await startHub({ onIdle: stop, onReplaced: stop });
+  hub = await startHub({ onIdle: stop, onReplaced: stop, updateChecker: realUpdateChecker, schedules: realSchedules, droppedPath: dropped });
   if (!hub) process.exit(0);
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

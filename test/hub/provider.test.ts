@@ -7,7 +7,7 @@ import { readTranscriptTail } from '../../src/hub/transcript/tail.js';
 import { PROTOCOL, VERSION } from '../../src/core/version.js';
 import { listLiveSessions } from '../../src/hub/status.js';
 import type { LiveSession } from '../../src/shared/types.js';
-import { register, getRegistration, markDisconnected, markRemoved } from '../../src/core/registry.js';
+import { register, getRegistration, markDisconnected, markRemoved, updateRegistration } from '../../src/core/registry.js';
 import { setBusy } from '../../src/core/busy.js';
 import { setWaiting } from '../../src/core/waiting.js';
 import { putPending, removePending } from '../../src/core/questions.js';
@@ -45,6 +45,35 @@ describe('provider: versions', () => {
     expect(r.hubVersion).toBe(VERSION);
     expect(r.connected[0].pluginVersion).toBe('0.5.0');
     expect(r.connected[0].claudeVersion).toBe('2.1.332');
+  });
+});
+
+describe('provider: scheduled runs (spec 2026-12-12-scheduled-tasks)', () => {
+  it('marks a run session with its schedule, by session id or (before /cc) by short id', async () => {
+    await reg();
+    const scheduled = () => ({ bySession: new Map([['s1', 'sched0000001']]), byBg: new Map([['bbbb0002', 'sched0000002']]) });
+    const p = new ClaudeCodeProvider(async () => [live(), live({ sessionId: 's2', kind: 'background', bgId: 'bbbb0002' }), live({ sessionId: 's3', kind: 'background', bgId: 'cccc0003' })], { scheduled });
+    const r = await p.listSessions();
+    expect(r.connected[0].scheduleId).toBe('sched0000001');
+    expect(r.others.map((o) => [o.sessionId, o.scheduleId ?? null])).toEqual([
+      ['s2', 'sched0000002'],
+      ['s3', null],
+    ]);
+    expect((await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0].scheduleId).toBeUndefined();
+  });
+});
+
+describe('provider: a resume Claude Code refused in the home folder', () => {
+  it('a resume refused as the home folder carries its code', async () => {
+    await reg();
+    await markDisconnected('s1', 'exited');
+    const t = Date.parse('2026-11-24T10:00:00Z');
+    resetResumeStates();
+    startResume('s1', t);
+    failResume('s1', 'Workspace not trusted. The home directory is trusted one session at a time.', t, 'home-folder');
+    const v = (await new ClaudeCodeProvider(async () => [], { now: () => t }).listSessions()).connected[0];
+    expect(v).toMatchObject({ resumeErrorCode: 'home-folder' });
+    resetResumeStates();
   });
 });
 
@@ -231,6 +260,26 @@ describe('provider', () => {
     await reg();
     const p = new ClaudeCodeProvider(async () => [live({ name: '' })]);
     expect((await p.listSessions()).connected[0].name).toBe('proj');
+  });
+  it('prefers the name given in Claude Code (custom-title) over the automatic agent name, also once ended', async () => {
+    const title = (t: string) => JSON.stringify({ type: 'custom-title', customTitle: t, sessionId: 's1' }) + '\n';
+    fs.writeFileSync(transcript, title('first') + line('a1', 'hi') + title('acc-teste-1'));
+    await reg();
+    const p = new ClaudeCodeProvider(async () => [live({ name: 'ai-chat-center-connection' })]);
+    expect((await p.listSessions()).connected[0].name).toBe('acc-teste-1');
+    // Ended and no longer listed by `claude agents`: still the given name, not the folder's.
+    await markDisconnected('s1', 'exited');
+    const ended = new ClaudeCodeProvider(async () => []);
+    expect((await ended.listSessions()).connected[0]).toMatchObject({ name: 'acc-teste-1', state: 'disconnected' });
+    // An app rename still wins, and the given name becomes the original one.
+    await setDisplayName('s1', 'Mine');
+    expect((await ended.listSessions()).connected[0]).toMatchObject({ name: 'Mine', originalName: 'acc-teste-1' });
+  });
+  it('without a custom-title, an ended session falls back to the folder name', async () => {
+    fs.writeFileSync(transcript, line('a1', 'hi'));
+    await reg();
+    await markDisconnected('s1', 'exited');
+    expect((await new ClaudeCodeProvider(async () => []).listSessions()).connected[0].name).toBe('proj');
   });
   it('uses the custom display name and exposes originalName; it survives a new register', async () => {
     await reg();
@@ -844,6 +893,21 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
       v = (await new ClaudeCodeProvider(async () => [live({ cwd })]).listSessions()).connected[0];
       expect(v).toMatchObject({ branch: 'feat', model: 'Opus 5.5', effort: 'high' });
     });
+    it('fills the project of the folder (group by project), for the sessions connected and the others', async () => {
+      await reg();
+      expect((await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0].projectRoot).toBeUndefined();
+      const root = gitCwd('ref: refs/heads/main\n');
+      const wt = path.join(root, '.claude', 'worktrees', 'x');
+      fs.mkdirSync(path.join(root, '.git', 'worktrees', 'x'), { recursive: true });
+      fs.mkdirSync(wt, { recursive: true });
+      fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(root, '.git', 'worktrees', 'x')}\n`);
+      await register({ sessionId: 's1', transcriptPath: transcript, cwd: wt, pid: 1, version: VERSION, protocol: PROTOCOL });
+      const other = live({ sessionId: 's2', pid: 2, cwd: path.join(root, 'backend') });
+      const r = await new ClaudeCodeProvider(async () => [live({ cwd: wt }), other]).listSessions();
+      expect(r.connected[0]).toMatchObject({ projectRoot: root, worktreeRoot: wt });
+      expect(r.others.find((o) => o.sessionId === 's2')).toMatchObject({ projectRoot: root });
+      expect(r.others.find((o) => o.sessionId === 's2')?.worktreeRoot).toBeUndefined();
+    });
     it('carries the background, and poll reports a change of it', async () => {
       const { setBackground } = await import('../../src/core/background.js');
       await reg();
@@ -974,7 +1038,23 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
         await setContextWindow('s1', 1_000_000);
         fs.appendFileSync(transcript, usageLine('a1', 124_000));
         const v = (await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0];
-        expect(v.context).toEqual({ used: 124_000, size: 1_000_000, exact: true });
+        expect(v.context).toEqual({ used: 124_000, size: 1_000_000, exact: true, limit: 400_000 });
+      });
+      it('the auto-compact window from the status line is the limit, marked exact', async () => {
+        const { setContextWindow } = await import('../../src/core/meta.js');
+        await reg();
+        await setContextWindow('s1', 1_000_000, 500_000);
+        fs.appendFileSync(transcript, usageLine('a1', 254_000));
+        const v = (await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0];
+        expect(v.context).toEqual({ used: 254_000, size: 1_000_000, exact: true, limit: 500_000, limitExact: true });
+      });
+      it('auto-compact on the full window (status line): no separate limit', async () => {
+        const { setContextWindow } = await import('../../src/core/meta.js');
+        await reg();
+        await setContextWindow('s1', 1_000_000, 1_000_000);
+        fs.appendFileSync(transcript, usageLine('a1', 254_000));
+        const v = (await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0];
+        expect(v.context).toEqual({ used: 254_000, size: 1_000_000, exact: true, limitExact: true });
       });
       it('drops after a compaction, with its time; poll reports the change', async () => {
         await reg();
@@ -1111,11 +1191,11 @@ describe('provider: transcript moved into a worktree folder', () => {
     const oldPath = path.join(oldDir, 's1.jsonl');
     fs.writeFileSync(oldPath, line('a', 'before'));
     await register({ sessionId: 's1', transcriptPath: oldPath, cwd: '/home/u/proj', pid: 1, version: VERSION, protocol: PROTOCOL, configDir: path.join(dir, 'claude') });
-    const move = () => {
+    const move = (cwd = '/home/u/proj/.claude/worktrees/site') => {
       fs.mkdirSync(newDir, { recursive: true });
       const newPath = path.join(newDir, 's1.jsonl');
       fs.renameSync(oldPath, newPath);
-      fs.appendFileSync(newPath, JSON.stringify({ type: 'assistant', uuid: 'b', cwd: '/home/u/proj/.claude/worktrees/site', timestamp: '2026-01-01T00:01:00Z', message: { role: 'assistant', content: [{ type: 'text', text: 'after' }] } }) + '\n');
+      fs.appendFileSync(newPath, JSON.stringify({ type: 'assistant', uuid: 'b', cwd, timestamp: '2026-01-01T00:01:00Z', message: { role: 'assistant', content: [{ type: 'text', text: 'after' }] } }) + '\n');
       const sub = path.join(newDir, 's1', 'subagents');
       fs.mkdirSync(sub, { recursive: true });
       return newPath;
@@ -1123,19 +1203,48 @@ describe('provider: transcript moved into a worktree folder', () => {
     return { projects, oldPath, move };
   };
 
-  it('finds the moved file, updates transcriptPath and cwd, and keeps reading without the missing warning', async () => {
+  it('finds the moved file, updates transcriptPath and keeps reading without the missing warning; the folder once the file grew', async () => {
     const { move } = await setup();
+    // The folders exist: the one of the transcript's last line is recorded only when it does.
+    const proj = path.join(dir, 'proj');
+    const site = path.join(proj, '.claude', 'worktrees', 'site');
+    fs.mkdirSync(site, { recursive: true });
+    await updateRegistration('s1', { cwd: proj });
     const connectedAt = Date.parse((await getRegistration('s1'))!.connectedAt);
     const p = new ClaudeCodeProvider(async () => [live({ cwd: undefined as unknown as string })], { now: () => connectedAt + 60_000 });
     expect((await p.listSessions()).connected[0].lastEvent?.id).toBe('a');
-    const newPath = move();
+    const newPath = move(site);
     const s = (await p.listSessions()).connected[0];
     expect(s.transcriptMissing).toBeUndefined();
     expect(s.lastEvent?.id).toBe('b');
-    const r = await getRegistration('s1');
+    let r = await getRegistration('s1');
     expect(r?.transcriptPath).toBe(newPath);
-    expect(r?.cwd).toBe('/home/u/proj/.claude/worktrees/site');
-    expect((await p.events('s1')).map((e) => e.id)).toEqual(['a', 'b']);
+    // Backlog 2026-12-04: the line written last before a move may still be from the folder the session left, so
+    // the folder is not read at once.
+    expect(r?.cwd).toBe(proj);
+    await p.listSessions();
+    expect((await getRegistration('s1'))?.cwd).toBe(proj); // the file has not grown
+    fs.appendFileSync(newPath, line('c', 'next') .replace('"uuid"', `"cwd":${JSON.stringify(site)},"uuid"`));
+    await p.listSessions();
+    r = await getRegistration('s1');
+    expect(r?.cwd).toBe(site);
+    expect((await p.events('s1')).map((e) => e.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('the folder of the last line is gone (a deleted worktree): the main checkout is recorded instead', async () => {
+    const { move } = await setup();
+    const proj = path.join(dir, 'proj');
+    fs.mkdirSync(proj, { recursive: true });
+    await updateRegistration('s1', { cwd: path.join(proj, '.claude', 'worktrees', 'old') });
+    const connectedAt = Date.parse((await getRegistration('s1'))!.connectedAt);
+    const p = new ClaudeCodeProvider(async () => [live({ cwd: undefined as unknown as string })], { now: () => connectedAt + 60_000 });
+    await p.listSessions();
+    const gone = path.join(proj, '.claude', 'worktrees', 'site');
+    const newPath = move(gone);
+    await p.listSessions();
+    fs.appendFileSync(newPath, line('c', 'next').replace('"uuid"', `"cwd":${JSON.stringify(gone)},"uuid"`));
+    await p.listSessions();
+    expect((await getRegistration('s1'))?.cwd).toBe(proj);
   });
 
   it('the poll after the move sends only the new events, not the whole history again', async () => {
@@ -1574,5 +1683,47 @@ describe('provider: overview panel fields (spec 2026-12-02-overview-panel)', () 
     status = 'idle';
     const p2 = new ClaudeCodeProvider(async () => [live({ status })]);
     expect((await p2.listSessions()).connected[0].busySince).toBeUndefined();
+  });
+});
+
+// Backlog idea 33: action outputs leave the hub with the app's secrets hidden, whichever way they leave.
+describe('provider: action outputs without secrets', () => {
+  const TOKEN = 'ab'.repeat(32);
+  const SECRET = 'cd'.repeat(32);
+  const KEY = '1234567890abcdef'.repeat(2);
+  const toolLines = (out: string) =>
+    JSON.stringify({ type: 'assistant', uuid: 'a1', timestamp: '2026-01-01T00:00:00Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'cat x' } }] } }) +
+    '\n' +
+    JSON.stringify({ type: 'user', uuid: 'r1', timestamp: '2026-01-01T00:00:01Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: out, is_error: true }] } }) +
+    '\n';
+  const out = `token ${TOKEN}\nsecret ${SECRET}\nkey ${KEY}\nfailed`;
+  const result = (evs: { kind: string; items?: { result?: string }[] }[] | undefined) => evs?.find((e) => e.kind === 'actions')?.items?.[0]?.result ?? '';
+
+  it('events, the poll changes and the list preview hide the token, the install secret and the session key', async () => {
+    await register({ sessionId: 's1', transcriptPath: transcript, cwd: '/c', pid: 1, key: KEY, version: VERSION, protocol: PROTOCOL });
+    fs.appendFileSync(transcript, toolLines(out));
+    const known: string[] = [TOKEN];
+    const p = new ClaudeCodeProvider(async () => [live()], { secrets: () => known });
+    known.push(SECRET); // read lazily: the install secret is known only after the hub binds
+    const polled = (await p.poll()).find((c) => c.type === 'events') as { events: never[] } | undefined;
+    const preview = (await p.listSessions()).connected[0].lastEvent;
+    for (const r of [result(await p.events('s1')), result(polled?.events), result(preview ? [preview as never] : [])]) {
+      expect(r).toContain('failed');
+      for (const bad of [TOKEN, SECRET, KEY]) expect(r).not.toContain(bad);
+    }
+  });
+
+  it('an ended session (read once, not cached) hides them too', async () => {
+    await register({ sessionId: 's1', transcriptPath: transcript, cwd: '/c', pid: 1, key: KEY, version: VERSION, protocol: PROTOCOL });
+    await markDisconnected('s1', 'off');
+    fs.appendFileSync(transcript, toolLines(out));
+    const p = new ClaudeCodeProvider(async () => [], { secrets: () => [TOKEN, SECRET] });
+    const r = result(await p.events('s1'));
+    expect(r).toContain('failed');
+    for (const bad of [TOKEN, SECRET, KEY]) expect(r).not.toContain(bad);
+    const preview = (await p.listSessions()).connected[0]?.lastEvent ?? (await readTranscriptTail(transcript, [KEY], undefined, () => [TOKEN, SECRET])).last;
+    const shown = result(preview ? [preview as never] : []);
+    expect(shown).toContain('failed');
+    for (const bad of [TOKEN, SECRET, KEY]) expect(shown).not.toContain(bad);
   });
 });

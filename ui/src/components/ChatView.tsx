@@ -1,5 +1,5 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ChatEvent, SessionView } from '@shared/types';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { ChatEvent, PluginUpdateResponse, SessionView, Usage } from '@shared/types';
 import { formatTime, initials } from '../format';
 import { avatarStyle } from './backgrounds';
 import { useLang, useT } from '../i18n';
@@ -7,9 +7,12 @@ import type { PendingMessage } from '../useLiveSessions';
 import { ActionsGroup } from './ActionsGroup';
 import { QuestionCard } from './QuestionCard';
 import { Composer } from './Composer';
-import { BackIcon, ChatModeIcon, ChevronIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
+import { CopyCommand } from './CopyCommand';
+import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CloseIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
+import { ModeMenu, type ModeBlock } from './ModeMenu';
+import type { PermissionTarget } from '@shared/permissionModes';
 import { lastReplyAsksForTerminal } from '../terminalAsk';
-import { useTerminalMode } from '../prefs';
+import { useAskColdResume, useTerminalMode } from '../prefs';
 
 // Terminal mode (spec 2026-12-03-terminal-mode): xterm.js is fetched only when a conversation enters it.
 const TerminalView = lazy(() => import('./TerminalView'));
@@ -23,7 +26,10 @@ import { ChatBackground } from './ChatBackground';
 import { useCommandProgress } from '../useCommandProgress';
 import { sentHistory } from '../useMessageHistory';
 import { SessionControls } from './SessionControls';
-import { ContextMeter } from './ContextMeter';
+import { ContextMeter, contextPct, formatTokens } from './ContextMeter';
+import { ColdCacheDialog } from './ColdCacheDialog';
+import { UpdateStatusPanel, useUpdateRunner } from './PluginUpdate';
+import { sessionState } from '../overview';
 import { SidePanel, type PanelApi, type PanelItem } from './SidePanel';
 import { EMPTY_TREE, FileTree, type TreeState } from './FileTree';
 import { lastUserMessageAt, SubagentList, SubagentTranscript } from './SubagentsPanel';
@@ -38,6 +44,8 @@ type Props = {
   /** Opens the conversation search with this text (a hit picked in the list search). */
   initialSearch?: string;
   session: SessionView;
+  /** The account's usage, for the desk background's piggy bank. */
+  usage?: Usage;
   events: ChatEvent[];
   pending: PendingMessage[];
   loading: boolean;
@@ -68,10 +76,21 @@ type Props = {
   onLoadBackgroundImage?: () => Promise<Blob>;
   /** Resumes an ended session in the background (spec 2026-11-24-background-sessions); rejects with ApiError. */
   onResume?: () => Promise<void>;
+  /** Opens another conversation of the list: where this one continued after a Resume, or where it came from. */
+  onOpenSession?: (sid: string) => void;
+  /** The name the list shows for a session (undefined: not in the list), for those continuation notices. */
+  nameOf?: (sid: string) => string | undefined;
   /** Types a slash command into a background session; rejects with ApiError (409 busy, 501 Windows). */
   onCommand?: (text: string) => Promise<void>;
   /** Opens the system terminal on a background session (`claude attach`); rejects with ApiError. */
   onOpenTerminal?: () => Promise<void>;
+  /**
+   * Switches the permission mode (spec 2026-12-15-permission-mode) and resolves to the mode read on screen;
+   * `ticket`: through the open terminal (terminal mode). Absent: the mode is only shown (a hub on Windows).
+   */
+  onSwitchMode?: (mode: PermissionTarget, ticket?: string) => Promise<string>;
+  /** The Update button where the session's plugin is older than the hub (backlog idea 29). */
+  onUpdatePlugin?: () => Promise<PluginUpdateResponse>;
   /** Terminal mode is on in the hub (`/cc terminal on`) and the platform has it: the Chat/Terminal toggle shows. */
   terminalAvailable?: boolean;
   /** `claude stop` on a running background session (⋮ menu, after a confirmation); rejects with ApiError. */
@@ -93,6 +112,13 @@ type Props = {
    * conversation itself. `n` makes each request new.
    */
   focusRequest?: { kind: 'reply' | 'view'; n: number };
+  /**
+   * Side-by-side conversations: false in the half that is not the active one, whose window-wide keys (Escape on
+   * the side panel) are left to the active half. Default true.
+   */
+  active?: boolean;
+  /** Closes this half of two conversations side by side (an X at the end of the header); absent: no X. */
+  onCloseSide?: () => void;
 };
 
 const NEAR_BOTTOM = 80;
@@ -114,56 +140,82 @@ const NOTICE_KEY = {
   compacted: 'ui.chat.compacted',
 } as const;
 
-const KNOWN_MODES = new Set(['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions', 'dontAsk']);
-/** The glyphs Claude Code shows in its own footer for these modes. */
-const MODE_GLYPH: Record<string, string> = { auto: '⏵⏵ ', acceptEdits: '⏵⏵ ', bypassPermissions: '⏵⏵ ', plan: '⏸ ' };
-/** A mode Claude Code adds later is shown as it came. */
-function modeLabel(mode: string, t: ReturnType<typeof useT>): string {
-  return KNOWN_MODES.has(mode) ? t(`ui.chat.modes.${mode}`) : mode;
-}
 
-function InfoPart({ label, value, glyph, cls }: { label: string; value: string; glyph?: string; cls: string }) {
+function InfoPart({ label, value, icon, cls }: { label: string; value: string; icon?: ReactNode; cls: string }) {
   return (
-    <span title={label} aria-label={`${label}: ${value}`} className={`min-w-0 truncate ${cls}`}>
+    <span title={label} aria-label={`${label}: ${value}`} className={`inline-flex min-w-0 items-center gap-1 truncate ${cls}`}>
       <span aria-hidden="true" className="hidden md:inline">
         {'· '}
       </span>
-      {glyph && <span aria-hidden="true">{glyph}</span>}
-      {value}
+      {icon}
+      <span className="min-w-0 truncate">{value}</span>
     </span>
   );
 }
 
 /**
  * The session's plugin version, discreet (Claude Code's is in its title). Flagged when it differs from the hub's,
- * with the fix for whichever side is older: the session (reload the plugin) or the hub (run /cc anywhere).
+ * with the fix for whichever side is older: the session (reload the plugin) or the hub (run /cc anywhere). An
+ * older session also gets the Update button (`onUpdate`, backlog idea 29), with its progress and result above.
  */
-function VersionInfo({ session, hubVersion }: { session: SessionView; hubVersion?: string }) {
+function VersionInfo({ session, hubVersion, onUpdate }: { session: SessionView; hubVersion?: string; onUpdate?: () => Promise<PluginUpdateResponse> }) {
   const t = useT();
   const { pluginVersion, claudeVersion } = session;
-  if (!pluginVersion) return null;
-  const order = hubVersion ? compareVersions(pluginVersion, hubVersion) : 0;
+  const update = useUpdateRunner(onUpdate, session.sessionId);
+  const order = pluginVersion && hubVersion ? compareVersions(pluginVersion, hubVersion) : 0;
+  // Shown only when it differs from the hub's (design round 0.11.0): the same version says nothing worth the room;
+  // the hub's own version is in Settings → About. An update in progress keeps its panel.
+  if (!pluginVersion || (order === 0 && !update.state)) return null;
   const stale = order < 0;
   const hubOld = order > 0;
   const hint = stale ? t('ui.chat.versionOld') : hubOld ? t('ui.chat.versionHubOld') : '';
   const claude = claudeVersion ? ` · ${t('ui.chat.claudeVersionValue', { v: claudeVersion })}` : '';
   return (
-    <span
-      data-testid="version-info"
-      data-stale={stale ? 'true' : undefined}
-      data-hub-old={hubOld ? 'true' : undefined}
-      title={(hint || t('ui.chat.pluginVersion')) + claude}
-      className={`shrink-0 whitespace-nowrap text-[11px] ${stale ? 'font-semibold text-waiting-text' : 'text-muted'}`}
-    >
-      {t('ui.chat.pluginVersionValue', { v: pluginVersion })}
-      {hint && <span aria-hidden="true"> ↻</span>}
-      <span className="sr-only">{hint ? ` · ${hint}` : ''}{claude}</span>
-    </span>
+    <>
+      <span
+        data-testid="version-info"
+        data-stale={stale ? 'true' : undefined}
+        data-hub-old={hubOld ? 'true' : undefined}
+        title={(hint || t('ui.chat.pluginVersion')) + claude}
+        className={`shrink-0 whitespace-nowrap text-[11px] ${stale ? 'font-semibold text-waiting-text' : 'text-muted'}`}
+      >
+        {t('ui.chat.pluginVersionValue', { v: pluginVersion })}
+        {hint && <span aria-hidden="true"> ↻</span>}
+        <span className="sr-only">{hint ? ` · ${hint}` : ''}{claude}</span>
+      </span>
+      {stale && onUpdate && (
+        <button
+          type="button"
+          data-testid="plugin-update"
+          onClick={() => void update.run()}
+          disabled={update.running}
+          title={t('ui.chat.update.buttonTitle')}
+          className="inline-flex h-6 shrink-0 items-center rounded-full border border-banner-border bg-banner-bg px-2 text-[11px] font-semibold text-waiting-text disabled:opacity-60"
+        >
+          {t('ui.chat.update.button')}
+        </button>
+      )}
+      {update.state && <UpdateStatusPanel state={update.state} onDismiss={update.dismiss} placement="session-bar" />}
+    </>
   );
 }
 
 /** Under the message field, right of the keyboard hint: context use, model and effort chip, permission mode, plugin version. */
-function SessionBar({ session, hubVersion, runCommand }: { session: SessionView; hubVersion?: string; runCommand?: (line: string) => Promise<void> }) {
+function SessionBar({
+  session,
+  hubVersion,
+  runCommand,
+  onUpdatePlugin,
+  onSwitchMode,
+  onSwitching,
+}: {
+  session: SessionView;
+  hubVersion?: string;
+  runCommand?: (line: string) => Promise<void>;
+  onUpdatePlugin?: () => Promise<PluginUpdateResponse>;
+  onSwitchMode?: (mode: PermissionTarget) => Promise<string>;
+  onSwitching?: (on: boolean) => void;
+}) {
   const t = useT();
   const live = session.state !== 'disconnected';
   return (
@@ -177,42 +229,62 @@ function SessionBar({ session, hubVersion, runCommand }: { session: SessionView;
       {live && session.bgId && !runCommand && (
         <SessionControls onCommand={async () => {}} working={false} unavailable unavailableHint="ui.chat.controlsWindows" model={session.model} effort={session.effort} />
       )}
-      {session.mode && (
-        <span
-          title={t('ui.chat.mode')}
-          aria-label={`${t('ui.chat.mode')}: ${modeLabel(session.mode, t)}`}
-          className="inline-flex h-6 min-w-0 max-w-[10rem] items-center rounded-full border border-line px-2 text-[11px] text-muted"
-        >
-          <span className="truncate">
-            {MODE_GLYPH[session.mode] && <span aria-hidden="true">{MODE_GLYPH[session.mode]}</span>}
-            {modeLabel(session.mode, t)}
-          </span>
-        </span>
+      {(session.mode || (live && session.bgId && onSwitchMode)) && (
+        <ModeMenu
+          key={`mode-${session.sessionId}`}
+          mode={session.mode}
+          where="chat"
+          onSwitch={live && session.bgId ? onSwitchMode : undefined}
+          block={modeBlock(session, Boolean(onSwitchMode))}
+          onSwitching={onSwitching}
+        />
       )}
-      <VersionInfo session={session} hubVersion={hubVersion} />
+      <VersionInfo session={session} hubVersion={hubVersion} onUpdate={live ? onUpdatePlugin : undefined} />
     </div>
   );
 }
 
+/** Why the permission mode menu cannot switch now: a window session, a hub on Windows, a turn running. */
+function modeBlock(session: SessionView, canSwitch: boolean): ModeBlock {
+  if (session.state === 'disconnected') return null;
+  if (!session.bgId) return 'window';
+  if (!canSwitch) return 'windows';
+  return session.state === 'idle' ? null : 'busy';
+}
+
 /** The session state; a button that opens the subagents in the side panel when `onOpen` is given. */
-function StatusPill({ state, asking, agents = 0, onOpen }: { state: SessionView['state']; asking: boolean; agents?: number; onOpen?: () => void }) {
+function StatusPill({ state, asking, agents = 0, continued = false, onOpen }: { state: SessionView['state']; asking: boolean; agents?: number; continued?: boolean; onOpen?: () => void }) {
   const t = useT();
   // The turn ended but subagents still work: a state of its own, never "working" (spec 2026-11-26-side-panel).
   const agentsOnly = state === 'idle' && agents > 0;
-  const label = asking ? t('ui.question.waiting') : agentsOnly ? t('ui.status.agents', { n: agents }) : t(`ui.status.${state}`);
+  const label = asking
+    ? t('ui.question.waiting')
+    : agentsOnly
+      ? t('ui.status.agents', { n: agents })
+      : continued && state === 'disconnected'
+        ? t('ui.status.continued')
+        : t(`ui.status.${state}`);
   const style: Record<SessionView['state'], string> = {
     busy: 'bg-busy-bg text-busy-text',
     waiting: 'bg-warn-bg text-waiting-text',
     idle: 'bg-field text-muted',
     disconnected: 'bg-field text-muted',
   };
-  const cls = `ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${agentsOnly ? 'bg-busy-bg text-busy-text' : style[state]}`;
+  // On a phone a long label ("continued in another conversation") would leave the name no room: it is cut
+  // there, whole in the title (live test 2026-12-08).
+  // Next to the name (design round 0.11.0): the right side of the header holds only the tools, which never move.
+  const cls = `inline-flex h-7 min-w-0 max-w-[30%] shrink items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold sm:max-w-[14rem] ${agentsOnly ? 'bg-busy-bg text-busy-text' : style[state]}`;
+  const dot: Record<SessionView['state'], string> = { busy: 'bg-busy', idle: 'bg-idle', waiting: '', disconnected: 'bg-disconnected' };
   const inner = (
     <>
-      {state === 'busy' && <span className="h-2 w-2 rounded-full bg-busy" />}
-      {agentsOnly && <span aria-hidden="true" className="h-2 w-2 rounded-full border-2 border-busy" />}
-      {state === 'waiting' && <WarningIcon width={14} height={14} />}
-      {label}
+      {agentsOnly ? (
+        <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full border-2 border-busy" />
+      ) : state === 'waiting' ? (
+        <WarningIcon width={14} height={14} className="shrink-0" />
+      ) : (
+        <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dot[state]}`} />
+      )}
+      <span className="truncate">{label}</span>
     </>
   );
   if (onOpen) {
@@ -224,14 +296,14 @@ function StatusPill({ state, asking, agents = 0, onOpen }: { state: SessionView[
         // The state first (what is seen, and what a voice user says), then what the button does.
         aria-label={`${label}. ${t('ui.panel.showSubagents')}`}
         title={t('ui.panel.showSubagents')}
-        className={`${cls} min-h-9 hover:brightness-95`}
+        className={`${cls} hover:brightness-95`}
       >
         {inner}
       </button>
     );
   }
   return (
-    <span data-state={agentsOnly ? 'agents' : state} className={cls}>
+    <span data-state={agentsOnly ? 'agents' : state} title={label} className={cls}>
       {inner}
     </span>
   );
@@ -245,45 +317,28 @@ const statusOf = (e: unknown): number | undefined => {
 /** `claude attach <id>` for a background session, with a copy button (spec 2026-11-24-background-sessions). */
 export function AttachCommand({ id, bullet = true }: { id: string; bullet?: boolean }) {
   const t = useT();
-  const cmd = `claude attach ${id}`;
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard?.writeText(cmd);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* no clipboard: the command is on screen */
-    }
-  };
-  return (
-    <span className="flex min-w-0 items-baseline gap-1 font-mono" data-testid="attach-command">
-      {bullet && (
-        <span aria-hidden="true" className="hidden md:inline">
-          {'· '}
-        </span>
-      )}
-      <span title={t('ui.chat.attach')} className="truncate">
-        {cmd}
-      </span>
-      <button
-        type="button"
-        onClick={() => void copy()}
-        aria-label={t('ui.chat.attachCopy', { cmd })}
-        className="rounded px-1 text-accent underline hover:bg-field"
-      >
-        {copied ? t('ui.chat.attachCopied') : '⧉'}
-      </button>
-    </span>
-  );
+  return <CopyCommand cmd={`claude attach ${id}`} title={t('ui.chat.attach')} bullet={bullet} testId="attach-command" />;
 }
 
-type TerminalOutcome = 'opened' | 'noTerminal' | 'failed' | 'notBackground' | 'folderMissing';
+/**
+ * `claude --resume <id>`, after Claude Code refused to resume the session in the background in the home folder: the
+ * conversation goes on in a terminal opened there.
+ */
+function ResumeCommand({ sessionId }: { sessionId: string }) {
+  const t = useT();
+  return <CopyCommand cmd={`claude --resume ${sessionId}`} title={t('ui.chat.resume.homeCommand')} bullet={false} testId="resume-command" />;
+}
+
+/** The last Resume was refused by Claude Code because of the home folder (SessionView.resumeErrorCode). */
+const homeRefused = (s: SessionView) => s.resumeErrorCode === 'home-folder';
+
+type TerminalOutcome = 'opened' | 'noTerminal' | 'failed' | 'notBackground' | 'folderMissing' | 'claudeMissing';
 
 /** What the hub's refusal of "Open in a terminal" means for the user. */
 function terminalOutcome(e: unknown): TerminalOutcome {
   const code = (e as { code?: unknown } | null)?.code;
   if (code === 'folder-missing') return 'folderMissing';
+  if (code === 'claude-missing') return 'claudeMissing';
   if (statusOf(e) === 409) return 'notBackground';
   return code === 'no-terminal' ? 'noTerminal' : 'failed';
 }
@@ -302,12 +357,41 @@ function OpenTerminalButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-/** Offers to resume an ended session in the background; shows the hub's progress and failures. */
-function ResumePanel({ session, onResume }: { session: SessionView; onResume: () => Promise<void> }) {
+/**
+ * Offers to resume an ended session in the background; shows the hub's progress and failures. `asking`: the cold
+ * cache question is open (ColdCacheDialog): the button does not say "Resuming…" yet. `coldTokens`: Resume goes
+ * straight on (Settings → Sessions does not ask first) though the prompt cache went cold: a line under the text says
+ * what it reloads, like the one above the message box of an idle session. After Claude Code refused the
+ * resume because of the home folder ("trusted one session at a time"), no button: the panel explains it and says to
+ * run `claude --resume <id>` in a terminal opened there.
+ */
+function ResumePanel({
+  session,
+  onResume,
+  asking = false,
+  coldTokens,
+}: {
+  session: SessionView;
+  onResume: () => Promise<void>;
+  asking?: boolean;
+  coldTokens?: number;
+}) {
   const t = useT();
+  const lang = useLang();
   const [sending, setSending] = useState(false);
-  const [refused, setRefused] = useState<'running' | 'claudeMissing' | 'error' | null>(null);
-  const resuming = sending || !!session.resuming;
+  const [refused, setRefused] = useState<'running' | 'copyRunning' | 'claudeMissing' | 'folderMissing' | 'error' | null>(null);
+  const resuming = (sending && !asking) || !!session.resuming;
+  if (homeRefused(session) && !resuming) {
+    return (
+      <div data-testid="resume-panel" data-home-folder className="flex flex-col gap-2 self-stretch rounded-xl border border-line bg-surface p-3.5">
+        <p className="text-sm font-semibold">{t('ui.chat.resume.title')}</p>
+        <p className="text-[13px] text-muted">{t('ui.chat.resume.homeBody')}</p>
+        <div className="text-[13px] text-ink">
+          <ResumeCommand sessionId={session.sessionId} />
+        </div>
+      </div>
+    );
+  }
   const click = async () => {
     if (resuming) return;
     setSending(true);
@@ -315,7 +399,19 @@ function ResumePanel({ session, onResume }: { session: SessionView; onResume: ()
     try {
       await onResume();
     } catch (e) {
-      setRefused(statusOf(e) === 409 ? 'running' : (e as { code?: unknown } | null)?.code === 'claude-missing' ? 'claudeMissing' : 'error');
+      const code = (e as { code?: unknown } | null)?.code;
+      // Codes first: a 409 without one is "still open in a terminal".
+      setRefused(
+        code === 'copy-running'
+          ? 'copyRunning'
+          : code === 'folder-missing'
+            ? 'folderMissing'
+            : statusOf(e) === 409
+              ? 'running'
+              : code === 'claude-missing'
+                ? 'claudeMissing'
+                : 'error',
+      );
     } finally {
       setSending(false);
     }
@@ -325,14 +421,32 @@ function ResumePanel({ session, onResume }: { session: SessionView; onResume: ()
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">{t('ui.chat.resume.title')}</p>
         <p className="mt-0.5 text-[13px] text-muted">{t('ui.chat.resume.body')}</p>
+        {coldTokens !== undefined && (
+          <p data-testid="resume-cold-notice" role="note" title={t('ui.coldCache.resumeLineTitle')} className="mt-1 text-[13px] text-waiting-text">
+            {t('ui.coldCache.resumeLine', { tokens: formatTokens(coldTokens, lang) })}
+          </p>
+        )}
         {session.resumeError && !resuming && (
           <p role="alert" className="mt-1 text-[13px] text-danger">
             {t('ui.chat.resume.failed', { error: session.resumeError })}
           </p>
         )}
-        {refused && (
+        {refused === 'folderMissing' && (
+          <p role="alert" data-folder-missing className="mt-1 break-all text-[13px] text-danger">
+            {t('ui.chat.resume.folderMissing', { folder: session.cwd })}
+          </p>
+        )}
+        {refused && refused !== 'folderMissing' && (
           <p role="alert" className="mt-1 text-[13px] text-danger">
-            {t(refused === 'running' ? 'ui.chat.resume.running' : refused === 'claudeMissing' ? 'ui.claudeMissing' : 'ui.chat.resume.error')}
+            {t(
+              refused === 'running'
+                ? 'ui.chat.resume.running'
+                : refused === 'copyRunning'
+                  ? 'ui.chat.resume.copyRunning'
+                  : refused === 'claudeMissing'
+                    ? 'ui.claudeMissing'
+                    : 'ui.chat.resume.error',
+            )}
           </p>
         )}
       </div>
@@ -340,10 +454,34 @@ function ResumePanel({ session, onResume }: { session: SessionView; onResume: ()
         type="button"
         data-resume
         onClick={() => void click()}
-        disabled={resuming}
+        disabled={resuming || asking}
         className="min-h-11 shrink-0 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-contrast disabled:opacity-60"
       >
         {resuming ? t('ui.chat.resume.resuming') : t('ui.chat.resume.button')}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * An ended conversation that a Resume continued in a copy (Claude Code made one because another process still
+ * held it): where it goes on, in place of "Session ended" and Resume.
+ */
+function ContinuedPanel({ name, onOpen }: { name: string; onOpen: () => void }) {
+  const t = useT();
+  return (
+    <div data-testid="continued-panel" className="flex flex-wrap items-center gap-3 self-stretch rounded-xl border border-line bg-surface p-3.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">{t('ui.chat.continued.title')}</p>
+        <p className="mt-0.5 text-[13px] text-muted">{t('ui.chat.continued.body', { name })}</p>
+      </div>
+      <button
+        type="button"
+        data-open-continued
+        onClick={onOpen}
+        className="min-h-11 shrink-0 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-contrast"
+      >
+        {t('ui.chat.continued.open')}
       </button>
     </div>
   );
@@ -383,9 +521,12 @@ function SessionTitle({
   onScreen,
   onFiles,
   onExport,
+  status,
 }: {
   session: SessionView;
   name: string;
+  /** The status pill, drawn between the name and the ⋮ menu. */
+  status?: ReactNode;
   onRename?: (name: string) => Promise<{ name: string } | void>;
   onRenamed: (name: string) => void;
   onRemove?: () => Promise<void>;
@@ -485,14 +626,15 @@ function SessionTitle({
     );
   }
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 items-center gap-2">
       <h2
         title={session.originalName}
         onClick={open}
-        className={`truncate text-base font-semibold ${onRename ? 'cursor-text' : ''}`}
+        className={`min-w-0 truncate text-base font-semibold ${onRename ? 'cursor-text' : ''}`}
       >
         {name}
       </h2>
+      {status}
       <ChatMenu
         ref={menuButton}
         onRename={onRename ? open : undefined}
@@ -570,7 +712,7 @@ export const EventRow = memo(function EventRow({ event: e, pendingQuestion, answ
   }
 });
 
-export function ChatView({ hubVersion, initialSearch, session, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onCommand, onOpenTerminal, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, onOpenTerminal, onSwitchMode, onUpdatePlugin, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, active = true, onCloseSide, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
@@ -609,6 +751,44 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
     return () => clearTimeout(timer);
   }, [focusN, focusKind]);
   const { state } = session;
+  // A Resume that continued in a copy (both ends shown only while the list has the other one).
+  const linkTo = (sid: string | undefined) => {
+    const name = sid && onOpenSession ? nameOf?.(sid) : undefined;
+    return sid && name !== undefined && onOpenSession ? { name, open: () => onOpenSession(sid) } : null;
+  };
+  const continuedTo = state === 'disconnected' ? linkTo(session.continuedAs) : null;
+  const continuedFrom = linkTo(session.continuedFrom);
+  // Cold prompt cache (backlog idea 26): Resume, from the panel or the menu, asks first when it would reload a
+  // large context, if Settings → Sessions says so (off by default since the 2026-12-17 request: the panel then
+  // shows the cost as a line and Resume goes straight on). The question settles the caller's promise: Cancel
+  // resolves it, Resume anyway runs onResume.
+  const coldTokens = state === 'disconnected' ? session.coldCache?.tokens : undefined;
+  const askCold = useAskColdResume();
+  const [coldAsk, setColdAsk] = useState<{ tokens: number; resolve: () => void; reject: (e: unknown) => void } | null>(null);
+  const coldAskRef = useRef(coldAsk);
+  coldAskRef.current = coldAsk;
+  useEffect(
+    () => () => {
+      coldAskRef.current?.resolve();
+      setColdAsk(null);
+    },
+    [session.sessionId],
+  );
+  const resume =
+    onResume && coldTokens !== undefined && askCold
+      ? () => new Promise<void>((resolve, reject) => setColdAsk({ tokens: coldTokens, resolve, reject }))
+      : onResume;
+  const confirmCold = () => {
+    const ask = coldAsk;
+    setColdAsk(null);
+    if (!ask) return;
+    if (onResume) onResume().then(ask.resolve, ask.reject);
+    else ask.resolve();
+  };
+  const cancelCold = () => {
+    coldAsk?.resolve();
+    setColdAsk(null);
+  };
   const [override, setOverride] = useState<{ base: string; name: string } | null>(null);
   const shownName = override && override.base === session.name ? override.name : session.name;
   // Once the session moved off the name the override was made on, the override is stale.
@@ -635,7 +815,8 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
   };
   const panelOpen = panelStack.length > 0 && !!panel;
   useEffect(() => {
-    if (!panelOpen) return;
+    // With two conversations side by side, only the active half answers keys pressed anywhere in the window.
+    if (!panelOpen || !active) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (e.key !== 'Escape' || e.defaultPrevented || el?.closest?.('input, textarea, [role="menu"], [role="dialog"]')) return;
@@ -643,7 +824,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [panelOpen]);
+  }, [panelOpen, active]);
   const existing = useExistingFiles(session.sessionId, events, panel?.filesExist);
   // One object while the known files stay the same: the bubbles that read it are memoized.
   const fileLinks: FileLinks | null = useMemo(
@@ -699,8 +880,22 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
     setRange({ first: f, end: e >= count || count - f <= MAX_SPAN ? null : e });
   };
   /** A message sent while an old part is shown: back to the latest, where it appears. */
-  const send = (text: string, opts?: { now?: boolean }) => {
+  // While the permission mode is being switched, a message waits (author's decision C): delivered in the middle,
+  // it would start its turn in a mode the switch only passes through.
+  const modeSwitch = useRef<{ wait: Promise<void>; done: () => void } | null>(null);
+  const onSwitching = useCallback((on: boolean) => {
+    if (on) {
+      let done!: () => void;
+      const wait = new Promise<void>((r) => (done = r));
+      modeSwitch.current = { wait, done };
+    } else {
+      modeSwitch.current?.done();
+      modeSwitch.current = null;
+    }
+  }, []);
+  const send = async (text: string, opts?: { now?: boolean }) => {
     if (!following) goLatest();
+    if (modeSwitch.current) await modeSwitch.current.wait;
     return opts?.now ? onSend(text, opts) : onSend(text);
   };
 
@@ -741,6 +936,8 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
   const liveBg = Boolean(session.bgId) && state !== 'disconnected';
   // Terminal mode: offered for a live session; only a background one can open it.
   const [terminalChosen, setTerminalChosen] = useTerminalMode(session.sessionId);
+  /** The open terminal's ticket (terminal mode): the permission mode is switched through it. */
+  const [termTicket, setTermTicket] = useState<string | null>(null);
   const canTerminal = terminalAvailable && state !== 'disconnected';
   const inTerminal = canTerminal && liveBg && terminalChosen;
   // Terminal mode chosen for a session in a terminal window: it opens once the session runs in the background
@@ -826,8 +1023,8 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
   };
 
   const view = (
-    <section ref={root} tabIndex={-1} className="flex h-full min-h-0 min-w-0 flex-1 flex-col outline-none" aria-label={shownName}>
-      <header className="flex items-center gap-3 border-b border-line bg-surface px-3 py-3 md:px-5">
+    <section ref={root} tabIndex={-1} className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col outline-none" aria-label={shownName}>
+      <header className="flex items-center gap-2 border-b border-line bg-surface px-3 py-3 sm:gap-3 md:px-5">
         <button
           type="button"
           aria-label={t('ui.back')}
@@ -836,14 +1033,15 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
         >
           <BackIcon />
         </button>
+        {/* On a phone the header has no room for it: the name would be cut to nothing (live test 2026-12-08). */}
         <div
           data-avatar
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-avatar text-sm font-semibold text-avatar-text"
+          className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-avatar text-sm font-semibold text-avatar-text sm:flex"
           style={avatarStyle(session.background)}
         >
           {initials(shownName)}
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <SessionTitle
             session={session}
             name={shownName}
@@ -854,7 +1052,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
             onDisconnect={onDisconnect}
             onSetBackground={bg.onSetBackground}
             onUploadBackground={bg.onUploadBackground}
-            onResume={onResume}
+            onResume={continuedTo || (homeRefused(session) && !session.resuming) ? undefined : resume}
             onOpenTerminal={openTerminal}
             onStop={liveBg ? onStop : undefined}
             onRespawn={liveBg ? respawn : undefined}
@@ -862,68 +1060,107 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
             onScreen={panel?.screen && session.bgId && state !== 'disconnected' ? () => setPanelStack([{ kind: 'screen' }]) : undefined}
             onFiles={panel?.listFolder ? openFiles : undefined}
             onExport={onExport}
+            status={
+              <StatusPill
+                state={state}
+                asking={session.waitingKind === 'question'}
+                agents={session.agentsWorking}
+                continued={continuedTo !== null}
+                onOpen={panel?.subagents ? () => setPanelStack([{ kind: 'subagents' }]) : undefined}
+              />
+            }
           />
           <div data-testid="session-info" className="flex min-w-0 flex-col overflow-hidden font-mono text-xs text-muted md:flex-row md:items-baseline md:gap-1.5">
             <span className="min-w-0 truncate md:min-w-[6ch]">{session.cwd}</span>
             {session.bgId && state !== 'disconnected' && <AttachCommand id={session.bgId} />}
             {session.branch && (
               <span className="flex min-w-0 md:shrink-0">
-                <InfoPart label={t('ui.chat.branch')} value={session.branch} glyph="⎇ " cls="max-w-[14rem]" />
+                <InfoPart label={t('ui.chat.branch')} value={session.branch} icon={<BranchIcon width={13} height={13} className="shrink-0" />} cls="max-w-[14rem]" />
               </span>
             )}
           </div>
         </div>
-        {inTerminal && (
-          <span data-testid="terminal-badge" className="hidden shrink-0 items-center gap-1.5 rounded-full bg-field px-2 py-1 text-[11px] font-semibold text-ok sm:flex">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ok" />
-            {t('ui.terminal.badge')}
-          </span>
-        )}
-        {canTerminal && (
-          <div role="group" aria-label={t('ui.terminal.mode')} className="ml-auto flex shrink-0 rounded-xl border border-field-border bg-field p-[3px]">
-            <button
-              type="button"
-              aria-label={t('ui.terminal.modeChat')}
-              title={t('ui.terminal.modeChat')}
-              aria-pressed={!inTerminal}
-              onClick={() => {
-                setConfirmQueue(false);
-                setTerminalChosen(false);
-              }}
-              className="flex h-9 w-10 items-center justify-center rounded-[9px] text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm"
-            >
-              <ChatModeIcon width={16} height={16} />
-            </button>
-            <button
-              type="button"
-              aria-label={t('ui.terminal.modeTerminal')}
-              title={liveBg ? t('ui.terminal.modeTerminal') : t('ui.terminal.needsBackground')}
-              aria-pressed={inTerminal}
-              onClick={liveBg ? enterTerminal : () => setTerminalChosen(true)}
-              className={`flex h-9 w-10 items-center justify-center rounded-[9px] text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm ${liveBg ? '' : 'opacity-60'}`}
-            >
-              <TerminalModeIcon width={16} height={16} />
-            </button>
-          </div>
-        )}
-        {!inTerminal && (
-        <button
-          type="button"
-          aria-label={t('ui.chat.search')}
-          title={t('ui.chat.search')}
-          aria-pressed={search !== null}
-          onClick={() => setSearch((s) => (s === null ? '' : null))}
-          className={`${canTerminal ? '' : 'ml-auto '}flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-field aria-pressed:bg-field`}
-        >
-          <SearchIcon width={18} height={18} />
-        </button>
-        )}
-        <StatusPill
-          state={state}
-          asking={session.waitingKind === 'question'}
-          agents={session.agentsWorking}
-          onOpen={panel?.subagents ? () => setPanelStack([{ kind: 'subagents' }]) : undefined}
-        />
+        {/* The tools, in one group on the right: search, then the Chat/Terminal toggle. Nothing in it depends on the
+            mode, so no button moves when the mode changes (design round 0.11.0: back from the terminal, search used
+            to land where the Terminal button was). In terminal mode search is only dimmed. */}
+        <div data-testid="header-tools" className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+          {/* Terminal mode has no message field, so the permission mode chip moves here: first in the group, so the
+              buttons after it keep their place (spec 2026-12-15-permission-mode). */}
+          {inTerminal && (
+            <ModeMenu
+              key={`mode-${session.sessionId}`}
+              mode={session.mode}
+              where="terminal"
+              onSwitch={onSwitchMode && termTicket ? (m) => onSwitchMode(m, termTicket) : undefined}
+              block={state === 'idle' ? null : 'busy'}
+              onSwitching={onSwitching}
+              placement="down"
+              compact
+            />
+          )}
+          <button
+            type="button"
+            aria-label={t('ui.chat.search')}
+            title={inTerminal ? t('ui.chat.searchChatOnly') : t('ui.chat.search')}
+            aria-pressed={!inTerminal && search !== null}
+            aria-disabled={inTerminal || undefined}
+            onClick={inTerminal ? undefined : () => setSearch((s) => (s === null ? '' : null))}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted aria-pressed:bg-field ${inTerminal ? 'cursor-not-allowed opacity-40' : 'hover:bg-field'}`}
+          >
+            <SearchIcon width={18} height={18} />
+          </button>
+          {canTerminal && (
+            <>
+              <span aria-hidden="true" className="h-6 w-px bg-line" />
+              <div role="group" aria-label={t('ui.terminal.mode')} className="flex shrink-0 rounded-xl border border-field-border bg-field p-[3px]">
+                <button
+                  type="button"
+                  aria-label={t('ui.terminal.modeChat')}
+                  title={t('ui.terminal.modeChat')}
+                  aria-pressed={!inTerminal}
+                  onClick={() => {
+                    setConfirmQueue(false);
+                    setTerminalChosen(false);
+                  }}
+                  className="flex h-9 w-10 items-center justify-center gap-1.5 rounded-[9px] text-[13px] text-muted aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-sm @2xl:w-[5.25rem]"
+                >
+                  <ChatModeIcon width={16} height={16} className="shrink-0" />
+                  <span aria-hidden="true" className="hidden @2xl:inline">
+                    {t('ui.terminal.labelChat')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('ui.terminal.modeTerminal')}
+                  title={liveBg ? t('ui.terminal.modeTerminal') : t('ui.terminal.needsBackground')}
+                  aria-pressed={inTerminal}
+                  onClick={liveBg ? enterTerminal : () => setTerminalChosen(true)}
+                  className={`flex h-9 w-10 items-center justify-center gap-1.5 rounded-[9px] text-[13px] text-muted aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-sm @2xl:w-[6.75rem] ${liveBg ? '' : 'opacity-60'}`}
+                >
+                  <TerminalModeIcon width={16} height={16} className="shrink-0" />
+                  <span aria-hidden="true" className="hidden @2xl:inline">
+                    {t('ui.terminal.labelTerminal')}
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
+          {onCloseSide && (
+            <>
+              <span aria-hidden="true" className="h-6 w-px bg-line" />
+              <button
+                type="button"
+                data-testid="close-side"
+                aria-label={t('ui.split.close')}
+                title={t('ui.split.close')}
+                onClick={onCloseSide}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-field hover:text-ink"
+              >
+                <CloseIcon width={18} height={18} />
+              </button>
+            </>
+          )}
+        </div>
       </header>
       {confirmQueue && !inTerminal && (
         <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-banner-border bg-banner-bg px-3 py-2.5 text-sm text-waiting-text md:px-5">
@@ -946,7 +1183,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
       )}
       {inTerminal ? (
         <Suspense fallback={<div className="flex-1 bg-[#14161c]" />}>
-          <TerminalView key={session.sessionId} sessionId={session.sessionId} onBackToChat={() => setTerminalChosen(false)} />
+          <TerminalView key={session.sessionId} sessionId={session.sessionId} onBackToChat={() => setTerminalChosen(false)} onTicket={setTermTicket} />
         </Suspense>
       ) : (
       <>
@@ -1004,7 +1241,7 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
       )}
 
       <div className="relative flex min-h-0 flex-1 flex-col bg-page">
-      {session.background && <ChatBackground background={session.background} loadImage={bg.onLoadBackgroundImage} />}
+      {session.background && <ChatBackground background={session.background} loadImage={bg.onLoadBackgroundImage} session={session} usage={usage} />}
       <div
         ref={scroller}
         onScroll={onScroll}
@@ -1133,7 +1370,20 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
             <p className="text-sm">{t('ui.chat.undeliveredUnsigned')}</p>
           </div>
         )}
-        {state === 'disconnected' && onResume && <ResumePanel session={session} onResume={onResume} />}
+        {continuedFrom && (
+          <div data-testid="continued-from" role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1 self-stretch rounded-xl border border-line bg-surface px-3.5 py-2">
+            <p className="min-w-0 flex-1 text-[13px] text-muted">{t('ui.chat.continued.from', { name: continuedFrom.name })}</p>
+            <button type="button" data-open-continued-from onClick={continuedFrom.open} className="text-[13px] font-semibold text-accent underline-offset-2 hover:underline">
+              {t('ui.chat.continued.openFrom')}
+            </button>
+          </div>
+        )}
+        {continuedTo ? (
+          <ContinuedPanel name={continuedTo.name} onOpen={continuedTo.open} />
+        ) : (
+          state === 'disconnected' && resume && <ResumePanel session={session} onResume={resume} asking={coldAsk !== null} coldTokens={askCold ? undefined : coldTokens} />
+        )}
+        {coldAsk && <ColdCacheDialog tokens={coldAsk.tokens} usage={usage} now={now} onConfirm={confirmCold} onCancel={cancelCold} />}
         {state === 'waiting' && (
           <div
             data-testid="waiting-banner"
@@ -1212,20 +1462,22 @@ export function ChatView({ hubVersion, initialSearch, session, events, pending, 
             role={terminal === 'opened' ? 'status' : 'alert'}
             className={`self-center rounded-full bg-field px-3 py-1 text-xs ${terminal === 'opened' ? 'text-muted' : 'text-danger'}`}
           >
-            {t(`ui.chat.terminal.${terminal}`, { cmd: `claude attach ${session.bgId}` })}
+            {terminal === 'claudeMissing' ? t('ui.claudeMissing') : t(`ui.chat.terminal.${terminal}`, { cmd: `claude attach ${session.bgId}` })}
           </p>
         )}
       </div>
       </div>
 
       <Composer key={session.sessionId} sessionId={session.sessionId} name={session.name} disabled={state === 'disconnected'}
+        disabledHint={continuedTo ? t('ui.composer.continuedHint', { name: continuedTo.name }) : undefined}
         blockedByQuestion={Boolean(session.pendingQuestion)} onSend={send} onUpload={onUpload}
         onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={state === 'disconnected' ? false : !session.bgId ? true : runCommand ? false : 'ui.composer.commandWindows'}
-        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} />}
+        controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} onUpdatePlugin={onUpdatePlugin} onSwitchMode={onSwitchMode ? (m) => onSwitchMode(m) : undefined} onSwitching={onSwitching} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
         onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history}
-        suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined} />
+        suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined}
+        notice={state === 'idle' && session.coldCache ? { text: t('ui.coldCache.reply', { tokens: formatTokens(session.coldCache.tokens, lang) }), title: t('ui.coldCache.replyTitle') } : undefined} />
       </>
       )}
     </section>

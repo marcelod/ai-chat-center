@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from './paths.js';
 import { DIR_MODE, FILE_MODE } from './fsAtomic.js';
+import { redactSecretShapes } from '../shared/redact.js';
 
 /** A log that passes this size is renamed to `<name>.1` (replacing the old one) and started fresh. */
 export const LOG_MAX_BYTES = 5 * 1024 * 1024;
@@ -28,6 +29,8 @@ function sizeOf(file: string): number {
  * A line writer for one log file: `<ISO time> <line>\n`, appended synchronously. The size is read when the first
  * line is written, then estimated, and read again every `checkEvery` writes or when the estimate passes the limit,
  * so a line costs one append. Rotation is best effort: two processes may rotate at once and lose part of `.1`.
+ * Every line has the secrets in their known shapes masked (redactSecretShapes: an app link's token or pairing code,
+ * a connection key), whatever wrote it; a writer that knows a secret's value masks it before (the hub's token).
  */
 export function createLogWriter(file: string, opts: LogWriterOptions = {}): (line: string) => void {
   const maxBytes = opts.maxBytes ?? LOG_MAX_BYTES;
@@ -51,7 +54,7 @@ export function createLogWriter(file: string, opts: LogWriterOptions = {}): (lin
   return (line: string) => {
     try {
       rotateIfDue();
-      const text = `${now().toISOString()} ${line}\n`;
+      const text = `${now().toISOString()} ${redactSecretShapes(line)}\n`;
       fs.appendFileSync(file, text, { mode: FILE_MODE });
       size = (size ?? 0) + Buffer.byteLength(text);
       writes++;

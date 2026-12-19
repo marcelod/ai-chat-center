@@ -3,7 +3,7 @@ import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, withAttachments } from '@shared/
 import { MAX_MESSAGE_TEXT } from '@shared/limits';
 import { useLang, useT } from '../i18n';
 import { loadDraft, saveDraft } from '../drafts';
-import { PaperclipIcon, SendIcon } from './icons';
+import { InfoIcon, PaperclipIcon, SendIcon } from './icons';
 import { PendingAttachments, type PendingFile } from './Attachments';
 import { classify, suggestions } from '../commands';
 import { QuickReplies } from './QuickReplies';
@@ -13,6 +13,8 @@ type Props = {
   sessionId: string;
   name: string;
   disabled: boolean;
+  /** Shown under the box while `disabled`, instead of the "type /cc in its terminal" hint. */
+  disabledHint?: string;
   blockedByQuestion?: boolean;
   /** `now` (spec 2026-12-02-send-now): sent with Ctrl+Enter (⌘+Enter), delivered into the running turn. */
   onSend: (text: string, opts?: { now?: boolean }) => Promise<void>;
@@ -55,6 +57,8 @@ type Props = {
    * the empty field; Tab, → or a tap on it fills the field (never sends). Untrusted text, shown as text only.
    */
   suggestion?: string;
+  /** A line above the box that does not stop sending (ChatView: the cold prompt cache warning). `title`: its tooltip. */
+  notice?: { text: string; title?: string };
 };
 /** A one-line message that names a slash command (`/compact`, `/rename x`): the hub's rule (bgSessions.isValidCommand). A path such as `/home/x` is text. */
 export const isSlashCommand = (text: string) => text.length <= 200 && /^\/[A-Za-z0-9][\w:.-]*( [^\n]*)?$/.test(text);
@@ -99,7 +103,7 @@ export const PAD_PX = 12;
 export const MAX_LINES = 8;
 export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
-export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion }: Props) {
+export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion, notice }: Props) {
   const t = useT();
   const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
@@ -513,6 +517,11 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
           {t('ui.composer.tooLong', { n: text.trim().length.toLocaleString(lang), max: MAX_MESSAGE_TEXT.toLocaleString(lang) })}
         </p>
       )}
+      {notice && !disabled && (
+        <p data-testid="composer-notice" role="note" title={notice.title} className="mb-2 text-sm text-waiting-text">
+          {notice.text}
+        </p>
+      )}
       {showTerminalHint && (
         <p data-testid="terminal-commands-hint" role="note" className="mb-2 text-sm text-muted">
           {t(typeof terminalHint === 'string' ? terminalHint : 'ui.chat.controlsTerminal')}
@@ -664,7 +673,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
         </button>
       </div>
       {sessionOff ? (
-        <p className="mt-2 rounded-lg bg-field px-3 py-2 text-[12.5px] text-muted">{t('ui.composer.disconnectedHint')}</p>
+        <p className="mt-2 rounded-lg bg-field px-3 py-2 text-[12.5px] text-muted">{disabledHint ?? t('ui.composer.disconnectedHint')}</p>
       ) : (
         <div className="mt-2 flex min-w-0 items-center gap-2">
           <QuickReplies disabled={disabled || uploading} onPick={pickQuickReply} />
@@ -673,8 +682,13 @@ export function Composer({ sessionId, name, disabled: sessionOff, blockedByQuest
               {t('ui.composer.suggestionHint')}
             </p>
           ) : (
-            <p className="min-w-0 flex-1 truncate text-[11.5px] text-muted" title={t('ui.composer.hint')}>
-              {t('ui.composer.hint')}
+            // A short hint that fits; the whole sentence is in the title and read by screen readers (design round 0.11.0).
+            <p data-testid="composer-hint" className="flex min-w-0 flex-1 items-center gap-1.5 text-[11.5px] text-muted" title={t('ui.composer.hint')}>
+              <span aria-hidden="true" className="min-w-0 truncate">
+                {t('ui.composer.hintShort')}
+              </span>
+              <InfoIcon aria-hidden="true" width={14} height={14} className="shrink-0" />
+              <span className="sr-only">{t('ui.composer.hint')}</span>
             </p>
           )}
           {controls}

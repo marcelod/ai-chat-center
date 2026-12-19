@@ -1,5 +1,178 @@
 # Changelog
 
+## 0.11.10
+
+- Resuming a conversation whose worktree was deleted now resumes it in the project's main folder, instead of failing with "claude not found on the PATH"
+- When a conversation's folder and its project's folder are both gone, Resume says so and shows the folder
+- The app always runs the same Claude Code, found by its full path, and never a program named claude in a project folder; if it can't find it, every action says so
+- Starting a session, opening a terminal and configuring a schedule with Claude say when the folder is gone or Claude Code can't be found
+
+## 0.11.9
+
+- Resume of a long conversation with a cold cache no longer asks first: the cost shows as a line next to Resume
+- To be asked again, turn on "Ask before resuming with a cold cache" in Settings → Sessions
+
+## 0.11.8
+
+- On Linux, a pairing code seen by another account on the same computer no longer opens the app
+
+## 0.11.7
+
+- Open a second conversation side by side: drag it from the list onto the open one, or choose "Open beside" in its ⋮ menu; the last one you clicked is the active one
+- Drag the divider to resize the two conversations; the app reopens with the same pair and width, and a narrow window shows one at a time with a switch between them
+
+## 0.11.6
+
+- The usage bars show a small mark for how much of the window has passed ("Now: 1 h 48 min of 5 h", "Now: day 3 of 7"), and a bar turns amber when your usage runs ahead of it
+
+## 0.11.5
+
+- Running a schedule by hand also answers its missed run: the "did not run" question and the orange notice go away, and the history shows "Covered by the manual run at HH:MM"
+- A missed run is not asked about when a run started by hand is still going, or already ran after the missed time
+- Run now on a schedule with a missed run says it also resolves that run
+- A missed run already answered in another tab leaves the question without an error
+
+## 0.11.4
+
+- Settings has a new Plugin section with the `/ai-chat-center:cc` options: opening the app in its own window and looking for a new version can be turned on and off there
+- Answering questions from the app, terminal mode and the 5-hour usage show whether they are on, what they do and the command to type in a session to change them, with a copy button
+- The 5-hour usage hint moved from About to the usage row of the Plugin section
+
+## 0.11.3
+
+- When Claude Code refuses a background session in your home folder ("trusted one session at a time"), the app now explains it in your language and suggests a subfolder or a terminal there, instead of asking you to trust the folder
+- When Claude Code refuses to resume a session for that reason, the ended panel shows the `claude --resume` command to copy and run in a terminal in your home folder, instead of Claude Code's message
+- Windows: a newly queued message and other changes show in the app right away, instead of up to 10 seconds later
+
+## 0.11.2
+
+- The permission mode chip opens a menu to switch the mode of a background session: Manual, Accept edits, Plan, Automatic or Bypass permissions, each with one line on what it does; the app waits until the session shows the new mode, and says so if it could not switch
+- In terminal mode the permission mode chip sits in the conversation header; Bypass permissions can be chosen there, after a confirmation, in a session started with it allowed
+- The mode chip uses Claude Desktop's names (Manual, Accept edits, Plan, Automatic, Bypass permissions)
+- New sessions can start in a chosen permission mode (Initial mode in the + dialog)
+
+## 0.11.1
+
+- Scrolling a subagent's long list of actions in the side panel no longer pushes the whole app up and leaves the window empty below it
+- A subagent's actions fit the side panel: long commands are cut with "…" (the whole command shows on hover) instead of making the panel scroll sideways
+
+## 0.11.0
+
+- The conversation header keeps its buttons in place: search and the Chat/Terminal switch no longer move when you change mode, so a click after switching lands where you expect; in terminal mode search is only dimmed
+- The Chat/Terminal switch shows its names, the session state sits next to the conversation name, and the "terminal open" badge is gone
+- The 5-hour usage at the bottom of the list no longer wraps onto two lines: name and percentage, the bar, then when it resets
+- In the conversation list, working subagents show as a count on the avatar, and unread messages are the only badge on the right; the time is highlighted when there is something new
+- Under the message field: a short keyboard hint (the full one on hover), one look for the context, model and permission mode chips, quick replies with an icon, and the plugin version only when it differs from the app's
+- All dialogs share one look: title with a close button, and the buttons at the bottom
+- Settings open as a page in place of the conversation, with Appearance, Scenes, Conversations, Notifications, Sessions and About
+- Schedules say "1 active" and "1 paused" in Portuguese, and the schedule form names the models as the cards do
+
+## 0.10.2
+
+- Files in the side panel list the folder the session is in now, the same one shown at the top, not the folder where `/cc` was first run
+- When a session's folder was deleted (a removed worktree), Files says which folder it was instead of "Folder not found"
+- Files says so when the session no longer exists
+- AI Chat Center now declares that it needs Claude Code 2.1.333 or newer: Claude Code 2.1.323 and later won't install, update or load it on an older version, instead of letting parts of it fail
+- The Update button now says when the new version needs a newer Claude Code, instead of reporting it as updated
+- A failed action can be opened to see the last lines of its output, so you can tell a real error from a stumble; this works for agents' actions too
+- Action outputs shown in the app now have the app's token and keys masked
+
+## 0.10.1
+
+- Configure with Claude no longer blanks the app when you send a message, choose Fill it in myself or Open in the form
+- The schedule form no longer says a trusted folder is not trusted
+- The schedule name suggests a generic example
+- A second AI Chat Center (another home folder, as in a test) no longer removes the computer's scheduler entries of the first one
+
+## 0.10.0
+
+- Schedules: a new alarm clock button next to the overview opens a page where you set tasks for Claude to run on this computer every day, on chosen weekdays or once a month, in a folder, with a model, an effort and either Automatic or Ask everything permissions
+- Each run starts a background session with the task as its first message; its conversation shows only under Schedules, in the schedule's run history, with Run now, Pause, Edit, Duplicate and Delete
+- The computer's scheduler (systemd or cron on Linux, launchd on macOS, Task Scheduler on Windows, experimental) opens AI Chat Center a couple of minutes before each run, so a schedule runs even with the app closed
+- A run missed while the computer was off is asked about when the app opens (run it or skip it), and is recorded either way
+- Runs stop after a maximum time, keep the last 32 runs by default (up to 200), and can show a system notification when they end, fail or wait for you
+- "Configure with Claude instead" lets you describe a task in a chat: Claude asks what is missing and fills the form, and nothing is activated until you confirm it
+- Saving a schedule asks for confirmation, and a schedule changed outside the app never runs; the home folder is refused, since Claude Code does not allow background sessions there
+
+## 0.9.17
+
+- The app tells you when a new version of AI Chat Center is available (it looks once a day): a card at the bottom of the session list, which you can hide until the next version, and a line in the ⚙ menu, both with an Update button
+- Update works for installs from GitHub and from a plugin folder (a git clone): there it fast-forwards the folder's branch and restarts the hub on the new version, or says why it can't (uncommitted changes, local commits, no network…)
+- The Update button next to an older plugin version in a conversation now also works when AI Chat Center runs from a plugin folder
+- `/ai-chat-center:cc updates off` turns the new version check off and `updates on` turns it back on; the `AI_CHAT_CENTER_NO_UPDATE_CHECK=1` environment variable turns it off too
+
+## 0.9.16
+
+- Resume of a conversation with a cold cache no longer does nothing on a double click: the question stays open until you answer it with its buttons or Escape
+- Dialogs opened by a double click no longer close at once, and a double click on Remove, Stop or Disconnect in the conversation menu only asks for the confirmation
+
+## 0.9.15
+
+- Two new scene backgrounds: an office whose desks fill with people and a mine whose tunnels fill with miners, both getting more chaotic as the context fills up
+- Scenes add a worker for each working subagent (birds, drones, robots, small fish, people, miners) and empty a resource with your 5-hour usage, showing when it comes back
+- Scenes react to the session: they clean up after a compaction, follow the model and effort, ring when a question is waiting, dim when the cache has gone cold and show queued app messages
+- Settings → Scenes (also "Adjust scenes…" in the background picker) chooses what moves each scene, its stage limits and the reactions, with a stage preview
+
+## 0.9.14
+
+- Resuming a long conversation whose prompt cache has gone cold first asks you to confirm: it says how many tokens of context Claude must reload (which counts toward your usage limits) and your current 5-hour usage
+- A long idle conversation whose prompt cache has gone cold says so above the message box, with the tokens your next message will reload
+
+## 0.9.13
+
+- New sessions can start from a template: one of your Claude Code agents, or a skill that is run as soon as the session connects (skills not on Windows yet)
+
+## 0.9.12
+
+- /cc reminds you to turn on automatic updates when AI Chat Center was installed from GitHub with them off
+- An Update button next to an older plugin version updates AI Chat Center and reloads idle background sessions; it says which sessions still need /reload-plugins
+- The old-version hint no longer asks you to run /cc
+
+## 0.9.11
+
+- "Group by project" now groups by git project: a project's worktrees (inside it or in a folder next to it) and its subfolders join the project's group, named after the main repository
+- Inside a project group, a small tag next to the conversation's name shows the worktree or subfolder it runs in
+- The overview groups by project the same way, with the same tag
+
+## 0.9.10
+
+- A copy started by Resume and an ended conversation keep the name you gave the session in Claude Code, instead of an automatic name or the folder name
+- An ended conversation that went on in a copy says so in the list and above the message box, pointing to the copy, instead of asking to type /cc again
+- Terminal mode: opening the same session in a taller tab no longer leaves old lines on screen after a resize
+- On a phone, the conversation header shows the name again, also when its status is long (the full status stays above the message box)
+- Terminal mode on a narrow screen: the app link in the /cc line is hidden in full when it wraps over three lines
+
+## 0.9.9
+
+- When Resume continues a conversation as a copy (for example after a /clear in that session), the app opens the copy with the same name, background and pin, and the old conversation says where it went on, instead of showing "did not reconnect within 60 s"
+- Resume is refused, with a message, when a copy of that conversation is already running, so clicking again no longer starts more copies
+- Logs written by the app's server and hooks hide the app link, keys and install secret in error messages
+
+## 0.9.8
+
+- New "Aquarium" background (⋮ → Background → Scenes): the water clouds over as the context fills up, ending with the kraken, the Loch Ness monster and the glass cracking; the fish swim fast while Claude works and come to the glass when it waits for you; a food jar empties with your 5-hour usage (shown with `/cc usage on`)
+
+## 0.9.7
+
+- Desk background: the piggy bank no longer has a coin falling into it
+
+## 0.9.6
+
+- New "Desk" background (⋮ → Background → Scenes): a desk that gets messier as the context fills up, with the Weather sky in its window, and a piggy bank that empties as your 5-hour usage grows (shown with `/cc usage on`)
+
+## 0.9.5
+
+- City background: the UFO, the alien, the monster and the LED screen now stand on the right, where Claude's long replies no longer cover them
+
+## 0.9.4
+
+- New "City" background (⋮ → Background → Scenes): a village that grows into a packed city as the context fills up, ending in an alien invasion, by day or night following the clock
+- The context percentage now counts up to where Claude Code compacts, as its own status line does (on a 1M model that is near 400k tokens), so it, its warning colors and the scenes reach the top before a compaction
+
+## 0.9.3
+
+- New "Weather" background (⋮ → Background → Scenes): a clear sky that clouds over, rains and storms as the conversation's context fills up, by day or night following the clock
+
 ## 0.9.2
 
 - Terminal mode is on by default; `/ai-chat-center:cc terminal off` still turns it off, and a saved "off" stays off

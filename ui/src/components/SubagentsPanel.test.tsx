@@ -175,10 +175,23 @@ describe('SubagentTranscript', () => {
     vi.useFakeTimers();
     let n = 2;
     const load = vi.fn(async () => ev(n));
+    // Scrolls to the end: the transcript box itself set to its full height (place() sets other values).
     const scroll = vi.fn();
+    const intoView = vi.fn();
     const proto = HTMLElement.prototype as { scrollIntoView?: unknown };
     const before = proto.scrollIntoView;
-    proto.scrollIntoView = scroll;
+    proto.scrollIntoView = intoView;
+    const top = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!;
+    Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
+      configurable: true,
+      get() {
+        return top.get!.call(this);
+      },
+      set(v: number) {
+        if (this.dataset.testid === 'subagent-transcript' && v === this.scrollHeight) scroll(v);
+        top.set!.call(this, v);
+      },
+    });
     render(
       <LangProvider lang="en">
         <SubagentTranscript title="t" load={load} finished={finished} />
@@ -188,14 +201,29 @@ describe('SubagentTranscript', () => {
     return {
       load,
       scroll,
+      intoView,
       more: (k: number) => (n += k),
       box: () => screen.getByTestId('subagent-transcript'),
       done: () => {
         proto.scrollIntoView = before;
+        delete (HTMLElement.prototype as { scrollTop?: number }).scrollTop;
         vi.useRealTimers();
       },
     };
   };
+  it('scrolls only its own box, never with scrollIntoView (which moves the page too: live test 2026-12-15)', async () => {
+    const s = await setup();
+    try {
+      expect(s.scroll).toHaveBeenCalledTimes(1);
+      place(s.box(), 890);
+      s.more(1);
+      await act(async () => vi.advanceTimersByTime(SUBAGENTS_POLL_MS));
+      expect(s.scroll).toHaveBeenCalledTimes(2);
+      expect(s.intoView).not.toHaveBeenCalled();
+    } finally {
+      s.done();
+    }
+  });
   it('follows new output when the reader is at the bottom', async () => {
     const s = await setup();
     try {
@@ -288,6 +316,42 @@ describe('subagents in the side panel', () => {
     expect(panel.subagentEvents).toHaveBeenCalledWith('a1');
     await userEvent.click(within(side).getByRole('button', { name: 'Back' }));
     expect(await within(side).findAllByTestId('subagent')).toHaveLength(1);
+  });
+
+  it('a large group of actions opened in a subagent scrolls inside the panel and cuts its long rows (live test 2026-12-15)', async () => {
+    const cmd = (k: number) => `cd /home/me/proj/.claude/worktrees/agent-x && npx vitest run ui/src/components/SubagentsPanel.test.tsx --reporter=verbose | tail -${k}`;
+    const items = Array.from({ length: 65 }, (_, k) => ({
+      toolUseId: `t${k}`,
+      name: k % 2 ? 'Read' : 'Bash',
+      summary: k % 2 ? `src/f${k}.ts` : cmd(k),
+      result: k % 9 === 5 ? 'exit 1' : 'ok',
+      isError: k % 9 === 5,
+    }));
+    setup({ subagentEvents: vi.fn(async () => [subEvents[0], { kind: 'actions', id: 'big', ts: '2026-11-26T10:06:00.000Z', items }] as ChatEvent[]) });
+    await userEvent.click(screen.getByRole('button', { name: /Show subagents/ }));
+    const side = await screen.findByTestId('side-panel');
+    await userEvent.click((await within(side).findAllByTestId('subagent'))[0]);
+    await userEvent.click(await within(side).findByRole('button', { name: /65 actions/ }));
+    const box = within(side).getByTestId('subagent-transcript');
+    // The transcript is the one box that scrolls, bounded by the panel (min-h-0 down the chain)...
+    expect(box).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+    expect(side).toHaveClass('flex', 'min-h-0', 'flex-col');
+    // ...and it holds what is placed absolutely inside it (the screen-reader labels of the rows that open), which
+    // otherwise made the page taller than the window: the nearest positioned box of each is the transcript.
+    const labels = box.querySelectorAll('.sr-only');
+    expect(labels.length).toBeGreaterThan(0);
+    for (const l of labels) {
+      let cur = l.parentElement;
+      while (cur && !cur.classList.contains('relative') && !cur.classList.contains('fixed')) cur = cur.parentElement;
+      expect(cur).toBe(box);
+    }
+    // The group is never wider than the panel, and a long command is cut with the whole of it in the title.
+    const group = box.querySelector('[data-actions]')!;
+    expect(group).toHaveClass('max-w-[min(600px,100%)]');
+    expect(group.querySelector('ul')).toHaveClass('max-w-full');
+    const row = within(box).getByTitle(cmd(64));
+    expect(row).toHaveClass('min-w-0', 'truncate');
+    expect(row).toHaveTextContent(cmd(64));
   });
 
   it('an empty list says so', async () => {

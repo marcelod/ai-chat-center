@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatEvent, SessionView } from '@shared/types';
@@ -140,18 +140,34 @@ describe('ChatView', () => {
     setup({ session: session({ branch: 'feat/x', model: 'Opus 5.5', effort: 'high', mode: 'auto' }) });
     const header = screen.getByTestId('session-info');
     expect(header).toHaveTextContent('/home/me/billing-api');
-    expect(screen.getByTitle('Branch')).toHaveTextContent('⎇ feat/x');
+    expect(screen.getByTitle('Branch')).toHaveTextContent('feat/x');
+    expect(screen.getByTitle('Branch')).not.toHaveTextContent('⎇');
+    expect(screen.getByTitle('Branch').querySelector('svg')).not.toBeNull();
     expect(header).not.toHaveTextContent('Opus 5.5');
-    expect(header).not.toHaveTextContent('auto mode');
+    expect(header).not.toHaveTextContent('Automatic');
     const bar = screen.getByTestId('session-bar');
     expect(bar).toHaveTextContent('Opus 5.5 · high');
-    expect(bar).toHaveTextContent('auto mode');
+    expect(bar).toHaveTextContent('Automatic');
   });
   it('header info parts have aria-labels, are truncatable and wrap under the cwd on narrow screens', () => {
     setup({ session: session({ branch: 'feat/x' }) });
     expect(screen.getByLabelText('Branch: feat/x')).toHaveClass('truncate', 'min-w-0');
     const box = screen.getByTestId('session-info');
     expect(box).toHaveClass('flex-col', 'md:flex-row', 'overflow-hidden');
+  });
+  it('the status sits next to the name, before the ⋮ menu, with a dot; the attach copy button is an icon', () => {
+    setup({ session: session({ bgId: 'abcd1234' }) });
+    const title = screen.getByRole('heading', { level: 2 });
+    const row = title.parentElement as HTMLElement;
+    const pill = row.querySelector('[data-state="idle"]') as HTMLElement;
+    expect(pill).toHaveTextContent('idle');
+    expect(pill.className).not.toContain('ml-auto');
+    expect(pill.querySelector('.bg-idle')).not.toBeNull();
+    const kids = [...row.children];
+    expect(kids.indexOf(pill)).toBe(kids.indexOf(title) + 1);
+    const copy = screen.getByRole('button', { name: 'Copy claude attach abcd1234' });
+    expect(copy.querySelector('svg')).not.toBeNull();
+    expect(copy).not.toHaveTextContent('⧉');
   });
   it('header with only the cwd shows no extra parts', () => {
     setup();
@@ -160,16 +176,20 @@ describe('ChatView', () => {
     expect(screen.queryByTitle('Model')).toBeNull();
     expect(screen.queryByTitle('Reasoning level')).toBeNull();
   });
-  it('header shows the permission mode with the glyph Claude Code uses', () => {
+  it('the permission mode chip has an icon, not the text glyph, and the same chip look as context and model', () => {
     setup({ session: session({ mode: 'auto' }) });
-    expect(screen.getByTitle('Permission mode')).toHaveTextContent('⏵⏵ auto mode');
+    const chip = screen.getByTitle('Permission mode');
+    expect(chip).toHaveTextContent(/^Automatic$/);
+    expect(chip.querySelector('svg')).not.toBeNull();
+    expect(chip.className).toContain('h-[26px]');
+    expect(chip.className).toContain('border-line');
   });
-  it('header shows plan mode and the default mode by name, and an unknown mode as it came', () => {
+  it('the chip shows the mode by its Claude Desktop name (Manual for default), and an unknown mode as it came', () => {
     const { unmount } = setup({ session: session({ mode: 'plan' }) });
-    expect(screen.getByLabelText('Permission mode: plan mode')).toHaveTextContent('⏸ plan mode');
+    expect(screen.getByTitle('Permission mode')).toHaveTextContent(/^Plan$/);
     unmount();
     const r = setup({ session: session({ mode: 'default' }) });
-    expect(screen.getByTitle('Permission mode')).toHaveTextContent('default');
+    expect(screen.getByTitle('Permission mode')).toHaveTextContent(/^Manual$/);
     r.unmount();
     setup({ session: session({ mode: 'newMode' }) });
     expect(screen.getByTitle('Permission mode')).toHaveTextContent('newMode');
@@ -459,7 +479,7 @@ describe('ChatView', () => {
       events: [],
     });
     expect(screen.getByText('Claude is asking you a question — answer below')).toBeInTheDocument();
-    expect(screen.getByText('waiting for your answer', { selector: '[data-state="waiting"]' })).toBeInTheDocument();
+    expect(screen.getByText('waiting for your answer', { selector: '[data-state="waiting"] span' })).toBeInTheDocument();
     // The card's own "Answer in the terminal" button is expected; no banner or status may send the user there.
     expect(screen.queryByText(/waiting .*in the terminal/i)).toBeNull();
   });
@@ -668,6 +688,18 @@ describe('ChatView', () => {
       expect(onRemove).toHaveBeenCalledTimes(1);
       expect(confirm).not.toHaveBeenCalled();
       confirm.mockRestore();
+    });
+
+    it('a double click on Remove from app only asks: its second press is not the confirmation', async () => {
+      const onRemove = vi.fn(async () => {});
+      setup({ onRename: vi.fn(async () => {}), onRemove });
+      await userEvent.click(menuButton());
+      const item = screen.getByRole('menuitem', { name: 'Remove from app' });
+      fireEvent.click(item, { detail: 1 });
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Remove? Confirm' }), { detail: 2 });
+      expect(onRemove).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Remove? Confirm' }));
+      expect(onRemove).toHaveBeenCalledTimes(1);
     });
 
     it('closing the menu forgets a pending confirmation', async () => {

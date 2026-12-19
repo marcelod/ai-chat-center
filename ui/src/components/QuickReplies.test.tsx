@@ -225,3 +225,22 @@ describe('dismissed suggestions storage', () => {
     expect(loadDismissed()).toContain('a');
   });
 });
+
+describe('design round 0.11.0', () => {
+  it('the button is an SVG bolt with the word Replies, no emoji', () => {
+    setup();
+    const button = screen.getByRole('button', { name: 'Quick replies' });
+    expect(button.querySelector('svg')).not.toBeNull();
+    expect(button).toHaveTextContent(/^Replies$/);
+    expect(button).not.toHaveTextContent('⚡');
+  });
+  it('the keyboard hint is short, with the whole sentence in its title and for screen readers', () => {
+    setup({ lang: 'pt-BR' });
+    const hint = screen.getByTestId('composer-hint');
+    const full = 'Enter envia · Shift+Enter quebra a linha · enquanto o Claude trabalha, as mensagens ficam na fila · Ctrl+Enter (⌘+Enter no Mac) envia agora, no turno em andamento';
+    expect(hint).toHaveAttribute('title', full);
+    expect(within(hint).getByText('Enter envia · Shift+Enter nova linha · Ctrl+Enter entra no turno')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(hint).getByText(full)).toHaveClass('sr-only');
+    expect(hint.querySelector('svg')).not.toBeNull();
+  });
+});

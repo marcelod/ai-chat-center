@@ -1,8 +1,9 @@
 import { open, stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import type { ChatEvent } from '../../shared/types.js';
-import { TranscriptParser } from './parse.js';
+import { cacheOf, TranscriptParser, type ParserOptions } from './parse.js';
 import { findTailStart } from './tail.js';
+import type { TranscriptCache } from '../../shared/promptCache.js';
 
 const CHUNK = 64 * 1024;
 
@@ -35,7 +36,7 @@ export class TranscriptReader {
   constructor(
     readonly path: string,
     readonly keys?: string[],
-    private readonly opts: { diffs?: boolean; sidechain?: boolean; tail?: number } = {},
+    private readonly opts: ParserOptions & { tail?: number } = {},
   ) {
     this.parser = new TranscriptParser(keys, opts);
   }
@@ -70,7 +71,7 @@ export class TranscriptReader {
     if (this.headEnd === 0) return;
     // Parsed on the side and swapped in one step: a list built meanwhile still sees the tail's state, never a
     // half-read one.
-    const fresh = new TranscriptReader(this.path, this.keys, { diffs: this.opts.diffs, sidechain: this.opts.sidechain });
+    const fresh = new TranscriptReader(this.path, this.keys, { diffs: this.opts.diffs, sidechain: this.opts.sidechain, secrets: this.opts.secrets });
     await fresh.doRead(this.offset);
     if (fresh.offset !== this.offset) return; // the file shrank meanwhile: the next readNew starts over
     this.partial = fresh.partial;
@@ -111,6 +112,11 @@ export class TranscriptReader {
     return this.parser.effortCommand;
   }
 
+  /** The name the person gave the conversation in Claude Code (`-n`, `/rename`), if any (see TranscriptParser). */
+  customTitle(): string | undefined {
+    return this.parser.customTitle;
+  }
+
   /** Claude Code version recorded in the latest transcript lines, if any. */
   claudeVersion(): string | undefined {
     return this.parser.claudeVersion;
@@ -123,6 +129,11 @@ export class TranscriptReader {
    */
   unrecognized(): boolean {
     return this.events.size === 0 && this.skipped + this.parser.unrecognized > 0;
+  }
+
+  /** What the prompt cache warning needs (see shared/promptCache.ts). */
+  cache(): TranscriptCache {
+    return cacheOf(this.parser);
   }
 
   /** Tokens in the context now, and the last compaction (see TranscriptParser). */

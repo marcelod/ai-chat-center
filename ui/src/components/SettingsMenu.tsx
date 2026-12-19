@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Language } from '../api';
 import { useLang, useT } from '../i18n';
-import { GearIcon } from './icons';
-import { saveGroupByProject, saveShowDiffs, useGroupByProject, useShowDiffs, useSystemNotificationsPref } from '../prefs';
+import { BackIcon, CloseIcon } from './icons';
+import { saveAskColdResume, saveGroupByProject, saveShowDiffs, useAskColdResume, useGroupByProject, useShowDiffs, useSystemNotificationsPref } from '../prefs';
 import { notificationStatus, setNotificationsEnabled, type NotificationStatus } from '../notify';
 import { readTheme, saveTheme, THEMES, type Theme } from '../theme';
+import { SceneSettingsFields } from './SceneSettingsDialog';
+import { UpdateStatusPanel, type UpdateState } from './PluginUpdate';
+import { RowIcon, SwitchRow } from './SettingsRows';
+import { PluginSettings, type PluginSource } from './PluginSettings';
+
+/** The new version notice in the menu (spec 2026-12-10-new-version-notice): never hidden, unlike the footer card. */
+export type HubUpdate = { version: string; state: UpdateState; running: boolean; run: () => void; dismiss: () => void };
 
 /** The name key of each theme, and the colours of its swatch: page, surface and accent (from index.css). */
 const THEME_INFO: Record<Theme, { key: string; page: string; surface: string; accent: string }> = {
@@ -22,231 +29,168 @@ const LANGUAGES: { value: Language; name: string }[] = [
   { value: 'pt-BR', name: 'Português (Brasil)' },
 ];
 
-type View = 'main' | 'theme' | 'language';
-
-/** A tinted square with a line icon, at the start of each settings row. */
-function RowIcon({ tint, children }: { tint: string; children: ReactNode }) {
+/** One block of the page: a small title over a card. */
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] ${tint}`}>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        {children}
-      </svg>
-    </span>
+    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-2">
+      <h3 id={id} className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">
+        {title}
+      </h3>
+      <div className="rounded-xl border border-line bg-surface p-2">{children}</div>
+    </section>
   );
 }
 
-/** A setting turned on and off: the whole row is the switch. */
-function SwitchRow({
-  icon,
-  label,
-  on,
-  disabled = false,
-  describedBy,
-  onChange,
-}: {
-  icon: ReactNode;
-  label: string;
-  on: boolean;
-  disabled?: boolean;
-  describedBy?: string;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-describedby={describedBy}
-      disabled={disabled}
-      onClick={() => onChange(!on)}
-      className="flex min-h-12 w-full items-center gap-3 rounded-[10px] px-2 text-left text-sm text-ink hover:bg-field disabled:text-muted disabled:hover:bg-transparent"
-    >
-      {icon}
-      <span className="min-w-0 flex-1">{label}</span>
-      <span aria-hidden="true" className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${on ? 'bg-accent' : 'bg-field-border'}`}>
-        <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] ${on ? 'left-[18px]' : 'left-0.5'}`} />
-      </span>
-    </button>
-  );
-}
-
-/** A row that opens another view, showing the current value. */
-function NavRow({ icon, label, value, onOpen }: { icon: ReactNode; label: string; value?: string; onOpen: () => void }) {
-  return (
-    <button type="button" onClick={onOpen} aria-label={value ? `${label}, ${value}` : label} className="flex min-h-12 w-full items-center gap-3 rounded-[10px] px-2 text-left text-sm text-ink hover:bg-field">
-      {icon}
-      <span className="min-w-0 flex-1">{label}</span>
-      {value && <span className="truncate text-muted">{value}</span>}
-      <span aria-hidden="true" className="text-muted">
-        ›
-      </span>
-    </button>
-  );
-}
-
-export function SettingsMenu({
+/**
+ * Settings as a page in the main area, like the overview and the schedules (design round 0.11.0, spec
+ * 2026-12-14-design-round, P6): Appearance (theme previews, language, the scene settings), Conversations,
+ * Notifications, Sessions, Plugin (the /cc options) and About. Escape closes it, unless it belongs to a field, a menu or a dialog.
+ */
+export function SettingsPage({
   onLanguage,
-  usageHint = false,
+  onClose,
   version,
   onCleanup,
   onWhatsNew,
+  update,
+  plugin,
 }: {
   onLanguage: (l: Language) => void;
-  /** Opens the cleanup of stopped background sessions (absent: no button). */
+  onClose: () => void;
+  /** A newer version than the one installed: the line under the version, with its Update button. */
+  update?: HubUpdate;
+  /** Opens the cleanup of stopped background sessions (absent: no row). */
   onCleanup?: () => void;
-  /** No usage recorded: say how to turn it on. */
-  usageHint?: boolean;
+  /** The `/cc` options of Settings → Plugin, read and saved through the hub (absent: no Plugin section). */
+  plugin?: PluginSource;
   /** Version of AI Chat Center running (the hub's). */
   version?: string;
-  /** Opens the whole changelog in the side panel (absent: no link). */
+  /** Opens the whole changelog in the side panel (absent: no button). */
   onWhatsNew?: () => void;
 }) {
   const t = useT();
   const lang = useLang();
-  const [open, setOpen] = useState(false);
-  const [view, setView] = useState<View>('main');
+  const heading = useRef<HTMLHeadingElement>(null);
   const [theme, setTheme] = useState<Theme>(readTheme);
   const showDiffs = useShowDiffs();
   const groupByProject = useGroupByProject();
+  const askColdResume = useAskColdResume();
   const notifyPref = useSystemNotificationsPref();
-  /** The browser permission can change in its own settings: read again whenever the menu opens. */
+  /** The browser permission can change in its own settings: read again whenever the page opens. */
   const [notifyStatus, setNotifyStatus] = useState<NotificationStatus>(notificationStatus);
   const notifyOn = notifyPref && notifyStatus === 'granted';
-  const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open) return;
+    heading.current?.focus();
+  }, []);
+  // Esc closes the page, before the other Esc handlers (capture), unless it belongs to a field, a menu or a dialog.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // Esc goes back from a sub-view first, then closes the menu.
-      setView((v) => {
-        if (v === 'main') setOpen(false);
-        return 'main';
-      });
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el?.closest?.('input, textarea, select, [role="menu"], [role="dialog"]')) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      closeRef.current();
     };
-    const onDown = (e: MouseEvent) => {
-      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('mousedown', onDown);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('mousedown', onDown);
-    };
-  }, [open]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
 
   const pickTheme = (next: Theme) => {
     saveTheme(next);
     setTheme(next);
   };
 
-  const subHeader = (title: string) => (
-    <div className="mb-2 flex items-center gap-1">
-      <button
-        type="button"
-        aria-label={t('ui.back')}
-        onClick={() => setView('main')}
-        className="flex h-9 w-9 items-center justify-center rounded-[9px] text-lg text-muted hover:bg-field"
-      >
-        ‹
-      </button>
-      <h2 className="text-sm font-semibold text-ink">{title}</h2>
-    </div>
-  );
-
   return (
-    <div className="relative shrink-0" ref={root}>
-      <button
-        type="button"
-        aria-label={t('ui.settings')}
-        aria-expanded={open}
-        onClick={() => {
-          setNotifyStatus(notificationStatus());
-          setView('main');
-          setOpen((o) => !o);
-        }}
-        className="flex h-11 w-10 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-field"
-      >
-        <GearIcon />
-      </button>
-      {open && (
-        <div data-testid="settings-menu" className="absolute right-0 top-12 z-10 w-72 rounded-2xl border border-line bg-surface p-2 shadow-lg">
-          {view === 'theme' && (
-            <div className="p-1">
-              {subHeader(t('ui.theme.label'))}
-              <div role="group" aria-label={t('ui.theme.label')} className="grid grid-cols-2 gap-2">
-                {THEMES.map((th) => {
-                  const info = THEME_INFO[th];
-                  const on = th === theme;
-                  return (
-                    <button
-                      key={th}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => pickTheme(th)}
-                      className={`flex flex-col gap-1.5 rounded-xl border p-1.5 text-left text-xs text-ink hover:bg-field ${on ? 'border-accent ring-2 ring-accent/40' : 'border-line'}`}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-10 items-end gap-1 overflow-hidden rounded-lg border border-line p-1.5"
-                        style={{
-                          background: th === 'system' ? `linear-gradient(135deg, ${info.page} 50%, ${info.surface} 50%)` : info.page,
-                        }}
+    <section data-testid="settings" aria-labelledby="settings-title" className="@container flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-page">
+      <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-5 px-3 pb-10 pt-3 md:px-8 md:pt-6">
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={onClose} aria-label={t('ui.settingsPage.back')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] text-muted hover:bg-field md:hidden">
+            <BackIcon width={20} height={20} />
+          </button>
+          <h2 id="settings-title" ref={heading} tabIndex={-1} className="min-w-0 flex-1 font-display text-lg font-bold outline-none md:text-[22px]">
+            {t('ui.settings')}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('ui.settingsPage.close')}
+            title={t('ui.settingsPage.close')}
+            className="hidden h-11 w-10 shrink-0 items-center justify-center rounded-[10px] text-muted hover:bg-field md:flex"
+          >
+            <CloseIcon width={20} height={20} />
+          </button>
+        </div>
+
+        <div className="grid items-start gap-5 @3xl:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-5">
+            <Section id="settings-appearance" title={t('ui.settingsPage.appearance')}>
+              <div className="p-2">
+                <p id="settings-theme" className="mb-2 text-sm text-ink">
+                  {t('ui.theme.label')}
+                </p>
+                <div role="group" aria-labelledby="settings-theme" className="grid grid-cols-2 gap-2 @md:grid-cols-4">
+                  {THEMES.map((th) => {
+                    const info = THEME_INFO[th];
+                    const on = th === theme;
+                    return (
+                      <button
+                        key={th}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => pickTheme(th)}
+                        className={`flex flex-col gap-1.5 rounded-xl border p-1.5 text-left text-xs text-ink hover:bg-field ${on ? 'border-accent ring-2 ring-accent/40' : 'border-line'}`}
                       >
-                        {th !== 'system' && <span className="h-4 flex-1 rounded" style={{ background: info.surface }} />}
-                        <span className="h-4 w-4 rounded-full" style={{ background: info.accent }} />
-                      </span>
-                      <span className="px-0.5">{t(info.key)}</span>
-                    </button>
-                  );
-                })}
+                        <span
+                          aria-hidden="true"
+                          className="flex h-10 items-end gap-1 overflow-hidden rounded-lg border border-line p-1.5"
+                          style={{
+                            background: th === 'system' ? `linear-gradient(135deg, ${info.page} 50%, ${info.surface} 50%)` : info.page,
+                          }}
+                        >
+                          {th !== 'system' && <span className="h-4 flex-1 rounded" style={{ background: info.surface }} />}
+                          <span className="h-4 w-4 rounded-full" style={{ background: info.accent }} />
+                        </span>
+                        <span className="px-0.5">{t(info.key)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
-          {view === 'language' && (
-            <div className="p-1">
-              {subHeader(t('ui.language'))}
-              <div role="group" aria-label={t('ui.language')} className="flex flex-col gap-1">
-                {LANGUAGES.map((l) => (
-                  <button
-                    key={l.value}
-                    type="button"
-                    aria-pressed={lang === l.value}
-                    onClick={() => onLanguage(l.value)}
-                    className="flex min-h-11 items-center justify-between rounded-[10px] px-3 text-left text-sm text-ink hover:bg-field aria-pressed:bg-selected aria-pressed:font-semibold"
-                  >
-                    {l.name}
-                    {lang === l.value && <span aria-hidden="true">✓</span>}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {view === 'main' && (
-            <>
-              <NavRow
-                icon={
-                  <RowIcon tint="bg-selected text-accent">
-                    <circle cx="12" cy="12" r="8" />
-                    <path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor" />
-                  </RowIcon>
-                }
-                label={t('ui.theme.label')}
-                value={t(THEME_INFO[theme].key)}
-                onOpen={() => setView('theme')}
-              />
-              <NavRow
-                icon={
-                  <RowIcon tint="bg-selected text-accent">
-                    <circle cx="12" cy="12" r="8" />
-                    <path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16" />
-                  </RowIcon>
-                }
-                label={t('ui.language')}
-                value={LANGUAGES.find((l) => l.value === lang)?.name}
-                onOpen={() => setView('language')}
-              />
               <div className="my-1 h-px bg-line" />
+              <div className="flex flex-wrap items-center gap-2 p-2">
+                <p id="settings-language" className="min-w-0 flex-1 text-sm text-ink">
+                  {t('ui.language')}
+                </p>
+                <div role="group" aria-labelledby="settings-language" className="flex rounded-xl border border-field-border bg-field p-[3px]">
+                  {LANGUAGES.map((l) => (
+                    <button
+                      key={l.value}
+                      type="button"
+                      aria-pressed={lang === l.value}
+                      onClick={() => onLanguage(l.value)}
+                      className="min-h-9 rounded-[9px] px-3 text-sm text-muted aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-ink aria-pressed:shadow-sm"
+                    >
+                      {l.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </Section>
+
+            <Section id="settings-scenes" title={t('ui.settingsPage.scenes')}>
+              <div className="p-2">
+                <SceneSettingsFields />
+                <p className="mt-4 text-xs text-muted">{t('ui.settingsPage.scenesHint')}</p>
+              </div>
+            </Section>
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-5">
+            <Section id="settings-conversations" title={t('ui.settingsPage.conversations')}>
               <SwitchRow
                 icon={
                   <RowIcon tint="bg-field text-ok">
@@ -267,6 +211,9 @@ export function SettingsMenu({
                 on={groupByProject}
                 onChange={saveGroupByProject}
               />
+            </Section>
+
+            <Section id="settings-notifications" title={t('ui.settingsPage.notifications')}>
               <SwitchRow
                 icon={
                   <RowIcon tint="bg-warn-bg text-waiting-text">
@@ -283,16 +230,31 @@ export function SettingsMenu({
               <p id="acc-notify-status" className="px-2 pb-1 pl-[3.25rem] text-xs text-muted">
                 {t(`ui.notifications.status.${notifyStatus}`)}
               </p>
+            </Section>
+
+            <Section id="settings-sessions" title={t('ui.settingsPage.sessions')}>
+              <SwitchRow
+                icon={
+                  <RowIcon tint="bg-field text-accent">
+                    <path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9" />
+                    <path d="M9.5 4.5 12 6l2.5-1.5M9.5 19.5 12 18l2.5 1.5" />
+                  </RowIcon>
+                }
+                label={t('ui.coldCache.askSetting')}
+                on={askColdResume}
+                describedBy="acc-cold-resume-hint"
+                onChange={saveAskColdResume}
+              />
+              <p id="acc-cold-resume-hint" className="px-2 pb-1 pl-[3.25rem] text-xs text-muted">
+                {t('ui.coldCache.askSettingHint')}
+              </p>
               {onCleanup && (
                 <>
                   <div className="my-1 h-px bg-line" />
                   <button
                     type="button"
                     aria-haspopup="dialog"
-                    onClick={() => {
-                      setOpen(false);
-                      onCleanup();
-                    }}
+                    onClick={onCleanup}
                     className="flex min-h-12 w-full items-center gap-3 rounded-[10px] px-2 text-left text-sm text-ink hover:bg-field"
                   >
                     <RowIcon tint="bg-field text-muted">
@@ -305,28 +267,51 @@ export function SettingsMenu({
                   </button>
                 </>
               )}
-              {version && (
-                <div className="mt-1 flex items-center justify-between gap-2 border-t border-line px-2 pt-2 text-xs text-muted">
-                  <p data-testid="app-version">{t('ui.version', { v: version })}</p>
-                  {onWhatsNew && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpen(false);
-                        onWhatsNew();
-                      }}
-                      className="font-semibold text-accent underline"
-                    >
-                      {t('ui.whatsNew.link')}
-                    </button>
-                  )}
-                </div>
-              )}
-              {usageHint && <p className="mt-2 rounded-[10px] bg-field p-2 text-xs text-muted">{t('ui.usage.hint')}</p>}
-            </>
-          )}
+            </Section>
+
+            {plugin && (
+              <Section id="settings-plugin" title={t('ui.settingsPage.plugin')}>
+                <PluginSettings source={plugin} />
+              </Section>
+            )}
+
+            {(version || update) && (
+              <Section id="settings-about" title={t('ui.settingsPage.about')}>
+                {version && (
+                  <div className="flex flex-wrap items-center gap-2 p-2">
+                    <p data-testid="app-version" className="min-w-0 flex-1 text-sm text-ink">
+                      {t('ui.version', { v: version })}
+                    </p>
+                    {onWhatsNew && (
+                      <button type="button" onClick={onWhatsNew} className="min-h-9 rounded-[10px] border border-line bg-surface px-3 text-sm font-semibold text-ink hover:bg-field">
+                        {t('ui.whatsNew.link')}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {update && (
+                  <div data-testid="menu-new-version" className="px-2 pb-2 text-xs">
+                    <p className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-waiting-text">{t('ui.newVersion.menu', { v: update.version })}</span>
+                      <button
+                        type="button"
+                        data-testid="menu-new-version-update"
+                        onClick={update.run}
+                        disabled={update.running}
+                        title={t('ui.newVersion.updateTitle', { v: update.version })}
+                        className="font-semibold text-accent underline disabled:opacity-60"
+                      >
+                        {t('ui.newVersion.update')}
+                      </button>
+                    </p>
+                  </div>
+                )}
+                {update?.state && <UpdateStatusPanel state={update.state} onDismiss={update.dismiss} placement="inline" testId="menu-update-status" />}
+              </Section>
+            )}
+          </div>
         </div>
-      )}
-    </div>
+      </div>
+    </section>
   );
 }

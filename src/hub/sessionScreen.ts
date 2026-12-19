@@ -10,6 +10,7 @@ import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import os from 'node:os';
 import xtermHeadless from '@xterm/headless';
 import { cleanEnv, configDirFor, isBgId, type Spawn } from './bgSessions.js';
+import { ClaudeMissingError, resolveClaude, type ClaudeResolver } from '../core/claudePath.js';
 import { redactAppSecrets, redactSecretShapes, stripTerminalCodes } from '../shared/redact.js';
 
 export const MAX_SCREEN_CHARS = 200_000;
@@ -141,6 +142,8 @@ function redactSecretPieces(s: string, secrets: string[]): string {
 
 export interface ScreenDeps {
   spawn?: Spawn;
+  /** The full path of `claude` (default: resolveClaude). */
+  claude?: ClaudeResolver;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   /** The session's Claude config dir (`claude logs` only sees the sessions of its own). */
@@ -159,6 +162,8 @@ export function readScreen(bgId: string, deps: ScreenDeps = {}): Promise<string>
   const platform = deps.platform ?? process.platform;
   if (platform === 'win32') return Promise.reject(new Error('the session screen is not available on Windows yet'));
   const spawn = deps.spawn ?? (nodeSpawn as Spawn);
+  const claude = (deps.claude ?? resolveClaude)();
+  if (!claude) return Promise.reject(new ClaudeMissingError());
   const max = deps.maxBytes ?? MAX_BYTES;
   return new Promise((resolve, reject) => {
     let chunks: Buffer[] = [];
@@ -173,7 +178,7 @@ export function readScreen(bgId: string, deps: ScreenDeps = {}): Promise<string>
       else resolve(out ?? '');
     };
     try {
-      child = spawn('claude', ['logs', bgId], {
+      child = spawn(claude, ['logs', bgId], {
         cwd: os.homedir(),
         env: { ...cleanEnv(deps.env ?? process.env, configDirFor(deps.configDir, undefined, platform)), COLUMNS: '200' },
         shell: false,

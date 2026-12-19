@@ -30,6 +30,14 @@ describe('previewText for a message with attachments', () => {
   });
 });
 
+describe('previewText for an ended conversation', () => {
+  const s = (o: Partial<SessionView>) => ({ sessionId: 's', name: 'n', cwd: '/', state: 'disconnected', pendingAppMessageIds: [], ...o }) as SessionView;
+  it('says it continued elsewhere when a Resume went on in a copy, else to type /cc again', () => {
+    expect(previewText(s({ continuedAs: 'aaaaaaaa-0000-4000-8000-000000000001' }), t)).toBe('Continued in another conversation');
+    expect(previewText(s({}), t)).toBe('Disconnected — type /cc again');
+  });
+});
+
 describe('previewText for a pending question', () => {
   it('shows the question waiting text', () => {
     const s = { sessionId: 's', name: 'n', cwd: '/', state: 'waiting', waitingKind: 'question', pendingAppMessageIds: [] } as SessionView;

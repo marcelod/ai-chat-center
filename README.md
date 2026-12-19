@@ -10,18 +10,20 @@ A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep 
 ## Features
 
 - **Every connected session in one window:** messages, replies, the actions Claude ran and the agents it talked to.
+- **Two conversations side by side:** drag one from the list onto the open conversation, or choose "Open beside" in its ⋮ menu; a narrow window shows one at a time.
 - **Messages while Claude works** wait in a queue and are delivered when the turn ends, or right away with "Send now".
 - **Session state** (working, idle, waiting for you), an overview panel and optional browser notifications.
-- **Background sessions:** start, resume, stop and remove them, run slash commands, switch model and effort.
+- **Background sessions:** start, resume, stop and remove them, run slash commands, switch model, effort and permission mode.
 - **Terminal mode:** a background session's real Claude Code screen inside the app (see below).
+- **Schedules:** tasks Claude runs on this computer every day, on chosen weekdays or once a month, each run kept as a conversation (see below).
 - **Side panel:** the files Claude mentions, the session's folder, its subagents and its terminal screen.
 - **Answer multiple-choice questions** from the app (opt-in), attach files and images, use quick replies.
-- **Search, export** (Markdown or PDF), rename, pin, group by project, pick a theme and give each conversation a background.
+- **Search, export** (Markdown or PDF), rename, pin, group by project, pick a theme and give each conversation a background (a color, a gradient, an image, or a scene that changes as the context fills up: weather that turns stormy, a city that ends in an alien invasion, a desk that gets messy, an aquarium whose fish show what Claude is doing, an office or a mine). Scenes also add a worker for each working subagent, empty a resource with your 5-hour usage and react to compaction, the model, a question waiting, a cold cache and queued messages; **Settings → Scenes** picks what moves each scene, its stage limits and the reactions (kept in the browser).
 - In English and Brazilian Portuguese.
 
 ## Requirements
 
-- **Claude Code 2.1.139 or newer** (background sessions use `claude --bg`, `claude agents` and `claude attach`).
+- **Claude Code 2.1.333 or newer** (background sessions use `claude --bg`, `claude agents` and `claude attach`; Claude Code's suggested next message reaches the app through a mod).
 - **Node.js 18 or newer on the PATH that Claude Code sees.** Without it, every prompt shows a hook error. On Windows, the native Claude Code installer does not install Node: install it (`winget install OpenJS.NodeJS.LTS`), then reopen every terminal and editor.
 - **A browser** (Safari 16.4 or newer, or any current browser). Chrome, Chromium or Edge open the app in its own window; any other browser opens a tab.
 
@@ -34,13 +36,15 @@ In Claude Code:
 /plugin install ai-chat-center@ai-chat-center
 ```
 
-Then type `/cc` in a session.
+Then turn on automatic updates: `/plugin` → **Marketplaces** → **ai-chat-center** → enable auto-update. Claude Code then downloads new versions by itself when it starts (`/cc` reminds you while it is off). Type `/cc` in a session.
 
 ## Update
 
-1. `/plugin marketplace update ai-chat-center`.
-2. Run `/reload-plugins` in each open session (until then the app shows its plugin version in yellow).
-3. The running hub is replaced on the next message of a connected session. With `window off`, run `/cc` to get a new link for your tab.
+With automatic updates on, a new version is downloaded when Claude Code starts. Without them, run `claude plugin marketplace update ai-chat-center` and then `claude plugin update ai-chat-center@ai-chat-center` in a terminal.
+
+Open sessions keep the old version until they reload it: the app shows their plugin version in yellow, with an **Update** button. It updates the plugin and types `/reload-plugins` in the idle background sessions; in a terminal session, type `/reload-plugins` yourself. The hub is replaced on the next message of a connected session. With `window off`, run `/cc` to get a new link for your tab.
+
+The app also tells you when a newer version is available, with an **Update** button.
 
 ## Usage
 
@@ -52,16 +56,27 @@ Then type `/cc` in a session.
 | `/ai-chat-center:cc off` | Disconnects the session. Messages not yet delivered are discarded. |
 | `/ai-chat-center:cc answers on` / `off` | Lets the app answer Claude's multiple-choice questions, confirmations included. Off by default. |
 | `/ai-chat-center:cc window on` / `off` | Opens the app in its own window on every `/cc`. On by default. |
-| `/ai-chat-center:cc usage on` / `off` | Shows your 5-hour usage in the app (wraps your status line). |
+| `/ai-chat-center:cc usage on` / `off` | Shows your 5-hour usage in the app (wraps your status line); the context percentage then uses the exact compaction point Claude Code reports, the cold-cache warning its prompt cache state, and the scene backgrounds show their 5-hour resource (the piggy bank, the food jar, the coffee pot…). |
 | `/ai-chat-center:cc terminal on` / `off` | Allows terminal mode. On by default. |
+| `/ai-chat-center:cc updates on` / `off` | Looks for a new version once a day and shows it in the app. On by default. |
 
-These settings apply to every session, and only a command typed in the terminal changes them. Type commands with arguments with the full name, `/ai-chat-center:cc`: typed by hand, `/cc off` may answer "Unknown command".
+These settings apply to every session. **Settings → Plugin** in the app shows all of them and can also turn `window` and `updates` on and off; `answers`, `terminal` and `usage` give the app more power or change your status line, so only a command typed in the terminal changes them. Type commands with arguments with the full name, `/ai-chat-center:cc`: typed by hand, `/cc off` may answer "Unknown command".
 
 ### Background sessions
 
 Sessions started with the app's **+** button, or resumed from the app, run as Claude Code background sessions (`claude --bg`). The app can run slash commands in them, switch their model and effort, and open them in a terminal from the ⋮ menu. A session you opened in a terminal receives only messages: type slash commands in its terminal. As in Claude Code, `/model` and `/effort` from the app also become the default for new sessions (`~/.claude/settings.json`).
 
-New sessions can start in any folder under your home folder; a folder you never opened in Claude Code must be trusted first (run `claude` there once). In a git folder, a new session can run isolated in its own worktree; removing that session also deletes its worktree.
+The permission mode chip under the message field opens a menu to switch it: Manual, Accept edits, Plan, Automatic or Bypass permissions, each explained in one line. The app presses Shift+Tab in the session for you, so only the modes that session offers can be chosen, and only between turns. Bypass permissions is switched only in terminal mode, and only in a session started with it allowed. A new session can start in any of the other four (**Initial mode**).
+
+New sessions can start in any folder under your home folder; a folder you never opened in Claude Code must be trusted first (run `claude` there once). In a git folder, a new session can run isolated in its own worktree; removing that session also deletes its worktree. A new session can also start from a template: one of your Claude Code agents (`~/.claude/agents` or the folder's `.claude/agents`), or a skill (`~/.claude/skills` or the folder's `.claude/skills`), which the app types as `/<name>` once the session has connected (not on Windows yet).
+
+### Schedules
+
+The alarm clock next to the overview button opens **Schedules**. A schedule is a task (what Claude should do), a folder, when it runs (every day, chosen weekdays or one day of the month, at a time), the model and effort, and one of two permission modes: **Automatic** (Claude Code approves what is safe by itself and stops on anything risky) or **Ask everything**. "Configure with Claude instead" lets you describe the task in a chat; Claude only fills a draft, and you confirm it as with the form.
+
+- Each run is a new background session that gets the task as its first message. Its conversation shows only under Schedules, with a notification when it ends, fails or waits for you (with the app's notifications on). A run is stopped after its maximum time (30 minutes by default); the last 32 runs are kept (up to 200), and older ones are removed with their sessions.
+- The computer's scheduler (a systemd user timer or cron on Linux, launchd on macOS, Task Scheduler on Windows) starts AI Chat Center a couple of minutes before each run; nothing else runs from it. A run missed while the computer was off is asked about when the app opens, unless you ran the schedule by hand after it, and recorded either way.
+- Schedules cannot use your home folder (Claude Code does not allow background sessions there), and a folder must be trusted in Claude Code first.
 
 ### Terminal mode
 
@@ -79,21 +94,24 @@ The plugin's hooks are in `src/hooks/`, the hub in `src/hub/` and the React app 
 
 ## Privacy and trust
 
-Everything stays on your computer: the hub listens only on 127.0.0.1, and the plugin reads no credentials and sends nothing over the network.
+Everything stays on your computer: the hub listens only on 127.0.0.1 and the plugin reads no credentials. It goes to the network only to look for a new version, once a day: installed from GitHub, the hub downloads the plugin's small `plugin.json` from GitHub (raw.githubusercontent.com), with no credentials and nothing about your sessions; installed from a plugin folder, it runs a `git fetch` of the branch that folder tracks, which uses your git credentials only if the remote asks for them. `/ai-chat-center:cc updates off`, Settings → Plugin or `AI_CHAT_CENTER_NO_UPDATE_CHECK=1` turns it off (the variable also locks it off in Settings). The **Update** button runs `claude plugin marketplace update` and `claude plugin update`, so Claude Code fetches the plugin from GitHub, as `/plugin` does; for a plugin folder, it runs `git fetch` and a fast-forward of its branch, only with no uncommitted changes and no local commits.
 
 - **App messages have the same authority as typing in the terminal**, under the same permission rules, except that they never answer something Claude asked in the terminal (a permission prompt, "should I proceed?"). This relies on the model's behavior: if a future version refuses app messages, type the request in the terminal.
 - **The app link carries a token.** It changes every time the hub starts and is removed from the address bar when the app loads. Claude Code saves it in the session transcript, so an exported transcript carries it until the hub restarts.
 - **Messages are signed** with a secret made once per install, and the waiter delivers only valid ones. A per-connection key lets Claude tell real app messages from text that only looks like one.
+- **A schedule runs code later, on its own.** Saving one asks for confirmation; schedules are signed with the install secret and kept in `~/.ai-chat-center/schedules`, and one that was changed outside the app never runs. The system scheduler entry only holds the path of a small wake script and the schedule's id. "Configure with Claude" runs Claude Code in print mode with no tools, so it can only write the draft.
 - **Terminal mode is the keyboard:** in it, the app can approve permissions and run anything the session can. It is on by default; only `/ai-chat-center:cc terminal off` or `on`, typed in a terminal, changes that, never the app.
 - **Recommended:** add `"Read(~/.ai-chat-center/**)"` and `"Edit(~/.ai-chat-center/**)"` to `permissions.deny` in `~/.claude/settings.json`.
 
 ## Limitations
 
 - Permission prompts are approved in the terminal or in terminal mode, not in chat mode.
+- The permission mode of a session in a terminal window is switched there (Shift+Tab).
 - A multiple-choice question from a turn you started in the terminal is answered in the terminal.
 - App messages wait for the turn to end (unless sent with "Send now"). After a session sits idle for more than 24 hours, they wait for its next turn.
 - After `/compact`, Claude may forget the connection: run `/cc` again.
 - Slash commands, the session screen and terminal mode don't work on Windows yet, and sessions can't start in a network folder there.
+- Schedules on Windows (Task Scheduler) are experimental: not yet tested on a real machine. Runs need the computer on and awake; on Linux the systemd user timer works only while your user session runs (or with lingering on).
 - The app is reachable only from this computer. Claude Code only, for now.
 
 ## Troubleshooting
@@ -106,7 +124,7 @@ Everything stays on your computer: the hub listens only on 127.0.0.1, and the pl
 
 ## Uninstall
 
-1. If you used `usage on`, run `/ai-chat-center:cc usage off`.
+1. If you used `usage on`, run `/ai-chat-center:cc usage off`. Delete your schedules in the app (that removes their system scheduler entries).
 2. `/plugin uninstall ai-chat-center@ai-chat-center`, then `/plugin marketplace remove ai-chat-center`.
 3. Delete `~/.ai-chat-center` (on Windows: `Remove-Item -Recurse -Force "$HOME\.ai-chat-center"`).
 4. On Linux, after `window on`, also delete `~/.local/share/applications/ai-chat-center.desktop`.

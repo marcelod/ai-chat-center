@@ -20,6 +20,13 @@ describe('redactAppSecrets', () => {
   const KEY = 'fedcba9876543210'.repeat(2);
   const SECRET = 'abcdefabcdef0123'.repeat(4);
 
+  it('masking twice gives the same text (the hub masks a log line, then the log writer again)', () => {
+    const text = `#token=${TOKEN} AI Chat Center key: ${KEY} [AI Chat Center message id=m1 key=${KEY}] ${SECRET} ok`;
+    const once = redactAppSecrets(text, [SECRET]);
+    expect(once).toBe('#token=•••• AI Chat Center key: [redacted] [AI Chat Center message id=m1 key=[redacted]] [redacted] ok');
+    expect(redactAppSecrets(once, [SECRET])).toBe(once);
+  });
+
   it('masks the token and pairing code inside a link, and keeps the address', () => {
     expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`)).toBe('open http://127.0.0.1:7777/#token=•••• now');
     expect(redactAppSecrets(`open http://127.0.0.1:7777/#token=${TOKEN} now`, [TOKEN])).toBe('open http://127.0.0.1:7777/#token=•••• now');
@@ -50,6 +57,13 @@ describe('redactAppSecrets', () => {
     expect(redactAppSecrets(`link: http://127.0.0.1:7777/#token=${TOKEN}\nabc rest`)).toBe('link: http://127.0.0.1:7777/#token=••••\nabc rest');
     // Another app's shorter token: neither it nor the next line is masked.
     expect(redactAppSecrets(`GET http://localhost:4000/?token=${'ab12'.repeat(8)}\necho done`)).toBe(`GET http://localhost:4000/?token=${'ab12'.repeat(8)}\necho done`);
+  });
+  it('masks a link value cut over three lines, with a head shorter than 8 characters (phone width)', () => {
+    const t = `   ready: http://127.0.0.1:7791/#token=${TOKEN.slice(0, 7)}\n   ${TOKEN.slice(7, 50)}\n   ${TOKEN.slice(50)}\n> next`;
+    expect(redactAppSecrets(t)).toBe('   ready: http://127.0.0.1:7791/#token=••••\n   ••••\n   ••••\n> next');
+    // A short hex word after a cut that does not add up to 64 stays.
+    const short = `#token=${TOKEN.slice(0, 7)}\n   ${TOKEN.slice(7, 20)}\n   abc rest`;
+    expect(redactAppSecrets(short)).toBe(short);
   });
   it('shows every other address, command, hash and id as is', () => {
     const text = [

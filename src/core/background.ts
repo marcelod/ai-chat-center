@@ -6,6 +6,7 @@ import { ensureDir, FILE_MODE, plainReader, removeFile, withFsRetry, writeJsonAt
 import {
   BACKGROUND_COLORS,
   BACKGROUND_GRADIENTS,
+  BACKGROUND_SCENES,
   type BackgroundPreset,
   type ChatBackground,
   type ImageBackground,
@@ -40,6 +41,7 @@ export function validBackgroundPreset(v: unknown): { ok: true; value: Background
   if (!isPlainObject(v) || Object.keys(v).length !== 2) return { ok: false };
   if (v.kind === 'color' && (BACKGROUND_COLORS as readonly unknown[]).includes(v.value)) return { ok: true, value: v as BackgroundPreset };
   if (v.kind === 'gradient' && (BACKGROUND_GRADIENTS as readonly unknown[]).includes(v.value)) return { ok: true, value: v as BackgroundPreset };
+  if (v.kind === 'scene' && (BACKGROUND_SCENES as readonly unknown[]).includes(v.value)) return { ok: true, value: v as BackgroundPreset };
   return { ok: false };
 }
 
@@ -120,6 +122,18 @@ export async function readBackgroundImage(sid: string): Promise<{ data: Buffer; 
   } catch {
     return null;
   }
+}
+
+/**
+ * Gives session `to` the background of session `from` (a resume that continued in a copy). An image is saved
+ * again under `to`'s id: image files are named after their session.
+ */
+export async function copyBackground(from: string, to: string): Promise<void> {
+  const bg = await getBackground(from);
+  if (!bg) return;
+  if (bg.kind !== 'image') return setBackground(to, bg);
+  const img = await readBackgroundImage(from);
+  if (img) await saveBackgroundImage(to, img.data);
 }
 
 /** Removes the setting and any image (a pruned registration). */

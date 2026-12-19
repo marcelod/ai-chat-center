@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,8 +7,22 @@ import type { ChangelogEntry } from '@shared/changelog';
 import { LangProvider } from '../i18n';
 import { ChangelogView, WhatsNewCard } from './WhatsNew';
 import { LAST_SEEN_VERSION_KEY, useWhatsNew } from '../whatsNew';
-import { SettingsMenu } from './SettingsMenu';
+import { SettingsPage } from './SettingsMenu';
 import { SessionList } from './SessionList';
+
+/** The ⚙ button and the Settings page it opens, as App wires them (design round 0.11.0). */
+function OpenSettings(props: Omit<Parameters<typeof SettingsPage>[0], 'onClose' | 'onLanguage'> & { onLanguage?: Parameters<typeof SettingsPage>[0]['onLanguage'] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen((o) => !o)}>
+        Settings
+      </button>
+      {open && <SettingsPage onLanguage={() => {}} {...props} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 
 // Backlog idea 23: "What's new" after an update.
 
@@ -119,13 +134,14 @@ describe('useWhatsNew', () => {
 describe("What's new in the settings menu", () => {
   it('a link next to the version opens the full history and closes the menu', async () => {
     const onWhatsNew = vi.fn();
-    render(<SettingsMenu onLanguage={() => {}} version="0.8.3" onWhatsNew={onWhatsNew} />, { wrapper: en });
+    render(<OpenSettings version="0.8.3" onWhatsNew={onWhatsNew} />, { wrapper: en });
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByTestId('app-version').textContent).toBe('AI Chat Center 0.8.3');
     await user.click(screen.getByRole('button', { name: "What's new" }));
     expect(onWhatsNew).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('app-version')).toBeNull();
+    // A page, not a menu: it stays while the notes open in the side panel.
+    expect(screen.getByTestId('app-version')).toBeInTheDocument();
   });
 });
 
@@ -138,7 +154,6 @@ describe('the card in the list footer', () => {
         unread={{}}
         selectedId={null}
         onSelect={() => {}}
-        onLanguage={() => {}}
         collapsed={collapsed}
         whatsNew={<WhatsNewCard version="0.8.10" onOpen={() => {}} onDismiss={() => {}} />}
       />,

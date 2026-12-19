@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.2";
+var VERSION = "0.11.10";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -144,7 +144,7 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/waiter.ts
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 
 // src/core/logFile.ts
 import fs3 from "node:fs";
@@ -198,6 +198,72 @@ var plainReader = {
   dir: (dir) => fs2.readdir(dir)
 };
 
+// src/shared/redact.ts
+var SECRET_SHAPES = [
+  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
+  /(AI Chat Center key: *)(\S+)/g,
+  /(\[AI Chat Center message id=[^\]\s]+ key=)(?!\[redacted\])([^\]\s]+)/g
+];
+var LINK_VALUE_LEN = 64;
+var CUT_LINK_VALUE = /[#?&](?:token|pair)=([0-9a-fA-F]{1,63})$/i;
+var HEX_HEAD = /^[0-9a-fA-F]+/;
+function cutLinkRest(prev, line, indent = 0) {
+  const cut = CUT_LINK_VALUE.exec(prev.trimEnd());
+  if (!cut) return 0;
+  const head = HEX_HEAD.exec(line.slice(indent));
+  return head && cut[1].length + head[0].length === LINK_VALUE_LEN ? head[0].length : 0;
+}
+function cutLinkHead(line, next, nextIndent = 0) {
+  return cutLinkRest(line, next, nextIndent) > 0 ? CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0 : 0;
+}
+function cutLinkRuns(lines) {
+  const out = /* @__PURE__ */ new Map();
+  for (let i = 0; i < lines.length; i++) {
+    const end = lines[i].trimEnd();
+    const cut = CUT_LINK_VALUE.exec(end);
+    if (!cut) continue;
+    const found = [[i, [end.length - cut[1].length, end.length]]];
+    let total = cut[1].length;
+    for (let j = i + 1; j < lines.length && total < LINK_VALUE_LEN; j++) {
+      const indent = lines[j].length - lines[j].trimStart().length;
+      const head = HEX_HEAD.exec(lines[j].slice(indent));
+      if (!head) break;
+      total += head[0].length;
+      found.push([j, [indent, indent + head[0].length]]);
+      if (indent + head[0].length < lines[j].trimEnd().length) break;
+    }
+    if (total !== LINK_VALUE_LEN || found.length < 3) continue;
+    for (const [k, r] of found) out.set(k, [...out.get(k) ?? [], r]);
+  }
+  return out;
+}
+var LINK_VALUE_MASK = "\u2022\u2022\u2022\u2022";
+function redactSecretShapes(text) {
+  let s = text;
+  if (/[#?&](?:token|pair)=/i.test(s)) {
+    const lines = s.split("\n");
+    const cuts = [];
+    for (let i = 1; i < lines.length; i++) {
+      const indent = lines[i].length - lines[i].trimStart().length;
+      const rest = cutLinkRest(lines[i - 1], lines[i], indent);
+      if (rest > 0) cuts.push({ i, head: cutLinkHead(lines[i - 1], lines[i], indent), rest, indent });
+    }
+    for (const { i, head, rest, indent } of cuts) {
+      lines[i] = lines[i].slice(0, indent) + LINK_VALUE_MASK + lines[i].slice(indent + rest);
+      const prev = lines[i - 1].trimEnd();
+      lines[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
+    }
+    for (const [i, ranges] of cutLinkRuns(lines)) {
+      for (const [a, b] of [...ranges].sort((x, y) => y[0] - x[0])) lines[i] = lines[i].slice(0, a) + LINK_VALUE_MASK + lines[i].slice(b);
+    }
+    s = lines.join("\n");
+  }
+  const [link, ...keys] = SECRET_SHAPES;
+  s = s.replace(link, `$1${LINK_VALUE_MASK}`);
+  for (const re of keys) s = s.replace(re, "$1[redacted]");
+  return s;
+}
+
 // src/core/logFile.ts
 var LOG_MAX_BYTES = 5 * 1024 * 1024;
 var LOG_CHECK_EVERY = 200;
@@ -229,7 +295,7 @@ function createLogWriter(file, opts = {}) {
   return (line) => {
     try {
       rotateIfDue();
-      const text = `${now().toISOString()} ${line}
+      const text = `${now().toISOString()} ${redactSecretShapes(line)}
 `;
       fs3.appendFileSync(file, text, { mode: FILE_MODE });
       size = (size ?? 0) + Buffer.byteLength(text);
@@ -818,19 +884,228 @@ async function markDisconnected(sid, reason) {
 
 // src/core/claudeAgents.ts
 import { execFile } from "node:child_process";
+import os4 from "node:os";
+
+// src/core/claudePath.ts
+import { execFileSync } from "node:child_process";
+import fs8 from "node:fs";
 import os3 from "node:os";
-function runClaudeAgentsJson(platform = process.platform, all = false) {
+import path8 from "node:path";
+function claudeDirs(home, platform, execPath, env = process.env) {
+  const dirs = [];
+  if (platform === "win32") {
+    dirs.push(path8.win32.join(home, ".local", "bin"));
+    if (env.APPDATA) dirs.push(path8.win32.join(env.APPDATA, "npm"));
+  } else {
+    dirs.push(path8.join(home, ".local", "bin"), path8.join(home, ".claude", "local"), path8.join(home, ".npm-global", "bin"));
+    dirs.push(path8.join(home, ".bun", "bin"), path8.join(home, ".volta", "bin"), path8.join(home, "bin"));
+    dirs.push(path8.dirname(execPath));
+    const nvm = path8.join(home, ".nvm", "versions", "node");
+    try {
+      const versions = fs8.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
+        const pa = a.slice(1).split(".").map(Number);
+        const pb = b.slice(1).split(".").map(Number);
+        return pb[0] - pa[0] || pb[1] - pa[1] || pb[2] - pa[2];
+      });
+      for (const v of versions) dirs.push(path8.join(nvm, v, "bin"));
+    } catch {
+    }
+    if (platform === "darwin") dirs.push("/opt/homebrew/bin");
+    dirs.push("/usr/local/bin");
+  }
+  return dirs;
+}
+var pathFor = (platform) => platform === "win32" ? path8.win32 : path8.posix;
+var realFs = { stat: (p) => fs8.statSync(p), access: (p) => fs8.accessSync(p, fs8.constants.X_OK) };
+var CMD_QUOTED_UNSAFE = /[%!"\x00-\x1f]/;
+function isUsableExecutable(p, platform, xfs = realFs) {
+  if (!p || !pathFor(platform).isAbsolute(p) || /[\x00-\x1f]/.test(p)) return false;
+  if (platform === "win32") {
+    const ext = path8.win32.extname(p).toLowerCase();
+    if (p.includes('"')) return false;
+    if (ext === ".cmd" || ext === ".bat") {
+      if (CMD_QUOTED_UNSAFE.test(p)) return false;
+    } else if (ext !== ".exe") return false;
+  }
+  try {
+    if (!xfs.stat(p).isFile()) return false;
+    if (platform !== "win32") xfs.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function isClaudeExecutable(p, platform) {
+  const pp = pathFor(platform);
+  if (/^claude(\.exe)?$/i.test(pp.basename(p))) return true;
+  const dir = pp.dirname(p);
+  return pp.basename(dir) === "versions" && pp.basename(pp.dirname(dir)) === "claude";
+}
+function searchClaude(o) {
+  const pp = pathFor(o.platform);
+  const sep = o.platform === "win32" ? ";" : ":";
+  const names = o.platform === "win32" ? ["claude.exe", "claude.cmd", "claude.bat"] : ["claude"];
+  const inDirs = (dirs) => {
+    for (const d of dirs) {
+      if (!d || !pp.isAbsolute(d)) continue;
+      for (const n of names) {
+        const f = pp.join(d, n);
+        if (isUsableExecutable(f, o.platform, o.fs)) return f;
+      }
+    }
+    return null;
+  };
+  const onPath = inDirs((o.PATH ?? "").split(sep));
+  if (onPath) return { path: onPath, source: "path" };
+  const inFolder = inDirs(o.dirs);
+  if (inFolder) return { path: inFolder, source: "install-folder" };
+  for (const pid of o.livePids?.() ?? []) {
+    let exe = null;
+    try {
+      exe = o.exeOf?.(pid) ?? null;
+    } catch {
+      exe = null;
+    }
+    if (exe && isClaudeExecutable(exe, o.platform) && isUsableExecutable(exe, o.platform, o.fs)) return { path: exe, source: "running-session" };
+  }
+  return null;
+}
+var CLAUDE_SEARCH_EVERY_MS = 5 * 6e4;
+var ExecutableLocator = class {
+  constructor(search, usable, now = Date.now, note = () => {
+  }) {
+    this.search = search;
+    this.usable = usable;
+    this.now = now;
+    this.note = note;
+  }
+  search;
+  usable;
+  now;
+  note;
+  found = null;
+  missAt = null;
+  get() {
+    if (this.found !== null) {
+      if (this.usable(this.found)) return this.found;
+      this.found = null;
+      this.missAt = null;
+    }
+    const t = this.now();
+    if (this.missAt !== null && t >= this.missAt && t - this.missAt < CLAUDE_SEARCH_EVERY_MS) return null;
+    let r = null;
+    try {
+      r = this.search();
+    } catch {
+      r = null;
+    }
+    this.found = r?.path ?? null;
+    this.missAt = r ? null : t;
+    this.note(r);
+    return this.found;
+  }
+};
+function registeredPids() {
+  const dir = paths().sessionsDir;
+  const pids = [];
+  let names;
+  try {
+    names = fs8.readdirSync(dir).filter((n) => n.endsWith(".json"));
+  } catch {
+    return pids;
+  }
+  for (const n of names.slice(0, 500)) {
+    try {
+      const r = JSON.parse(fs8.readFileSync(path8.join(dir, n), "utf8"));
+      if (!r.disconnectedAt && Number.isInteger(r.pid) && r.pid > 1) pids.push(r.pid);
+    } catch {
+    }
+  }
+  return pids;
+}
+function processExe(pid, platform) {
+  try {
+    if (platform === "linux") return fs8.readlinkSync(`/proc/${pid}/exe`);
+    if (platform === "darwin") {
+      const out = execFileSync("/bin/ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] }).trim();
+      return out || null;
+    }
+  } catch {
+  }
+  return null;
+}
+var claudeNote = () => {
+};
+var defaultClaude = new ExecutableLocator(
+  () => searchClaude({
+    PATH: process.env.PATH,
+    platform: process.platform,
+    dirs: claudeDirs(os3.homedir(), process.platform, process.execPath),
+    livePids: process.platform === "win32" ? void 0 : registeredPids,
+    exeOf: (pid) => processExe(pid, process.platform)
+  }),
+  (p) => isUsableExecutable(p, process.platform),
+  Date.now,
+  (r) => claudeNote(
+    r ? `claude: using ${r.path}${r.source === "running-session" ? " (the executable of a running session: not on the PATH nor in the usual install folders)" : ""}` : `claude not found in the absolute PATH entries, the usual install folders or a running session: background sessions and session status will not work (PATH=${process.env.PATH ?? ""})`
+  )
+);
+var resolveClaude = () => defaultClaude.get();
+function searchScript(PATH, platform, xfs = realFs) {
+  if (platform === "win32") return null;
+  const dirs = [...(PATH ?? "").split(":").filter((d) => path8.posix.isAbsolute(d)), "/usr/bin", "/bin"];
+  for (const d of dirs) {
+    const f = path8.posix.join(d, "script");
+    if (isUsableExecutable(f, platform, xfs)) return f;
+  }
+  return null;
+}
+var defaultScript = new ExecutableLocator(
+  () => {
+    const p = searchScript(process.env.PATH, process.platform);
+    return p ? { path: p } : null;
+  },
+  (p) => isUsableExecutable(p, process.platform),
+  Date.now,
+  (r) => {
+    if (!r) claudeNote("script not found in the absolute PATH entries, /usr/bin or /bin: typing commands and terminal mode will not work");
+  }
+);
+function winQuote(a) {
+  return /^[\w:./-]+$/.test(a) ? a : `"${a}"`;
+}
+function winCmdExe(env) {
+  const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
+  return root && path8.win32.isAbsolute(root) ? path8.win32.join(root, "System32", "cmd.exe") : null;
+}
+function claudeCommand(claude, argv, platform, env = process.env) {
+  if (platform !== "win32" || path8.win32.extname(claude).toLowerCase() === ".exe") return { file: claude, args: argv, shell: false };
+  const cmd = winCmdExe(env);
+  if (!cmd) throw new Error("SystemRoot is not set: cmd.exe cannot be found");
+  return { file: [`"${claude}"`, ...argv.map(winQuote)].join(" "), args: [], shell: cmd };
+}
+
+// src/core/claudeAgents.ts
+function runClaudeAgentsJson(platform = process.platform, all = false, claude = resolveClaude) {
   const win = platform === "win32";
   const argv = all ? ["agents", "--json", "--all"] : ["agents", "--json"];
   return new Promise((resolve, reject) => {
+    const exe = claude();
+    if (!exe) return reject(Object.assign(new Error("claude not found"), { code: "ENOENT" }));
+    let c;
+    try {
+      c = claudeCommand(exe, argv, platform);
+    } catch (e) {
+      return reject(e);
+    }
     execFile(
-      win ? `claude ${argv.join(" ")}` : "claude",
-      win ? [] : argv,
+      c.file,
+      c.args,
       {
-        cwd: os3.homedir(),
-        // Windows: never a claude.cmd from the current folder, the PATH only (see bgSessions.runClaude).
+        cwd: os4.homedir(),
+        // Windows: never a claude.cmd from the current folder, even in what cmd.exe runs (see bgSessions.runClaude).
         ...win ? { env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" } } : {},
-        shell: win,
+        shell: c.shell,
         windowsHide: true,
         timeout: 5e3,
         maxBuffer: 10 * 1024 * 1024
@@ -885,12 +1160,31 @@ function isCcCommand(prompt) {
   if (arg === "usage off") return "usage-off";
   if (arg === "terminal on") return "terminal-on";
   if (arg === "terminal off") return "terminal-off";
+  if (arg === "updates on") return "updates-on";
+  if (arg === "updates off") return "updates-off";
   return "unknown";
 }
+
+// src/hooks/launcherMac.ts
+import path9 from "node:path";
+
+// src/hooks/launcherFiles.ts
+var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+// src/hooks/launcherMac.ts
+var EXECUTABLE = "ai-chat-center";
+var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path9.join("Contents", "MacOS"), path9.join("Contents", "Resources")]);
+var OUR_EXEC = path9.join("Contents", "MacOS", EXECUTABLE);
+var OUR_ICON = path9.join("Contents", "Resources", "icon.icns");
+
+// src/shared/permissionModes.ts
+var PERMISSION_TARGETS = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];
+var KNOWN_MODES = [...PERMISSION_TARGETS, "dontAsk"];
 
 // src/hub/bgSessions.ts
 var BG_ID_RE = /^[0-9a-f]{8}$/;
 var isBgId = (id) => typeof id === "string" && BG_ID_RE.test(id);
+var MAX_STDOUT = 64 * 1024;
 
 // src/hub/status.ts
 function toLive(x) {
@@ -1011,14 +1305,14 @@ async function liveStatus(sid) {
 }
 async function hasQueued(sid) {
   try {
-    return (await fs8.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
+    return (await fs9.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
   } catch {
     return false;
   }
 }
 async function inboxHasMessages(sid) {
   try {
-    return (await fs8.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
+    return (await fs9.promises.readdir(paths().inboxDir(sid))).some((n) => n.endsWith(".msg"));
   } catch (e) {
     if (e.code === "ENOENT") return false;
     throw e;
@@ -1314,7 +1608,7 @@ async function runWaiter(event, input, opts = {}) {
 }
 async function readLock(file) {
   try {
-    return await fs8.promises.readFile(file, "utf8");
+    return await fs9.promises.readFile(file, "utf8");
   } catch {
     return null;
   }
@@ -1331,7 +1625,7 @@ function releaseOwnLockSync(sid) {
   try {
     assertSessionId(sid);
     const lock = paths().waiterLock(sid);
-    if (lockPid(fs8.readFileSync(lock, "utf8")) === process.pid) fs8.rmSync(lock, { force: true });
+    if (lockPid(fs9.readFileSync(lock, "utf8")) === process.pid) fs9.rmSync(lock, { force: true });
   } catch {
   }
 }

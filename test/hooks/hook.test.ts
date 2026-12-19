@@ -15,7 +15,7 @@ import { paths } from '../../src/core/paths.js';
 import { saveConfig, loadConfig } from '../../src/core/config.js';
 import { getTurnOrigin, setTurnOrigin } from '../../src/core/turn.js';
 import { NODE_TOO_OLD } from '../../src/hooks/hook.js';
-import { ANSWERS_ON, ANSWERS_OFF, WINDOW_ON, WINDOW_OFF, USAGE_ON, USAGE_OFF, USAGE_FAILED, TERMINAL_ON, TERMINAL_OFF } from '../../src/hooks/hook.js';
+import { ANSWERS_ON, ANSWERS_OFF, WINDOW_ON, WINDOW_OFF, USAGE_ON, USAGE_OFF, USAGE_FAILED, TERMINAL_ON, TERMINAL_OFF, UPDATES_ON, UPDATES_OFF } from '../../src/hooks/hook.js';
 import { getEffort, getMode } from '../../src/core/meta.js';
 import { tmpDir } from '../helpers/tmp.js';
 
@@ -98,8 +98,31 @@ describe('hook', () => {
     const f = await handleHook('prompt-submit', inp({ prompt: '/cc' }), { ...ctx(), ensureHub: async () => { throw new Error('x'); } });
     expect(out(f).systemMessage).toBe(`AI Chat Center: o hub não iniciou. Veja ${path.join(paths().logDir, 'hook.log')}`);
     const u = await handleHook('prompt-submit', inp({ prompt: '/cc foo' }), ctx());
-    expect(out(u).systemMessage).toBe('AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on ou /ai-chat-center:cc terminal off.');
-    expect(out(u).hookSpecificOutput.additionalContext).toBe('AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.');
+    expect(out(u).systemMessage).toBe('AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on ou /ai-chat-center:cc updates off.');
+    expect(out(u).hookSpecificOutput.additionalContext).toBe('AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.');
+  });
+
+  // Idea 29: installed from GitHub with automatic updates off, /cc reminds the user (only them) to turn it on.
+  it('/cc reminds the user to turn on automatic updates only for a GitHub install that has them off', async () => {
+    const msg = async (install: Awaited<ReturnType<NonNullable<Parameters<typeof handleHook>[2]['marketplaceInstall']>>> | 'throws') => {
+      const r = await handleHook('prompt-submit', inp({ prompt: '/cc' }), {
+        ...ctx(),
+        marketplaceInstall: async () => {
+          if (install === 'throws') throw new Error('x');
+          return install;
+        },
+      });
+      return out(r);
+    };
+    const off = await msg({ kind: 'remote', autoUpdate: false });
+    expect(off.systemMessage).toBe(`AI Chat Center is ready: ${URL_}\nAI Chat Center: automatic updates are off. To get new versions without steps: /plugin → Marketplaces → ai-chat-center → turn on auto-update.`);
+    // Never in Claude's context.
+    expect(off.hookSpecificOutput.additionalContext).not.toContain('auto-update');
+    for (const quiet of [{ kind: 'remote' as const, autoUpdate: true }, { kind: 'folder' as const }, null, 'throws' as const]) {
+      expect((await msg(quiet)).systemMessage).toBe(`AI Chat Center is ready: ${URL_}`);
+    }
+    await saveConfig({ language: 'pt-BR' });
+    expect((await msg({ kind: 'remote', autoUpdate: false })).systemMessage).toContain('a atualização automática está desligada');
   });
 
   // Audit S4-U3: the registration records the Claude config dir of the session.
@@ -163,7 +186,7 @@ describe('hook', () => {
   });
 
   it('/cc with an unknown argument changes nothing', async () => {
-    const msg = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.';
+    const msg = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.';
     const r = await handleHook('prompt-submit', inp({ prompt: '/cc foo' }), ctx());
     expect(out(r).hookSpecificOutput.additionalContext).toBe(msg);
     expect(fs.readdirSync(paths().home)).toEqual([]);
@@ -317,6 +340,22 @@ describe('hook', () => {
     expect(out(r).systemMessage).toBe(fail);
     expect(r.stdout).not.toContain('token');
     expect(fs.readFileSync(path.join(paths().logDir, 'hook.log'), 'utf8')).toContain('hub did not start');
+  });
+
+  it('hub failure: hook.log masks an app link token and a key in the error, and keeps hashes and addresses', async () => {
+    // Fake values only (another hub's token, a key): a bare 64-hex hash is not a secret and stays.
+    const fakeToken = 'f0'.repeat(32);
+    const hash = 'deadbeef'.repeat(8);
+    await handleHook('prompt-submit', inp({ prompt: '/cc' }), {
+      ...ctx(),
+      ensureHub: async () => {
+        throw new Error(`Command failed: open http://127.0.0.1:7777/#token=${fakeToken} AI Chat Center key: fake-key-123456 commit ${hash} http://localhost:4000/graphql`);
+      },
+    });
+    const text = fs.readFileSync(path.join(paths().logDir, 'hook.log'), 'utf8');
+    expect(text).not.toContain(fakeToken);
+    expect(text).not.toContain('fake-key-123456');
+    expect(text).toContain(`Command failed: open http://127.0.0.1:7777/#token=•••• AI Chat Center key: [redacted] commit ${hash} http://localhost:4000/graphql`);
   });
 
   it('/cc re-run records the transcript path and folder Claude Code reports now (session moved into a worktree)', async () => {
@@ -833,6 +872,25 @@ describe('answers command and turn origin', () => {
     const off = await handleHook('prompt-submit', inp({ prompt: '/cc terminal off' }), ctx());
     expect(out(off).hookSpecificOutput.additionalContext).toContain(TERMINAL_OFF);
     expect((await loadConfig()).terminalMode).toBe(false);
+  });
+
+  it('isCcCommand parses updates on/off', () => {
+    expect(isCcCommand('/cc updates on')).toBe('updates-on');
+    expect(isCcCommand('/ai-chat-center:cc  UPDATES  off ')).toBe('updates-off');
+    expect(isCcCommand('/cc updates')).toBe('unknown');
+    expect(isCcCommand('/cc update off')).toBe('unknown');
+  });
+
+  it('/cc updates on|off saves the update check setting, works without a session', async () => {
+    expect((await loadConfig()).checkUpdates).toBe(true);
+    const off = await handleHook('prompt-submit', inp({ prompt: '/ai-chat-center:cc updates off' }), ctx());
+    expect(out(off).hookSpecificOutput.additionalContext).toContain(UPDATES_OFF);
+    expect(out(off).systemMessage).toContain('/ai-chat-center:cc updates on');
+    expect((await loadConfig()).checkUpdates).toBe(false);
+    const on = await handleHook('prompt-submit', inp({ prompt: '/cc updates on' }), ctx());
+    expect(out(on).hookSpecificOutput.additionalContext).toContain(UPDATES_ON);
+    expect(out(on).systemMessage).toContain('/ai-chat-center:cc updates off');
+    expect((await loadConfig()).checkUpdates).toBe(true);
   });
 
   it('isCcCommand parses window on/off', () => {

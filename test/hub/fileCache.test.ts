@@ -9,7 +9,8 @@ import { tmpDir } from '../helpers/tmp.js';
 let home: string;
 /** The cache's clock: far enough after every file time that a read counts as settled, unless a test says otherwise. */
 let clock: number;
-const cache = (onStale?: (f: string) => void) => new FileCache(() => clock, () => home, onStale);
+/** A cache that trusts folder stats (not win32), so these tests run the same on every host; Windows has its own tests. */
+const cache = (onStale?: (f: string) => void, platform: NodeJS.Platform = 'linux') => new FileCache(() => clock, () => home, onStale, platform);
 const later = () => (clock += LISTING_MS + 1);
 
 beforeEach(() => {
@@ -75,16 +76,62 @@ describe('FileCache', () => {
     expect(await c.dir(d)).toEqual(['a.msg']);
     const before = fs.statSync(d);
     fs.writeFileSync(path.join(d, 'b.msg'), '{}');
-    // The cache sees a new entry through the folder's stat. On Windows (NTFS) that stat can move a moment
-    // after the write; in the hub the VERIFY_MS check covers that gap. Wait for it here, as a build would.
-    await vi.waitFor(() => {
-      const st = fs.statSync(d);
-      expect(st.mtimeMs !== before.mtimeMs || st.ctimeMs !== before.ctimeMs || st.size !== before.size).toBe(true);
-    }, { timeout: 5000, interval: 10 });
+    // The cache sees a new entry through the folder's stat. On Windows (NTFS) the folder time may not move
+    // for a long while after the write (the cache does not trust folder stats there, see the Windows tests), so
+    // set it here.
+    fs.utimesSync(d, before.atime, new Date(before.mtimeMs + 2000));
     c.sweep();
     later();
     expect((await c.dir(d)).sort()).toEqual(['a.msg', 'b.msg']);
     await expect(c.dir(path.join(home, 'inbox', 'nope'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  /** Lists a folder, adds an entry while every folder's stat stays the same (NTFS), and lists it on the next build. */
+  const listAfterSilentAdd = async (platform: NodeJS.Platform) => {
+    const d = path.join(home, 'inbox', 's1');
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'a.msg'), '{}');
+    const c = cache(undefined, platform);
+    expect(await c.dir(d)).toEqual(['a.msg']);
+    const old = new Map([path.join(home, 'inbox'), d].map((p) => [p, fs.statSync(p)]));
+    fs.writeFileSync(path.join(d, 'b.msg'), '{}');
+    const real = fsp.stat;
+    vi.spyOn(fsp, 'stat').mockImplementation(async (p, o) => old.get(String(p)) ?? real(p, o as never));
+    c.sweep();
+    later();
+    return { c, d, names: (await c.dir(d)).sort() };
+  };
+
+  it('Windows: a folder listing is read again on every check, whatever the folder stat says', async () => {
+    const { c, d, names } = await listAfterSilentAdd('win32');
+    expect(names).toEqual(['a.msg', 'b.msg']);
+    const reads = c.reads;
+    c.sweep();
+    later();
+    await c.dir(d);
+    expect(c.reads).toBe(reads + 2); // the inbox folder and its s1 folder, read again with nothing changed
+    // The periodic check finds nothing the cache missed: it stays on.
+    clock += VERIFY_MS;
+    c.sweep();
+    later();
+    await c.dir(d);
+    expect(c.disabled).toBe(false);
+  });
+
+  it('elsewhere a folder listing follows the folder stat (the Windows case above would stay stale)', async () => {
+    const { names } = await listAfterSilentAdd('linux');
+    expect(names).toEqual(['a.msg']);
+  });
+
+  it('Windows: one listing check serves a build (at most every LISTING_MS)', async () => {
+    const d = path.join(home, 'inbox', 's1');
+    fs.mkdirSync(d, { recursive: true });
+    const c = cache(undefined, 'win32');
+    await c.dir(d);
+    const reads = c.reads;
+    await c.dir(d);
+    await c.has(path.join(d, 'x.msg'));
+    expect(c.reads).toBe(reads);
   });
 
   it('values are frozen: a caller cannot change what the next lookup gets', async () => {

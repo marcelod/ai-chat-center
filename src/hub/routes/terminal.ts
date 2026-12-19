@@ -5,7 +5,11 @@ import { getRegistration, isActive, isRemoved, listRegistrations, trustedKeys } 
 import { loadSecret } from '../../core/secret.js';
 import { TerminalManager, TooManyTerminalsError, MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, type CloseReason } from '../terminal.js';
 import { HttpError, readJsonBody, readRawBody, sendJson } from '../http.js';
-import type { HubContext, Route } from './context.js';
+import { claudeMissingHttp, type HubContext, type Route } from './context.js';
+import { ClaudeMissingError } from '../../core/claudePath.js';
+import { isBusy } from '../../core/busy.js';
+import { toTarget } from '../../shared/permissionModes.js';
+import { modeAnswer, modeLogLine, storeModeResult, switchMode, type ModeResult } from '../modeSwitch.js';
 
 /** Terminal mode: how often an open terminal rechecks `/cc terminal off` and the keys to mask. */
 const TERMINAL_WATCH_MS = 2000;
@@ -13,14 +17,15 @@ const TERMINAL_WATCH_MS = 2000;
 /** Terminal mode: the largest key input (a paste) and how many inputs a terminal takes per second. */
 const MAX_TERMINAL_INPUT = 64 * 1024;
 const MAX_TERMINAL_INPUTS_PER_S = 100;
-const TERMINAL_RE = /^\/api\/sessions\/([^/]+)\/terminal(?:\/(stream|input|resize))?$/;
+const TERMINAL_RE = /^\/api\/sessions\/([^/]+)\/terminal(?:\/(stream|input|resize|mode))?$/;
 
 /**
  * Terminal mode routes and state: the open `claude attach` terminals, the secrets masked on their screens, the
  * watch that closes them on `/cc terminal off`, and the input rate limit.
  */
 export function createTerminalRoutes(ctx: HubContext): { route: Route; terminals: TerminalManager; stopWatch: () => void } {
-  const { opts, token, log, now, bgPlatform, listLive, liveFailed, typing } = ctx;
+  const { opts, token, log, now, bgPlatform, listLive, liveFailed, typing, fanOut } = ctx;
+  const runSwitch = opts.bg?.switchMode ?? switchMode;
   // Terminal mode: the secrets masked on its screens, refreshed when a terminal opens and while one is open (a
   // key minted later, by any session, is masked as well).
   let terminalSecrets: string[] = [token];
@@ -109,6 +114,10 @@ export function createTerminalRoutes(ctx: HubContext): { route: Route; terminals
         return sendJson(res, 200, opened);
       } catch (e) {
         if (e instanceof TooManyTerminalsError) throw new HttpError(429, 'too many open terminals', 'too-many-terminals');
+        if (e instanceof ClaudeMissingError) {
+          log(`terminal for ${sid}: ${e.message}`);
+          throw claudeMissingHttp();
+        }
         throw e;
       }
     }
@@ -148,6 +157,35 @@ export function createTerminalRoutes(ctx: HubContext): { route: Route; terminals
       // The attach is not reading fast enough (its pipe is full): refused whole, the app sends the same keys again.
       if (!terminals.input(sid, data)) throw new HttpError(429, 'the terminal is not keeping up', 'terminal-busy');
       return noContent();
+    }
+    if (sub === 'mode' && method === 'POST') {
+      // Switches the permission mode from terminal mode (spec 2026-12-15-permission-mode): Shift+Tab written to this
+      // open terminal, each press checked on its mirror. The ticket already lets this view send any key, so Bypass
+      // permissions is allowed here, and only here.
+      const body = (await readJsonBody(req)) as { mode?: unknown } | null;
+      const target = toTarget(body && typeof body === 'object' && !Array.isArray(body) ? body.mode : undefined);
+      if (!target) throw new HttpError(400, 'invalid mode', 'invalid-mode');
+      const reg = await getRegistration(sid);
+      if (!reg || !isActive(reg)) throw new HttpError(404, 'no such session');
+      const live = await listLive();
+      if (live === null) throw liveFailed();
+      const l = live.find((x) => x.sessionId === sid);
+      if (!l || l.kind !== 'background' || !l.bgId) throw new HttpError(409, 'not a background session', 'not-background');
+      // Same rule as commands: only between turns (a dialog may be on screen during one).
+      const turnOn = l.status === 'busy' ? await isBusy(sid) : l.status !== 'idle';
+      if (turnOn || typing.has(sid) || typing.has(`bg:${l.bgId}`)) throw new HttpError(409, 'session is busy', 'busy');
+      const ms = terminals.modeScreen(sid);
+      if (!ms) throw new HttpError(409, 'session is busy', 'busy');
+      let r: ModeResult;
+      try {
+        r = await runSwitch(ms.screen, target);
+      } finally {
+        ms.release();
+      }
+      log(modeLogLine(sid, target, r));
+      await storeModeResult(sid, r, fanOut, log);
+      const answer = modeAnswer(r);
+      return sendJson(res, answer.status, answer.body);
     }
     if (sub === 'resize' && method === 'POST') {
       const body = (await readJsonBody(req)) as { cols?: unknown; rows?: unknown } | null;

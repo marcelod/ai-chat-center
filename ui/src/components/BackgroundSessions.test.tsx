@@ -67,6 +67,106 @@ describe('resume panel', () => {
   });
 });
 
+describe('a Resume Claude Code refused because of the home folder', () => {
+  const raw = 'Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory.';
+  const refused = (over: Partial<SessionView> = {}) => session({ cwd: '/home/me', state: 'disconnected', resumeError: raw, resumeErrorCode: 'home-folder', ...over });
+
+  it('a session in the home folder with no refusal still offers Resume in the background (Claude Code decides)', () => {
+    chat(session({ cwd: '/home/me', state: 'disconnected' }), { onResume: async () => {} });
+    expect(screen.getByRole('button', { name: 'Resume in the background' })).toBeTruthy();
+  });
+
+  it('the panel explains it in place of the raw message, with claude --resume <id> to copy and no Resume button', async () => {
+    const user = userEvent.setup();
+    // After setup, which puts its own clipboard in place.
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    chat(refused(), { onResume: async () => {} });
+    const panel = screen.getByTestId('resume-panel');
+    expect(panel.textContent).not.toContain('Workspace not trusted');
+    expect(panel.textContent).toContain('Claude Code refused to resume this session in the background');
+    expect(within(panel).getByTestId('resume-command').textContent).toContain('claude --resume s1');
+    expect(within(panel).queryByRole('button', { name: 'Resume in the background' })).toBeNull();
+    await user.click(within(panel).getByRole('button', { name: 'Copy claude --resume s1' }));
+    expect(writeText).toHaveBeenCalledWith('claude --resume s1');
+  });
+
+  it('in that state the conversation menu offers no Resume in the background; otherwise it does', async () => {
+    const menu = (s: SessionView) =>
+      render(
+        <LangProvider lang="en">
+          <ChatView session={s} events={[]} pending={[]} loading={false} onSend={async () => {}} onBack={() => {}} onResume={vi.fn(async () => {})} onRemove={vi.fn(async () => {})} />
+        </LangProvider>,
+      );
+    const user = userEvent.setup();
+    const other = menu(session({ cwd: '/home/me', state: 'disconnected' }));
+    await user.click(screen.getByRole('button', { name: 'Conversation actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Resume in the background' })).toBeTruthy();
+    other.unmount();
+    menu(refused());
+    await user.click(screen.getByRole('button', { name: 'Conversation actions' }));
+    expect(screen.getByRole('menuitem', { name: /Remove/ })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Resume in the background' })).toBeNull();
+  });
+
+  it('another failure still shows the message and the Resume button', () => {
+    chat(session({ state: 'disconnected', resumeError: 'Workspace not trusted.' }), { onResume: async () => {} });
+    expect(screen.getByRole('alert').textContent).toContain('Workspace not trusted.');
+    expect(screen.getByRole('button', { name: 'Resume in the background' })).toBeTruthy();
+  });
+});
+
+describe('a Resume that continued in a copy', () => {
+  const COPY = '12d07505-0000-4000-8000-000000000002';
+  const names: Record<string, string> = { [COPY]: 'SKY Coletor Nice', s1: 'billing-api' };
+  function linked(s: SessionView, onOpenSession = vi.fn(), onResume: () => Promise<void> = async () => {}) {
+    render(
+      <LangProvider lang="en">
+        <ChatView session={s} events={[]} pending={[]} loading={false} onSend={async () => {}} onBack={() => {}} onResume={onResume} onOpenSession={onOpenSession} nameOf={(sid) => names[sid]} />
+      </LangProvider>,
+    );
+    return onOpenSession;
+  }
+
+  it('the old conversation says where it continued, instead of Session ended and Resume', async () => {
+    const open = linked(session({ state: 'disconnected', continuedAs: COPY }));
+    expect(screen.queryByTestId('resume-panel')).toBeNull();
+    expect(screen.getByTestId('continued-panel').textContent).toContain('It goes on in “SKY Coletor Nice”');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open' }));
+    expect(open).toHaveBeenCalledWith(COPY);
+  });
+
+  it('the old conversation does not say to type /cc again: its status and hint point to the copy', () => {
+    linked(session({ state: 'disconnected', continuedAs: COPY }));
+    const label = screen.getByText('continued in another conversation');
+    // On a phone the long label is cut (whole in the title), so the header keeps room for the name.
+    expect(label.className).toContain('truncate');
+    expect(label.closest('[data-state]')?.getAttribute('title')).toBe('continued in another conversation');
+    expect(label.closest('[data-state]')?.className).toContain('max-w-[30%]');
+    expect(screen.getByText('This conversation goes on in “SKY Coletor Nice”: write there.')).toBeTruthy();
+    expect(screen.queryByText(/Type \/cc in its terminal/)).toBeNull();
+  });
+
+  it('the copy points back to the earlier conversation', async () => {
+    const open = linked(session({ sessionId: COPY, name: 'SKY Coletor Nice', continuedFrom: 's1' }));
+    expect(screen.getByTestId('continued-from').textContent).toContain('Continues “billing-api”');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open the earlier conversation' }));
+    expect(open).toHaveBeenCalledWith('s1');
+  });
+
+  it('a copy no longer listed: back to the Resume panel', () => {
+    linked(session({ state: 'disconnected', continuedAs: 'aaaaaaaa-0000-4000-8000-000000000009' }));
+    expect(screen.queryByTestId('continued-panel')).toBeNull();
+    expect(screen.getByTestId('resume-panel')).toBeTruthy();
+  });
+
+  it('a Resume refused because a copy runs says so', async () => {
+    linked(session({ state: 'disconnected' }), vi.fn(), async () => Promise.reject(Object.assign(err(409), { code: 'copy-running' })));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Resume in the background' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('started a copy of this conversation, and it still runs in Claude Code');
+  });
+});
+
 describe('background session header', () => {
   it('shows claude attach <id> and the background permission hint', () => {
     chat(session({ bgId: '5e1b5e9b', state: 'waiting', waitingKind: 'permission' }));
@@ -123,6 +223,7 @@ describe('open in a terminal (backlog 2026-11-25)', () => {
       [errCode(502, 'no-terminal'), /No terminal program found\. Run in a terminal: claude attach 5e1b5e9b/],
       [errCode(409, 'not-background'), /no longer runs in the background/],
       [errCode(409, 'folder-missing'), /folder of this session no longer exists/],
+      [errCode(503, 'claude-missing'), /can't find the claude command/],
       [errCode(502, 'spawn-failed'), /Could not open a terminal\. Run in a terminal: claude attach 5e1b5e9b/],
     ];
     for (const [e, text] of cases) {

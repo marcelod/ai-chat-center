@@ -201,28 +201,89 @@ var MIN_CONTEXT_WINDOW = 1e3;
 var MAX_CONTEXT_WINDOW = 1e8;
 var isContextWindow = (n) => typeof n === "number" && Number.isInteger(n) && n >= MIN_CONTEXT_WINDOW && n <= MAX_CONTEXT_WINDOW;
 
+// src/shared/promptCache.ts
+var isCacheTtl = (v) => v === "5m" || v === "1h";
+
 // src/core/meta.ts
 async function readMeta(sid, read = plainReader) {
   const d = await read.json(paths().metaFile(sid));
   return d && typeof d === "object" && !Array.isArray(d) ? d : {};
 }
-async function writeField(sid, key, value) {
+async function setContextWindow(sid, size, compact) {
   const file = paths().metaFile(sid);
-  const meta = await readMeta(sid);
-  if (meta[key] === value) return;
-  await writeJsonAtomic(file, { ...meta, [key]: value });
-}
-async function setContextWindow(sid, size) {
-  paths().metaFile(sid);
   if (!isContextWindow(size)) return;
-  await writeField(sid, "contextWindow", size);
+  const meta = await readMeta(sid);
+  const next = { ...meta, contextWindow: size };
+  if (isContextWindow(compact) && compact <= size) next.compactWindow = compact;
+  if (meta.contextWindow === next.contextWindow && meta.compactWindow === next.compactWindow) return;
+  await writeJsonAtomic(file, next);
+}
+var num = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
+function compactWindowFrom(cw, size) {
+  const pct = num(cw.used_percentage);
+  const cur = cw.current_usage && typeof cw.current_usage === "object" ? cw.current_usage : null;
+  const fromCurrent = cur ? (num(cur.input_tokens) ?? 0) + (num(cur.cache_creation_input_tokens) ?? 0) + (num(cur.cache_read_input_tokens) ?? 0) : 0;
+  const used = fromCurrent > 0 ? fromCurrent : num(cw.total_input_tokens);
+  if (pct === void 0 || pct < 5 || pct > 100 || !used) return void 0;
+  const base = used * 100 / pct;
+  if (Math.abs(base - size) <= size * 0.03) return size;
+  const rounded = Math.round(base / 1e3) * 1e3;
+  return isContextWindow(rounded) && rounded <= size ? rounded : void 0;
 }
 function contextWindowFromStatusInput(input) {
   if (!input || typeof input !== "object") return null;
   const { session_id: sessionId, context_window: cw } = input;
   const size = cw && typeof cw === "object" ? cw.context_window_size : void 0;
   if (typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId) || !isContextWindow(size)) return null;
-  return { sessionId, size };
+  const compact = compactWindowFrom(cw, size);
+  return compact === void 0 ? { sessionId, size } : { sessionId, size, compact };
+}
+var isTime = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+var isTokens = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1e8;
+function validPromptCache(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const r = v;
+  if (typeof r.warm !== "boolean" || typeof r.observed !== "boolean" || !isTime(r.at)) return null;
+  if (r.expiresAt !== null && !isTime(r.expiresAt)) return null;
+  if (r.recacheTokens !== null && !isTokens(r.recacheTokens)) return null;
+  if (r.ttl !== null && !isCacheTtl(r.ttl)) return null;
+  return { warm: r.warm, observed: r.observed, ttl: r.ttl, expiresAt: r.expiresAt, recacheTokens: r.recacheTokens, at: r.at };
+}
+async function setPromptCache(sid, rec) {
+  const file = paths().metaFile(sid);
+  if (!validPromptCache(rec)) return;
+  const meta = await readMeta(sid);
+  const prev = validPromptCache(meta.promptCache);
+  if (prev && prev.warm === rec.warm && prev.observed === rec.observed && prev.ttl === rec.ttl && prev.expiresAt === rec.expiresAt && prev.recacheTokens === rec.recacheTokens) return;
+  await writeJsonAtomic(file, { ...meta, promptCache: rec });
+}
+var epochMs = (v) => isTime(v) ? v < 1e12 ? v * 1e3 : v : null;
+function promptCacheFromStatusInput(input, now = Date.now()) {
+  if (!input || typeof input !== "object") return null;
+  const { session_id: sessionId, prompt_cache: pc } = input;
+  if (typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return null;
+  if (!pc || typeof pc !== "object" || Array.isArray(pc)) return null;
+  const c = pc;
+  if (typeof c.warm !== "boolean") return null;
+  const recache = c.recache_tokens_if_cold;
+  const record = {
+    warm: c.warm,
+    // Absent on a Claude Code that does not send it: caching assumed on.
+    observed: c.caching_observed !== false,
+    ttl: isCacheTtl(c.ttl) ? c.ttl : null,
+    expiresAt: epochMs(c.expires_at),
+    recacheTokens: isTokens(recache) ? recache : null,
+    at: now
+  };
+  return { sessionId, record };
+}
+async function recordSessionStatus(input, isKnown, now = Date.now()) {
+  const cw = contextWindowFromStatusInput(input);
+  const pc = promptCacheFromStatusInput(input, now);
+  const sid = cw?.sessionId ?? pc?.sessionId;
+  if (!sid || !await isKnown(sid)) return;
+  if (cw) await setContextWindow(cw.sessionId, cw.size, cw.compact);
+  if (pc) await setPromptCache(pc.sessionId, pc.record);
 }
 
 // src/core/registry.ts
@@ -296,8 +357,7 @@ async function main() {
     const data = JSON.parse(input.toString("utf8"));
     const usage = usageFromStatusInput(data);
     if (usage) await recordUsage(usage);
-    const cw = contextWindowFromStatusInput(data);
-    if (cw && await getRegistration(cw.sessionId)) await setContextWindow(cw.sessionId, cw.size);
+    await recordSessionStatus(data, getRegistration);
   } catch {
   }
   let command = null;

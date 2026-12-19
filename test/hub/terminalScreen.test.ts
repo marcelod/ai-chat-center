@@ -36,6 +36,19 @@ describe('TerminalMirror frames', () => {
     expect(f).not.toContain('world');
   });
 
+  it('after a resize, the next frame clears the screen first (a taller tab keeps no old rows), then only changes', async () => {
+    const m = mirror(20, 6);
+    await m.write('a\r\nb\r\nc\r\nd\r\ne');
+    m.frame(false);
+    m.resize(20, 3);
+    const f = m.frame(false)!;
+    expect(f.startsWith('\x1b[0m\x1b[2J')).toBe(true);
+    expect(m.frame(false)).toBeNull();
+    await m.write('\x1b[1;1HX');
+    expect(m.frame(false)!.includes('\x1b[2J')).toBe(false);
+    m.dispose();
+  });
+
   it('keeps colours', async () => {
     const m = mirror(20, 2);
     await m.write('\x1b[1;38;2;255;0;0mR\x1b[0m\x1b[38;5;200mP\x1b[0m');
@@ -116,6 +129,28 @@ describe('TerminalMirror masking', () => {
     expect(f).not.toContain('7777777');
     expect(f).toContain(`open http://127.0.0.1:7777/#token=${'•'.repeat(40)}`);
     expect(f).toContain(`${'•'.repeat(24)} rest`);
+  });
+
+  it('masks a link token cut over three rows, with a head or a tail shorter than 8 characters (phone width)', async () => {
+    // Claude Code wraps the hook line itself, with an indent: seen live at 390 px, "#token=b22944a" stayed.
+    const T = 'b2' + '0123456789abcdef'.repeat(4).slice(2);
+    const cuts: [number, number][] = [[7, 50], [3, 60], [20, 59], [1, 63], [8, 57]];
+    for (const known of [true, false]) {
+      for (const [a, b] of cuts) {
+        const m = mirror(80, 6, known ? [T] : []);
+        await m.write(`   ready: http://127.0.0.1:7791/#token=${T.slice(0, a)}\r\n   ${T.slice(a, b)}\r\n   ${T.slice(b)}\r\n> next`);
+        const f = plain(m.frame(true)!).replace(/\s+/g, '');
+        expect(f, `known ${known}, cut ${a}/${b}`).toContain(`#token=${'•'.repeat(64)}>next`);
+        m.dispose();
+      }
+    }
+  });
+
+  it('a short hex word at the end of a row before an unrelated hex row is not masked', async () => {
+    const m = mirror(80, 4, [S]);
+    await m.write(`commit abc\r\n   deadbeef0123\r\n`);
+    expect(plain(m.frame(true)!)).not.toContain('•');
+    m.dispose();
   });
 
   it('shows a command with a local address whole', async () => {

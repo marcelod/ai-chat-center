@@ -36,6 +36,7 @@ import { hubUpgradeDue, runHubUpgrade, spawnUpgradeHelper } from './hubUpgrade.j
 import { loadConfig, saveConfig, type Lang } from '../core/config.js';
 import { t } from '../core/i18n.js';
 import { isCcCommand } from '../core/ccCommand.js';
+import { readMarketplaceInstall, type MarketplaceInstall } from '../core/pluginInstall.js';
 
 export { isCcCommand };
 import { resolveClaudePid } from './claudePid.js';
@@ -84,6 +85,11 @@ export interface HookContext {
   upgradeHub?: () => void;
   /** For tests: the Node.js version the hook runs on. Default: process.versions.node. */
   nodeVersion?: string;
+  /**
+   * How the plugin is installed in this session's Claude config dir (src/core/pluginInstall.ts), for the /cc
+   * reminder to turn on automatic updates. Absent (tests): nothing is read.
+   */
+  marketplaceInstall?: () => Promise<MarketplaceInstall | null>;
 }
 export interface HookResult {
   stdout?: string;
@@ -92,7 +98,7 @@ export interface HookResult {
 
 const MAX_PREVIOUS_KEYS = 20;
 
-export const UNKNOWN_ARG = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.';
+export const UNKNOWN_ARG = 'AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.';
 export const WINDOW_ON = 'AI Chat Center: opening the app in its own window is ON';
 export const WINDOW_OFF = 'AI Chat Center: opening the app in its own window is OFF';
 export const USAGE_ON = 'AI Chat Center: showing the 5-hour usage in the app is ON';
@@ -102,6 +108,8 @@ export const ANSWERS_ON = 'AI Chat Center: answering questions from the app is O
 export const ANSWERS_OFF = 'AI Chat Center: answering questions from the app is OFF';
 export const TERMINAL_ON = 'AI Chat Center: terminal mode in the app is ON';
 export const TERMINAL_OFF = 'AI Chat Center: terminal mode in the app is OFF';
+export const UPDATES_ON = 'AI Chat Center: looking for a new version once a day is ON';
+export const UPDATES_OFF = 'AI Chat Center: looking for a new version once a day is OFF';
 export const CONNECTED = 'AI Chat Center: connected';
 export const NODE_TOO_OLD = 'AI Chat Center: Node.js is too old';
 /** The oldest Node.js major the plugin supports (the bundles are built for node18). */
@@ -193,6 +201,10 @@ async function connect(input: HookInput, resolve: (sid: string) => Promise<numbe
   }
   // Shown to the user only: the status line they had stopped showing until `usage on` signs its record.
   if (statuslineUnsigned) shown += `\n${t(language, 'hook.statuslineUnsigned')}`;
+  // Shown to the user only: installed from GitHub with automatic updates off, each new version needs /plugin.
+  // A folder install, or a record that cannot be read, says nothing.
+  const install = await ctx.marketplaceInstall?.().catch(() => null);
+  if (install?.kind === 'remote' && !install.autoUpdate) shown += `\n${t(language, 'hook.autoUpdateOff')}`;
   const lines = [status, `AI Chat Center key: ${reg.key}`, ...notices];
   if (pid === null) lines.push(PID_UNKNOWN);
   return output(lines.join('\n'), [shown, ...notices].join('\n'));
@@ -317,6 +329,12 @@ export async function handleHook(event: HookEvent, input: HookInput, ctx: HookCo
       const { language } = await saveConfig({ terminalMode: on });
       answersResult = output(on ? TERMINAL_ON : TERMINAL_OFF, t(language, on ? 'hook.terminalOn' : 'hook.terminalOff'));
     }
+    if (cmd === 'updates-on' || cmd === 'updates-off') {
+      // Read by the hub at its next tick: off stops the requests to GitHub or the plugin folder's remote.
+      const on = cmd === 'updates-on';
+      const { language } = await saveConfig({ checkUpdates: on });
+      answersResult = output(on ? UPDATES_ON : UPDATES_OFF, t(language, on ? 'hook.updatesOn' : 'hook.updatesOff'));
+    }
     if (cmd === 'usage-on' || cmd === 'usage-off') answersResult = await usageCommand(cmd === 'usage-on', ctx);
     if (cmd === 'on') return connect(input, resolve, ctx);
     // `/cc answers on|off` and `/cc window on|off` are typed turns too: they get the same bookkeeping as any other prompt.
@@ -397,6 +415,7 @@ export async function main(): Promise<void> {
     const input = JSON.parse(await readStdin()) as HookInput;
     result = await handleHook(event, input, {
       ensureHub: (notice) => ensureHub({ notice }),
+      marketplaceInstall: () => readMarketplaceInstall(claudeConfigDir()),
       upgradeHub: () => {
         if (hubUpgradeDue()) spawnUpgradeHelper(logError);
       },

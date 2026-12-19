@@ -1,7 +1,8 @@
 import { isPinned } from '../core/pins.js';
 import { getDisplayName } from '../core/names.js';
 import { getSessionMeta, shortModel } from '../core/meta.js';
-import { contextWindowSize } from '../shared/context.js';
+import { compactLimit, contextWindowSize } from '../shared/context.js';
+import { coldCacheTokens } from '../shared/promptCache.js';
 import { readUsage, statuslineDetached } from '../core/usage.js';
 import { getBackground } from '../core/background.js';
 import fs from 'node:fs/promises';
@@ -20,11 +21,12 @@ import { ExitTracker } from './exitDetection.js';
 import { TranscriptLocator, type Located } from './transcriptLocation.js';
 import { TranscriptState } from './transcriptState.js';
 import { deriveState, lastUserTime, sessionsSignature, TurnMarkers } from './sessionStatus.js';
-import { GitBranches, WorkingAgents } from './sessionCaches.js';
+import { GitBranches, ProjectRoots, WorkingAgents } from './sessionCaches.js';
 import { VERSION } from '../core/version.js';
 import { SessionDisconnectedError, assertSameProtocol, type Provider } from './providerApi.js';
 import { createClaudeProcessCheck } from '../hooks/parentClaude.js';
 import { resumeView } from './resumeState.js';
+import { isPendingCopy, linkContinuations } from './continuations.js';
 import { currentSuggestion } from './nextSuggestion.js';
 
 export type { LiveSession, SessionView, ProviderChange };
@@ -47,12 +49,20 @@ export type ProviderOptions = {
   isAlive?: (pid: number) => boolean;
   /** The hub log (one line when the state file cache turns itself off, see FileCache). */
   log?: (msg: string) => void;
+  /**
+   * The sessions of scheduled runs (spec 2026-12-12-scheduled-tasks), by session id and by background short id
+   * (before /cc connects): marked `scheduleId` so the app keeps them out of the conversation list.
+   */
+  scheduled?: () => { bySession: ReadonlyMap<string, string>; byBg: ReadonlyMap<string, string> };
+  /** The hub's secrets (the token, the install secret once read), hidden by value in action outputs. Read lazily. */
+  secrets?: () => readonly string[];
 };
 
 
 export class ClaudeCodeProvider implements Provider {
   /** The transcripts read so far. */
-  private readonly transcripts = new TranscriptState();
+  private readonly transcripts: TranscriptState;
+  private readonly secrets?: () => readonly string[];
   /** Sessions being restarted (`claude respawn`): until when their absence is not an exit (kept by `exits`). */
   private readonly restarting = new Map<string, number>();
   private readonly exits: ExitTracker;
@@ -66,6 +76,8 @@ export class ClaudeCodeProvider implements Provider {
   private readonly markers: TurnMarkers;
   /** The git branch of each session folder. */
   private readonly branches: GitBranches;
+  /** The project (git main checkout) of each session folder. */
+  private readonly projects: ProjectRoots;
   private lastSignature: string | null = null;
   /** The small state files, read again only when they change. */
   private readonly files: FileCache;
@@ -75,18 +87,32 @@ export class ClaudeCodeProvider implements Provider {
   private snapshotGen = 0;
   private readonly now: () => number;
   private readonly alive: (pid: number) => boolean;
+  private readonly log?: (msg: string) => void;
+  private readonly scheduled?: ProviderOptions['scheduled'];
 
   constructor(listLive: () => Promise<LiveList | null> = queryLiveSessions, opts: ProviderOptions = {}) {
     this.now = opts.now ?? Date.now;
     this.alive = opts.isAlive ?? createClaudeProcessCheck();
+    this.secrets = opts.secrets;
+    this.transcripts = new TranscriptState(opts.secrets);
     this.lives = new LiveCache(listLive, this.now);
     this.exits = new ExitTracker(this.now, this.alive, this.restarting);
     this.locator = new TranscriptLocator(this.now);
     const log = opts.log;
+    this.log = log;
+    this.scheduled = opts.scheduled;
     this.files = new FileCache(Date.now, undefined, (file) => log?.(`state file changed without a new file time (${path.basename(file)}): file cache off`));
     this.agents = new WorkingAgents(this.now);
     this.markers = new TurnMarkers(this.files, this.now);
     this.branches = new GitBranches(this.files, this.now);
+    this.projects = new ProjectRoots(this.files, this.now);
+  }
+
+  /** The project fields of a folder (see SessionView.projectRoot); none outside a repository. */
+  private async projectFields(cwd: string): Promise<{ projectRoot?: string; worktreeRoot?: string }> {
+    const p = await this.projects.project(cwd);
+    if (!p) return {};
+    return { projectRoot: p.root, ...(p.worktree ? { worktreeRoot: p.worktree } : {}) };
   }
 
   /**
@@ -149,7 +175,7 @@ export class ClaudeCodeProvider implements Provider {
   }
 
   async listSessions(): Promise<SessionsResponse> {
-    return this.buildList(await listRegistrations(this.files));
+    return this.buildList(await linkContinuations(await listRegistrations(this.files), this.log));
   }
 
   async currentSessions(): Promise<SessionsResponse> {
@@ -184,7 +210,15 @@ export class ClaudeCodeProvider implements Provider {
     const liveById = new Map(live.list.map((l) => [l.sessionId, l]));
     const parkedIds = new Set(live.parked.map((p) => p.sessionId));
     const connected: (SessionView & { _sort: number })[] = [];
+    const sched = this.scheduled?.();
+    const scheduleOf = (sid: string, bgId?: string) => sched?.bySession.get(sid) ?? (bgId ? sched?.byBg.get(bgId) : undefined);
     const activeIds = new Set<string>();
+    // Resumes that continued in a copy (continuations.ts): shown only while the app lists both ends.
+    const listed = new Set(regs.filter((r) => !isRemoved(r)).map((r) => r.sessionId));
+    const continuedFrom = new Map<string, string>();
+    for (const r of regs) {
+      if (!isRemoved(r) && r.continuedAs && !isPendingCopy(r.continuedAs) && listed.has(r.continuedAs)) continuedFrom.set(r.continuedAs, r.sessionId);
+    }
 
     for (let reg of regs) {
       // Removed from the app by the user: hidden until a new /cc registers it again.
@@ -210,15 +244,18 @@ export class ClaudeCodeProvider implements Provider {
       let turnEndedAt: string | undefined;
       let lastUserAt: number | undefined;
       let unrecognized: boolean;
+      let title: string | undefined;
       if (disconnected) {
         lastEvent = await this.transcripts.lastEventOf(reg);
         rawModel = this.transcripts.endedModel(sid);
+        title = this.transcripts.endedTitle(sid);
         unrecognized = this.transcripts.endedUnrecognized(sid);
       } else {
         const e = this.transcripts.entry(reg);
         if (!e.read) await this.transcripts.refresh(sid, e);
         lastEvent = e.reader.all().at(-1);
         rawModel = e.reader.model();
+        title = e.reader.customTitle();
         effortCommand = e.reader.effortCommand();
         turnEndedAt = e.reader.turnEndedAt();
         // Read from its end, the conversation's last user message may be in the unread part: then it is older
@@ -238,7 +275,9 @@ export class ClaudeCodeProvider implements Provider {
       const cwd = l?.cwd ?? reg.cwd;
       const inbox = disconnected ? { queued: [], editing: [], unsigned: 0 } : await inboxState(sid, this.files);
       const { queued, editing } = inbox;
-      const originalName = l?.name || path.basename(cwd);
+      // The name the person gave in Claude Code first: `claude agents` may show an automatic title instead (a
+      // copy made by Resume), and an ended session is no longer listed there.
+      const originalName = title || l?.name || path.basename(cwd);
       const custom = await getDisplayName(sid, this.files);
       const view: SessionView & { _sort: number } = {
         sessionId: sid,
@@ -270,6 +309,7 @@ export class ClaudeCodeProvider implements Provider {
       if (lastEvent) view.lastEvent = lastEvent;
       const branch = await this.branches.branch(cwd);
       if (branch) view.branch = branch;
+      Object.assign(view, await this.projectFields(cwd));
       if (rawModel) view.model = shortModel(rawModel);
       const meta = await getSessionMeta(sid, this.files);
       const effort = effortCommand ?? meta.effort;
@@ -284,7 +324,21 @@ export class ClaudeCodeProvider implements Provider {
       const ctx = disconnected ? undefined : this.transcripts.reader(sid)?.context();
       if (ctx?.tokens !== undefined) {
         const { size, exact } = contextWindowSize(rawModel, ctx.tokens, meta.contextWindow);
-        view.context = { used: ctx.tokens, size, ...(exact ? { exact: true as const } : {}), ...(ctx.lastCompactAt ? { lastCompactAt: ctx.lastCompactAt } : {}) };
+        const { limit, exact: limitExact } = compactLimit(size, ctx.tokens, meta.compactWindow);
+        view.context = {
+          used: ctx.tokens,
+          size,
+          ...(exact ? { exact: true as const } : {}),
+          ...(ctx.lastCompactAt ? { lastCompactAt: ctx.lastCompactAt } : {}),
+          ...(limit < size ? { limit } : {}),
+          ...(limitExact ? { limitExact: true as const } : {}),
+        };
+      }
+      // Cold prompt cache (backlog idea 26): an ended conversation (Resume) or an idle one (reply).
+      if (state === 'disconnected' || state === 'idle') {
+        const transcript = disconnected ? this.transcripts.endedCache(sid) : this.transcripts.reader(sid)?.cache();
+        const tokens = coldCacheTokens({ record: meta.promptCache, transcript, now: this.now() });
+        if (tokens !== null) view.coldCache = { tokens };
       }
       if (!disconnected) {
         const n = await this.agents.count(reg);
@@ -296,6 +350,11 @@ export class ClaudeCodeProvider implements Provider {
         if (suggestion) view.suggestion = suggestion;
       }
       Object.assign(view, resumeView(sid, disconnected ? null : reg.connectedAt, this.now()));
+      if (disconnected && reg.continuedAs && continuedFrom.get(reg.continuedAs) === sid) view.continuedAs = reg.continuedAs;
+      const from = continuedFrom.get(sid);
+      if (from) view.continuedFrom = from;
+      const scheduleId = scheduleOf(sid, l?.bgId);
+      if (scheduleId) view.scheduleId = scheduleId;
       connected.push(view);
     }
 
@@ -314,7 +373,15 @@ export class ClaudeCodeProvider implements Provider {
     // keeps its interactive-only section). Then the background ones stopped at "Needs input" (no process) that
     // the app does not already list, connected or ended.
     const shown = new Set(connected.map((s) => s.sessionId));
-    const others: OtherSession[] = [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))];
+    // Copies: the objects of the `claude agents` cache are not touched.
+    const others: OtherSession[] = await Promise.all(
+      [...live.list.filter((l) => !activeIds.has(l.sessionId)), ...live.parked.filter((p) => !shown.has(p.sessionId))].map(
+        async (o): Promise<OtherSession> => {
+          const scheduleId = scheduleOf(o.sessionId, o.bgId);
+          return { ...o, ...(await this.projectFields(o.cwd)), ...(scheduleId ? { scheduleId } : {}) };
+        },
+      ),
+    );
     const recorded = await readUsage(this.files);
     const usage = recorded && (await statuslineDetached(path.join(claudeConfigDir(), 'settings.json'), this.files)) ? { ...recorded, detached: true } : recorded;
     const missing = this.lives.claudeMissing();
@@ -328,7 +395,7 @@ export class ClaudeCodeProvider implements Provider {
     if (!found) return [];
     const reg = await this.locator.relocated(found);
     if (!isActive(reg)) {
-      const tmp = new TranscriptReader(reg.transcriptPath, trustedKeys(reg), opts); // not cached: bounded memory
+      const tmp = new TranscriptReader(reg.transcriptPath, trustedKeys(reg), { ...opts, ...(this.secrets ? { secrets: this.secrets } : {}) }); // not cached: bounded memory
       await tmp.readNew();
       return tmp.all();
     }
@@ -342,7 +409,7 @@ export class ClaudeCodeProvider implements Provider {
 
   async poll(): Promise<ProviderChange[]> {
     const changes: ProviderChange[] = [];
-    const regs = await listRegistrations(this.files);
+    const regs = await linkContinuations(await listRegistrations(this.files), this.log);
     const known = new Set(regs.map((r) => r.sessionId));
     const located = new Map<string, Located>();
     for (const r of regs) {

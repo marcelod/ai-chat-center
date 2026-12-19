@@ -326,6 +326,19 @@ describe('background', () => {
   });
 });
 
+describe('side panel files', () => {
+  // Backlog 2026-12-13: the folder of a session folder gone since reaches the panel with its code.
+  it('a folder-gone answer carries the folder, for a file and for a folder listing', async () => {
+    const body = JSON.stringify({ error: 'session folder not found', code: 'folder-gone', folder: '/w/gone' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 404 })));
+    window.history.replaceState(null, '', '/#token=tok');
+    const api = await load();
+    const p = api.panelApi('s1');
+    await expect(p.file('a.md')).rejects.toMatchObject({ status: 404, code: 'folder-gone', folder: '/w/gone' });
+    await expect(p.listFolder('')).rejects.toMatchObject({ status: 404, code: 'folder-gone', folder: '/w/gone' });
+  });
+});
+
 describe('window size', () => {
   it('openedByPair is true only for a load with #pair=', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ token: 't'.repeat(64) }), { status: 200 })));

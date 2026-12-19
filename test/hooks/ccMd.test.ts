@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { NODE_TOO_OLD } from '../../src/hooks/hook.js';
-import { ANSWERS_OFF, ANSWERS_ON, WINDOW_OFF, WINDOW_ON, USAGE_ON, USAGE_OFF, USAGE_FAILED, CONNECTED, UNKNOWN_ARG, TERMINAL_ON, TERMINAL_OFF } from '../../src/hooks/hook.js';
+import { ANSWERS_OFF, ANSWERS_ON, WINDOW_OFF, WINDOW_ON, USAGE_ON, USAGE_OFF, USAGE_FAILED, CONNECTED, UNKNOWN_ARG, TERMINAL_ON, TERMINAL_OFF, UPDATES_ON, UPDATES_OFF } from '../../src/hooks/hook.js';
 
 const md = fs.readFileSync('plugin/commands/cc.md', 'utf8');
 
@@ -97,11 +97,18 @@ describe('plugin/commands/cc.md answers from the app', () => {
       expect(md).toContain(`"${line}"`);
       expect(md.indexOf(line)).toBeLessThan(md.indexOf('the plugin hook did not run'));
     }
-    expect(md).toMatch(/argument-hint: "\[off \| answers on \| answers off \| window on \| window off \| usage on \| usage off \| terminal on \| terminal off\]"/);
+    expect(md).toMatch(/argument-hint: "\[off \| answers on \| answers off \| window on \| window off \| usage on \| usage off \| terminal on \| terminal off \| updates on \| updates off\]"/);
     expect(UNKNOWN_ARG).toContain('/ai-chat-center:cc terminal on');
+  });
+  it('has a branch for the update check ON and OFF status lines, before the "did not run" catch-all', () => {
+    for (const line of [UPDATES_ON, UPDATES_OFF]) {
+      expect(md).toContain(`"${line}"`);
+      expect(md.indexOf(line)).toBeLessThan(md.indexOf('the plugin hook did not run'));
+    }
+    expect(UNKNOWN_ARG).toContain('/ai-chat-center:cc updates off');
   });
   it('the unknown-argument branch names every form of /cc', () => {
     expect(UNKNOWN_ARG).toContain('/ai-chat-center:cc answers on');
-    expect(md).toMatch(/saying to use \/cc, \/ai-chat-center:cc off, \/ai-chat-center:cc answers on, \/ai-chat-center:cc answers off, \/ai-chat-center:cc window on, \/ai-chat-center:cc window off, \/ai-chat-center:cc usage on, \/ai-chat-center:cc usage off, \/ai-chat-center:cc terminal on or \/ai-chat-center:cc terminal off\./);
+    expect(md).toMatch(/saying to use \/cc, \/ai-chat-center:cc off, \/ai-chat-center:cc answers on, \/ai-chat-center:cc answers off, \/ai-chat-center:cc window on, \/ai-chat-center:cc window off, \/ai-chat-center:cc usage on, \/ai-chat-center:cc usage off, \/ai-chat-center:cc terminal on, \/ai-chat-center:cc terminal off, \/ai-chat-center:cc updates on or \/ai-chat-center:cc updates off\./);
   });
 });

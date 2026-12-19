@@ -20,7 +20,6 @@ function Harness({ onSelect = () => {} }: { onSelect?: (id: string) => void }) {
           unread={{ b: 3 }}
           selectedId={null}
           onSelect={onSelect}
-          onLanguage={() => {}}
           collapsed={collapsed}
           onToggleCollapsed={toggle}
         />
@@ -73,7 +72,7 @@ describe('collapsible session list', () => {
     render(
       <LangProvider lang="en">
         <SessionList connected={[s('a', 'Alpha', 'waiting'), s('b', 'Beta')]} others={[]} unread={{ a: 150 }} selectedId={null}
-          onSelect={() => {}} onLanguage={() => {}} collapsed onToggleCollapsed={() => {}} />
+          onSelect={() => {}} collapsed onToggleCollapsed={() => {}} />
       </LangProvider>,
     );
     const btn = screen.getByRole('button', { name: /^Alpha/ });
@@ -90,7 +89,7 @@ describe('collapsible session list', () => {
       return (
         <LangProvider lang="en">
           <SessionList connected={[s('a', 'Alpha'), s('b', 'Beta')]} others={[]} unread={{ b: 3 }} selectedId="a"
-            onSelect={() => {}} onLanguage={() => {}} collapsed={collapsed} onToggleCollapsed={toggle} />
+            onSelect={() => {}} collapsed={collapsed} onToggleCollapsed={toggle} />
         </LangProvider>
       );
     }
@@ -122,12 +121,58 @@ describe('pinned conversations', () => {
           unread={{}}
           selectedId={null}
           onSelect={() => {}}
-          onLanguage={() => {}}
         />
       </LangProvider>,
     );
     expect(rowsOf()).toEqual(['b', 'd', 'a', 'c']);
     expect(document.querySelector('[data-session="b"]')).toHaveTextContent('Pinned');
     expect(document.querySelector('[data-session="a"]')).not.toHaveTextContent('Pinned');
+  });
+});
+
+describe('the row ⋮ (side-by-side conversations)', () => {
+  const list = (props: Partial<Parameters<typeof SessionList>[0]> = {}) =>
+    render(
+      <LangProvider lang="en">
+        <SessionList
+          connected={[s('a', 'Alpha'), s('b', 'Beta'), s('c', 'Gamma')]}
+          others={[]}
+          unread={{}}
+          selectedId="a"
+          besideId="b"
+          onSelect={() => {}}
+          {...props}
+        />
+      </LangProvider>,
+    );
+
+  it('offers "Open beside" only for a conversation not on screen, and only with one open', async () => {
+    const onOpenBeside = vi.fn();
+    const user = userEvent.setup();
+    const { unmount } = list({ onOpenBeside });
+    expect(screen.queryByRole('button', { name: 'More options for Alpha' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More options for Beta' })).toBeNull();
+    const more = screen.getByRole('button', { name: 'More options for Gamma' });
+    await user.click(more);
+    expect(screen.getByRole('menuitem', { name: 'Open beside' })).toHaveFocus();
+    // Escape closes the menu and gives the focus back to ⋮.
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(more).toHaveFocus();
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Open beside' }));
+    expect(onOpenBeside).toHaveBeenCalledWith('c');
+    expect(screen.queryByRole('menu')).toBeNull();
+    unmount();
+    list({ onOpenBeside, selectedId: null, besideId: null });
+    expect(screen.queryByRole('button', { name: /^More options/ })).toBeNull();
+  });
+
+  it('rows are draggable only when the app takes the drag', () => {
+    const { unmount } = list();
+    expect(screen.getByText('Gamma').closest('li')).not.toHaveAttribute('draggable');
+    unmount();
+    list({ onDragSession: () => {} });
+    expect(screen.getByText('Gamma').closest('li')).toHaveAttribute('draggable', 'true');
   });
 });

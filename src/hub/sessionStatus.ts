@@ -138,6 +138,8 @@ export function sessionsSignature({ connected, others, usage }: SessionsResponse
       s.transcriptUnrecognized ?? false,
       s.undeliveredUnsigned ?? 0,
       s.branch ?? null,
+      s.projectRoot ?? null,
+      s.worktreeRoot ?? null,
       s.model ?? null,
       s.effort ?? null,
       s.mode ?? null,
@@ -147,8 +149,13 @@ export function sessionsSignature({ connected, others, usage }: SessionsResponse
       s.context ?? null,
       s.resuming ?? false,
       s.resumeError ?? null,
+      s.resumeErrorCode ?? null,
+      s.continuedAs ?? null,
+      s.continuedFrom ?? null,
       s.agentsWorking ?? 0,
       s.suggestion ?? null,
+      s.coldCache?.tokens ?? null,
+      s.scheduleId ?? null,
     ]),
   });
 }

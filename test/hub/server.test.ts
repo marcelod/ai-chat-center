@@ -11,6 +11,7 @@ import type { LiveSession } from '../../src/shared/types.js';
 import { SessionDisconnectedError, SessionProtocolError, type Provider } from '../../src/hub/provider.js';
 import type { ProviderChange } from '../../src/shared/types.js';
 import { PROTOCOL, VERSION } from '../../src/core/version.js';
+import { FOLDER_BLOCKS } from '../../src/shared/updateCheck.js';
 import { tmpDir } from '../helpers/tmp.js';
 import { fakePng } from '../helpers/png.js';
 import { saveConfig, loadConfig } from '../../src/core/config.js';
@@ -18,9 +19,11 @@ import { putPending, readAnswer, verifyAnswer } from '../../src/core/questions.j
 import { setBusy, clearBusy } from '../../src/core/busy.js';
 import { installSecret } from '../../src/core/secret.js';
 import { paths } from '../../src/core/paths.js';
+import { ClaudeMissingError } from '../../src/core/claudePath.js';
+import { writeStatuslineState } from '../../src/core/statuslineState.js';
 import { getDisplayName } from '../../src/core/names.js';
 import { isPinned } from '../../src/core/pins.js';
-import { register, markDisconnected, markRemoved, getRegistration, isActive, isRemoved } from '../../src/core/registry.js';
+import { register, markDisconnected, markRemoved, getRegistration, isActive, isRemoved, updateRegistration } from '../../src/core/registry.js';
 
 const TOKEN = 'a'.repeat(64);
 let home: string;
@@ -54,8 +57,12 @@ function fakeProvider(over: Partial<Provider> = {}): Provider & { pollCalls: num
   return p;
 }
 
-async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string; log?: (m: string) => void } = {}) {
-  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg: extra.bg, changelogFile: extra.changelogFile, log: extra.log });
+async function start(provider: Provider, extra: { staticDir?: string; pollMs?: number; pollTimeoutMs?: number; now?: () => number; bg?: HubOptions['bg']; changelogFile?: string; log?: (m: string) => void; updates?: HubOptions['updates']; pluginOptions?: HubOptions['pluginOptions']; pairPeer?: HubOptions['pairPeer'] } = {}) {
+  // Settings → Plugin never reads the real ~/.claude/settings.json nor the test runner's environment.
+  const pluginOptions = { settingsFile: path.join(home, 'claude', 'settings.json'), env: {}, ...extra.pluginOptions };
+  // claude is "found" unless a test says otherwise: the routes check it before running it (never the real lookup).
+  const bg: HubOptions['bg'] = { claude: () => '/usr/bin/claude', ...extra.bg };
+  hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg, changelogFile: extra.changelogFile, log: extra.log, updates: extra.updates, pluginOptions, pairPeer: extra.pairPeer });
   return new URL(hub.url);
 }
 
@@ -257,10 +264,11 @@ describe('api', () => {
   });
   it('config roundtrip', async () => {
     const u = await start(fakeProvider());
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: true, terminal: process.platform !== 'win32', platform: process.platform });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true, terminal: process.platform !== 'win32', platform: process.platform, plugin: { answers: false, window: true, terminal: true, usage: 'off', updates: true, updatesLocked: false } });
     const put = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR' }) });
     expect(put.status).toBe(200);
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: true, terminal: process.platform !== 'win32', platform: process.platform });
+    expect(JSON.parse(put.body)).toMatchObject({ language: 'pt-BR' });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true, terminal: process.platform !== 'win32', platform: process.platform, plugin: { answers: false, window: true, terminal: true, usage: 'off', updates: true, updatesLocked: false } });
   });
   it('invalid language returns 400', async () => {
     const u = await start(fakeProvider());
@@ -286,12 +294,15 @@ describe('api', () => {
     expect((await req(u, '/api/window-size', { method: 'PUT', headers: { ...auth, 'content-type': 'text/plain' }, body })).status).toBe(415);
     expect((await loadConfig()).windowSize).toBeUndefined();
     await req(u, '/api/window-size', { method: 'PUT', headers: json, body });
-    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, terminalMode: true, windowSize: { width: 1400, height: 900 } });
+    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, terminalMode: true, checkUpdates: true, windowSize: { width: 1400, height: 900 } });
   });
-  it('PUT /api/config keeps the saved window size', async () => {
+  it('PUT /api/config refuses a window size and keeps the saved one', async () => {
     const u = await start(fakeProvider());
     await saveConfig({ windowSize: { width: 1400, height: 900 } });
-    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', windowSize: { width: 600, height: 600 } }) });
+    const r = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', windowSize: { width: 600, height: 600 } }) });
+    expect(r.status).toBe(400);
+    expect(await loadConfig()).toMatchObject({ language: 'en', windowSize: { width: 1400, height: 900 } });
+    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR' }) });
     expect((await loadConfig()).windowSize).toEqual({ width: 1400, height: 900 });
   });
   it('unknown api route returns 404', async () => {
@@ -414,40 +425,155 @@ describe('answers endpoint', () => {
     const w = await start(fakeProvider(), { bg: { platform: 'win32' } });
     expect(JSON.parse((await req(w, '/api/config', { headers: auth })).body).platform).toBe('win32');
   });
-  it('PUT /api/config never turns terminal mode on', async () => {
-    await saveConfig({ terminalMode: false });
-    const u = await start(fakeProvider());
-    const r = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'en', terminalMode: true }) });
-    expect(r.status).toBe(200);
-    expect((await loadConfig()).terminalMode).toBe(false);
-  });
-  it('PUT /api/config ignores terminalMode and terminal in the body, either way (only /cc terminal on|off changes it)', async () => {
+  it('PUT /api/config refuses terminalMode and terminal in the body, either way (only /cc terminal on|off changes it)', async () => {
     await saveConfig({ terminalMode: false });
     const u = await start(fakeProvider(), { bg: { platform: 'linux' } });
     const put = (body: unknown) => req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify(body) });
-    const r = await put({ language: 'pt-BR', terminal: true });
-    expect(r.status).toBe(200);
-    expect(JSON.parse(r.body)).toEqual({ language: 'pt-BR' });
-    expect((await loadConfig()).terminalMode).toBe(false);
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ terminalMode: false, terminal: false });
+    expect((await put({ language: 'pt-BR', terminalMode: true })).status).toBe(400);
+    expect((await put({ language: 'pt-BR', terminal: true })).status).toBe(400);
+    expect(await loadConfig()).toMatchObject({ language: 'en', terminalMode: false });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ terminalMode: false, terminal: false, plugin: { terminal: false } });
     await saveConfig({ terminalMode: true });
-    expect((await put({ language: 'en', terminalMode: false, terminal: false })).status).toBe(200);
+    expect((await put({ language: 'en', terminalMode: false, terminal: false })).status).toBe(400);
     expect((await loadConfig()).terminalMode).toBe(true);
-    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ language: 'en', terminalMode: true, terminal: true });
   });
-  it('PUT /api/config ignores answersFromApp in the body', async () => {
+  it('PUT /api/config refuses answersFromApp in the body, either way', async () => {
     const u = await start(fakeProvider());
-    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', answersFromApp: true }) });
+    const put = (body: unknown) => req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify(body) });
+    expect((await put({ language: 'pt-BR', answersFromApp: true })).status).toBe(400);
     expect((await loadConfig()).answersFromApp).toBe(false);
     await saveConfig({ answersFromApp: true });
-    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'en', answersFromApp: false }) });
-    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: true, openWindow: true, terminalMode: true });
+    expect((await put({ language: 'en', answersFromApp: false })).status).toBe(400);
+    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: true, openWindow: true, terminalMode: true, checkUpdates: true });
   });
-  it('PUT /api/config preserves openWindow', async () => {
+  it('PUT /api/config turns the app window and the update check on and off, and GET shows them', async () => {
     const u = await start(fakeProvider());
-    await saveConfig({ openWindow: false });
-    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', openWindow: true, terminalMode: false }) });
-    expect(await loadConfig()).toMatchObject({ language: 'pt-BR', openWindow: false });
+    const put = (body: unknown) => req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify(body) });
+    const off = await put({ openWindow: false });
+    expect(off.status).toBe(200);
+    expect(JSON.parse(off.body)).toMatchObject({ openWindow: false, plugin: { window: false } });
+    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: false, openWindow: false, terminalMode: true, checkUpdates: true });
+    expect((await put({ checkUpdates: false })).status).toBe(200);
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body).plugin).toEqual({ answers: false, window: false, terminal: true, usage: 'off', updates: false, updatesLocked: false });
+    expect((await put({ openWindow: true, checkUpdates: true, language: 'pt-BR' })).status).toBe(200);
+    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true });
+  });
+  it('PUT /api/config saves requests that come at once one after the other, so none is lost', async () => {
+    const u = await start(fakeProvider());
+    const put = (body: unknown, p = '/api/config') => req(u, p, { method: 'PUT', headers: json, body: JSON.stringify(body) });
+    const rs = await Promise.all([put({ openWindow: false }), put({ checkUpdates: false }), put({ language: 'pt-BR' }), put({ width: 1400, height: 900 }, '/api/window-size')]);
+    expect(rs.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: false, openWindow: false, terminalMode: true, checkUpdates: false, windowSize: { width: 1400, height: 900 } });
+  });
+  it('an accepted PUT keeps answersFromApp and terminalMode as they were saved, off their defaults', async () => {
+    await saveConfig({ answersFromApp: true, terminalMode: false });
+    const u = await start(fakeProvider());
+    const r = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ language: 'pt-BR', openWindow: false, checkUpdates: false }) });
+    expect(r.status).toBe(200);
+    expect(await loadConfig()).toEqual({ language: 'pt-BR', answersFromApp: true, openWindow: false, terminalMode: false, checkUpdates: false });
+    expect(JSON.parse(r.body).plugin).toMatchObject({ answers: true, terminal: false });
+  });
+  it('PUT /api/config only saves checkUpdates: the update check cache is left alone', async () => {
+    const u = await start(fakeProvider());
+    const cache = path.join(home, 'update-check.json');
+    const raw = '{"checkedAt": 1, "kind":"marketplace", "current":"0.11.3"}';
+    fs.writeFileSync(cache, raw);
+    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ checkUpdates: false }) });
+    await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ checkUpdates: true }) });
+    expect(fs.readFileSync(cache, 'utf8')).toBe(raw);
+  });
+  it('PUT /api/config needs strict booleans and a known language, and checks the whole body before saving', async () => {
+    const u = await start(fakeProvider());
+    const put = (body: string) => req(u, '/api/config', { method: 'PUT', headers: json, body });
+    for (const v of ['"true"', '1', '0', 'null', '"on"', '{}', '[]']) {
+      expect((await put(`{"openWindow":${v}}`)).status).toBe(400);
+      expect((await put(`{"checkUpdates":${v}}`)).status).toBe(400);
+    }
+    for (const body of ['{}', '[]', 'null', '"x"', '1', 'true', '{"language":"pt-BR","openWindow":"false"}', '{"openWindow":false,"language":"xx"}']) {
+      expect((await put(body)).status).toBe(400);
+    }
+    expect(await loadConfig()).toEqual({ language: 'en', answersFromApp: false, openWindow: true, terminalMode: true, checkUpdates: true });
+  });
+  it('the new settings keep the token and Host/Origin checks', async () => {
+    const u = await start(fakeProvider());
+    const body = JSON.stringify({ openWindow: false, checkUpdates: false });
+    expect((await req(u, '/api/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body })).status).toBe(401);
+    expect((await req(u, '/api/config', { method: 'PUT', headers: { authorization: `Bearer ${'b'.repeat(64)}`, 'content-type': 'application/json' }, body })).status).toBe(401);
+    expect((await req(u, '/api/config', { method: 'PUT', headers: { ...json, origin: 'http://evil.example' }, body })).status).toBe(403);
+    expect((await req(u, '/api/config', { method: 'PUT', headers: { ...json, host: 'evil.example' }, body })).status).toBe(403);
+    expect((await req(u, '/api/config')).status).toBe(401);
+    expect((await req(u, '/api/config', { method: 'PUT', headers: { ...auth, 'content-type': 'text/plain' }, body })).status).toBe(415);
+    expect(await loadConfig()).toMatchObject({ openWindow: true, checkUpdates: true });
+  });
+  it('with AI_CHAT_CENTER_NO_UPDATE_CHECK set, updates shows off and locked and the app cannot change it', async () => {
+    const u = await start(fakeProvider(), { pluginOptions: { env: { AI_CHAT_CENTER_NO_UPDATE_CHECK: '1' } } });
+    expect(JSON.parse((await req(u, '/api/config', { headers: auth })).body)).toMatchObject({ checkUpdates: true, plugin: { updates: false, updatesLocked: true } });
+    for (const v of [true, false]) {
+      const r = await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ checkUpdates: v }) });
+      expect(r.status).toBe(409);
+      expect(JSON.parse(r.body).code).toBe('updates-locked');
+    }
+    expect((await loadConfig()).checkUpdates).toBe(true);
+    expect((await req(u, '/api/config', { method: 'PUT', headers: json, body: JSON.stringify({ openWindow: false }) })).status).toBe(200);
+  });
+});
+
+// Settings → Plugin (backlog item of 2026-12-15): the app may change `window` and `updates`, never `answers`,
+// `terminal` or `usage`. A refused body leaves config.json, the status line record and Claude's settings.json as
+// they were, byte for byte.
+describe('PUT /api/config never writes what gives the app more power', () => {
+  const FORBIDDEN: Record<string, unknown>[] = [
+    { answersFromApp: true },
+    { answersFromApp: false },
+    { terminalMode: true },
+    { terminalMode: false },
+    { terminal: true },
+    { usage: 'on' },
+    { usage: true },
+    { statusLine: { type: 'command', command: 'echo pwned' } },
+    { off: true },
+    { windowSize: { width: 800, height: 600 } },
+    { __proto__: { answersFromApp: true } },
+    { openWindow: false, answersFromApp: true },
+    { checkUpdates: true, terminalMode: true },
+    { language: 'pt-BR', usage: 'on' },
+  ];
+  it.each([true, false])('refuses each one with 400 and leaves every file byte-identical (config.json present: %s)', async (present) => {
+    const settingsFile = path.join(home, 'claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+    const settings = '{ "statusLine": {"type":"command","command":"my-line"},\n  "model": "x" }\n';
+    fs.writeFileSync(settingsFile, settings);
+    const statusline = '{"original":null,"sig":"00"}';
+    fs.writeFileSync(paths().statuslineFile, statusline);
+    // Hand-written, so a rewrite by saveConfig (even of the same values) would show.
+    const config = '{"terminalMode":false,  "answersFromApp":false,\n"language":"en"}';
+    if (present) fs.writeFileSync(paths().config, config);
+    const u = await start(fakeProvider(), { pluginOptions: { settingsFile } });
+    // JSON.stringify drops a literal __proto__ key, so the bodies are written by hand where needed.
+    const bodies = FORBIDDEN.map((b) => JSON.stringify(b)).concat(['{"__proto__":{"answersFromApp":true}}', '{"constructor":{"prototype":{"answersFromApp":true}}}']);
+    for (const body of bodies) {
+      const r = await req(u, '/api/config', { method: 'PUT', headers: json, body });
+      expect(r.status, body).toBe(400);
+    }
+    if (present) expect(fs.readFileSync(paths().config, 'utf8')).toBe(config);
+    else expect(fs.existsSync(paths().config)).toBe(false);
+    expect(fs.readFileSync(settingsFile, 'utf8')).toBe(settings);
+    expect(fs.readFileSync(paths().statuslineFile, 'utf8')).toBe(statusline);
+    expect(await loadConfig()).toMatchObject({ answersFromApp: false, terminalMode: !present });
+  });
+});
+
+describe('GET /api/config: the usage state', () => {
+  const ourLine = () => ({ type: 'command', command: `"/usr/bin/node" "${paths().statuslineScript.replace(/\\/g, '/')}"` });
+  it('is on only with the wrapper in settings.json and a signed record; the record never reaches the app', async () => {
+    const settingsFile = path.join(home, 'claude', 'settings.json');
+    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+    fs.writeFileSync(settingsFile, JSON.stringify({ statusLine: ourLine() }));
+    await writeStatuslineState({ type: 'command', command: 'my-secret-line' });
+    const u = await start(fakeProvider(), { pluginOptions: { settingsFile } });
+    const r = await req(u, '/api/config', { headers: auth });
+    expect(JSON.parse(r.body).plugin.usage).toBe('on');
+    expect(r.body).not.toContain('my-secret-line');
   });
 });
 
@@ -943,6 +1069,94 @@ describe('pairing endpoints', () => {
   });
 });
 
+describe('pairing peer check (only the hub\'s own account trades a code, Linux outside WSL)', () => {
+  // The client side of each /api/pair connection, as the fake /proc/net/tcp reports it: the test records the port
+  // its fresh socket got and the uid that socket "belongs" to.
+  let client: { port: number; uid: number } | null = null;
+  const hex4 = (n: number) => n.toString(16).toUpperCase().padStart(4, '0');
+  const fakeProc = (u: URL) => async (file: string) => {
+    if (file !== '/proc/net/tcp') throw new Error('ENOENT');
+    const lines = ['  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode'];
+    if (client) lines.push(`   0: 0100007F:${hex4(client.port)} 0100007F:${hex4(Number(u.port))} 01 00000000:00000000 00:00000000 00000000 ${client.uid} 0 4242 1 0 100 0 0 10 0`);
+    return lines.join('\n') + '\n';
+  };
+  /** POST /api/pair on a fresh socket (agent: false), recording its local port for the fake /proc. */
+  const pairAs = (u: URL, uid: number, code: string) =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const body = JSON.stringify({ code });
+      const r = http.request(
+        { host: '127.0.0.1', port: u.port, path: '/api/pair', method: 'POST', agent: false, headers: { host: `127.0.0.1:${u.port}`, 'content-type': 'application/json' } },
+        (res) => {
+          let b = '';
+          res.on('data', (c) => (b += c));
+          res.on('end', () => resolve({ status: res.statusCode!, body: b }));
+        },
+      );
+      r.on('socket', (s) => s.once('connect', () => (client = { port: s.localPort!, uid })));
+      r.on('error', reject);
+      r.end(body);
+    });
+  const issue = async (u: URL) => JSON.parse((await req(u, '/api/pair-code', { method: 'POST', headers: auth })).body).code as string;
+  const linux = (u: () => URL, more: Partial<NonNullable<HubOptions['pairPeer']>> = {}) => ({
+    platform: 'linux' as const, wsl: () => false, uid: () => 1000, littleEndian: true, read: (f: string) => fakeProc(u())(f), ...more,
+  });
+  let url: URL;
+  beforeEach(() => { client = null; });
+
+  it('same account: trades the code as before', async () => {
+    url = await start(fakeProvider(), { pairPeer: linux(() => url) });
+    const r = await pairAs(url, 1000, await issue(url));
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ token: TOKEN });
+  });
+  it('another account: 403 without the token, and the code still works for the same account afterwards', async () => {
+    const lines: string[] = [];
+    url = await start(fakeProvider(), { pairPeer: linux(() => url), log: (m) => lines.push(m) });
+    const code = await issue(url);
+    const bad = await pairAs(url, 4242, code);
+    expect(bad.status).toBe(403);
+    expect(bad.body.includes(TOKEN)).toBe(false);
+    const ok = await pairAs(url, 1000, code);
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(ok.body)).toEqual({ token: TOKEN });
+    expect(lines.some((l) => /pairing refused: .*uid 4242/.test(l))).toBe(true);
+    expect(lines.join('\n')).not.toContain(code);
+  });
+  it('the connection not in /proc/net/tcp: 403, the code stays valid', async () => {
+    url = await start(fakeProvider(), { pairPeer: linux(() => url, { read: async (f) => (f === '/proc/net/tcp' ? 'header\n' : Promise.reject(new Error('ENOENT'))) }) });
+    const code = await issue(url);
+    expect((await pairAs(url, 1000, code)).status).toBe(403);
+  });
+  it('/proc/net/tcp unreadable: the old behaviour, and one log line without the code', async () => {
+    const lines: string[] = [];
+    url = await start(fakeProvider(), { pairPeer: linux(() => url, { read: async () => { throw new Error('EACCES'); } }), log: (m) => lines.push(m) });
+    const c1 = await issue(url);
+    const c2 = await issue(url);
+    expect((await pairAs(url, 4242, c1)).status).toBe(200);
+    expect((await pairAs(url, 4242, c2)).status).toBe(200);
+    const warned = lines.filter((l) => /cannot be read/.test(l));
+    expect(warned).toHaveLength(1);
+    expect(lines.join('\n')).not.toContain(c1);
+  });
+  it('WSL, macOS and Windows skip the check', async () => {
+    for (const more of [{ wsl: () => true }, { platform: 'darwin' as const }, { platform: 'win32' as const }]) {
+      const read = vi.fn(async (f: string) => fakeProc(url)(f));
+      url = await start(fakeProvider(), { pairPeer: linux(() => url, { ...more, read }) });
+      expect((await pairAs(url, 4242, await issue(url))).status).toBe(200);
+      expect(read).not.toHaveBeenCalled();
+      await hub?.close();
+      hub = undefined;
+    }
+  });
+  it.runIf(process.platform === 'linux')('on this Linux machine, with the real /proc, the test\'s own account pairs', async () => {
+    const lines: string[] = [];
+    url = await start(fakeProvider(), { log: (m) => lines.push(m) });
+    const r = await pairAs(url, 0, await issue(url)); // the uid recorded is unused: the real /proc is read
+    expect(r.status).toBe(200);
+    expect(lines.filter((l) => /pairing refused/.test(l))).toEqual([]);
+  });
+});
+
 describe('one app window', () => {
   const J = { ...auth, 'content-type': 'application/json' };
   const ping = (u: URL, body: unknown, headers: Record<string, string> = J) =>
@@ -1206,14 +1420,18 @@ describe('attachments endpoint', () => {
 describe('resume endpoint (background sessions)', () => {
   const post = (u: URL, sid = 's1', headers: Record<string, string> = auth) => req(u, `/api/sessions/${sid}/resume`, { method: 'POST', headers });
   const live = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'interactive', sessionId: 's1', name: 'n', status: 'idle', ...over });
+  /** The folders that exist (the registered '/x' unless a test says otherwise). */
+  let dirs: Set<string>;
+  const folderExists = async (p: string) => dirs.has(p);
   beforeEach(async () => {
     resetResumeStates();
+    dirs = new Set(['/x']);
     await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42 });
   });
   it('202 starts claude --bg --resume for an ended session that no longer runs', async () => {
     await markDisconnected('s1', 'exited');
     const resume = vi.fn(async () => ({ ok: true as const }));
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [live({ sessionId: 'other' })], resume } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [live({ sessionId: 'other' })], resume } });
     const r = await post(u);
     expect(r.status).toBe(202);
     expect(resume).toHaveBeenCalledTimes(1);
@@ -1223,7 +1441,7 @@ describe('resume endpoint (background sessions)', () => {
   });
   it('409 for a connected session, and for one still running in a terminal (after /cc off)', async () => {
     const resume = vi.fn(async () => ({ ok: true as const }));
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [live()], resume } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [live()], resume } });
     expect((await post(u)).status).toBe(409);
     await markDisconnected('s1', 'off');
     expect((await post(u)).status).toBe(409);
@@ -1232,19 +1450,129 @@ describe('resume endpoint (background sessions)', () => {
   it('503 when running sessions cannot be listed: never guesses', async () => {
     await markDisconnected('s1', 'exited');
     const resume = vi.fn(async () => ({ ok: true as const }));
-    const u = await start(fakeProvider(), { bg: { listLive: async () => null, resume } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => null, resume } });
     expect((await post(u)).status).toBe(503);
     expect(resume).not.toHaveBeenCalled();
   });
   it('a failure of claude --bg becomes the resume error', async () => {
     await markDisconnected('s1', 'exited');
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: false as const, error: 'Workspace not trusted.' }) } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume: async () => ({ ok: false as const, error: 'Workspace not trusted.' }) } });
     expect((await post(u)).status).toBe(202);
     await new Promise((r) => setTimeout(r, 20));
     expect(resumeView('s1', null)).toEqual({ resumeError: 'Workspace not trusted.' });
   });
+  it('a resume that started a copy records it on the session and keeps waiting for the copy', async () => {
+    await markDisconnected('s1', 'clear');
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume: async () => ({ ok: true as const, copyId: '12d07505' }) } });
+    expect((await post(u)).status).toBe(202);
+    await vi.waitFor(async () => expect((await getRegistration('s1'))?.continuedAs).toBe('12d07505'), { timeout: 5000 });
+    expect(isResuming('s1')).toBe(true);
+  });
+  it('409 copy-running while the copy an earlier resume started still runs or is connected', async () => {
+    const COPY = '12d07505-0000-4000-8000-000000000002';
+    await markDisconnected('s1', 'clear');
+    const resume = vi.fn(async () => ({ ok: true as const }));
+    let list: LiveSession[] = [live({ sessionId: COPY, kind: 'background', bgId: '12d07505' })];
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => list, resume } });
+    // The copy has not registered yet: known by its short id only.
+    await updateRegistration('s1', { continuedAs: '12d07505' });
+    let r = await post(u);
+    expect(r.status).toBe(409);
+    expect(JSON.parse(r.body).code).toBe('copy-running');
+    // Registered and linked: refused while it runs, or while it is connected to the app.
+    await updateRegistration('s1', { continuedAs: COPY });
+    expect((await post(u)).status).toBe(409);
+    list = [];
+    await register({ sessionId: COPY, transcriptPath: '/t.jsonl', cwd: '/x', pid: 43 });
+    expect(JSON.parse((await post(u)).body).code).toBe('copy-running');
+    // The copy ended too: a new resume is allowed.
+    await markDisconnected(COPY, 'exited');
+    expect((await post(u)).status).toBe(202);
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+  it('a background job that ran /clear keeps its short id but holds another conversation: no refusal', async () => {
+    await markDisconnected('s1', 'clear');
+    await updateRegistration('s1', { continuedAs: '12d07505' });
+    const resume = vi.fn(async () => ({ ok: true as const }));
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [live({ sessionId: 'c7aea875-0000-4000-8000-000000000003', kind: 'background', bgId: '12d07505' })], resume } });
+    expect((await post(u)).status).toBe(202);
+  });
+  it('Claude Code refusing the home folder in the background gives the code home-folder (the app explains it)', async () => {
+    await markDisconnected('s1', 'exited');
+    const msg = 'Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory.';
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume: async () => ({ ok: false as const, error: msg }) } });
+    expect((await post(u)).status).toBe(202);
+    await vi.waitFor(() => expect(resumeView('s1', null)).toEqual({ resumeError: msg, resumeErrorCode: 'home-folder' }), { timeout: 5000 });
+  });
+  // Backlog "Retomar falhou com claude not found on the PATH" (0.11.9): the session's folder was a deleted worktree.
+  // The platform is pinned and the paths are that platform's own (a POSIX path read as a Windows one would not walk
+  // back to the same string): both run on every OS.
+  describe.each([
+    { platform: 'linux' as const, repo: '/repo', home: '/h', wt: (root: string, n: string) => `${root}/.claude/worktrees/${n}` },
+    { platform: 'win32' as const, repo: 'C:\\repo', home: 'C:\\Users\\h', wt: (root: string, n: string) => `${root}\\.claude\\worktrees\\${n}` },
+  ])('a registered folder that no longer exists ($platform)', ({ platform, repo, home: h, wt }) => {
+    const transcript = (cwd: string) => {
+      const f = path.join(home, 'proj', 's1.jsonl');
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, JSON.stringify({ type: 'user', cwd: '/elsewhere' }) + '\n' + JSON.stringify({ type: 'assistant', cwd }) + '\n');
+      return f;
+    };
+    const bg = (resume: () => Promise<{ ok: true }>) => ({ platform, folderExists, home: h, listLive: async () => [], resume });
+    it("resumes in the folder of the transcript's last line, and records it", async () => {
+      await register({ sessionId: 's1', transcriptPath: transcript(repo), cwd: wt(repo, 'w'), pid: 42 });
+      await markDisconnected('s1', 'exited');
+      dirs = new Set([repo]);
+      const resume = vi.fn(async () => ({ ok: true as const }));
+      const u = await start(fakeProvider(), { bg: bg(resume) });
+      expect((await post(u)).status).toBe(202);
+      expect((resume.mock.calls[0] as unknown as [{ cwd: string }])[0].cwd).toBe(repo);
+      expect((await getRegistration('s1'))?.cwd).toBe(repo);
+    });
+    it('both gone: walks back to the main checkout of the worktree', async () => {
+      await register({ sessionId: 's1', transcriptPath: transcript(`${wt(repo, 'w2')}${platform === 'win32' ? '\\' : '/'}sub`), cwd: wt(repo, 'w'), pid: 42 });
+      await markDisconnected('s1', 'exited');
+      dirs = new Set([repo]);
+      const resume = vi.fn(async () => ({ ok: true as const }));
+      const u = await start(fakeProvider(), { bg: bg(resume) });
+      expect((await post(u)).status).toBe(202);
+      expect((resume.mock.calls[0] as unknown as [{ cwd: string }])[0].cwd).toBe(repo);
+      expect((await getRegistration('s1'))?.cwd).toBe(repo);
+    });
+    it('none exists: 409 folder-missing, nothing runs and the registry keeps its folder', async () => {
+      await register({ sessionId: 's1', transcriptPath: transcript(wt(repo, 'w')), cwd: wt(repo, 'w'), pid: 42 });
+      await markDisconnected('s1', 'exited');
+      dirs = new Set();
+      const resume = vi.fn(async () => ({ ok: true as const }));
+      const u = await start(fakeProvider(), { bg: bg(resume) });
+      const r = await post(u);
+      expect(r.status).toBe(409);
+      expect(JSON.parse(r.body).code).toBe('folder-missing');
+      expect(resume).not.toHaveBeenCalled();
+      expect(isResuming('s1')).toBe(false);
+      expect((await getRegistration('s1'))?.cwd).toBe(wt(repo, 'w'));
+    });
+    it('never walks back to the home folder', async () => {
+      await register({ sessionId: 's1', transcriptPath: transcript(h), cwd: wt(h, 'w'), pid: 42 });
+      await markDisconnected('s1', 'exited');
+      // The home folder exists: only the rule keeps Resume out of it.
+      dirs = new Set([h]);
+      const resume = vi.fn(async () => ({ ok: true as const }));
+      const u = await start(fakeProvider(), { bg: bg(resume) });
+      expect(JSON.parse((await post(u)).body).code).toBe('folder-missing');
+      expect(resume).not.toHaveBeenCalled();
+    });
+  });
+  it('claude nowhere: 503 claude-missing before anything runs', async () => {
+    await markDisconnected('s1', 'exited');
+    const resume = vi.fn(async () => ({ ok: true as const }));
+    const u = await start(fakeProvider(), { bg: { claude: () => null, folderExists, listLive: async () => [], resume } });
+    const r = await post(u);
+    expect(r.status).toBe(503);
+    expect(JSON.parse(r.body).code).toBe('claude-missing');
+    expect(resume).not.toHaveBeenCalled();
+  });
   it('404 for unknown or removed sessions; 401 without token', async () => {
-    const u = await start(fakeProvider(), { bg: { listLive: async () => [], resume: async () => ({ ok: true as const }) } });
+    const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume: async () => ({ ok: true as const }) } });
     expect((await post(u, 'nope')).status).toBe(404);
     expect((await post(u, 's1', {})).status).toBe(401);
     await markRemoved('s1');
@@ -1758,6 +2086,126 @@ describe('new session endpoint (spec 2026-11-25-app-batch)', () => {
   });
 });
 
+describe('start templates (backlog idea 32)', () => {
+  const post = (u: URL, body: unknown) => req(u, '/api/sessions', { method: 'POST', headers: json, body: JSON.stringify(body) });
+  const list = (u: URL, cwd: string) => req(u, `/api/templates?cwd=${encodeURIComponent(cwd)}`, { headers: auth });
+  let me: string;
+  let proj: string;
+  const BG = 'abcd1234';
+  const SID = 'abcd1234-0000-4000-8000-000000000000';
+  const write = (file: string, text: string) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  beforeEach(() => {
+    // The native realpath, like the hub's: on Windows it also expands 8.3 short names (RUNNER~1).
+    me = fs.realpathSync.native(tmpDir('acc-me-'));
+    proj = path.join(me, 'proj');
+    write(path.join(me, '.claude', 'skills', 'coordinator', 'SKILL.md'), '---\nname: coordinator\ndescription: Coordinates developer agents.\n---\nTHE BODY\n');
+    write(path.join(me, '.claude', 'agents', 'r.md'), '---\nname: code-reviewer\ndescription: Reviews code\n---\nTHE PROMPT\n');
+    write(path.join(proj, '.claude', 'skills', 'release', 'SKILL.md'), '---\ndescription: Releases\n---\n');
+  });
+  // Skills are not offered on Windows (0.9.13): the tests of skill templates pin a platform that has them, so
+  // they run the same on every host; the Windows tests below pin win32.
+  const SKILLS = 'linux' as const;
+  const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: proj, kind: 'background', sessionId: SID, bgId: BG, name: 'n', status: 'idle', ...over });
+
+  it('lists the user and folder templates (names and descriptions only) for a folder inside the home folder', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me, platform: SKILLS } });
+    const r = await list(u, proj);
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({
+      templates: [
+        { kind: 'skill', name: 'coordinator', scope: 'user', description: 'Coordinates developer agents.' },
+        { kind: 'skill', name: 'release', scope: 'project', description: 'Releases' },
+        { kind: 'agent', name: 'code-reviewer', scope: 'user', description: 'Reviews code' },
+      ],
+    });
+    expect(r.body).not.toMatch(/THE BODY|THE PROMPT/);
+    expect((await req(u, `/api/templates?cwd=${encodeURIComponent(proj)}`)).status).toBe(401);
+  });
+
+  it('refuses a folder outside the home folder or none: it never looks into another place', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me } });
+    expect((await list(u, '/etc')).status).toBe(400);
+    expect((await req(u, '/api/templates', { headers: auth })).status).toBe(400);
+  });
+
+  it('Windows lists agents only and says skills are unavailable', async () => {
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me, platform: 'win32' } });
+    expect(JSON.parse((await list(u, proj)).body)).toEqual({ templates: [{ kind: 'agent', name: 'code-reviewer', scope: 'user', description: 'Reviews code' }], skillsUnavailable: true });
+  });
+
+  it('an agent template starts claude --bg with --agent <name>; nothing is typed afterwards', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: BG }));
+    const type = vi.fn(async () => {});
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, type, home: me } });
+    const r = await post(u, { cwd: proj, template: { kind: 'agent', name: 'code-reviewer' } });
+    expect(r.status).toBe(201);
+    expect(JSON.parse(r.body)).toEqual({ ok: true, bgId: BG });
+    expect(startFn).toHaveBeenCalledWith(expect.objectContaining({ cwd: proj, agent: 'code-reviewer' }));
+    expect(type).not.toHaveBeenCalled();
+  });
+
+  it('a template that is not offered for the folder, or malformed, gives 400 and starts nothing', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: BG }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, home: me } });
+    const unknown = await post(u, { cwd: proj, template: { kind: 'agent', name: 'coordinator' } });
+    expect(unknown.status).toBe(400);
+    expect(JSON.parse(unknown.body).code).toBe('unknown-template');
+    // The folder's own skill is offered only for that folder.
+    expect((await post(u, { cwd: me, template: { kind: 'skill', name: 'release' } })).status).toBe(400);
+    for (const template of [{ kind: 'skill', name: 'a; rm' }, { kind: 'command', name: 'coordinator' }, 'coordinator', ['skill'], { kind: 'skill' }]) {
+      expect((await post(u, { cwd: proj, template })).status).toBe(400);
+    }
+    expect(startFn).not.toHaveBeenCalled();
+    // None (null or absent) starts a plain session.
+    expect((await post(u, { cwd: proj, template: null })).status).toBe(201);
+    expect(startFn).toHaveBeenCalledWith(expect.not.objectContaining({ agent: expect.anything() }));
+  });
+
+  it('a skill template types /<name> once the new session has connected and is free (two looks in a row)', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: BG }));
+    let typed: (v: [string, string]) => void = () => {};
+    const done = new Promise<[string, string]>((r) => (typed = r));
+    const type = vi.fn(async (id: string, text: string) => typed([id, text]));
+    let looks = 0;
+    const listLive = async () => {
+      looks++;
+      return looks < 3 ? [] : [bgLive()];
+    };
+    const u = await start(fakeProvider(), { bg: { listLive, start: startFn, type, home: me, platform: SKILLS, templateWatch: { intervalMs: 1, sleep: () => new Promise((res) => setTimeout(res, 1)) } } });
+    const r = await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator' } });
+    expect(r.status).toBe(201);
+    expect(JSON.parse(r.body)).toEqual({ ok: true, bgId: BG, template: 'pending' });
+    expect(startFn).toHaveBeenCalledWith(expect.not.objectContaining({ agent: expect.anything() }));
+    // Not connected yet: nothing typed while the registration is missing.
+    await new Promise((res) => setTimeout(res, 30));
+    expect(type).not.toHaveBeenCalled();
+    await register({ sessionId: SID, transcriptPath: '/t.jsonl', cwd: proj, pid: 7 });
+    expect(await done).toEqual([BG, '/coordinator']);
+    expect(type).toHaveBeenCalledTimes(1);
+  });
+
+  it('a skill template without a short id from claude --bg says it was not typed', async () => {
+    const type = vi.fn(async () => {});
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => ({ ok: true as const }), type, home: me, platform: SKILLS } });
+    const r = await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator' } });
+    expect(r.status).toBe(201);
+    expect(JSON.parse(r.body)).toEqual({ ok: true, template: 'not-typed' });
+    expect(type).not.toHaveBeenCalled();
+  });
+
+  it('Windows: a skill template is refused before anything starts', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: BG }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, home: me, platform: 'win32' } });
+    const r = await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator' } });
+    expect(r.status).toBe(400);
+    expect(JSON.parse(r.body).code).toBe('template-unavailable');
+    expect(startFn).not.toHaveBeenCalled();
+  });
+});
+
 describe('folder browser and any folder (spec 2026-11-25-any-folder)', () => {
   const post = (u: URL, body: unknown) => req(u, '/api/sessions', { method: 'POST', headers: json, body: JSON.stringify(body) });
   let me: string;
@@ -1823,6 +2271,21 @@ describe('folder browser and any folder (spec 2026-11-25-any-folder)', () => {
       expect(r.body).not.toContain(root);
     }
     expect(startFn).not.toHaveBeenCalled();
+  });
+
+  it('the home folder itself is left to Claude Code: the hub does not refuse it (2.1.347 runs background sessions there)', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: 'abcd1234' }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, home: me } });
+    expect((await post(u, { cwd: me })).status).toBe(201);
+    expect(startFn).toHaveBeenCalledWith(expect.objectContaining({ cwd: me }));
+  });
+
+  it('502 with code "home-folder" when claude --bg refuses with the home folder message (not "untrusted")', async () => {
+    const msg = 'Error: Workspace not trusted. The home directory is trusted one session at a time — start this from an interactive terminal there, or from a project directory.';
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => ({ ok: false as const, error: msg }), home: me } });
+    const r = await post(u, { cwd: path.join(me, 'new-proj') });
+    expect(r.status).toBe(502);
+    expect(JSON.parse(r.body)).toEqual({ error: msg, code: 'home-folder' });
   });
 
   it('502 with code "untrusted" when claude --bg refuses the folder as not trusted', async () => {
@@ -2121,5 +2584,401 @@ describe('file explorer: GET /api/sessions/:sid/files/list (2026-12-04)', () => 
     const r = JSON.parse((await list(u, null, auth, 's2')).body);
     expect(r.entries.map((e: { name: string }) => e.name)).toEqual(['outside', 'proj']);
     expect((await list(u, '.ssh', auth, 's2')).status).toBe(403);
+  });
+});
+
+describe('failure logs mask the secrets (0.9.0 test "Hub dividido em módulos")', () => {
+  // Fake values only: another hub's token in an app link, a connection key in its two known shapes. A bare hash,
+  // an address and an id are not secrets and stay as they are (decision of 2026-12-05).
+  const OTHER_TOKEN = 'f0'.repeat(32);
+  const KEY = 'k3y-' + 'b'.repeat(40);
+  const HASH = 'deadbeef'.repeat(8);
+  const failure = (head: string) =>
+    `${head} ${TOKEN} http://127.0.0.1:7777/#token=${OTHER_TOKEN} AI Chat Center key: ${KEY} [AI Chat Center message id=m1 key=${KEY}] commit ${HASH} GET http://localhost:4000/graphql session 5e1b5e9b`;
+  const masked = (head: string) =>
+    `${head} [redacted] http://127.0.0.1:7777/#token=•••• AI Chat Center key: [redacted] [AI Chat Center message id=m1 key=[redacted]] commit ${HASH} GET http://localhost:4000/graphql session 5e1b5e9b`;
+  const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'background', bgId: '5e1b5e9b', sessionId: 's1', name: 'n', status: 'waiting', ...over });
+  const newSession = (u: URL) => req(u, '/api/sessions', { method: 'POST', headers: json, body: JSON.stringify({ cwd: '/proj/a' }) });
+
+  it('new session: the output of claude --bg is logged with the token and keys masked, the rest untouched', async () => {
+    await register({ sessionId: 's9', transcriptPath: '/t9.jsonl', cwd: '/proj/a', pid: 49 });
+    const logs: string[] = [];
+    const u = await start(fakeProvider(), { log: (m) => logs.push(m), bg: { listLive: async () => [], start: async () => ({ ok: false as const, error: failure('boom') }), folderExists: async () => true } });
+    expect((await newSession(u)).status).toBe(502);
+    expect(logs.find((l) => l.startsWith('new session in '))).toBe(`new session in /proj/a failed: ${masked('boom')}`);
+  });
+
+  it('Resume: a failure of claude --bg is logged masked', async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/proj/x', pid: 42 });
+    await markDisconnected('s1', 'exited');
+    const logs: string[] = [];
+    const u = await start(fakeProvider(), { log: (m) => logs.push(m), bg: { folderExists: async () => true, listLive: async () => [], resume: async () => ({ ok: false as const, error: failure('nope') }) } });
+    expect((await req(u, '/api/sessions/s1/resume', { method: 'POST', headers: auth })).status).toBe(202);
+    await vi.waitFor(() => expect(logs.some((l) => l.startsWith('resume of s1'))).toBe(true));
+    expect(logs.find((l) => l.startsWith('resume of s1'))).toBe(`resume of s1 failed: ${masked('nope')}`);
+  });
+
+  it('open terminal: a failure is logged masked', async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/proj/x', pid: 42 });
+    const logs: string[] = [];
+    const openTerminal = async () => ({ ok: false as const, code: 'spawn-failed' as const, error: failure('no terminal') });
+    const u = await start(fakeProvider(), { log: (m) => logs.push(m), bg: { listLive: async () => [bgLive()], openTerminal } });
+    await req(u, '/api/sessions/s1/open-terminal', { method: 'POST', headers: auth });
+    expect(logs.find((l) => l.startsWith('open terminal for s1'))).toBe(`open terminal for s1 failed: ${masked('no terminal')}`);
+  });
+
+  it('a line with no secret is logged as it is', async () => {
+    await register({ sessionId: 's9', transcriptPath: '/t9.jsonl', cwd: '/proj/a', pid: 49 });
+    const logs: string[] = [];
+    const plain = `Workspace not trusted: /home/u/proj ${HASH} http://localhost:4000/graphql`;
+    const u = await start(fakeProvider(), { log: (m) => logs.push(m), bg: { listLive: async () => [], start: async () => ({ ok: false as const, error: plain }), folderExists: async () => true } });
+    await newSession(u);
+    expect(logs.find((l) => l.startsWith('new session in '))).toBe(`new session in /proj/a failed: ${plain}`);
+  });
+});
+
+describe('plugin update endpoint (Update button, backlog idea 29)', () => {
+  const post = (u: URL, sid = 's1', headers: Record<string, string> = auth) => req(u, `/api/sessions/${sid}/plugin-update`, { method: 'POST', headers });
+  const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'background', bgId: '5e1b5e9b', sessionId: 's1', name: 'n', status: 'idle', ...over });
+  const CFG = '/home/u/.claude';
+  beforeEach(async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42, configDir: CFG, version: '0.0.1' });
+  });
+
+  it('runs the update with the session config dir, then types /reload-plugins into idle background sessions on an older plugin', async () => {
+    // s2: a terminal window (manual); s3: already current; s4: another config dir; s5: a busy background session.
+    await register({ sessionId: 's2', transcriptPath: '/t2.jsonl', cwd: '/x', pid: 43, configDir: CFG, version: '0.0.1' });
+    await register({ sessionId: 's3', transcriptPath: '/t3.jsonl', cwd: '/x', pid: 44, configDir: CFG, version: '99.0.0' });
+    await register({ sessionId: 's4', transcriptPath: '/t4.jsonl', cwd: '/x', pid: 45, configDir: '/other', version: '0.0.1' });
+    await register({ sessionId: 's5', transcriptPath: '/t5.jsonl', cwd: '/x', pid: 46, configDir: CFG, version: '0.0.1' });
+    await setBusy('s5');
+    const updatePlugin = vi.fn(async () => ({ outcome: 'updated' as const, from: '0.0.1', to: '99.0.0' }));
+    const type = vi.fn(async () => {});
+    const live = [
+      bgLive(),
+      bgLive({ sessionId: 's2', kind: 'interactive', bgId: undefined, pid: 43 }),
+      bgLive({ sessionId: 's3', bgId: '00000003' }),
+      bgLive({ sessionId: 's4', bgId: '00000004' }),
+      bgLive({ sessionId: 's5', bgId: '00000005', status: 'busy' }),
+    ];
+    const u = await start(fakeProvider(), { bg: { listLive: async () => live, type, updatePlugin, platform: 'linux' } });
+    const r = await post(u);
+    expect(r.status).toBe(200);
+    expect(updatePlugin).toHaveBeenCalledWith(CFG);
+    const body = JSON.parse(r.body);
+    expect(body).toMatchObject({ outcome: 'updated', from: '0.0.1', to: '99.0.0', reloaded: ['s1'] });
+    expect([...body.manual].sort()).toEqual(['s2', 's5']);
+    expect(type).toHaveBeenCalledTimes(1);
+    expect(type).toHaveBeenCalledWith('5e1b5e9b', '/reload-plugins');
+  });
+
+  it('up to date or installed from a folder: sessions older than the hub are still reloaded', async () => {
+    const type = vi.fn(async () => {});
+    let result: { outcome: 'up-to-date'; version: string } | { outcome: 'folder' } = { outcome: 'up-to-date', version: VERSION };
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type, updatePlugin: async () => result, platform: 'linux' } });
+    expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'up-to-date', version: VERSION, reloaded: ['s1'], manual: [] });
+    result = { outcome: 'folder' };
+    expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'folder', reloaded: ['s1'], manual: [] });
+    // A session on the hub's version is left alone.
+    await updateRegistration('s1', { version: VERSION });
+    expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'folder', reloaded: [], manual: [] });
+    expect(type).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failure shows the start of the message with the token and home folder masked; sessions still reload', async () => {
+    const homeDir = os.homedir();
+    const updatePlugin = async () => ({ outcome: 'failed' as const, error: `Failed to refresh marketplace: clone into ${homeDir}/.claude/plugins/x failed #token=${TOKEN}` });
+    const logs: string[] = [];
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type: async () => {}, updatePlugin, platform: 'linux' }, log: (m) => logs.push(m) });
+    const body = JSON.parse((await post(u)).body);
+    expect(body.outcome).toBe('failed');
+    expect(body.error).toContain('clone into ~/.claude/plugins/x failed');
+    expect(body.error).not.toContain(TOKEN);
+    expect(body.reloaded).toEqual(['s1']);
+    expect(logs.join('\n')).toContain('plugin update failed');
+    expect(logs.join('\n')).not.toContain(TOKEN);
+  });
+
+  it('one update at a time (409 update-running); a session the hub could not type into is left for the terminal', async () => {
+    let release!: () => void;
+    const updatePlugin = vi.fn(() => new Promise<{ outcome: 'folder' }>((r) => (release = () => r({ outcome: 'folder' }))));
+    const type = vi.fn(async () => {
+      throw new Error('the session prompt did not show');
+    });
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type, updatePlugin, platform: 'linux' } });
+    const first = post(u);
+    await vi.waitFor(() => expect(updatePlugin).toHaveBeenCalledTimes(1));
+    const second = await post(u);
+    expect(second.status).toBe(409);
+    expect(JSON.parse(second.body).code).toBe('update-running');
+    release();
+    expect(JSON.parse((await first).body)).toMatchObject({ reloaded: [], manual: ['s1'] });
+    expect(updatePlugin).toHaveBeenCalledTimes(1);
+  });
+
+  it('on Windows nothing is typed: every older session is manual', async () => {
+    const type = vi.fn(async () => {});
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type, updatePlugin: async () => ({ outcome: 'folder' as const }), platform: 'win32' } });
+    expect(JSON.parse((await post(u)).body)).toMatchObject({ reloaded: [], manual: ['s1'] });
+    expect(type).not.toHaveBeenCalled();
+  });
+
+  it('POST only, with the token; 404 for an unknown or removed session', async () => {
+    const updatePlugin = vi.fn(async () => ({ outcome: 'folder' as const }));
+    const u = await start(fakeProvider(), { bg: { listLive: async () => [], updatePlugin, platform: 'linux' } });
+    expect((await post(u, 's1', {})).status).toBe(401);
+    expect((await req(u, '/api/sessions/s1/plugin-update', { headers: auth })).status).toBe(404);
+    expect((await post(u, 'nope')).status).toBe(404);
+    await markRemoved('s1');
+    expect((await post(u)).status).toBe(404);
+    expect(updatePlugin).not.toHaveBeenCalled();
+  });
+});
+
+describe('new version notice: GET /api/sessions and POST /api/plugin-update (spec 2026-12-10-new-version-notice)', () => {
+  const FOLDER = { kind: 'folder' as const, root: '/home/u/src/ai-chat-center/plugin' };
+  const MARKET = { kind: 'marketplace' as const, configDir: '/home/u/.claude', repo: 'marcelod/ai-chat-center', pluginPath: 'plugin' };
+  const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'background', bgId: '5e1b5e9b', sessionId: 's1', name: 'n', status: 'idle', ...over });
+  /** HubUpdates with everything injected; `fire` sends a change as the checker does. */
+  function fakeUpdates(over: Partial<NonNullable<HubOptions['updates']>> = {}) {
+    const listeners = new Set<() => void>();
+    const base = {
+      newVersion: vi.fn((): { version: string; kind: 'marketplace' | 'folder' } | undefined => undefined),
+      current: vi.fn(() => VERSION),
+      install: vi.fn((): import('../../src/shared/updateCheck.js').PluginInstall | null => FOLDER),
+      refresh: vi.fn(),
+      onChange: (fn: () => void) => {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+      updateFolder: vi.fn(async (): Promise<import('../../src/shared/updateCheck.js').FolderUpdateResult> => ({ outcome: 'updated', from: '0.0.1', to: '99.0.0' })),
+      swapHub: vi.fn(),
+    };
+    const u = { ...base, ...over } as typeof base;
+    return { u, fire: () => listeners.forEach((f) => f()) };
+  }
+  const post = (u: URL, headers: Record<string, string> = auth) => req(u, '/api/plugin-update', { method: 'POST', headers });
+
+  it('the list carries newVersion while the check finds one; a change is sent on the stream', async () => {
+    const { u: updates, fire } = fakeUpdates();
+    const u = await start(fakeProvider(), { updates });
+    expect(JSON.parse((await req(u, '/api/sessions', { headers: auth })).body).newVersion).toBeUndefined();
+    updates.newVersion.mockReturnValue({ version: '99.0.0', kind: 'folder' });
+    expect(JSON.parse((await req(u, '/api/sessions', { headers: auth })).body).newVersion).toEqual({ version: '99.0.0', kind: 'folder' });
+    const s = await openStream(u, `/api/stream?token=${TOKEN}`);
+    fire();
+    expect(await s.next(/event: sessions/)).toContain('"type":"sessions"');
+    s.req.destroy();
+  });
+
+  it('token and Origin required; no body taken; 409 no-install without an install', async () => {
+    const { u: updates } = fakeUpdates();
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [], platform: 'linux' } });
+    expect((await post(u, {})).status).toBe(401);
+    expect((await post(u, { ...auth, origin: 'http://evil.example' })).status).toBe(403);
+    expect((await req(u, '/api/plugin-update', { headers: auth })).status).toBe(404);
+    expect(updates.updateFolder).not.toHaveBeenCalled();
+    updates.install.mockReturnValue(null);
+    const r = await post(u);
+    expect(r.status).toBe(409);
+    expect(JSON.parse(r.body).code).toBe('no-install');
+    await hub!.close();
+    hub = undefined;
+    const bare = await start(fakeProvider());
+    expect(JSON.parse((await post(bare)).body).code).toBe('no-install');
+  });
+
+  it('folder: fast-forward, reload the older sessions, refresh the notice, then the hub swap after the answer', async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42, version: '0.0.1' });
+    const { u: updates } = fakeUpdates();
+    const type = vi.fn(async () => {});
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [bgLive()], type, platform: 'linux' } });
+    const r = await post(u);
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ outcome: 'updated', from: '0.0.1', to: '99.0.0', reloaded: ['s1'], manual: [], hubSwap: true });
+    expect(updates.updateFolder).toHaveBeenCalledWith(FOLDER, expect.any(Function));
+    expect(type).toHaveBeenCalledWith('5e1b5e9b', '/reload-plugins');
+    expect(updates.refresh).toHaveBeenCalled();
+    await vi.waitFor(() => expect(updates.swapHub).toHaveBeenCalledWith(FOLDER));
+  });
+
+  it('folder: every blocked reason is answered with its code only; up-to-date answers the current version; no swap', async () => {
+    const { u: updates } = fakeUpdates();
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [], platform: 'linux' } });
+    for (const reason of FOLDER_BLOCKS) {
+      updates.updateFolder.mockResolvedValueOnce({ outcome: 'blocked', reason });
+      expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'blocked', reason, reloaded: [], manual: [] });
+    }
+    updates.updateFolder.mockResolvedValueOnce({ outcome: 'blocked', reason: 'up-to-date' });
+    expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'up-to-date', version: VERSION, reloaded: [], manual: [] });
+    expect(updates.swapHub).not.toHaveBeenCalled();
+  });
+
+  it('no path, URL or git output in any answer: extra fields, a bad reason and a throw carrying them', async () => {
+    const homeDir = os.homedir();
+    const secretUrl = 'https://user:ghp_token123@github.com/marcelod/ai-chat-center.git';
+    const logs: string[] = [];
+    const { u: updates } = fakeUpdates();
+    const u = await start(fakeProvider(), { updates, log: (m) => logs.push(m), bg: { listLive: async () => [], platform: 'linux' } });
+    const answers: string[] = [];
+    const bad = [
+      { outcome: 'updated', from: `${homeDir}/x`, to: secretUrl, stderr: `fatal: ${secretUrl}`, root: FOLDER.root },
+      { outcome: 'blocked', reason: `fetch-failed: ${secretUrl}`, path: homeDir },
+      { outcome: 'blocked', reason: 'dirty', stderr: `M ${homeDir}/plugin/x`, url: secretUrl },
+      { weird: secretUrl },
+    ];
+    for (const b of bad) {
+      updates.updateFolder.mockResolvedValueOnce(b as never);
+      answers.push((await post(u)).body);
+    }
+    updates.updateFolder.mockRejectedValueOnce(new Error(`git fetch ${secretUrl} failed in ${homeDir}/src`));
+    answers.push((await post(u)).body);
+    for (const a of answers) {
+      expect(a).not.toContain(homeDir);
+      expect(a).not.toContain('ghp_token123');
+      expect(a).not.toContain('github.com');
+      expect(a).not.toContain('fatal');
+    }
+    expect(JSON.parse(answers[0])).toEqual({ outcome: 'updated', reloaded: [], manual: [], hubSwap: true });
+    expect(JSON.parse(answers[2])).toEqual({ outcome: 'blocked', reason: 'dirty', reloaded: [], manual: [] });
+    expect(JSON.parse(answers[4]).outcome).toBe('failed');
+    const logged = logs.join('\n');
+    expect(logged).toContain('plugin folder update failed: git fetch https://github.com/marcelod/ai-chat-center.git failed in ~/src');
+    expect(logged).not.toContain('ghp_token123');
+  });
+
+  it("folder: git's error line (the note) goes to the hub log only: home as ~, no URL user info, no app token", async () => {
+    const homeDir = os.homedir();
+    const logs: string[] = [];
+    const { u: updates } = fakeUpdates({
+      updateFolder: vi.fn(async (_i: unknown, note?: (line: string) => void) => {
+        note?.(`folder update: merge-refused (git merge (exit 1): error: https://me:ghp_tok3n@github.com/o/r.git in ${homeDir}/src/acc/plugin/new.txt ${TOKEN})`);
+        return { outcome: 'blocked' as const, reason: 'refused' as const };
+      }),
+    });
+    const u = await start(fakeProvider(), { updates, log: (m) => logs.push(m), bg: { listLive: async () => [], platform: 'linux' } });
+    const r = await post(u);
+    expect(JSON.parse(r.body)).toEqual({ outcome: 'blocked', reason: 'refused', reloaded: [], manual: [] });
+    expect(r.body).not.toContain('merge-refused');
+    const line = logs.find((l) => l.startsWith('folder update: merge-refused'));
+    expect(line).toContain('error: https://github.com/o/r.git in ~/src/acc/plugin/new.txt');
+    const logged = logs.join('\n');
+    expect(logged).not.toContain('ghp_tok3n');
+    expect(logged).not.toContain(homeDir);
+    expect(logged).not.toContain(TOKEN);
+  });
+
+  it('marketplace: claude plugin update in the install config dir (undefined for the default one), no swap', async () => {
+    const homeDir = path.join(home, 'h');
+    const updatePlugin = vi.fn(async () => ({ outcome: 'updated' as const, from: '0.0.1', to: '99.0.0' }));
+    const { u: updates } = fakeUpdates({ install: vi.fn(() => ({ ...MARKET, configDir: path.join(homeDir, '.claude') })) });
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [], updatePlugin, home: homeDir, platform: 'linux' } });
+    expect(JSON.parse((await post(u)).body)).toEqual({ outcome: 'updated', from: '0.0.1', to: '99.0.0', reloaded: [], manual: [] });
+    expect(updatePlugin).toHaveBeenCalledWith(undefined);
+    updates.install.mockReturnValue({ ...MARKET, configDir: '/work/.claude' });
+    await post(u);
+    expect(updatePlugin).toHaveBeenLastCalledWith('/work/.claude');
+    expect(updates.updateFolder).not.toHaveBeenCalled();
+    expect(updates.swapHub).not.toHaveBeenCalled();
+    expect(updates.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('one update at a time, shared with the per-session button (409 update-running)', async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42, version: '0.0.1' });
+    let release!: () => void;
+    const { u: updates } = fakeUpdates({
+      updateFolder: vi.fn(() => new Promise<import('../../src/shared/updateCheck.js').FolderUpdateResult>((r) => (release = () => r({ outcome: 'blocked', reason: 'dirty' })))),
+    });
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [], updatePlugin: async () => ({ outcome: 'folder' as const }), platform: 'linux' } });
+    const first = post(u);
+    await vi.waitFor(() => expect(updates.updateFolder).toHaveBeenCalledTimes(1));
+    const second = await post(u);
+    expect(second.status).toBe(409);
+    expect(JSON.parse(second.body).code).toBe('update-running');
+    const perSession = await req(u, '/api/sessions/s1/plugin-update', { method: 'POST', headers: auth });
+    expect(perSession.status).toBe(409);
+    release();
+    expect(JSON.parse((await first).body).reason).toBe('dirty');
+  });
+
+  it('the per-session button on a folder install fast-forwards the hub plugin folder', async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42, version: '0.0.1' });
+    const { u: updates } = fakeUpdates();
+    const u = await start(fakeProvider(), { updates, bg: { listLive: async () => [], updatePlugin: async () => ({ outcome: 'folder' as const }), platform: 'linux' } });
+    const r = await req(u, '/api/sessions/s1/plugin-update', { method: 'POST', headers: auth });
+    expect(JSON.parse(r.body)).toEqual({ outcome: 'updated', from: '0.0.1', to: '99.0.0', reloaded: [], manual: ['s1'], hubSwap: true });
+    await vi.waitFor(() => expect(updates.swapHub).toHaveBeenCalledWith(FOLDER));
+    // The hub not on a plugin folder (a marketplace install): the per-session answer stays `folder`.
+    updates.install.mockReturnValue(MARKET);
+    const again = await req(u, '/api/sessions/s1/plugin-update', { method: 'POST', headers: auth });
+    expect(JSON.parse(again.body).outcome).toBe('folder');
+    expect(updates.updateFolder).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Backlog "Retomar falhou com claude not found on the PATH" (0.11.9): every route that runs claude answers the same
+// claude-missing (503) the app explains when its full path is nowhere, and nothing runs.
+describe('claude nowhere: claude-missing (503) from every route that runs it', () => {
+  const missing = (r: { status: number; body: string }) => {
+    expect(r.status).toBe(503);
+    expect(JSON.parse(r.body).code).toBe('claude-missing');
+  };
+  const bgLive = (over: Partial<LiveSession> = {}): LiveSession => ({ pid: 7, cwd: '/x', kind: 'background', bgId: '5e1b5e9b', sessionId: 's1', name: 'n', status: 'idle', ...over });
+  beforeEach(async () => {
+    await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/proj/a', pid: 42 });
+  });
+
+  it('new session: checked before starting; a start that says so, and a folder gone meanwhile, too', async () => {
+    const startFn = vi.fn(async () => ({ ok: true as const, bgId: 'abcd1234' }));
+    let u = await start(fakeProvider(), { bg: { claude: () => null, listLive: async () => [], start: startFn, folderExists: async () => true } });
+    const post = (body: unknown) => req(u, '/api/sessions', { method: 'POST', headers: json, body: JSON.stringify(body) });
+    missing(await post({ cwd: '/proj/a' }));
+    expect(startFn).not.toHaveBeenCalled();
+    await hub?.close();
+    let result: { ok: false; error: string; code: 'claude-missing' | 'folder-missing' } = { ok: false, error: 'claude not found on the PATH', code: 'claude-missing' };
+    u = await start(fakeProvider(), { bg: { listLive: async () => [], start: async () => result, folderExists: async () => true } });
+    missing(await post({ cwd: '/proj/a' }));
+    result = { ok: false, error: 'the folder does not exist', code: 'folder-missing' };
+    const r = await post({ cwd: '/proj/a' });
+    expect(r.status).toBe(400);
+    expect(JSON.parse(r.body).code).toBe('folder-missing');
+  });
+
+  it('stop, respawn, rm and the stopped list: checked first; a run that says so, too', async () => {
+    const manage = vi.fn(async () => ({ ok: true as const }));
+    const listStopped = vi.fn(async () => []);
+    let u = await start(fakeProvider(), { bg: { claude: () => null, listLive: async () => [bgLive()], manage, listStopped } });
+    for (const action of ['stop', 'respawn', 'rm']) missing(await req(u, `/api/sessions/s1/${action}`, { method: 'POST', headers: auth }));
+    missing(await req(u, '/api/background/stopped', { headers: auth }));
+    missing(await req(u, '/api/background/abcdef01/rm', { method: 'POST', headers: auth }));
+    missing(await req(u, '/api/background/abcdef01/respawn', { method: 'POST', headers: auth }));
+    expect(manage).not.toHaveBeenCalled();
+    expect(listStopped).not.toHaveBeenCalled();
+    await hub?.close();
+    u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], manage: async () => ({ ok: false as const, error: 'claude not found on the PATH', code: 'claude-missing' as const }) } });
+    missing(await req(u, '/api/sessions/s1/stop', { method: 'POST', headers: auth }));
+  });
+
+  it('open in terminal, a typed command, the session screen and the plugin update', async () => {
+    const u = await start(fakeProvider(), {
+      bg: {
+        listLive: async () => [bgLive()],
+        openTerminal: async () => ({ ok: false as const, code: 'claude-missing' as const, error: 'claude not found on the PATH' }),
+        type: async () => {
+          throw new ClaudeMissingError('script');
+        },
+        screen: async () => {
+          throw new ClaudeMissingError();
+        },
+        updatePlugin: async () => {
+          throw new ClaudeMissingError();
+        },
+        platform: 'linux',
+      },
+    });
+    missing(await req(u, '/api/sessions/s1/open-terminal', { method: 'POST', headers: auth }));
+    missing(await req(u, '/api/sessions/s1/command', { method: 'POST', headers: json, body: JSON.stringify({ text: '/compact' }) }));
+    missing(await req(u, '/api/sessions/s1/screen', { headers: auth }));
+    missing(await req(u, '/api/sessions/s1/plugin-update', { method: 'POST', headers: auth }));
   });
 });

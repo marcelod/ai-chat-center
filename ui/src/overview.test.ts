@@ -93,7 +93,7 @@ describe('overview order and groups', () => {
     );
     expect(sortRows(rows).map((r) => r.key)).toEqual(['wait', 'busy', 'new-idle', 'old-idle', 'ended', 'other:nc']);
   });
-  it('groups by folder, pinned ones included, ordered by best state then newest', () => {
+  it('groups by project, pinned ones included, ordered by best state then newest', () => {
     const rows = overviewRows(
       [
         sv({ sessionId: 'p', cwd: '/home/me/x/', pinned: true, lastEvent: msg(9) }),

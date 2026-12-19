@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { TranscriptReader } from '../../src/hub/transcript/reader.js';
 import { readTranscriptTail } from '../../src/hub/transcript/tail.js';
 import { userTexts } from '../../src/hub/suggestions.js';
@@ -13,7 +14,8 @@ import { plainReader } from '../../src/core/fsAtomic.js';
 import type { ChatEvent } from '../../src/shared/types.js';
 import { tmpDir } from '../helpers/tmp.js';
 
-const ROOT = new URL('../fixtures/claude-code/', import.meta.url).pathname;
+// fileURLToPath, not URL.pathname: on Windows the pathname is /D:/… and path.join turns it into D:\D:\….
+const ROOT = fileURLToPath(new URL('../fixtures/claude-code/', import.meta.url));
 const KEYS = ['fixture-key-0001'];
 const ts = (h: number, m: number) => new Date(Date.UTC(2026, 0, 15, h, m)).toISOString();
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -162,7 +164,8 @@ describe('Claude Code fixtures', () => {
   });
 
   it('every sample file has its test', () => {
-    const tested = new Set([...Object.keys(TRANSCRIPTS), '2.1.337/agents.json', '2.1.337/agents-all.json', '2.1.336/job-state-blocked.json', '2.1.336/job-state-active.json']);
+    // The rendered screens of the permission mode switch are read in test/hub/permissionMode.test.ts.
+    const tested = new Set([...Object.keys(TRANSCRIPTS), '2.1.337/agents.json', '2.1.337/agents-all.json', '2.1.336/job-state-blocked.json', '2.1.336/job-state-active.json', '2.1.347/mode-screens']);
     const all = versions.flatMap((v) => fs.readdirSync(path.join(ROOT, v)).filter((f) => f !== 'README.md').map((f) => `${v}/${f}`));
     expect(all.filter((f) => !tested.has(f))).toEqual([]);
   });

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
+import { CHIP } from './chip';
+import { ChevronDownIcon } from './icons';
 import { EFFORTS, MODELS } from './NewSessionDialog';
 
 // Switching the model and the effort of a background session from the app (spec 2026-11-25-app-batch).
@@ -101,7 +103,7 @@ export function SessionControls({ onCommand, working, unavailable = false, unava
   const currentEffort = pending.effort ?? applied.effort?.value ?? effort;
   const label = [pending.model ?? applied.model?.value ?? model ?? t('ui.chat.model'), currentEffort].filter(Boolean).join(' · ');
   const waiting = working && (pending.model || pending.effort);
-  const chipCls = 'inline-flex h-6 min-w-0 max-w-[14rem] items-center gap-1 rounded-full border px-2 text-[11px]';
+  const chipCls = `${CHIP} max-w-[14rem]`;
   const item = 'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink hover:bg-field aria-checked:bg-field';
 
   return (
@@ -116,7 +118,7 @@ export function SessionControls({ onCommand, working, unavailable = false, unava
         <span
           title={t(unavailableHint)}
           aria-label={`${label}. ${t(unavailableHint)}`}
-          className={`${chipCls} border-line bg-field text-muted`}
+          className={`${chipCls} border-line text-muted`}
         >
           <span className="truncate">{label}</span>
         </span>
@@ -130,12 +132,10 @@ export function SessionControls({ onCommand, working, unavailable = false, unava
           title={t('ui.chat.switchSavesDefault')}
           disabled={busy}
           onClick={() => (open ? close() : setOpen(true))}
-          className={`${chipCls} bg-field text-ink disabled:opacity-50 ${open ? 'border-accent' : 'border-line'}`}
+          className={`${chipCls} text-ink hover:bg-field disabled:opacity-50 ${open ? 'border-accent' : 'border-line'}`}
         >
           <span className="truncate">{label}</span>
-          <span aria-hidden="true" className="text-[10px] text-muted">
-            ▾
-          </span>
+          <ChevronDownIcon width={12} height={12} className="shrink-0 text-muted" />
         </button>
       )}
       {open && (
@@ -188,10 +188,10 @@ export function SessionControls({ onCommand, working, unavailable = false, unava
               className={`${item} ${effortOpen ? 'bg-field' : ''}`}
             >
               <span>
-                🧠 {t('ui.chat.switchEffort')}
+                {t('ui.chat.switchEffort')}
                 {currentEffort ? `: ${currentEffort}` : ''}
               </span>
-              <span aria-hidden="true">›</span>
+              <ChevronDownIcon width={14} height={14} className="-rotate-90 shrink-0 text-muted" />
             </button>
           </div>
         </div>

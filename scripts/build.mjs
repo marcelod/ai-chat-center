@@ -20,6 +20,7 @@ await build({
     hub: path.join(root, 'src/bin/hub.ts'),
     open: path.join(root, 'src/bin/open.ts'),
     statusline: path.join(root, 'src/bin/statusline.ts'),
+    wake: path.join(root, 'src/bin/wake.ts'),
   },
   outdir: dist,
   bundle: true,

@@ -1,14 +1,20 @@
-import type { ChatEvent, ProviderChange, SessionsResponse, StoppedBackground, SubagentInfo } from '@shared/types';
+import type { ChatEvent, PluginOptions, PluginUpdateResponse, ProviderChange, SessionsResponse, StartTemplateKind, StartTemplatesResponse, StoppedBackground, SubagentInfo } from '@shared/types';
 import type { BackgroundPreset } from '@shared/background';
 import type { SearchHit } from '@shared/search';
 import type { SuggestedReply } from '@shared/quickReplies';
 import type { WindowSize } from '@shared/windowSize';
 import type { ChangelogEntry } from '@shared/changelog';
 import type { FolderEntries } from '@shared/fileTypes';
+import type { Run, Schedule, ScheduleDraft, SchedulesResponse } from '@shared/schedules';
 
 export type Language = 'en' | 'pt-BR';
-/** `platform`: the hub's (`win32`, `linux`, `darwin`…); absent from an older hub. */
-export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize; terminal?: boolean; platform?: string };
+/**
+ * `platform`: the hub's (`win32`, `linux`, `darwin`…); absent from an older hub. `plugin`: the `/cc` options for
+ * Settings → Plugin (absent from a hub before 0.11.4).
+ */
+export type UiConfig = { language: Language; answersFromApp: boolean; windowSize?: WindowSize; terminal?: boolean; platform?: string; plugin?: PluginOptions };
+/** What the app may change in the config: the hub refuses any other key (400). */
+export type ConfigPatch = { language?: Language; openWindow?: boolean; checkUpdates?: boolean };
 
 const TOKEN_KEY = 'acc.token';
 
@@ -193,15 +199,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 401) dropToken();
   if (!res.ok) {
     const body = await errorBody(res);
-    throw Object.assign(new ApiError(res.status, body.code), body.detail ? { detail: body.detail } : {});
+    throw Object.assign(
+      new ApiError(res.status, body.code),
+      body.detail ? { detail: body.detail } : {},
+      body.fields ? { fields: body.fields } : {},
+      body.folder ? { folder: body.folder } : {},
+    );
   }
   return (await res.json()) as T;
 }
 
-async function errorBody(res: Response): Promise<{ code?: string; detail?: string }> {
+/** `folder`: the session folder that no longer exists, with the code `folder-gone` (the side panel's files). */
+async function errorBody(res: Response): Promise<{ code?: string; detail?: string; fields?: string[]; folder?: string }> {
   try {
-    const j = (await res.json()) as { code?: unknown; error?: unknown };
-    return { code: typeof j?.code === 'string' ? j.code : undefined, detail: typeof j?.error === 'string' ? j.error : undefined };
+    const j = (await res.json()) as { code?: unknown; error?: unknown; fields?: unknown; folder?: unknown };
+    const fields = Array.isArray(j?.fields) ? j.fields.filter((f): f is string => typeof f === 'string') : undefined;
+    return {
+      code: typeof j?.code === 'string' ? j.code : undefined,
+      detail: typeof j?.error === 'string' ? j.error : undefined,
+      ...(fields ? { fields } : {}),
+      ...(typeof j?.folder === 'string' && j.folder ? { folder: j.folder } : {}),
+    };
   } catch {
     return {};
   }
@@ -235,11 +253,19 @@ export async function browseFolders(path?: string, hidden = false): Promise<Fold
   const qs = q.toString();
   return request<FolderListing>(`/api/folders/browse${qs ? `?${qs}` : ''}`);
 }
-export type NewSessionInput = { cwd: string; name?: string; model?: string; effort?: string; worktree?: string };
+/** `template`: a start template the hub listed for the folder (backlog idea 32). */
+/** `permissionMode`: the initial mode (spec 2026-12-15-permission-mode); never Bypass. */
+export type NewSessionInput = { cwd: string; name?: string; model?: string; effort?: string; permissionMode?: string; worktree?: string; template?: { kind: StartTemplateKind; name: string } };
+
+/** The start templates (skills and agents) the hub offers for a new session in `cwd`: names and descriptions only. */
+export async function listTemplates(cwd: string): Promise<StartTemplatesResponse> {
+  return request<StartTemplatesResponse>(`/api/templates?cwd=${encodeURIComponent(cwd)}`);
+}
 /**
  * Starts a new background session that connects to the app at once. Resolves to its short id when
  * `claude --bg` showed one. Rejects with ApiError (`detail`: the output of `claude --bg` on a 502; `code`
- * `untrusted` when the folder was never trusted in Claude Code; `not-git` on a 400 for a worktree outside git).
+ * `untrusted` when the folder was never trusted in Claude Code; `home-folder` when Claude Code refused a background
+ * session in the home folder ("trusted one session at a time"); `not-git` on a 400 for a worktree outside git).
  */
 export async function newSession(input: NewSessionInput): Promise<{ bgId?: string }> {
   const check = await verifyHub();
@@ -393,7 +419,8 @@ export async function resumeSession(sid: string): Promise<void> {
 }
 /**
  * Opens the system terminal running `claude attach` on a background session. Rejects with ApiError: 409
- * (code `not-background`, `session-disconnected` or `folder-missing`), 502 (code `no-terminal` or `spawn-failed`).
+ * (code `not-background`, `session-disconnected` or `folder-missing`), 502 (code `no-terminal` or `spawn-failed`), 503 (code
+ * `claude-missing`).
  */
 export async function openTerminal(sid: string): Promise<void> {
   await request<unknown>(`/api/sessions/${encodeURIComponent(sid)}/open-terminal`, { method: 'POST' });
@@ -451,6 +478,50 @@ export async function sendCommand(sid: string, text: string): Promise<void> {
   if (check === 'unreachable') throw new ApiError(0);
   await request<unknown>(`/api/sessions/${encodeURIComponent(sid)}/command`, { method: 'POST', body: JSON.stringify({ text }) });
 }
+/**
+ * Switches the permission mode of a background session from chat mode (spec 2026-12-15-permission-mode) and
+ * resolves to the mode the hub read on screen. Rejects with ApiError: 400, 403 `bypass-terminal-only`, 409 (`busy`,
+ * `terminal-open`, `not-background`, `mode-unavailable`, `not-at-prompt`), 501 Windows, 502 `not-confirmed`.
+ */
+export async function switchPermissionMode(sid: string, mode: string): Promise<string> {
+  const check = await verifyHub();
+  if (check === 'mismatch') {
+    dropToken();
+    throw new ApiError(401);
+  }
+  if (check === 'unreachable') throw new ApiError(0);
+  const r = await request<{ mode: string }>(`/api/sessions/${encodeURIComponent(sid)}/permission-mode`, { method: 'POST', body: JSON.stringify({ mode }) });
+  return r.mode;
+}
+/**
+ * The Update button (backlog idea 29): the hub updates AI Chat Center in the session's Claude config dir, then
+ * reloads the sessions still on an older plugin. Rejects with ApiError: 409 (code `update-running`), 404. Like
+ * sendCommand, never POSTs to a server that cannot prove it is the hub.
+ */
+export async function updatePlugin(sid: string): Promise<PluginUpdateResponse> {
+  const check = await verifyHub();
+  if (check === 'mismatch') {
+    dropToken();
+    throw new ApiError(401);
+  }
+  if (check === 'unreachable') throw new ApiError(0);
+  return request<PluginUpdateResponse>(`/api/sessions/${encodeURIComponent(sid)}/plugin-update`, { method: 'POST' });
+}
+/**
+ * The new version notice's Update button (spec 2026-12-10-new-version-notice): the hub updates the plugin it runs
+ * from (claude plugin update, or a fast-forward of the plugin folder), then reloads the sessions on an older plugin.
+ * Rejects with ApiError: 409 (code `update-running` or `no-install`). Never POSTs to a server that cannot prove it
+ * is the hub.
+ */
+export async function updateHubPlugin(): Promise<PluginUpdateResponse> {
+  const check = await verifyHub();
+  if (check === 'mismatch') {
+    dropToken();
+    throw new ApiError(401);
+  }
+  if (check === 'unreachable') throw new ApiError(0);
+  return request<PluginUpdateResponse>('/api/plugin-update', { method: 'POST' });
+}
 /** Pins or unpins the conversation at the top of the list, for every window. */
 export async function pinSession(sid: string, pinned: boolean): Promise<void> {
   await request<unknown>(`/api/sessions/${encodeURIComponent(sid)}/pin`, { method: 'PUT', body: JSON.stringify({ pinned }) });
@@ -485,7 +556,8 @@ export async function getBackgroundImage(sid: string): Promise<Blob> {
 }
 /**
  * A Markdown file or an image of the session, for the side panel (fetched with the token: show an image
- * from a blob: URL). Rejects with ApiError (`code`: file-not-found, file-outside, file-type, file-too-large…).
+ * from a blob: URL). Rejects with ApiError (`code`: file-not-found, file-outside, file-type, file-too-large…;
+ * folder-gone with `folder`, no-session).
  */
 export async function getSessionFile(sid: string, path: string): Promise<Blob> {
   if (pairing) await pairing;
@@ -493,7 +565,10 @@ export async function getSessionFile(sid: string, path: string): Promise<Blob> {
     headers: { Authorization: `Bearer ${token ?? ''}` },
   });
   if (res.status === 401) dropToken();
-  if (!res.ok) throw new ApiError(res.status, await errorCode(res));
+  if (!res.ok) {
+    const body = await errorBody(res);
+    throw Object.assign(new ApiError(res.status, body.code), body.folder ? { folder: body.folder } : {});
+  }
   return res.blob();
 }
 /** Which of the paths (cited in the conversation) the side panel can open. */
@@ -511,10 +586,28 @@ export function panelApi(sid: string) {
     listFolder: (path: string) => request<FolderEntries>(`/api/sessions/${encodeURIComponent(sid)}/files/list?path=${encodeURIComponent(path)}`),
   };
 }
+// Scheduled tasks (spec 2026-12-12-scheduled-tasks). Errors carry the hub's `code` (invalid with `fields`,
+// home-folder, folder-missing, folder-outside, busy, invalid-signature, not-missed, too-many).
+export const listSchedules = () => request<SchedulesResponse>('/api/schedules');
+export const createSchedule = async (d: ScheduleDraft) => (await request<{ schedule: Schedule }>('/api/schedules', { method: 'POST', body: JSON.stringify(d) })).schedule;
+export const updateSchedule = async (id: string, d: ScheduleDraft) =>
+  (await request<{ schedule: Schedule }>(`/api/schedules/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(d) })).schedule;
+export const deleteSchedule = async (id: string) => void (await request<unknown>(`/api/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+export const pauseSchedule = async (id: string, paused: boolean) =>
+  (await request<{ schedule: Schedule }>(`/api/schedules/${encodeURIComponent(id)}/${paused ? 'pause' : 'resume'}`, { method: 'POST' })).schedule;
+export const runSchedule = async (id: string) => (await request<{ run: Run }>(`/api/schedules/${encodeURIComponent(id)}/run`, { method: 'POST' })).run;
+export const decideMissed = async (id: string, runId: string, action: 'run' | 'skip') =>
+  void (await request<unknown>(`/api/schedules/${encodeURIComponent(id)}/missed/${encodeURIComponent(runId)}`, { method: 'POST', body: JSON.stringify({ action }) }));
+/** "Configure with Claude": one turn of the conversation; Claude's reply and the checked draft (codes draft-*). */
+export const draftSchedule = (messages: { role: 'user' | 'assistant'; text: string }[], draft: Partial<ScheduleDraft>) =>
+  request<{ reply: string; draft: Partial<ScheduleDraft> }>('/api/schedules/draft', { method: 'POST', body: JSON.stringify({ messages, draft }) });
+/** The folder's real path and whether Claude Code trusts it (a hint). */
+export const checkScheduleFolder = (cwd: string) => request<{ cwd: string; trusted: boolean }>(`/api/schedules/folder?cwd=${encodeURIComponent(cwd)}`);
+
 /** The changelog the hub ships with ("What's new"), in file order. */
 export const getChangelog = () => request<ChangelogEntry[]>('/api/changelog');
 export const getConfig = () => request<UiConfig>('/api/config');
-export const setConfig = (c: Pick<UiConfig, 'language'>) =>
+export const setConfig = (c: ConfigPatch) =>
   request<UiConfig>('/api/config', { method: 'PUT', body: JSON.stringify(c) });
 
 /** Reports the app window's size; the next window /cc opens takes it (see useWindowSize). */
@@ -635,6 +728,19 @@ async function terminalSend(sid: string, ticket: string, sub: string, init: Requ
   });
   if (res.status === 401) dropToken();
   if (!res.ok) throw new ApiError(res.status, await errorCode(res));
+}
+
+/** Switches the permission mode through the open terminal (its ticket): Bypass permissions is allowed only here. */
+export async function terminalSwitchMode(sid: string, ticket: string, mode: string): Promise<string> {
+  const res = await fetch(`${terminalPath(sid)}/mode`, {
+    method: 'POST',
+    body: JSON.stringify({ mode }),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token ?? ''}`, 'X-Terminal-Ticket': ticket },
+  });
+  if (res.status === 401) dropToken();
+  if (!res.ok) throw new ApiError(res.status, await errorCode(res));
+  const j = (await res.json()) as { mode?: unknown };
+  return typeof j.mode === 'string' ? j.mode : mode;
 }
 
 export const terminalInput = (sid: string, ticket: string, data: string) =>

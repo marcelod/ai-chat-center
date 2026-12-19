@@ -6,20 +6,23 @@ import type { FolderEntries } from '@shared/fileTypes';
 import { useT } from '../i18n';
 import { fileKind } from '../filePaths';
 import { ChevronIcon, FileIcon } from './icons';
+import { goneMessage, type Message } from './SidePanel';
 
 export type { FolderEntries, FolderEntry } from '@shared/fileTypes';
 
-type FolderState = { status: 'loading' } | { status: 'error'; key: string } | { status: 'ok'; listing: FolderEntries };
+type FolderState = { status: 'loading' } | ({ status: 'error' } & Message) | { status: 'ok'; listing: FolderEntries };
 /** The open folders and what was loaded, by relative path ('' is the session folder). */
 export type TreeState = { open: Record<string, true>; folders: Record<string, FolderState> };
 export const EMPTY_TREE: TreeState = { open: {}, folders: {} };
 
-/** The reason a folder failed to load, as a message key. */
-function folderErrorKey(e: unknown): string {
+/** The reason a folder failed to load: the session folder or the session is gone, else by status. */
+function folderError(e: unknown): Message {
+  const gone = goneMessage(e);
+  if (gone) return gone;
   const s = (e as { status?: unknown } | null)?.status;
-  if (s === 404) return 'ui.files.notFound';
-  if (s === 403 || s === 400) return 'ui.files.notAllowed';
-  return 'ui.panel.loadFailed';
+  if (s === 404) return { key: 'ui.files.notFound' };
+  if (s === 403 || s === 400) return { key: 'ui.files.notAllowed' };
+  return { key: 'ui.panel.loadFailed' };
 }
 
 type Props = {
@@ -48,7 +51,7 @@ export function FileTree({ root, tree, update, load, onOpen }: Props) {
     set((s) => ({ ...s, folders: { ...s.folders, [p]: { status: 'loading' } } }));
     loadRef.current(p).then(
       (listing) => set((s) => ({ ...s, folders: { ...s.folders, [p]: { status: 'ok', listing } } })),
-      (e: unknown) => set((s) => ({ ...s, folders: { ...s.folders, [p]: { status: 'error', key: folderErrorKey(e) } } })),
+      (e: unknown) => set((s) => ({ ...s, folders: { ...s.folders, [p]: { status: 'error', ...folderError(e) } } })),
     );
   };
   const fetchRef = useRef(fetchFolder);
@@ -84,7 +87,7 @@ export function FileTree({ root, tree, update, load, onOpen }: Props) {
     if (f.status === 'error') {
       return (
         <li role="alert" className="py-1.5 text-sm text-danger" style={indent(depth)}>
-          {t(f.key)}
+          {t(f.key, f.vars)}
         </li>
       );
     }
@@ -140,7 +143,7 @@ export function FileTree({ root, tree, update, load, onOpen }: Props) {
       <p className="truncate border-b border-line px-4 py-1.5 font-mono text-xs text-muted" title={root}>
         {root}
       </p>
-      <div className="min-h-0 flex-1 overflow-auto px-2 py-2">
+      <div className="relative min-h-0 flex-1 overflow-auto px-2 py-2">
         <ul aria-label={t('ui.files.tree')}>{folder('', 0)}</ul>
       </div>
     </div>

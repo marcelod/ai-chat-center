@@ -72,7 +72,7 @@ export function ScreenView({ load, after, refreshInMs = SCREEN_COMMAND_REFRESH_M
       </div>
       {after && waiting && <PanelMessage>{t('ui.panel.screenAfterCommand', { cmd: after })}</PanelMessage>}
       {state.error && <PanelMessage alert>{t(state.error)}</PanelMessage>}
-      <div ref={box} className="min-h-0 flex-1 overflow-auto bg-page">
+      <div ref={box} className="relative min-h-0 flex-1 overflow-auto bg-page">
         {state.text !== undefined && (
           <pre data-testid="session-screen" className="whitespace-pre p-4 font-mono text-[12.5px] leading-snug text-ink">
             {state.text}

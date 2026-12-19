@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { BackgroundColor, BackgroundGradient, ChatBackground } from '@shared/background';
+import type { BackgroundColor, BackgroundGradient, BackgroundScene, ChatBackground } from '@shared/background';
 
 // The look of each background preset (the hub stores only the ids). Mid-tone, saturated colours: under the
 // veil of the page colour (see .chat-bg-veil in index.css) they read as a light tint in the light theme and
@@ -23,6 +23,16 @@ export const GRADIENT_CSS: Record<BackgroundGradient, string> = {
   dusk: 'linear-gradient(135deg, #8b5cf6, #f43f5e)',
   aurora: 'linear-gradient(135deg, #22d3ee, #a855f7, #22c55e)',
   ember: 'linear-gradient(135deg, #ef4444, #f59e0b)',
+};
+
+/** How each scene looks on its swatch in the picker and on the conversation's avatar (the clear sky). */
+export const SCENE_CSS: Record<BackgroundScene, string> = {
+  weather: 'linear-gradient(180deg, #3f8fdd, #a9d6fb)',
+  city: 'linear-gradient(180deg, #8ec9f5 0%, #e3f3ff 62%, #c9d3dd 62%, #b7c2cd 100%)',
+  desk: 'linear-gradient(180deg, #efe6d8 0%, #e4d8c6 62%, #c99a6b 62%, #a87a50 100%)',
+  aquarium: 'linear-gradient(180deg, #5ec8f2 0%, #1f8fc9 70%, #e8d5a3 70%, #e8d5a3 100%)',
+  office: 'linear-gradient(180deg, #ece7dc 0%, #ddd5c4 65%, #b98b5e 65%, #a87b50 100%)',
+  mine: 'linear-gradient(180deg, #6dbcef 0%, #d8efff 22%, #6aa25a 22%, #6aa25a 27%, #8a6142 27%, #583c27 100%)',
 };
 
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
@@ -57,7 +67,7 @@ export function avatarStyle(bg: ChatBackground | undefined): CSSProperties | und
     const c = COLOR_CSS[bg.value];
     return c ? { background: c, color: initialsColor([c]) } : undefined;
   }
-  const g = GRADIENT_CSS[bg.value];
+  const g = bg.kind === 'scene' ? SCENE_CSS[bg.value] : GRADIENT_CSS[bg.value];
   if (!g) return undefined;
   return { backgroundImage: g, color: initialsColor(g.match(/#[0-9a-f]{6}/gi) ?? []) };
 }

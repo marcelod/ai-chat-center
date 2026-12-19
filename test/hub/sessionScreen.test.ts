@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import { cleanScreen, readScreen, renderScreen, screenSize, screenText, MAX_SCREEN_CHARS, MAX_RENDER_BYTES } from '../../src/hub/sessionScreen.js';
+import { ClaudeMissingError } from '../../src/core/claudePath.js';
 
 // Spec 2026-11-26-side-panel: the screen of a background session (`claude logs <bgId>`), cleaned before it
 // reaches the app: no terminal codes, no app link, no token, no key.
@@ -148,17 +149,26 @@ function fakeChild(): ChildProcess & { stdout: PassThrough; stderr: PassThrough 
   return c;
 }
 
+/** claude by its full path (resolveClaude). */
+const CL = '/home/u/.local/bin/claude';
+
 describe('readScreen', () => {
   it('runs `claude logs <bgId>` without a shell and gives its output', async () => {
     const child = fakeChild();
     const spawn = vi.fn(() => child);
-    const p = readScreen('5e1b5e9b', { spawn, platform: 'linux', env: { PATH: '/bin', CLAUDECODE: '1' } });
+    const p = readScreen('5e1b5e9b', { spawn, claude: () => CL, platform: 'linux', env: { PATH: '/bin', CLAUDECODE: '1' } });
     child.stdout.write('screen text');
     child.emit('close', 0);
     expect(await p).toBe('screen text');
-    expect(spawn).toHaveBeenCalledWith('claude', ['logs', '5e1b5e9b'], expect.objectContaining({ shell: false }));
+    expect(spawn).toHaveBeenCalledWith(CL, ['logs', '5e1b5e9b'], expect.objectContaining({ shell: false }));
     const env = (spawn.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }])[2].env;
     expect(env.CLAUDECODE).toBeUndefined();
+  });
+
+  it('claude nowhere: ClaudeMissingError, nothing runs (never the bare name)', async () => {
+    const spawn = vi.fn();
+    await expect(readScreen('5e1b5e9b', { spawn, claude: () => null, platform: 'linux' })).rejects.toBeInstanceOf(ClaudeMissingError);
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it('refuses a bad id and Windows', async () => {
@@ -168,20 +178,20 @@ describe('readScreen', () => {
 
   it('fails on a non-zero exit without echoing the output, and on a timeout (killing the process)', async () => {
     let child = fakeChild();
-    let p = readScreen('5e1b5e9b', { spawn: () => child, platform: 'linux' });
+    let p = readScreen('5e1b5e9b', { spawn: () => child, claude: () => CL, platform: 'linux' });
     child.stdout.write(`oops ${TOKEN}`);
     child.emit('close', 1);
     await expect(p).rejects.toThrow('claude logs failed');
     await p.catch((e: Error) => expect(e.message).not.toContain(TOKEN));
     child = fakeChild();
-    p = readScreen('5e1b5e9b', { spawn: () => child, platform: 'linux', timeoutMs: 20 });
+    p = readScreen('5e1b5e9b', { spawn: () => child, claude: () => CL, platform: 'linux', timeoutMs: 20 });
     await expect(p).rejects.toThrow('claude logs did not answer');
     expect(child.kill).toHaveBeenCalled();
   });
 
   it('keeps at most the last bytes of a huge output', async () => {
     const child = fakeChild();
-    const p = readScreen('5e1b5e9b', { spawn: () => child, platform: 'linux', maxBytes: 100 });
+    const p = readScreen('5e1b5e9b', { spawn: () => child, claude: () => CL, platform: 'linux', maxBytes: 100 });
     child.stdout.write('a'.repeat(500));
     child.stdout.write('END');
     child.emit('close', 0);

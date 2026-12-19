@@ -68,7 +68,7 @@ describe('OverviewPanel (spec 2026-12-02-overview-panel)', () => {
     expect([...document.querySelectorAll('[data-row]')].map((e) => e.getAttribute('data-row'))).toEqual(['ask']);
   });
 
-  it('groups by folder; a group with only stopped sessions starts closed and opens on click', async () => {
+  it('groups by project (the folder outside git); a group with only stopped sessions starts closed and opens on click', async () => {
     const user = userEvent.setup();
     render(<Harness />);
     const old = document.querySelector('[data-group="/home/me/old"]') as HTMLElement;
@@ -97,10 +97,35 @@ describe('OverviewPanel (spec 2026-12-02-overview-panel)', () => {
     expect(within(blocks[0]).getAllByRole('listitem').length).toBeGreaterThan(1);
   });
 
-  it('flat list when "Group by folder" is off', async () => {
+  it('groups by git project, as the list: worktrees and subfolders join it with a chip (none in the flat list)', async () => {
+    const root = '/home/me/meetaone-v4';
+    const sib = '/home/me/meetaone-v4-investigacao-recebidas';
+    const user = userEvent.setup();
+    render(
+      <Harness
+        connected={[
+          sv({ sessionId: 'wt', cwd: `${root}/.claude/worktrees/google-chat`, projectRoot: root, worktreeRoot: `${root}/.claude/worktrees/google-chat`, state: 'busy', lastEvent: msg(1) }),
+          sv({ sessionId: 'main', cwd: root, projectRoot: root, state: 'busy', lastEvent: msg(2) }),
+        ]}
+        others={[{ pid: 5, cwd: sib, projectRoot: root, worktreeRoot: sib, kind: 'interactive', sessionId: 'sib', name: 'sib', status: 'busy' }]}
+      />,
+    );
+    expect([...document.querySelectorAll('[data-group-block]')].map((b) => b.getAttribute('data-group-block'))).toEqual([root]);
+    expect(document.querySelector(`[data-group="${root}"]`)).toHaveAttribute('title', root);
+    expect(row('wt').querySelector('[data-place]')).toHaveTextContent('google-chat');
+    expect(row('other:sib').querySelector('[data-place]')).toHaveTextContent('investigacao-recebidas');
+    expect(row('main').querySelector('[data-place]')).toBeNull();
+    expect(row('wt').querySelector('[data-open]')?.getAttribute('aria-label')).toMatch(/^wt, google-chat, /);
+    expect(row('wt').querySelector('[data-open]')).toHaveAttribute('title', `${root}/.claude/worktrees/google-chat`);
+    expect(row('main').querySelector('[data-open]')).not.toHaveAttribute('title');
+    await user.click(screen.getByRole('checkbox', { name: 'Group by project' }));
+    expect(document.querySelector('[data-place]')).toBeNull();
+  });
+
+  it('flat list when "Group by project" is off', async () => {
     const user = userEvent.setup();
     render(<Harness />);
-    await user.click(screen.getByRole('checkbox', { name: 'Group by folder' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Group by project' }));
     expect(document.querySelector('[data-group]')).toBeNull();
     expect([...document.querySelectorAll('[data-row]')].map((e) => e.getAttribute('data-row'))).toEqual(['ask', 'run', 'done', 'gone', 'other:nc-bg', 'other:nc-term']);
   });

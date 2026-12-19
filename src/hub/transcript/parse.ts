@@ -4,7 +4,8 @@ import { parseQuestions } from '../../core/questions.js';
 import type { ChatEvent, ToolAction } from '../../shared/types.js';
 import { attachmentPaths, splitAttachments } from '../../shared/attachments.js';
 import { toolDiff } from '../../shared/diff.js';
-import { stripAppBlocks } from '../../shared/redact.js';
+import { redactAppSecrets, stripAppBlocks } from '../../shared/redact.js';
+import type { CacheTtl, TranscriptCache } from '../../shared/promptCache.js';
 
 type ActionsEvent = Extract<ChatEvent, { kind: 'actions' }>;
 type QuestionEvent = Extract<ChatEvent, { kind: 'question' }>;
@@ -32,6 +33,26 @@ const tag = (content: string, name: string): string | undefined =>
 const SUMMARY_MAX = 120;
 
 const truncate = (s: string, max: number) => (s.length > max ? s.slice(0, max) : s);
+
+/** Parser options. `secrets`: the values to hide in action outputs (the app token, the install secret), read lazily. */
+export type ParserOptions = { diffs?: boolean; sidechain?: boolean; secrets?: () => readonly string[] };
+
+/**
+ * The output of an action as it leaves the hub (backlog idea 33). The secrets go
+ * first, on the whole text, so a cut never leaves part of one: the token, keys and install secret by value and
+ * every secret in its known shape (redactAppSecrets). Then the cut: an action that worked keeps the start, as
+ * before; a failed one keeps its end, where the error usually is, from the first whole line inside the last
+ * RESULT_MAX characters, with `resultTruncated` set.
+ */
+export function actionResult(full: string, isError: boolean, secrets: readonly string[] = []): Pick<ToolAction, 'result' | 'resultTruncated'> {
+  const clean = redactAppSecrets(full, [...secrets]);
+  if (!isError || clean.length <= RESULT_MAX) return { result: truncate(clean, RESULT_MAX) };
+  let end = clean.slice(clean.length - RESULT_MAX);
+  const nl = end.indexOf('\n');
+  // Start at a whole line when the kept part has one after the cut; a single long line is cut where it falls.
+  if (nl !== -1 && nl < end.length - 1) end = end.slice(nl + 1);
+  return { result: end, resultTruncated: true };
+}
 
 /**
  * Wrapper tags Claude Code puts around parts of a prompt; the bubble shows the inner text only.
@@ -163,6 +184,16 @@ function contextTokens(usage: unknown): number | undefined {
   return sum > 0 ? sum : undefined;
 }
 
+/** The lifetime of the cache this response wrote (`cache_creation.ephemeral_1h/5m_input_tokens`), when it wrote any. */
+function cacheTtl(usage: unknown): CacheTtl | undefined {
+  const c = isRecord(usage) && isRecord(usage.cache_creation) ? usage.cache_creation : undefined;
+  if (!c) return undefined;
+  const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  if (positive(c.ephemeral_1h_input_tokens)) return '1h';
+  if (positive(c.ephemeral_5m_input_tokens)) return '5m';
+  return undefined;
+}
+
 function summarize(name: string, input: unknown): string {
   if (!isRecord(input)) return '';
   let value: unknown;
@@ -274,8 +305,20 @@ export class TranscriptParser {
   turnEndedAt: string | undefined;
   /** `version` (Claude Code) of the latest main-thread entry that carries one. */
   claudeVersion: string | undefined;
+  /**
+   * The latest `custom-title` entry: the name the person gave the conversation (`claude -n` or `/rename`). Claude
+   * Code keeps it in the transcript, so it outlives the process; its `agent-name` may be an automatic title.
+   */
+  customTitle: string | undefined;
   /** Tokens in the context at the latest main-thread reply, or left by the latest compaction (unknown when it did not say). */
   contextTokens: number | undefined;
+  /**
+   * When the prompt cache was last used: the latest main-thread reply, or a compaction after it (the context it
+   * left is written to the cache anew by the next request anyway). See shared/promptCache.ts.
+   */
+  lastActivityAt: string | undefined;
+  /** The lifetime of the latest main-thread cache write ('5m' or '1h'), once one was seen. */
+  cacheTtl: CacheTtl | undefined;
   /** The latest compaction (`compact_boundary`): when, and whether `/compact` or automatic. */
   lastCompact: { at: string; trigger?: 'manual' | 'auto' } | undefined;
   /**
@@ -293,12 +336,22 @@ export class TranscriptParser {
   /** @param keys trusted marker keys of the session; when given, other app-message blocks are ignored. */
   constructor(
     private readonly keys?: string[],
-    private readonly opts: { diffs?: boolean; sidechain?: boolean } = {},
+    private readonly opts: ParserOptions = {},
   ) {}
+
+  /** The values hidden in action outputs: the session's trusted keys and the hub's secrets (opts.secrets). */
+  private secrets(): string[] {
+    return [...(this.keys ?? []), ...(this.opts.secrets?.() ?? [])];
+  }
 
   /** Returns new or updated events (same id = replace). */
   push(entry: unknown): ChatEvent[] {
     if (!isRecord(entry)) return [];
+    if (entry.type === 'custom-title') {
+      const title = typeof entry.customTitle === 'string' ? entry.customTitle.trim() : '';
+      if (title) this.customTitle = title;
+      return [];
+    }
     if (unknownShape(entry)) this.unrecognized++;
     const uuid = entry.uuid;
     const ts = entry.timestamp;
@@ -325,7 +378,12 @@ export class TranscriptParser {
       if (typeof model === 'string' && model && model !== '<synthetic>') {
         this.model = model;
         const used = contextTokens(message.usage);
-        if (used !== undefined) this.contextTokens = used;
+        if (used !== undefined) {
+          this.contextTokens = used;
+          this.lastActivityAt = ts;
+        }
+        const ttl = cacheTtl(message.usage);
+        if (ttl) this.cacheTtl = ttl;
       }
       return this.assistant(uuid, ts, message.content);
     }
@@ -349,6 +407,7 @@ export class TranscriptParser {
     const trigger = m.trigger === 'manual' || m.trigger === 'auto' ? m.trigger : undefined;
     this.lastCompact = { at: ts, ...(trigger ? { trigger } : {}) };
     this.contextTokens = isTokenCount(m.postTokens) ? m.postTokens : undefined;
+    this.lastActivityAt = ts;
   }
 
   /**
@@ -487,7 +546,7 @@ export class TranscriptParser {
     if (stdout !== undefined || stderr !== undefined) {
       const err = (stderr ?? '').trim();
       const result = [stdout ?? '', stderr ?? ''].filter((x) => x.trim()).join('\n');
-      const item: ToolAction = { toolUseId: uuid, name: 'Shell', summary: truncate(this.lastShell ?? '', SUMMARY_MAX), result: truncate(result, RESULT_MAX) };
+      const item: ToolAction = { toolUseId: uuid, name: 'Shell', summary: truncate(this.lastShell ?? '', SUMMARY_MAX), ...actionResult(result, !!err, this.secrets()) };
       if (err) item.isError = true;
       this.lastShell = null;
       this.open = null;
@@ -599,11 +658,21 @@ export class TranscriptParser {
         const id = /agentId:\s*([\w-]+)/.exec(full)?.[1];
         if (id && item.summary) this.agentNames.set(id, item.summary);
       }
-      item.result = truncate(full, RESULT_MAX);
-      if (block.is_error === true) item.isError = true;
+      const failed = block.is_error === true;
+      Object.assign(item, actionResult(full, failed, this.secrets()));
+      if (failed) item.isError = true;
       this.byToolUse.delete(block.tool_use_id);
       out.set(ev.id, snapshot(ev));
     }
     return [...out.values()];
   }
+}
+
+/** The parser's prompt cache facts, only those it has (TranscriptReader.cache, readTranscriptTail). */
+export function cacheOf(p: Pick<TranscriptParser, 'contextTokens' | 'lastActivityAt' | 'cacheTtl'>): TranscriptCache {
+  return {
+    ...(p.contextTokens !== undefined ? { tokens: p.contextTokens } : {}),
+    ...(p.lastActivityAt ? { lastActivityAt: p.lastActivityAt } : {}),
+    ...(p.cacheTtl ? { ttl: p.cacheTtl } : {}),
+  };
 }

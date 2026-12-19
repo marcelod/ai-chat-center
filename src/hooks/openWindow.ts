@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn as nodeSpawn } from 'node:child_process';
+import { isWsl } from '../core/wsl.js';
 
 type Env = Record<string, string | undefined>;
 type Spawn = typeof nodeSpawn;
@@ -82,16 +83,6 @@ export function hasDisplay(
   if (platform === 'darwin' || platform === 'win32') return true;
   if (env.DISPLAY || env.WAYLAND_DISPLAY) return true;
   return isWsl(env, procVersion);
-}
-
-/** Running inside WSL: its environment variables, or a Microsoft kernel in /proc/version. */
-function isWsl(env: Env, procVersion: () => string): boolean {
-  if (env.WSL_DISTRO_NAME || env.WSL_INTEROP) return true;
-  try {
-    return /microsoft/i.test(procVersion());
-  } catch {
-    return false;
-  }
 }
 
 /** How to open a URL in the default browser: the command and the arguments before the URL. */

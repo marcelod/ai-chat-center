@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.9.2";
+var VERSION = "0.11.10";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -144,9 +144,9 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/hook.ts
-import fs16 from "node:fs";
+import fs19 from "node:fs";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
-import path16 from "node:path";
+import path18 from "node:path";
 import crypto7 from "node:crypto";
 
 // src/core/logFile.ts
@@ -201,6 +201,72 @@ var plainReader = {
   dir: (dir) => fs2.readdir(dir)
 };
 
+// src/shared/redact.ts
+var SECRET_SHAPES = [
+  /([#?&](?:token|pair)=)([0-9a-fA-F]{64})(?![0-9A-Za-z_-])/g,
+  /(AI Chat Center key: *)(\S+)/g,
+  /(\[AI Chat Center message id=[^\]\s]+ key=)(?!\[redacted\])([^\]\s]+)/g
+];
+var LINK_VALUE_LEN = 64;
+var CUT_LINK_VALUE = /[#?&](?:token|pair)=([0-9a-fA-F]{1,63})$/i;
+var HEX_HEAD = /^[0-9a-fA-F]+/;
+function cutLinkRest(prev, line, indent = 0) {
+  const cut = CUT_LINK_VALUE.exec(prev.trimEnd());
+  if (!cut) return 0;
+  const head = HEX_HEAD.exec(line.slice(indent));
+  return head && cut[1].length + head[0].length === LINK_VALUE_LEN ? head[0].length : 0;
+}
+function cutLinkHead(line, next, nextIndent = 0) {
+  return cutLinkRest(line, next, nextIndent) > 0 ? CUT_LINK_VALUE.exec(line.trimEnd())?.[1].length ?? 0 : 0;
+}
+function cutLinkRuns(lines) {
+  const out = /* @__PURE__ */ new Map();
+  for (let i = 0; i < lines.length; i++) {
+    const end = lines[i].trimEnd();
+    const cut = CUT_LINK_VALUE.exec(end);
+    if (!cut) continue;
+    const found = [[i, [end.length - cut[1].length, end.length]]];
+    let total = cut[1].length;
+    for (let j = i + 1; j < lines.length && total < LINK_VALUE_LEN; j++) {
+      const indent = lines[j].length - lines[j].trimStart().length;
+      const head = HEX_HEAD.exec(lines[j].slice(indent));
+      if (!head) break;
+      total += head[0].length;
+      found.push([j, [indent, indent + head[0].length]]);
+      if (indent + head[0].length < lines[j].trimEnd().length) break;
+    }
+    if (total !== LINK_VALUE_LEN || found.length < 3) continue;
+    for (const [k, r] of found) out.set(k, [...out.get(k) ?? [], r]);
+  }
+  return out;
+}
+var LINK_VALUE_MASK = "\u2022\u2022\u2022\u2022";
+function redactSecretShapes(text) {
+  let s = text;
+  if (/[#?&](?:token|pair)=/i.test(s)) {
+    const lines = s.split("\n");
+    const cuts = [];
+    for (let i = 1; i < lines.length; i++) {
+      const indent = lines[i].length - lines[i].trimStart().length;
+      const rest = cutLinkRest(lines[i - 1], lines[i], indent);
+      if (rest > 0) cuts.push({ i, head: cutLinkHead(lines[i - 1], lines[i], indent), rest, indent });
+    }
+    for (const { i, head, rest, indent } of cuts) {
+      lines[i] = lines[i].slice(0, indent) + LINK_VALUE_MASK + lines[i].slice(indent + rest);
+      const prev = lines[i - 1].trimEnd();
+      lines[i - 1] = prev.slice(0, prev.length - head) + LINK_VALUE_MASK;
+    }
+    for (const [i, ranges] of cutLinkRuns(lines)) {
+      for (const [a, b] of [...ranges].sort((x, y) => y[0] - x[0])) lines[i] = lines[i].slice(0, a) + LINK_VALUE_MASK + lines[i].slice(b);
+    }
+    s = lines.join("\n");
+  }
+  const [link, ...keys] = SECRET_SHAPES;
+  s = s.replace(link, `$1${LINK_VALUE_MASK}`);
+  for (const re of keys) s = s.replace(re, "$1[redacted]");
+  return s;
+}
+
 // src/core/logFile.ts
 var LOG_MAX_BYTES = 5 * 1024 * 1024;
 var LOG_CHECK_EVERY = 200;
@@ -232,7 +298,7 @@ function createLogWriter(file, opts = {}) {
   return (line) => {
     try {
       rotateIfDue();
-      const text = `${now().toISOString()} ${line}
+      const text = `${now().toISOString()} ${redactSecretShapes(line)}
 `;
       fs3.appendFileSync(file, text, { mode: FILE_MODE });
       size = (size ?? 0) + Buffer.byteLength(text);
@@ -926,7 +992,7 @@ async function run(opts, replaceOnly) {
 }
 
 // src/hooks/hubUpgrade.ts
-import fs10 from "node:fs";
+import fs11 from "node:fs";
 import path11 from "node:path";
 import { spawn as spawn2 } from "node:child_process";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
@@ -952,7 +1018,7 @@ async function loadConfig() {
   const c = await readJson(paths().config);
   const language = LANGS.includes(c?.language) ? c.language : "en";
   const windowSize = normalizeWindowSize(c?.windowSize);
-  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, ...windowSize ? { windowSize } : {} };
+  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, checkUpdates: c?.checkUpdates !== false, ...windowSize ? { windowSize } : {} };
 }
 async function saveConfig(patch) {
   const next = { ...await loadConfig(), ...patch };
@@ -961,9 +1027,22 @@ async function saveConfig(patch) {
 }
 
 // src/hooks/openWindow.ts
-import fs9 from "node:fs";
+import fs10 from "node:fs";
 import path10 from "node:path";
 import { spawn as nodeSpawn } from "node:child_process";
+
+// src/core/wsl.ts
+import fs9 from "node:fs";
+function isWsl(env = process.env, procVersion = () => fs9.readFileSync("/proc/version", "utf8")) {
+  if (env.WSL_DISTRO_NAME || env.WSL_INTEROP) return true;
+  try {
+    return /microsoft/i.test(procVersion());
+  } catch {
+    return false;
+  }
+}
+
+// src/hooks/openWindow.ts
 var LINUX_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable"];
 var MAC_APPS = [
   "Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -976,11 +1055,11 @@ var WIN_EXES = [
 ];
 var WIN_BASES = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
 function isExecutableFile(p, platform = process.platform, checks = {}) {
-  const stat = checks.stat ?? fs9.statSync;
-  const access = checks.access ?? fs9.accessSync;
+  const stat = checks.stat ?? fs10.statSync;
+  const access = checks.access ?? fs10.accessSync;
   try {
     if (!stat(p).isFile()) return false;
-    if (platform !== "win32") access(p, fs9.constants.X_OK);
+    if (platform !== "win32") access(p, fs10.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -1007,18 +1086,10 @@ function findBrowser(env = process.env, platform = process.platform, exists2 = (
   }
   return candidates.find(ok) ?? null;
 }
-function hasDisplay(platform = process.platform, env = process.env, procVersion = () => fs9.readFileSync("/proc/version", "utf8")) {
+function hasDisplay(platform = process.platform, env = process.env, procVersion = () => fs10.readFileSync("/proc/version", "utf8")) {
   if (platform === "darwin" || platform === "win32") return true;
   if (env.DISPLAY || env.WAYLAND_DISPLAY) return true;
   return isWsl(env, procVersion);
-}
-function isWsl(env, procVersion) {
-  if (env.WSL_DISTRO_NAME || env.WSL_INTEROP) return true;
-  try {
-    return /microsoft/i.test(procVersion());
-  } catch {
-    return false;
-  }
 }
 function findDefaultOpener(env = process.env, platform = process.platform, exists2 = (p) => isExecutableFile(p, platform)) {
   const ok = (p) => {
@@ -1113,7 +1184,7 @@ var attemptFile = () => path11.join(paths().home, "hub-upgrade.json");
 var lockFile = () => path11.join(paths().home, "hub-upgrade.lock");
 function readJsonSync(file) {
   try {
-    const j = JSON.parse(fs10.readFileSync(file, "utf8"));
+    const j = JSON.parse(fs11.readFileSync(file, "utf8"));
     return j && typeof j === "object" ? j : null;
   } catch {
     return null;
@@ -1130,10 +1201,10 @@ function hubUpgradeDue(opts = {}) {
   const last = readJsonSync(attemptFile());
   if (last && last.pid === hub.pid && last.version === version && typeof last.at === "number" && now - last.at < UPGRADE_RETRY_MS) return false;
   try {
-    fs10.mkdirSync(paths().home, { recursive: true, mode: 448 });
+    fs11.mkdirSync(paths().home, { recursive: true, mode: 448 });
     const tmp = `${attemptFile()}.${process.pid}.tmp`;
-    fs10.writeFileSync(tmp, JSON.stringify({ pid: hub.pid, version, at: now }), { mode: 384 });
-    fs10.renameSync(tmp, attemptFile());
+    fs11.writeFileSync(tmp, JSON.stringify({ pid: hub.pid, version, at: now }), { mode: 384 });
+    fs11.renameSync(tmp, attemptFile());
   } catch {
     return false;
   }
@@ -1204,11 +1275,13 @@ var en_default = {
     ready: "AI Chat Center is ready: {url}",
     hubFailed: "AI Chat Center: the hub failed to start. See {log}",
     nodeTooOld: "AI Chat Center needs Node.js 18 or newer, and Claude Code runs Node.js {version}. Install a current version from nodejs.org (or with your version manager), check that `node --version` shows it in a new terminal, then close every terminal and editor window (all VS Code windows on Windows) and start Claude Code again, so it sees the new Node.js.",
-    unknownArg: "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.",
+    unknownArg: "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.",
     answersOn: "AI Chat Center: you can now answer multiple-choice questions from the app, including confirmations. To turn off: /ai-chat-center:cc answers off",
     answersOff: "AI Chat Center: multiple-choice questions are answered only in the terminal again.",
     terminalOn: "AI Chat Center: terminal mode is on. Background sessions can now be opened as a real terminal in the app, including approvals. To turn it off: /ai-chat-center:cc terminal off",
     terminalOff: "AI Chat Center: terminal mode is off; the app shows chat mode only.",
+    updatesOn: "AI Chat Center: the app will tell you when a new version is available (the hub looks once a day). To turn it off: /ai-chat-center:cc updates off",
+    updatesOff: "AI Chat Center: the hub no longer looks for a new version. The Update button still works when a session runs an older version. To turn it back on: /ai-chat-center:cc updates on",
     windowOn: "AI Chat Center: the app will open in its own window when you connect. To turn off: /ai-chat-center:cc window off",
     windowOff: "AI Chat Center: the app will no longer open in its own window.",
     windowNoBrowser: "No Chrome, Chromium or Edge found: the link is still shown.",
@@ -1223,11 +1296,12 @@ var en_default = {
     usageFailed: "AI Chat Center: could not change the status line in settings.json. See {log}",
     statuslineUnsigned: "AI Chat Center: your status line comes from an older version and is not signed, so it is not shown for now. Type /ai-chat-center:cc usage on to bring it back (it then shows the command it runs).",
     usageResigned: "AI Chat Center: the app shows the 5-hour usage, and your status line is back. It runs this command: {cmd}. If you don't recognize it, type /ai-chat-center:cc usage off.",
+    autoUpdateOff: "AI Chat Center: automatic updates are off. To get new versions without steps: /plugin \u2192 Marketplaces \u2192 ai-chat-center \u2192 turn on auto-update.",
     statuslineNone: "(none)"
   },
   ui: {
-    terminal: { mode: "Conversation mode", modeChat: "Chat mode", modeTerminal: "Terminal mode", badge: "terminal open", hint: "Keys go straight to Claude Code. Esc interrupts \xB7 Tab takes the suggestion \xB7 the mouse wheel scrolls.", masked: "Only the app token and keys show masked (\u2022\u2022\u2022\u2022).", agentView: "The agents view is not available in the app. Back to this session.", tooFast: "Keys are going too fast: they are sent again in a moment.", tooBig: "The paste is over 64 KB, so it was not sent.", closed: { exited: "The session stopped or left the terminal (Ctrl+Z).", detached: "The terminal was closed.", error: "The connection to the terminal failed.", "hub-stopped": "The app's server stopped.", disabled: "Terminal mode was turned off (/cc terminal off).", "reopen-limit": "The agents view kept coming back, so the terminal was closed. Reconnect to try again.", "command-typing": "A command from the app is being typed into this session. Reconnect in a moment." }, reconnect: "Reconnect", backToChat: "Back to chat", opening: "Opening the terminal\u2026", tooMany: "Two terminals are already open: close one first.", needsBackground: "Terminal mode works with background sessions only.", windowSession: "This session runs in a terminal window, and terminal mode works with background sessions only. Close that window (or type /exit in it); then Resume here reopens the conversation in the background, already in terminal mode.", queued: "Messages from the app in the queue: {n}. They are delivered at the end of the turn, in terminal mode too.", openAnyway: "Open terminal", stayChat: "Stay in chat", openFromBanner: "Open in terminal mode", inList: "in terminal mode" },
-    files: { title: "Files", tree: "Files of the session folder", empty: "Empty folder", truncated: "Showing the first {count} items of this folder.", notAllowed: "This folder can't be shown here.", notFound: "Folder not found.", cannotOpen: "This file type can't be shown here." },
+    terminal: { mode: "Conversation mode", modeChat: "Chat mode", modeTerminal: "Terminal mode", labelChat: "Chat", labelTerminal: "Terminal", hint: "Keys go straight to Claude Code. Esc interrupts \xB7 Tab takes the suggestion \xB7 the mouse wheel scrolls.", masked: "Only the app token and keys show masked (\u2022\u2022\u2022\u2022).", agentView: "The agents view is not available in the app. Back to this session.", tooFast: "Keys are going too fast: they are sent again in a moment.", tooBig: "The paste is over 64 KB, so it was not sent.", closed: { exited: "The session stopped or left the terminal (Ctrl+Z).", detached: "The terminal was closed.", error: "The connection to the terminal failed.", "hub-stopped": "The app's server stopped.", disabled: "Terminal mode was turned off (/cc terminal off).", "reopen-limit": "The agents view kept coming back, so the terminal was closed. Reconnect to try again.", "command-typing": "A command from the app is being typed into this session. Reconnect in a moment." }, reconnect: "Reconnect", backToChat: "Back to chat", opening: "Opening the terminal\u2026", tooMany: "Two terminals are already open: close one first.", needsBackground: "Terminal mode works with background sessions only.", windowSession: "This session runs in a terminal window, and terminal mode works with background sessions only. Close that window (or type /exit in it); then Resume here reopens the conversation in the background, already in terminal mode.", queued: "Messages from the app in the queue: {n}. They are delivered at the end of the turn, in terminal mode too.", openAnyway: "Open terminal", stayChat: "Stay in chat", openFromBanner: "Open in terminal mode", inList: "in terminal mode" },
+    files: { title: "Files", tree: "Files of the session folder", empty: "Empty folder", truncated: "Showing the first {count} items of this folder.", notAllowed: "This folder can't be shown here.", notFound: "Folder not found.", folderGone: "The session was in {folder}, which no longer exists.", sessionGone: "This session no longer exists.", cannotOpen: "This file type can't be shown here." },
     unsupportedBrowser: "AI Chat Center needs a newer browser: Safari 16.4 or later, or a current Chrome, Edge or Firefox.",
     panel: {
       label: "Side panel",
@@ -1283,13 +1357,17 @@ var en_default = {
       failed: "Couldn't rename"
     },
     pinned: "Pinned",
+    settingsPage: { close: "Close settings", back: "Back to the list", appearance: "Appearance", scenes: "Scenes", scenesHint: "The stage preview is in \u22EE \u2192 Background \u2192 Adjust scenes\u2026, over the conversation.", conversations: "Conversations", notifications: "Notifications", sessions: "Sessions", plugin: "Plugin", about: "About" },
+    dialog: { close: "Close this window" },
     chatMenu: { label: "Conversation actions", rename: "Rename", remove: "Remove from app", confirmRemove: "Remove? Confirm", removeFailed: "Couldn't remove", pin: "Pin to top", unpin: "Unpin", disconnect: "Disconnect", confirmDisconnect: "Disconnect? Confirm", pinFailed: "Couldn't change the pin", disconnectFailed: "Couldn't disconnect", resume: "Resume in the background", openTerminal: "Open in a terminal", stop: "Stop session", confirmStop: "Stop? Confirm", stopFailed: "Couldn't stop", respawn: "Restart session", respawnFailed: "Couldn't restart", rm: "Remove from Claude Code", confirmRm: "Remove from Claude Code? Confirm", rmFailed: "Couldn't remove from Claude Code" },
+    split: { openBeside: "Open beside", rowMenu: "More options for {name}", close: "Close this side", showOther: "Show the other conversation: {name}", switchLabel: "Conversations side by side", divider: "Width of the two conversations", dividerHint: "Drag to resize; double-click to split in half", dropBeside: "Drop to open beside", dropHere: "Drop to open here" },
     export: { menu: "Export conversation", markdown: "Markdown (.md)", pdf: "PDF", failed: "Couldn't export", folder: "Folder", branch: "Branch", exportedAt: "Exported", claude: "Claude", toAgent: "Claude \u2192 {name}", attachments: "Attachments", images: "Images: {n}", untitled: "conversation" },
     background: {
       menu: "Background",
       title: "Conversation background",
       colors: "Colors",
       gradients: "Gradients",
+      scenes: "Scenes",
       image: "Image\u2026",
       none: "No background",
       close: "Close",
@@ -1297,11 +1375,20 @@ var en_default = {
       tooBig: "The image is larger than 5 MB",
       badType: "Use a PNG, JPEG, WebP or GIF image",
       color: { rose: "Rose", peach: "Peach", sand: "Sand", mint: "Mint", teal: "Teal", sky: "Sky", lavender: "Lavender", slate: "Slate" },
-      gradient: { sunrise: "Sunrise", ocean: "Ocean", meadow: "Meadow", dusk: "Dusk", aurora: "Aurora", ember: "Ember" }
+      gradient: { sunrise: "Sunrise", ocean: "Ocean", meadow: "Meadow", dusk: "Dusk", aurora: "Aurora", ember: "Ember" },
+      scene: { weather: "Weather", city: "City", desk: "Desk", aquarium: "Aquarium", office: "Office", mine: "Mine" },
+      sceneHint: { weather: "The sky clouds over, rains and storms as the context fills up; birds for the agents, a thermometer for your 5-hour usage", city: "A village grows into a busy city, then an alien invasion, as the context fills up; drones for the agents, a water tower for your 5-hour usage", desk: "The desk gets messier as the context fills up; robots for the agents, the piggy bank empties with your 5-hour usage", aquarium: "The water clouds over as the context fills up, the fish show what Claude is doing, small fish for the agents, the food jar empties with your 5-hour usage", office: "People at desks, one for each agent; the office gets messier as the context fills up and the coffee pot empties with your 5-hour usage", mine: "Miners in the tunnels, one for each agent; the mine gets more dangerous as the context fills up and the lantern runs out of oil with your 5-hour usage" },
+      piggyBroken: "broke \xB7 back at {time}",
+      foodEmpty: "out of food \xB7 back at {time}",
+      thermoBurst: "burst \xB7 back at {time}",
+      towerEmpty: "empty \xB7 back at {time}",
+      coffeeEmpty: "out of coffee \xB7 back at {time}",
+      oilEmpty: "out of oil \xB7 back at {time}"
     },
     title: "AI Chat Center",
     version: "AI Chat Center {v}",
     whatsNew: { updated: "Updated to {v}", see: "See what's new", dismiss: "Dismiss", title: "What's new", link: "What's new", empty: "No notes for these versions.", loadFailed: "Couldn't load what's new." },
+    newVersion: { available: "Version {v} available", menu: "{v} available", update: "Update", updateTitle: "Update AI Chat Center to {v}", dismiss: "Hide until the next version" },
     collapseList: "Collapse list",
     expandList: "Expand list",
     search: "Search conversations and messages",
@@ -1311,9 +1398,11 @@ var en_default = {
     selectConversationHint: "Pick a session on the left to follow it here.",
     others: "Other open sessions ({n})",
     othersHint: "To chat with them here, type /cc in the session's terminal.",
-    overview: { open: "Overview", openWaiting: "Overview, {n} waiting for you", title: "Overview", close: "Close the overview", back: "Back to the list", summary: { waiting: "{n} waiting for you", working: "{n} working", stopped: "{n} stopped", stoppedOne: "{n} stopped", empty: "No sessions" }, filters: "Filter by state", filter: { all: "All", waiting: "Waiting for you", working: "Working", stopped: "Stopped" }, state: { waiting: "Waiting for you", working: "Working", workingFor: "Working {d}", agents: "Agents working", idle: "Stopped", ended: "Ended" }, group: "Group by folder", groupCount: "\xB7 {n}", groupStopped: "\xB7 {n} stopped", groupStoppedOne: "\xB7 {n} stopped", chip: { background: "background", terminal: "terminal", context: "{pct}%", agents: "agents {n}", notConnected: "not connected" }, stoppedHint: "Stopped in Claude Code waiting for your answer: no process runs, so the app cannot connect it. Open it on the claude agents screen and answer (that resumes it), then type /cc in it.", resumeHint: "Stopped in Claude Code waiting for your answer: no process runs. Resume restarts it on the same conversation; then connect it to answer here.", parkedSummary: "Stopped in Claude Code: resume it to answer here", resume: { aria: "Resume {name}", button: "Resume", sending: "Resuming\u2026", sent: "Resumed: Connect shows up here in a few seconds.", failed: "Could not resume the session. Open it on the claude agents screen and answer there." }, notConnectedSummary: "Not connected to the app", noMatch: "No sessions with this state.", reply: "Reply", replyAria: "Reply to {name}", ago: { now: "now", minutes: "{n} min", hours: "{n} h", days: "{n} d" }, duration: { seconds: "{n} s", minutes: "{n} min", hours: "{h} h {m}" }, connectHint: "To chat with it here, connect it: the app types /cc into the session (or run claude attach and type /cc yourself).", connectHintManual: "To chat with it here, run claude attach and type /cc in it.", connect: { button: "Connect", sending: "Connecting\u2026", sent: "/cc typed: the session shows up as a conversation in a few seconds.", busy: "The session is busy or waiting on a dialog: try again when it is idle.", already: "The session is already connected.", terminalOpen: "This session is open in terminal mode in the app: type /cc there.", underWay: "A connect is already under way: wait a few seconds.", windows: "Not available on Windows yet.", noClaude: "Could not list the sessions (claude not found?).", failed: "Could not type /cc into the session.", notNow: "Connect works when the session is idle." } },
+    schedules: { open: "Schedules", openAttention: "Schedules, {n} need your attention", title: "Schedules", close: "Close the schedules", back: "Back to the list", backToList: "Back to the schedules", new: "+ New schedule", loading: "Loading\u2026", loadFailed: "Could not load the schedules.", gone: "This schedule no longer exists.", experimental: "Experimental", summary: { active: "{n} active", activeOne: "{n} active", paused: "{n} paused", pausedOne: "{n} paused", missedOne: "{n} missed run", missed: "{n} missed runs", next: "next: {when}", empty: "No schedules yet" }, note: "They run on this computer: the system scheduler ({os}) wakes AI Chat Center a few minutes before the time. Their conversations show only here, not in the conversation list.", noteNoOs: "They run on this computer while AI Chat Center is running: no system scheduler was found to wake it, so a run is missed while it is closed. Their conversations show only here.", os: { systemd: "systemd user timer", cron: "cron", launchd: "launchd", schtasks: "Task Scheduler" }, wakeFailed: 'The system scheduler entry of "{name}" could not be written: it runs only while AI Chat Center is running.', emptyHint: "Describe a task, pick a folder and a time: Claude runs it on this computer and keeps each run here.", missedBanner: { title: "{name} did not run {when}", titleMany: "{name} did not run {n} times (last {when})", body: "The computer was off or asleep. It is recorded as missed either way.", more: "And {n} more to decide.", skip: "Skip", run: "Run now" }, state: { active: "Active", runningFor: "Running {d}", running: "Running", waiting: "Waiting for you", failed: "Failed", paused: "Paused", invalid: "Invalid signature" }, card: { last: "Last: {result}", next: "Next: {when}", now: "Now:", openChat: "open the conversation", before: "Before: {result}", paused: "Paused \xB7 does not run until resumed", invalid: "Its signature does not match: it was not made by this app, or it was changed outside it. It never runs. Delete it and create it again." }, freq: { daily: "Every day {time}", workdays: "Weekdays {time}", weekdays: "{days} {time}", monthly: "Day {day} of each month {time}" }, defaultModel: "Default model", effort: { low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max" }, mode: { auto: "Automatic", manual: "Ask everything", autoHint: "Claude Code approves by itself what is safe. On anything risky the run stops and tells you.", manualHint: "Stops at the first action that needs a permission and waits for you to answer in the app." }, today: "today {time}", yesterday: "yesterday {time}", tomorrow: "tomorrow {time}", onDate: "{date} {time}", run: { status: { starting: "Starting", running: "Running", waiting: "Waiting for you", done: "Done", failed: "Failed", "timed-out": "Stopped at the maximum time", stopped: "The session ended", skipped: "Skipped", missed: "missed" }, error: { "home-folder": "The home folder does not take background sessions: choose a subfolder", "folder-missing": "The folder is gone", untrusted: "Claude Code does not trust the folder yet: run claude in it once", "claude-missing": "claude was not found", "start-failed": "The session did not start", "not-connected": "The session did not connect to the app", "send-failed": "The task could not be delivered", interrupted: "AI Chat Center stopped while starting it", "already-running": "The previous run was still going", "invalid-signature": "Invalid signature" }, missed: { pending: "The computer was off; waiting for your answer", skipped: "The computer was off; you chose to skip", ran: "The computer was off; run later", covered: "Covered by the manual run at {time}", coveredNoTime: "Covered by a manual run" }, times: "{n} times", waitedFor: "{when} \xB7 waited for you {d}", open: "Open conversation", noChat: "no conversation", manual: "run now", late: "late" }, detail: { pause: "Pause", resume: "Resume", edit: "Edit", runNow: "Run now", runNowCovers: "This also resolves the {time} run that did not run.", more: "More options: duplicate, delete", duplicate: "Duplicate", delete: "Delete", copyName: "{name} (copy)", whatItDoes: "What it does", folder: "Folder", when: "When", missed: "If the time is missed", missedAsk: "Asks whether to run it when the computer is back; recorded either way", missedRun: "Runs it once when the computer is back", modelEffort: "Model and effort", permissions: "Permissions", maxTime: "Maximum time", maxTimeValue: "{n} min, then the session is stopped", wake: "Wake the app", wakeOk: "System scheduler ({os}) \xB7 ok", wakeFailed: "System scheduler ({os}) \xB7 the entry could not be written", wakePaused: "System scheduler ({os}) \xB7 no entry while paused", wakeNone: "None: runs only while AI Chat Center is running", onFinish: "When done", notifyOn: "System notification \xB7 keeps the last {n} runs", notifyOff: "Keeps the last {n} runs", runs: "Runs", runsKept: "{n} of {max} kept", noRuns: "No runs yet.", stateLine: "Active \xB7 next run {when}" }, form: { titleNew: "New schedule", titleEdit: "Edit schedule", withClaude: "Configure with Claude instead", name: "Name", namePlaceholder: "e.g. Daily summary", prompt: "What to do", promptPlaceholder: "What Claude should do on each run, and how", promptHint: "Goes as the conversation's first message. Do not put passwords or keys in it: the text is stored and shows in the conversation.", folder: "Folder", noFolder: "Choose a folder", choose: "Choose", hide: "Hide", checking: "Checking the folder\u2026", trusted: "\u2713 Folder trusted by Claude Code", notTrusted: "Claude Code has not trusted this folder yet: run claude in it once and accept, or the run will fail.", repeat: "Repeat", daily: "Every day", weekdays: "Days of the week", monthly: "Once a month", days: "Days of the week", pickDays: "Pick at least one day.", day: "Day", dayHint: "1 to 28, so every month has it", time: "Time", model: "Model", effort: "Effort", default: "Default", permissions: "Permissions", more: "More options", maxTime: "Maximum time", maxTimeUnit: "min, then the session is stopped ({min} to {max})", keep: "Keep runs", keepHint: "(up to {max}; the oldest are deleted)", askMissed: "Ask before running a missed run", askMissedHint: "When the computer is back; recorded even if you skip", notify: "System notification when done", notifyHint: "Also when it fails or stops waiting for you (with the app's notifications on)", cancel: "Cancel", save: "Save and activate", saveEdit: "Save", saving: "Saving\u2026" }, confirm: { title: 'Activate "{name}"?', titleEdit: 'Save "{name}"?', body: "{when}, Claude will work on its own in", auto: ", in Automatic mode: it approves by itself what is safe, including editing files and running commands in that folder.", manual: ", in Ask everything mode: it stops at the first action that needs a permission and waits for you.", os: "To wake up on time, the app adds an entry to the system scheduler ({os}). It only opens AI Chat Center a few minutes before; it runs nothing by itself.", noOs: "No system scheduler was found: it runs only while AI Chat Center is running.", back: "Back", activate: "Activate", save: "Save" }, missedDialog: { titleOne: "1 run did not run", title: "{n} runs did not run", body: "The computer was off or asleep. They stay in the history, run or not.", times: "{n} times, last {when}", skip: "Skip", run: "Run", collapse: "More than one missed run of the same schedule becomes one question.", later: "Decide later" }, windows: { body: "On Windows, schedules use Task Scheduler and have not been tested on a real machine yet. Check the first run of each one and tell us if something goes wrong.", dontShow: "Do not show again", ok: "Got it" }, delete: { title: 'Delete "{name}"?', body: "Its system scheduler entry, its history and the sessions of its runs are removed too.", cancel: "Cancel", confirm: "Delete" }, errors: { "home-folder": "The home folder does not take background sessions (a Claude Code rule). Choose a subfolder, such as ~/Documents.", "folder-missing": "That folder does not exist.", "folder-outside": "Choose a folder inside your home folder.", busy: "A run of this schedule is still going.", "invalid-signature": "This schedule's signature does not match: delete it and create it again.", "too-many": "There are already 50 schedules.", invalid: "Check the fields marked in red.", "not-missed": "That missed run was already decided.", failed: "That did not work. Try again." }, notify: { done: "Scheduled task done", failed: "Scheduled task failed", "timed-out": "Scheduled task stopped at the maximum time", waiting: "Scheduled task waiting for you", stopped: "Scheduled task session ended" }, chat: { title: "New schedule with Claude", subtitle: "Tell what you want to automate. Claude asks what is missing and fills the form; nothing is activated without your review.", back: "Back to the form", fillMyself: "Fill it in myself", intro: 'For example: "Every weekday morning, read the Claude Code changelog and note in the backlog what may break the app. Commit only the backlog, no push."', label: "Message to Claude", placeholder: "Reply or ask for a change\u2026", send: "Send", thinking: "Claude is thinking\u2026", draftTitle: "Schedule draft", byClaude: "filled in by Claude", empty: "Claude fills this in as you talk.", note: "Claude only fills the draft, with no tools and no access to your files. To activate it, the app opens the usual confirmation.", openForm: "Open in the form", review: "Review and activate", errors: { "draft-busy": "Claude is still answering the previous message.", "draft-failed": "Claude could not answer. Check that Claude Code is signed in, then try again.", "draft-unreadable": "Claude's answer could not be read. Try again, or fill in the form yourself.", "draft-invalid": "That message cannot be sent (too long, or the conversation is too long)." } } },
+    overview: { open: "Overview", openWaiting: "Overview, {n} waiting for you", title: "Overview", close: "Close the overview", back: "Back to the list", summary: { waiting: "{n} waiting for you", working: "{n} working", stopped: "{n} stopped", stoppedOne: "{n} stopped", empty: "No sessions" }, filters: "Filter by state", filter: { all: "All", waiting: "Waiting for you", working: "Working", stopped: "Stopped" }, state: { waiting: "Waiting for you", working: "Working", workingFor: "Working {d}", agents: "Agents working", idle: "Stopped", ended: "Ended" }, group: "Group by project", groupCount: "\xB7 {n}", groupStopped: "\xB7 {n} stopped", groupStoppedOne: "\xB7 {n} stopped", chip: { background: "background", terminal: "terminal", context: "{pct}%", agents: "agents {n}", notConnected: "not connected" }, stoppedHint: "Stopped in Claude Code waiting for your answer: no process runs, so the app cannot connect it. Open it on the claude agents screen and answer (that resumes it), then type /cc in it.", resumeHint: "Stopped in Claude Code waiting for your answer: no process runs. Resume restarts it on the same conversation; then connect it to answer here.", parkedSummary: "Stopped in Claude Code: resume it to answer here", resume: { aria: "Resume {name}", button: "Resume", sending: "Resuming\u2026", sent: "Resumed: Connect shows up here in a few seconds.", failed: "Could not resume the session. Open it on the claude agents screen and answer there." }, notConnectedSummary: "Not connected to the app", noMatch: "No sessions with this state.", reply: "Reply", replyAria: "Reply to {name}", ago: { now: "now", minutes: "{n} min", hours: "{n} h", days: "{n} d" }, duration: { seconds: "{n} s", minutes: "{n} min", hours: "{h} h {m}" }, connectHint: "To chat with it here, connect it: the app types /cc into the session (or run claude attach and type /cc yourself).", connectHintManual: "To chat with it here, run claude attach and type /cc in it.", connect: { button: "Connect", sending: "Connecting\u2026", sent: "/cc typed: the session shows up as a conversation in a few seconds.", busy: "The session is busy or waiting on a dialog: try again when it is idle.", already: "The session is already connected.", terminalOpen: "This session is open in terminal mode in the app: type /cc there.", underWay: "A connect is already under way: wait a few seconds.", windows: "Not available on Windows yet.", noClaude: "Could not list the sessions (claude not found?).", failed: "Could not type /cc into the session.", notNow: "Connect works when the session is idle." } },
     waiting: "Waiting for you in the terminal",
     disconnected: "Disconnected \u2014 type /cc again",
+    continuedPreview: "Continued in another conversation",
     noMessages: "No messages yet",
     noResults: "No conversations found",
     empty: "No connected sessions yet. Type /cc in a terminal session to connect it.",
@@ -1352,7 +1441,9 @@ var en_default = {
       }
     },
     stopped: { open: "Clean up stopped sessions", title: "Stopped background sessions", body: "Background sessions Claude Code still lists that no longer run. Removing one runs claude rm: its worktree is deleted when that is safe, and the conversation can still be opened with claude --resume.", loading: "Loading\u2026", empty: "No stopped background sessions.", loadFailed: "Couldn't list the background sessions.", selectAll: "Select all", remove: "Remove ({n})", confirm: "Remove {n} background sessions? This cannot be undone.", confirmOne: "Remove this background session? This cannot be undone.", confirmYes: "Remove", confirmBack: "Back", removing: "Removing\u2026", failed: "Couldn't remove {name}", close: "Close", unnamed: "Unnamed" },
-    newSession: { open: "New session", title: "New session", body: "Starts Claude Code in the background in a folder of your computer. It connects to the app at once, with no terminal.", folder: "Folder", noFolders: "No recent folder yet: browse to one below.", foldersFailed: "Couldn't list the folders.", name: "Name (optional)", namePlaceholder: "e.g. billing fixes", nameInvalid: "Letters, numbers, spaces and . _ - only.", model: "Model", effort: "Effort", chosenApply: "Model and effort chosen here apply from the first message.", default: "Default", start: "Start", starting: "Starting\u2026", cancel: "Cancel", failed: "Couldn't start the session.", failedWith: "Couldn't start the session: {error}", recent: "Recent folders", browse: "Browse folders\u2026", browseHide: "Hide the folder browser", browser: "Folder browser", current: "Current folder", up: "Up one folder", showHidden: "Show hidden folders", use: "Use this folder", pathField: "Or type or paste a full path", pathPlaceholder: "/home/you/project", go: "Go", empty: "No subfolders here.", truncated: "Only the first {count} folders are shown.", loading: "Loading\u2026", browseFailed: "Couldn't open this folder.", folderInvalid: "Type a full path (starting with / or a drive letter).", folderOutside: "Only folders inside your home folder can be used.", folderNotFound: "This folder doesn't exist.", folderDenied: "No permission to open this folder.", untrusted: `Claude Code doesn't trust this folder yet. Open a terminal in {folder}, run claude once and accept "Yes, I trust this folder", then try again.`, worktree: "Isolated session (worktree)", worktreeHint: "Claude works in its own copy of the repository, on a new branch, without touching your folder.", worktreeNotGit: "Only for folders in a git repository.", worktreeName: "Worktree name", worktreePlaceholder: "e.g. billing-fix", worktreeInvalid: "Letters, numbers and . _ - only (no spaces), starting with a letter or number.", notGit: "This folder is not in a git repository, so it cannot have a worktree." },
+    modeMenu: { title: "Permission mode", switch: "Switch the permission mode", switching: "Switching\u2026", unknown: "Permission mode", names: { default: "Manual", acceptEdits: "Accept edits", plan: "Plan", auto: "Automatic", bypassPermissions: "Bypass permissions", dontAsk: "Don't ask" }, hints: { default: "Asks before editing files or running commands.", acceptEdits: "Edits files without asking; asks before the rest.", plan: "Reads and plans; changes nothing until you approve the plan.", auto: "Claude Code approves by itself what is safe and stops on what is risky.", bypassPermissions: "Runs everything without asking. Only for isolated environments.", dontAsk: "Runs only what was allowed beforehand; refuses the rest." }, reason: { terminalOnly: "Only in terminal mode", unavailable: "Not available in this session", busy: "Available when the session finishes the turn", busyTerminal: "Available when the session finishes the turn, or press Shift+Tab in the terminal", window: "This session runs in a terminal window: change it there (Shift+Tab)", windows: "Not available on Windows yet: change it in the terminal (Shift+Tab)", terminalOpen: "This session's terminal is open: switch in terminal mode", dontAsk: "Started in Don't ask: change it in the terminal" }, confirmBypass: "Runs everything without asking. Switch?", confirm: "Switch", cancel: "Cancel", error: { busy: "The session is busy: try again when the turn ends.", "mode-unavailable": "That mode is not available in this session.", "not-at-prompt": "The session is showing a question or a menu: try again when it is at the prompt.", "terminal-open": "This session's terminal is open: switch in terminal mode.", "bypass-terminal-only": "Bypass permissions is switched only in terminal mode.", "not-background": "This session runs in a terminal window: change it there (Shift+Tab).", windows: "Not available on Windows yet.", failed: "Couldn't switch the mode. The chip shows the mode the session is in." } },
+    newSession: { open: "New session", title: "New session", body: "Starts Claude Code in the background in a folder of your computer. It connects to the app at once, with no terminal.", folder: "Folder", noFolders: "No recent folder yet: browse to one below.", foldersFailed: "Couldn't list the folders.", name: "Name (optional)", namePlaceholder: "e.g. billing fixes", nameInvalid: "Letters, numbers, spaces and . _ - only.", model: "Model", effort: "Effort", mode: "Initial mode", modeDefault: "Default (Claude Code's setting)", modeHint: "Bypass permissions is not offered here: switch to it in terminal mode, in a session started with it allowed.", chosenApply: "Model and effort chosen here apply from the first message.", default: "Default", start: "Start", starting: "Starting\u2026", cancel: "Cancel", failed: "Couldn't start the session.", failedWith: "Couldn't start the session: {error}", recent: "Recent folders", browse: "Browse folders\u2026", browseHide: "Hide the folder browser", browser: "Folder browser", current: "Current folder", up: "Up one folder", showHidden: "Show hidden folders", use: "Use this folder", pathField: "Or type or paste a full path", pathPlaceholder: "/home/you/project", go: "Go", empty: "No subfolders here.", truncated: "Only the first {count} folders are shown.", loading: "Loading\u2026", browseFailed: "Couldn't open this folder.", folderInvalid: "Type a full path (starting with / or a drive letter).", folderOutside: "Only folders inside your home folder can be used.", folderNotFound: "This folder doesn't exist.", folderDenied: "No permission to open this folder.", homeFolder: "Claude Code refused a background session in this folder: it trusts your home folder one terminal session at a time. Choose a subfolder, or run claude in a terminal there.", untrusted: `Claude Code doesn't trust this folder yet. Open a terminal in {folder}, run claude once and accept "Yes, I trust this folder", then try again.`, worktree: "Isolated session (worktree)", worktreeHint: "Claude works in its own copy of the repository, on a new branch, without touching your folder.", worktreeNotGit: "Only for folders in a git repository.", worktreeName: "Worktree name", worktreePlaceholder: "e.g. billing-fix", worktreeInvalid: "Letters, numbers and . _ - only (no spaces), starting with a letter or number.", notGit: "This folder is not in a git repository, so it cannot have a worktree.", template: "Start template", templateNone: "None", templateSkills: "Skills", templateAgents: "Agents", templateFolder: "{name} (this folder)", templateHint: "Start as one of your Claude Code skills or agents.", templateSkillHint: "Typed as /{name} once the session has connected. If it doesn't show, type it in the chat.", templateAgentHint: "The session runs as the agent {name}.", templateNoSkillsWindows: "Skills can't start a session on Windows yet; agents can.", templatesFailed: "Couldn't list the templates.", templateGone: "This template is no longer offered for this folder." },
+    sceneSettings: { open: "Scenes", title: "Scenes", same: "Use the same settings in every scene", sameHint: "Turn off to adjust each scene on its own.", tabs: "Scene", drivers: "What moves the scene", driversHint: "Tick at least one. Each moves its own part of the scene.", driver: { context: "Context", agents: "Working agents", usage: "5-hour usage" }, driverHint: { context: "How full the conversation's context window is: the scene's stages.", agents: "Each working subagent adds a worker to the scene.", usage: "Empties the scene's resource, like the piggy bank. Needs /ai-chat-center:cc usage on." }, limits: "Stage limits", limitsOf: "{driver} (%)", stageFrom: "Stage {n} from", bad: "Each limit must be a whole number from 1 to 100, above the one before.", reset: "Back to default", pieNote: "The context pie keeps its warnings at 80% and 90%; this changes only the background.", reactions: "Reactions (every scene)", reaction: { compact: "Compaction", model: "Model and effort", waiting: "Question or permission waiting", cold: "Cold cache", queue: "App messages in the queue", longTurn: "Long turn" }, reactionHint: { compact: "The scene cleans up when the context is compacted.", model: "The main character's size or tool follows the model; with high effort it concentrates.", waiting: "A bell rings, the phone rings or someone raises a hand.", cold: "A session stopped for long: the scene dims, with a cobweb.", queue: "An envelope with the number of messages waiting.", longTurn: "Over 10 minutes working: sweat and coffee (office and mine)." }, preview: "Preview", previewStage: "Show stage {n}", previewHint: "Shows the conversation's scene at that stage for 10 seconds.", adjust: "Adjust scenes\u2026", close: "Close" },
     theme: { label: "Theme", system: "System", light: "Light", dark: "Dark", dracula: "Dracula", terminal: "Terminal", solarizedLight: "Solarized light", nord: "Nord" },
     language: "Language",
     showDiffs: "Show file changes",
@@ -1394,7 +1485,8 @@ var en_default = {
       agents: "agents working ({n})",
       idle: "idle",
       waiting: "waiting for you in the terminal",
-      disconnected: "disconnected \u2014 type /cc again"
+      disconnected: "disconnected \u2014 type /cc again",
+      continued: "continued in another conversation"
     },
     chat: {
       respawned: "Restarting with the current Claude Code version. The conversation reconnects by itself; if it doesn't within a minute, open it in a terminal and type /cc.",
@@ -1431,12 +1523,15 @@ var en_default = {
       diffShow: "Show changes (+{added} -{removed})",
       diffHide: "Hide changes",
       diffMore: "Show more ({n} lines)",
+      output: "output",
+      outputCut: "Only the last lines of the output are shown.",
       diffCut: "Diff cut for size",
       diffOpenPanel: "Open in the panel",
       showLess: "Show less",
       branch: "Branch",
       model: "Model",
       search: "Search in this conversation",
+      searchChatOnly: "Search works in chat mode",
       searchPlaceholder: "Search messages\u2026",
       searchNone: "No message found",
       searchPosition: "{i} of {n}",
@@ -1451,23 +1546,37 @@ var en_default = {
       controlsWindows: "Changing the model or effort from the app is not available on Windows yet: change it in the terminal",
       pluginVersion: "Plugin version in this session",
       pluginVersionValue: "plugin {v}",
-      versionOld: "old version: run /reload-plugins and /ai-chat-center:cc",
+      versionOld: "old version: run /reload-plugins in this session, or use Update",
       versionHubOld: "the app is out of date: run /ai-chat-center:cc in any session",
+      update: {
+        button: "Update",
+        buttonTitle: "Update AI Chat Center on this computer, then reload the sessions on an older version",
+        running: "Updating AI Chat Center\u2026",
+        updated: "AI Chat Center updated to {v}.",
+        updatedNoVersion: "AI Chat Center updated.",
+        upToDate: "AI Chat Center is up to date ({v}).",
+        upToDateNoVersion: "AI Chat Center is up to date.",
+        folder: "AI Chat Center is installed from a folder on this computer: update that folder to get a new version.",
+        failed: "The update didn't work: {error}",
+        thisReloaded: "This session is reloading the plugin; its version here changes after its next message.",
+        thisManual: "Type /reload-plugins in this session's terminal.",
+        othersReloaded: "Plugin reloaded in other background sessions: {n}.",
+        othersManual: "Other sessions where /reload-plugins must be typed in the terminal: {n}.",
+        alreadyRunning: "An update is already running.",
+        couldNotRun: "Couldn't reach AI Chat Center to update. Try again.",
+        hubSwap: "The hub restarts on the new version in a few seconds. If the app doesn't open again on its own, run /cc.",
+        reloadedSessions: "Plugin reloaded in background sessions: {n}.",
+        manualSessions: "Sessions where /reload-plugins must be typed in the terminal: {n}.",
+        noInstall: "This AI Chat Center doesn't run from an installed plugin, so it can't update itself.",
+        blocked: { detached: "The plugin folder is not on a branch. Update it in a terminal.", "no-upstream": "The plugin folder's branch does not track a remote branch. Update it in a terminal.", "in-progress": "A merge, rebase or other git operation is in progress in the plugin folder. Finish it first.", dirty: "The plugin folder has uncommitted changes. Commit or discard them, then try again.", diverged: "Your branch has commits that are not on the remote. Update it in a terminal.", "fetch-failed": "Couldn't reach the plugin's remote repository.", refused: "git refused the update (a local file is in the way, or git is busy). Nothing was changed.", "git-missing": "git was not found on this computer, so the plugin folder can't be updated from the app. Nothing was changed.", "not-a-repo": "The plugin folder is not in a git repository. Update it in a terminal.", timeout: "git took too long to answer in the plugin folder. Nothing was changed. Try again later.", "no-version": "The plugin version in the plugin folder can't be read. Nothing was changed. Update it in a terminal.", "git-failed": "A git command failed in the plugin folder. Nothing was changed. Update it in a terminal.", "merge-timeout": "The update took too long and was stopped. Run git status in the plugin folder to see where it stands." },
+        dismiss: "Close"
+      },
       claudeVersion: "Claude Code version",
       claudeVersionValue: "Claude Code {v}",
       switchModel: "Switch model",
       switchEffort: "Switch effort",
       switchSavesDefault: "also becomes the default for new sessions",
       switchWhenIdle: "will be applied when the session finishes",
-      mode: "Permission mode",
-      modes: {
-        default: "default",
-        acceptEdits: "accept edits",
-        plan: "plan mode",
-        auto: "auto mode",
-        bypassPermissions: "bypass permissions",
-        dontAsk: "don't ask"
-      },
       loading: "Loading messages\u2026",
       loadFailed: "Couldn't load this conversation.",
       loadRetry: "Try again",
@@ -1491,7 +1600,8 @@ var en_default = {
       commandRunning: "{cmd} is running\u2026",
       commandDone: "{cmd} finished \xB7 {time}",
       attachments: "Attached files",
-      resume: { title: "Session ended", body: "Resume it in the background: it comes back connected to the app, with no terminal.", button: "Resume in the background", resuming: "Resuming\u2026", failed: "Could not resume: {error}", running: "This session is still open in a terminal. Type /cc there to reconnect.", error: "Could not resume the session." },
+      resume: { title: "Session ended", body: "Resume it in the background: it comes back connected to the app, with no terminal.", homeBody: "Claude Code refused to resume this session in the background: it trusts your home folder one terminal session at a time. To continue it, open a terminal in your home folder and run:", homeCommand: "Run in a terminal opened in your home folder", button: "Resume in the background", resuming: "Resuming\u2026", failed: "Could not resume: {error}", running: "This session is still open in a terminal. Type /cc there to reconnect.", error: "Could not resume the session.", folderMissing: "This session's folder no longer exists ({folder}), and neither does its project's main folder: there is nowhere to resume it.", folderGone: "This session's folder and its project's main folder no longer exist: there is nowhere to resume it.", copyRunning: "An earlier Resume started a copy of this conversation, and it still runs in Claude Code. Connect that copy (Overview, not connected sessions) instead of resuming again." },
+      continued: { title: "Continued in another conversation", body: "Another Claude Code process still held this conversation, so Resume started a copy of it. It goes on in \u201C{name}\u201D.", open: "Open", from: "Continues \u201C{name}\u201D, where the earlier messages are.", openFrom: "Open the earlier conversation" },
       attach: "Open in a terminal",
       attachCopy: "Copy {cmd}",
       attachCopied: "Copied",
@@ -1509,8 +1619,10 @@ var en_default = {
       placeholder: "Message {name}\u2026",
       answerPlaceholder: "Answer the question above",
       disconnectedPlaceholder: "Session disconnected",
+      hintShort: "Enter sends \xB7 Shift+Enter new line \xB7 Ctrl+Enter joins the turn",
       hint: "Enter sends \xB7 Shift+Enter adds a line \xB7 while Claude is busy, messages are queued \xB7 Ctrl+Enter (\u2318+Enter on Mac) sends now, into the running turn",
       disconnectedHint: "This session is disconnected. Type /cc in its terminal to reconnect.",
+      continuedHint: "This conversation goes on in \u201C{name}\u201D: write there.",
       suggestionHint: "Tab, \u2192 or a tap uses Claude Code's suggestion \xB7 Esc hides it",
       suggestionTake: "Use this suggestion",
       suggestionLabel: "Claude Code suggests: {text}. Press Tab to use it.",
@@ -1541,11 +1653,26 @@ var en_default = {
       sendAsText: "Send as text",
       cancel: "Cancel"
     },
+    coldCache: {
+      resumeTitle: "Cold cache \xB7 resuming reloads ~{tokens} tokens of context",
+      resumeBody: "This conversation has been idle longer than its prompt cache lasts, so the first request processes the whole context again. That counts toward your usage limits.",
+      usage: "5-hour usage now: {pct}%",
+      resumeAnyway: "Resume anyway",
+      cancel: "Cancel",
+      reply: "Cold cache \xB7 the next message reloads ~{tokens} tokens",
+      replyTitle: "The conversation has been idle longer than its prompt cache lasts: the next request processes the whole context again, which counts toward your usage limits.",
+      resumeLine: "Cold cache \xB7 resuming reloads ~{tokens} tokens",
+      resumeLineTitle: "This conversation has been idle longer than its prompt cache lasts: the first request after resuming processes the whole context again, which counts toward your usage limits. To have the app ask first, turn on Settings \u2192 Sessions \u2192 Ask before resuming with a cold cache.",
+      askSetting: "Ask before resuming with a cold cache",
+      askSettingHint: "A long conversation that sat idle reloads its whole context when resumed. Off: Resume goes straight on and the cost shows next to it."
+    },
+    pluginOptions: { window: "Open the app in its own window", windowHelp: "On every /cc. A change counts from the next /cc.", updates: "Look for a new version", updatesHelp: "Once a day. A change counts from the next check, within the hour.", updatesLocked: "Off: AI_CHAT_CENTER_NO_UPDATE_CHECK is set where the app's server runs. Remove it to change this here.", answers: "Answer questions from the app", answersHelp: "The app can answer Claude's multiple-choice questions, confirmations included.", terminal: "Terminal mode", terminalHelp: "The app can show a background session's real terminal and send it every key, approvals included.", terminalWindows: "Not available on Windows yet.", usage: "5-hour usage", usageHelp: "Shows your 5-hour usage in the app, through Claude Code's status line.", usageUnknown: "The app can't tell whether the status line goes through AI Chat Center. The command below sets it up again.", commandTitle: "Type it in a Claude Code session", terminalOnly: "Answers, terminal mode and 5-hour usage give the app more power or change Claude Code's status line, so only a command typed in a Claude Code session changes them.", state: { on: "On", off: "Off", unknown: "Unknown" }, loadFailed: "Couldn't read the plugin options.", saveFailed: "Couldn't save. Try again." },
     usage: {
       label: "5-hour usage",
       fiveHour: "5-hour window",
       sevenDay: "7-day window",
       summary: "{pct}% \xB7 resets in {left}",
+      resetsIn: "resets in {left}",
       used: "{pct}% used",
       resetsAt: "Resets at {time} (in {left})",
       resetsOn: "Resets {time}",
@@ -1555,7 +1682,11 @@ var en_default = {
       updated: "Updated at {time} (from a session's status line)",
       hours: "{h}h{m}",
       minutes: "{m} min",
-      hint: "5-hour usage: turn it on with /ai-chat-center:cc usage on"
+      elapsedHours: "{h} h {m} min",
+      elapsedWholeHours: "{h} h",
+      paceNow: "Now: {elapsed} of 5 h",
+      paceDay: "Now: day {day} of 7",
+      abovePace: "above pace"
     },
     notifications: {
       enable: "System notifications",
@@ -1582,14 +1713,16 @@ var en_default = {
       danger: "almost full",
       tokens: "{used} / {size} tokens",
       model: "Model: {model}",
-      left: "{pct}% left until the limit ({tokens} tokens)",
+      left: "{pct}% left until it compacts ({tokens} tokens)",
       autoCompact: "Claude Code compacts automatically before the limit; the exact point is not reported.",
-      estimated: "Window size estimated from the model. With /ai-chat-center:cc usage on, Claude Code reports the exact size.",
+      compactAt: "Claude Code compacts near {tokens} tokens (its auto-compact window); the percentage counts up to there, as in its status line.",
+      estimated: "Window size and compaction point estimated from the model. With /ai-chat-center:cc usage on, Claude Code reports them.",
       lastCompact: "Last compaction: {time}",
       noCompact: "No compaction yet"
     },
     quickReplies: {
       label: "Quick replies",
+      short: "Replies",
       use: "Use: {text}",
       remove: "Remove: {text}",
       edit: "Edit",
@@ -1618,11 +1751,13 @@ var pt_BR_default = {
     ready: "AI Chat Center pronto: {url}",
     hubFailed: "AI Chat Center: o hub n\xE3o iniciou. Veja {log}",
     nodeTooOld: "O AI Chat Center precisa do Node.js 18 ou mais novo, e o Claude Code roda o Node.js {version}. Instale uma vers\xE3o atual em nodejs.org (ou pelo seu gerenciador de vers\xF5es), confira se `node --version` mostra essa vers\xE3o num terminal novo, depois feche todos os terminais e editores (no Windows, todas as janelas do VS Code) e abra o Claude Code de novo, para ele ver o Node.js novo.",
-    unknownArg: "AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on ou /ai-chat-center:cc terminal off.",
+    unknownArg: "AI Chat Center: argumento desconhecido. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on ou /ai-chat-center:cc updates off.",
     answersOn: "AI Chat Center: agora voc\xEA pode responder pelo app as perguntas de m\xFAltipla escolha, inclusive confirma\xE7\xF5es. Para desligar: /ai-chat-center:cc answers off",
     answersOff: "AI Chat Center: perguntas de m\xFAltipla escolha voltam a ser respondidas s\xF3 no terminal.",
     terminalOn: "AI Chat Center: modo terminal ligado. As sess\xF5es em segundo plano j\xE1 podem ser abertas como terminal de verdade no app, inclusive para aprovar a\xE7\xF5es. Para desligar: /ai-chat-center:cc terminal off",
     terminalOff: "AI Chat Center: modo terminal desligado; o app mostra s\xF3 o modo chat.",
+    updatesOn: "AI Chat Center: o app vai avisar quando houver vers\xE3o nova (o hub procura uma vez por dia). Para desligar: /ai-chat-center:cc updates off",
+    updatesOff: "AI Chat Center: o hub n\xE3o procura mais vers\xE3o nova. O bot\xE3o Atualizar continua funcionando quando uma sess\xE3o roda uma vers\xE3o mais antiga. Para ligar de novo: /ai-chat-center:cc updates on",
     windowOn: "AI Chat Center: o app vai abrir em janela pr\xF3pria ao conectar. Para desligar: /ai-chat-center:cc window off",
     windowOff: "AI Chat Center: o app n\xE3o abre mais em janela pr\xF3pria.",
     windowNoBrowser: "Nenhum Chrome, Chromium ou Edge encontrado: o link continua sendo mostrado.",
@@ -1637,11 +1772,12 @@ var pt_BR_default = {
     usageFailed: "AI Chat Center: n\xE3o foi poss\xEDvel alterar a status line no settings.json. Veja {log}",
     statuslineUnsigned: "AI Chat Center: a sua status line vem de uma vers\xE3o anterior e n\xE3o tem assinatura, ent\xE3o n\xE3o aparece por enquanto. Digite /ai-chat-center:cc usage on para traz\xEA-la de volta (ele mostra o comando que ela roda).",
     usageResigned: "AI Chat Center: o app mostra o uso de 5 horas, e a sua status line voltou. Ela roda este comando: {cmd}. Se voc\xEA n\xE3o reconhece, digite /ai-chat-center:cc usage off.",
+    autoUpdateOff: "AI Chat Center: a atualiza\xE7\xE3o autom\xE1tica est\xE1 desligada. Para receber as vers\xF5es novas sem roteiro: /plugin \u2192 Marketplaces \u2192 ai-chat-center \u2192 ligue a atualiza\xE7\xE3o autom\xE1tica (auto-update).",
     statuslineNone: "(nenhuma)"
   },
   ui: {
-    terminal: { mode: "Modo da conversa", modeChat: "Modo chat", modeTerminal: "Modo terminal", badge: "terminal aberto", hint: "As teclas v\xE3o direto para o Claude Code. Esc interrompe \xB7 Tab aceita a sugest\xE3o \xB7 a roda do mouse rola.", masked: "S\xF3 o token do app e as chaves aparecem mascarados (\u2022\u2022\u2022\u2022).", agentView: "A vis\xE3o de agentes n\xE3o est\xE1 dispon\xEDvel no app. Voltamos para esta sess\xE3o.", tooFast: "As teclas est\xE3o indo r\xE1pido demais: elas s\xE3o reenviadas em instantes.", tooBig: "O texto colado passa de 64 KB, ent\xE3o n\xE3o foi enviado.", closed: { exited: "A sess\xE3o parou ou saiu do terminal (Ctrl+Z).", detached: "O terminal foi fechado.", error: "A conex\xE3o com o terminal falhou.", "hub-stopped": "O servidor do app parou.", disabled: "O modo terminal foi desligado (/cc terminal off).", "reopen-limit": "A vis\xE3o de agentes voltou v\xE1rias vezes seguidas, ent\xE3o o terminal foi fechado. Use Reconectar para tentar de novo.", "command-typing": "Um comando do app est\xE1 sendo digitado nesta sess\xE3o. Reconecte em instantes." }, reconnect: "Reconectar", backToChat: "Voltar ao chat", opening: "Abrindo o terminal\u2026", tooMany: "J\xE1 h\xE1 dois terminais abertos: feche um antes.", needsBackground: "O modo terminal s\xF3 funciona com sess\xF5es em segundo plano.", windowSession: "Esta sess\xE3o roda numa janela de terminal, e o modo terminal s\xF3 funciona com sess\xF5es em segundo plano. Feche essa janela (ou digite /exit nela); depois o Retomar daqui reabre a conversa em segundo plano, j\xE1 no modo terminal.", queued: "Mensagens do app na fila: {n}. Elas s\xE3o entregues no fim do turno, mesmo no modo terminal.", openAnyway: "Abrir terminal", stayChat: "Ficar no chat", openFromBanner: "Abrir no modo terminal", inList: "no modo terminal" },
-    files: { title: "Arquivos", tree: "Arquivos da pasta da sess\xE3o", empty: "Pasta vazia", truncated: "Mostrando os primeiros {count} itens desta pasta.", notAllowed: "Esta pasta n\xE3o pode ser mostrada aqui.", notFound: "Pasta n\xE3o encontrada.", cannotOpen: "Este tipo de arquivo n\xE3o pode ser mostrado aqui." },
+    terminal: { mode: "Modo da conversa", modeChat: "Modo chat", modeTerminal: "Modo terminal", labelChat: "Chat", labelTerminal: "Terminal", hint: "As teclas v\xE3o direto para o Claude Code. Esc interrompe \xB7 Tab aceita a sugest\xE3o \xB7 a roda do mouse rola.", masked: "S\xF3 o token do app e as chaves aparecem mascarados (\u2022\u2022\u2022\u2022).", agentView: "A vis\xE3o de agentes n\xE3o est\xE1 dispon\xEDvel no app. Voltamos para esta sess\xE3o.", tooFast: "As teclas est\xE3o indo r\xE1pido demais: elas s\xE3o reenviadas em instantes.", tooBig: "O texto colado passa de 64 KB, ent\xE3o n\xE3o foi enviado.", closed: { exited: "A sess\xE3o parou ou saiu do terminal (Ctrl+Z).", detached: "O terminal foi fechado.", error: "A conex\xE3o com o terminal falhou.", "hub-stopped": "O servidor do app parou.", disabled: "O modo terminal foi desligado (/cc terminal off).", "reopen-limit": "A vis\xE3o de agentes voltou v\xE1rias vezes seguidas, ent\xE3o o terminal foi fechado. Use Reconectar para tentar de novo.", "command-typing": "Um comando do app est\xE1 sendo digitado nesta sess\xE3o. Reconecte em instantes." }, reconnect: "Reconectar", backToChat: "Voltar ao chat", opening: "Abrindo o terminal\u2026", tooMany: "J\xE1 h\xE1 dois terminais abertos: feche um antes.", needsBackground: "O modo terminal s\xF3 funciona com sess\xF5es em segundo plano.", windowSession: "Esta sess\xE3o roda numa janela de terminal, e o modo terminal s\xF3 funciona com sess\xF5es em segundo plano. Feche essa janela (ou digite /exit nela); depois o Retomar daqui reabre a conversa em segundo plano, j\xE1 no modo terminal.", queued: "Mensagens do app na fila: {n}. Elas s\xE3o entregues no fim do turno, mesmo no modo terminal.", openAnyway: "Abrir terminal", stayChat: "Ficar no chat", openFromBanner: "Abrir no modo terminal", inList: "no modo terminal" },
+    files: { title: "Arquivos", tree: "Arquivos da pasta da sess\xE3o", empty: "Pasta vazia", truncated: "Mostrando os primeiros {count} itens desta pasta.", notAllowed: "Esta pasta n\xE3o pode ser mostrada aqui.", notFound: "Pasta n\xE3o encontrada.", folderGone: "A sess\xE3o estava em {folder}, que n\xE3o existe mais.", sessionGone: "Esta sess\xE3o n\xE3o existe mais.", cannotOpen: "Este tipo de arquivo n\xE3o pode ser mostrado aqui." },
     unsupportedBrowser: "O AI Chat Center precisa de um navegador mais novo: Safari 16.4 ou mais recente, ou um Chrome, Edge ou Firefox atual.",
     panel: {
       label: "Painel lateral",
@@ -1697,13 +1833,17 @@ var pt_BR_default = {
       failed: "N\xE3o foi poss\xEDvel renomear"
     },
     pinned: "Fixada",
+    settingsPage: { close: "Fechar as configura\xE7\xF5es", back: "Voltar para a lista", appearance: "Apar\xEAncia", scenes: "Cenas", scenesHint: "A pr\xE9via dos est\xE1gios fica em \u22EE \u2192 Fundo \u2192 Ajustar cenas\u2026, por cima da conversa.", conversations: "Conversas", notifications: "Avisos", sessions: "Sess\xF5es", plugin: "Plugin", about: "Sobre" },
+    dialog: { close: "Fechar esta janela" },
     chatMenu: { label: "A\xE7\xF5es da conversa", rename: "Renomear", remove: "Remover do app", confirmRemove: "Remover? Confirmar", removeFailed: "N\xE3o foi poss\xEDvel remover", pin: "Fixar no topo", unpin: "Desafixar", disconnect: "Desconectar", confirmDisconnect: "Desconectar? Confirmar", pinFailed: "N\xE3o foi poss\xEDvel alterar a fixa\xE7\xE3o", disconnectFailed: "N\xE3o foi poss\xEDvel desconectar", resume: "Retomar em segundo plano", openTerminal: "Abrir no terminal", stop: "Parar sess\xE3o", confirmStop: "Parar? Confirmar", stopFailed: "N\xE3o foi poss\xEDvel parar", respawn: "Reiniciar sess\xE3o", respawnFailed: "N\xE3o foi poss\xEDvel reiniciar", rm: "Remover do Claude Code", confirmRm: "Remover do Claude Code? Confirmar", rmFailed: "N\xE3o foi poss\xEDvel remover do Claude Code" },
+    split: { openBeside: "Abrir ao lado", rowMenu: "Mais op\xE7\xF5es de {name}", close: "Fechar este lado", showOther: "Mostrar a outra conversa: {name}", switchLabel: "Conversas lado a lado", divider: "Largura das duas conversas", dividerHint: "Arraste para ajustar; clique duas vezes para dividir ao meio", dropBeside: "Solte para abrir ao lado", dropHere: "Solte para abrir aqui" },
     export: { menu: "Exportar conversa", markdown: "Markdown (.md)", pdf: "PDF", failed: "N\xE3o foi poss\xEDvel exportar", folder: "Pasta", branch: "Branch", exportedAt: "Exportada em", claude: "Claude", toAgent: "Claude \u2192 {name}", attachments: "Anexos", images: "Imagens: {n}", untitled: "conversa" },
     background: {
       menu: "Fundo",
       title: "Fundo da conversa",
       colors: "Cores",
       gradients: "Gradientes",
+      scenes: "Cenas",
       image: "Imagem\u2026",
       none: "Sem fundo",
       close: "Fechar",
@@ -1711,11 +1851,20 @@ var pt_BR_default = {
       tooBig: "A imagem passa de 5 MB",
       badType: "Use uma imagem PNG, JPEG, WebP ou GIF",
       color: { rose: "Rosa", peach: "P\xEAssego", sand: "Areia", mint: "Menta", teal: "Verde-\xE1gua", sky: "C\xE9u", lavender: "Lavanda", slate: "Ard\xF3sia" },
-      gradient: { sunrise: "Nascer do sol", ocean: "Oceano", meadow: "Campo", dusk: "Crep\xFAsculo", aurora: "Aurora", ember: "Brasa" }
+      gradient: { sunrise: "Nascer do sol", ocean: "Oceano", meadow: "Campo", dusk: "Crep\xFAsculo", aurora: "Aurora", ember: "Brasa" },
+      scene: { weather: "Clima", city: "Cidade", desk: "Mesa", aquarium: "Aqu\xE1rio", office: "Escrit\xF3rio", mine: "Mina" },
+      sceneHint: { weather: "O c\xE9u fecha, chove e troveja conforme o contexto enche; p\xE1ssaros para os agentes, um term\xF4metro para o seu uso de 5 horas", city: "Um vilarejo vira metr\xF3pole e depois uma invas\xE3o alien\xEDgena conforme o contexto enche; drones para os agentes, uma caixa d'\xE1gua para o seu uso de 5 horas", desk: "A mesa fica bagun\xE7ada conforme o contexto enche; rob\xF4s para os agentes, o cofrinho esvazia com o seu uso de 5 horas", aquarium: "A \xE1gua turva conforme o contexto enche, os peixes mostram o que o Claude est\xE1 fazendo, peixinhos para os agentes, o pote de ra\xE7\xE3o esvazia com o seu uso de 5 horas", office: "Pessoas nas mesas, uma por agente; o escrit\xF3rio fica bagun\xE7ado conforme o contexto enche e o caf\xE9 acaba com o seu uso de 5 horas", mine: "Mineiros nos t\xFAneis, um por agente; a mina fica perigosa conforme o contexto enche e a lanterna fica sem \xF3leo com o seu uso de 5 horas" },
+      piggyBroken: "quebrou \xB7 volta \xE0s {time}",
+      foodEmpty: "acabou \xB7 volta \xE0s {time}",
+      thermoBurst: "estourou \xB7 volta \xE0s {time}",
+      towerEmpty: "secou \xB7 volta \xE0s {time}",
+      coffeeEmpty: "acabou o caf\xE9 \xB7 volta \xE0s {time}",
+      oilEmpty: "acabou o \xF3leo \xB7 volta \xE0s {time}"
     },
     title: "AI Chat Center",
     version: "AI Chat Center {v}",
     whatsNew: { updated: "Atualizado para {v}", see: "Ver novidades", dismiss: "Dispensar", title: "Novidades", link: "Novidades", empty: "Nenhuma nota para essas vers\xF5es.", loadFailed: "N\xE3o foi poss\xEDvel carregar as novidades." },
+    newVersion: { available: "Vers\xE3o {v} dispon\xEDvel", menu: "{v} dispon\xEDvel", update: "Atualizar", updateTitle: "Atualizar o AI Chat Center para a {v}", dismiss: "Ocultar at\xE9 a pr\xF3xima vers\xE3o" },
     collapseList: "Recolher lista",
     expandList: "Expandir lista",
     search: "Buscar conversas e mensagens",
@@ -1725,9 +1874,11 @@ var pt_BR_default = {
     selectConversationHint: "Escolha uma sess\xE3o \xE0 esquerda para acompanh\xE1-la aqui.",
     others: "Outras sess\xF5es abertas ({n})",
     othersHint: "Para conversar com elas aqui, digite /cc no terminal da sess\xE3o.",
-    overview: { open: "Painel geral", openWaiting: "Painel geral, {n} esperando voc\xEA", title: "Painel geral", close: "Fechar o painel geral", back: "Voltar para a lista", summary: { waiting: "{n} esperando voc\xEA", working: "{n} trabalhando", stopped: "{n} paradas", stoppedOne: "{n} parada", empty: "Nenhuma sess\xE3o" }, filters: "Filtrar por estado", filter: { all: "Todas", waiting: "Esperando voc\xEA", working: "Trabalhando", stopped: "Paradas" }, state: { waiting: "Esperando voc\xEA", working: "Trabalhando", workingFor: "Trabalhando {d}", agents: "Agentes trabalhando", idle: "Parada", ended: "Encerrada" }, group: "Agrupar por pasta", groupCount: "\xB7 {n}", groupStopped: "\xB7 {n} paradas", groupStoppedOne: "\xB7 {n} parada", chip: { background: "2\xBA plano", terminal: "terminal", context: "{pct}%", agents: "agentes {n}", notConnected: "n\xE3o conectada" }, stoppedHint: "Parada no Claude Code esperando sua resposta: nenhum processo roda, ent\xE3o o app n\xE3o consegue conect\xE1-la. Abra-a na tela claude agents e responda (isso a retoma); depois digite /cc nela.", resumeHint: "Parada no Claude Code esperando a sua resposta: nenhum processo roda. Retomar a reinicia na mesma conversa; depois conecte-a para responder por aqui.", parkedSummary: "Parada no Claude Code: retome-a para responder por aqui", resume: { aria: "Retomar {name}", button: "Retomar", sending: "Retomando\u2026", sent: "Retomada: o Conectar aparece aqui em alguns segundos.", failed: "N\xE3o foi poss\xEDvel retomar a sess\xE3o. Abra-a na tela do claude agents e responda l\xE1." }, notConnectedSummary: "N\xE3o conectada ao app", noMatch: "Nenhuma sess\xE3o neste estado.", reply: "Responder", replyAria: "Responder a {name}", ago: { now: "agora", minutes: "{n} min", hours: "{n} h", days: "{n} d" }, duration: { seconds: "{n} s", minutes: "{n} min", hours: "{h} h {m}" }, connectHint: "Para conversar com ela aqui, conecte: o app digita /cc na sess\xE3o (ou rode claude attach e digite /cc voc\xEA mesmo).", connectHintManual: "Para conversar com ela aqui, rode claude attach e digite /cc nela.", connect: { button: "Conectar", sending: "Conectando\u2026", sent: "/cc digitado: a sess\xE3o aparece como conversa em alguns segundos.", busy: "A sess\xE3o est\xE1 ocupada ou esperando numa janela de confirma\xE7\xE3o: tente de novo quando ela estiver parada.", already: "A sess\xE3o j\xE1 est\xE1 conectada.", terminalOpen: "Esta sess\xE3o est\xE1 aberta no modo terminal do app: digite /cc l\xE1.", underWay: "J\xE1 h\xE1 uma conex\xE3o em andamento: espere alguns segundos.", windows: "Ainda n\xE3o dispon\xEDvel no Windows.", noClaude: "N\xE3o foi poss\xEDvel listar as sess\xF5es (claude n\xE3o encontrado?).", failed: "N\xE3o foi poss\xEDvel digitar /cc na sess\xE3o.", notNow: "Conectar funciona quando a sess\xE3o est\xE1 parada." } },
+    schedules: { open: "Agendamentos", openAttention: "Agendamentos, {n} pedem sua aten\xE7\xE3o", title: "Agendamentos", close: "Fechar os agendamentos", back: "Voltar \xE0 lista", backToList: "Voltar aos agendamentos", new: "+ Novo agendamento", loading: "Carregando\u2026", loadFailed: "N\xE3o foi poss\xEDvel carregar os agendamentos.", gone: "Este agendamento n\xE3o existe mais.", experimental: "Experimental", summary: { active: "{n} ativos", activeOne: "{n} ativo", paused: "{n} pausados", pausedOne: "{n} pausado", missedOne: "{n} execu\xE7\xE3o perdida", missed: "{n} execu\xE7\xF5es perdidas", next: "pr\xF3ximo: {when}", empty: "Nenhum agendamento ainda" }, note: "Rodam neste computador: o agendador do sistema ({os}) acorda o AI Chat Center alguns minutos antes do hor\xE1rio. As conversas das execu\xE7\xF5es ficam s\xF3 aqui, fora da lista de conversas.", noteNoOs: "Rodam neste computador enquanto o AI Chat Center estiver aberto: n\xE3o foi encontrado um agendador do sistema para acord\xE1-lo, ent\xE3o uma execu\xE7\xE3o com ele fechado \xE9 perdida. As conversas das execu\xE7\xF5es ficam s\xF3 aqui.", os: { systemd: "timer do systemd do usu\xE1rio", cron: "cron", launchd: "launchd", schtasks: "Agendador de Tarefas" }, wakeFailed: 'N\xE3o foi poss\xEDvel registrar "{name}" no agendador do sistema: ele s\xF3 roda com o AI Chat Center aberto.', emptyHint: "Descreva uma tarefa, escolha a pasta e o hor\xE1rio: o Claude roda neste computador e guarda cada execu\xE7\xE3o aqui.", missedBanner: { title: "{name} n\xE3o rodou {when}", titleMany: "{name} n\xE3o rodou {n} vezes (a \xFAltima {when})", body: "O computador estava desligado ou suspenso. Fica registrada como perdida de qualquer jeito.", more: "E mais {n} para decidir.", skip: "Pular", run: "Rodar agora" }, state: { active: "Ativo", runningFor: "Rodando {d}", running: "Rodando", waiting: "Esperando voc\xEA", failed: "Falhou", paused: "Pausado", invalid: "Assinatura inv\xE1lida" }, card: { last: "\xDAltima: {result}", next: "Pr\xF3xima: {when}", now: "Agora:", openChat: "abrir a conversa", before: "Antes: {result}", paused: "Pausado \xB7 n\xE3o roda at\xE9 reativar", invalid: "A assinatura n\xE3o confere: n\xE3o foi feito por este app, ou foi alterado fora dele. Nunca roda. Apague e crie de novo." }, freq: { daily: "Todo dia {time}", workdays: "Dias \xFAteis {time}", weekdays: "{days} {time}", monthly: "Dia {day} de cada m\xEAs {time}" }, defaultModel: "Modelo padr\xE3o", effort: { low: "baixo", medium: "m\xE9dio", high: "alto", xhigh: "muito alto", max: "m\xE1ximo" }, mode: { auto: "Autom\xE1tico", manual: "Pergunta tudo", autoHint: "O Claude Code aprova sozinho o que for seguro. No que for arriscado, a execu\xE7\xE3o para e avisa voc\xEA.", manualHint: "Para na primeira a\xE7\xE3o que precisar de permiss\xE3o e espera voc\xEA responder pelo app." }, today: "hoje {time}", yesterday: "ontem {time}", tomorrow: "amanh\xE3 {time}", onDate: "{date} {time}", run: { status: { starting: "Iniciando", running: "Rodando", waiting: "Esperando voc\xEA", done: "Conclu\xEDda", failed: "Falhou", "timed-out": "Parada no tempo m\xE1ximo", stopped: "A sess\xE3o foi encerrada", skipped: "Pulada", missed: "perdida" }, error: { "home-folder": "A pasta pessoal n\xE3o aceita sess\xE3o em segundo plano: escolha uma subpasta", "folder-missing": "A pasta n\xE3o existe mais", untrusted: "O Claude Code ainda n\xE3o confia na pasta: rode claude nela uma vez", "claude-missing": "O claude n\xE3o foi encontrado", "start-failed": "A sess\xE3o n\xE3o iniciou", "not-connected": "A sess\xE3o n\xE3o se conectou ao app", "send-failed": "N\xE3o foi poss\xEDvel entregar a tarefa", interrupted: "O AI Chat Center parou enquanto iniciava", "already-running": "A execu\xE7\xE3o anterior ainda rodava", "invalid-signature": "Assinatura inv\xE1lida" }, missed: { pending: "Computador desligado; esperando sua resposta", skipped: "Computador desligado; voc\xEA escolheu pular", ran: "Computador desligado; rodou depois", covered: "Coberta pela execu\xE7\xE3o manual das {time}", coveredNoTime: "Coberta por uma execu\xE7\xE3o manual" }, times: "{n} vezes", waitedFor: "{when} \xB7 esperou voc\xEA {d}", open: "Abrir conversa", noChat: "sem conversa", manual: "rodar agora", late: "atrasada" }, detail: { pause: "Pausar", resume: "Reativar", edit: "Editar", runNow: "Rodar agora", runNowCovers: "Isso tamb\xE9m resolve a execu\xE7\xE3o das {time} que n\xE3o rodou.", more: "Mais op\xE7\xF5es: duplicar, apagar", duplicate: "Duplicar", delete: "Apagar", copyName: "{name} (c\xF3pia)", whatItDoes: "O que faz", folder: "Pasta", when: "Quando", missed: "Se perder o hor\xE1rio", missedAsk: "Pergunta se quer rodar quando o computador voltar; fica registrada", missedRun: "Roda uma vez quando o computador voltar", modelEffort: "Modelo e esfor\xE7o", permissions: "Permiss\xF5es", maxTime: "Tempo m\xE1ximo", maxTimeValue: "{n} min, depois para a sess\xE3o", wake: "Acordar o app", wakeOk: "Agendador do sistema ({os}) \xB7 ok", wakeFailed: "Agendador do sistema ({os}) \xB7 n\xE3o foi poss\xEDvel registrar", wakePaused: "Agendador do sistema ({os}) \xB7 sem registro enquanto pausado", wakeNone: "Nenhum: s\xF3 roda com o AI Chat Center aberto", onFinish: "Ao terminar", notifyOn: "Notifica\xE7\xE3o do sistema \xB7 guarda as \xFAltimas {n} execu\xE7\xF5es", notifyOff: "Guarda as \xFAltimas {n} execu\xE7\xF5es", runs: "Execu\xE7\xF5es", runsKept: "{n} de {max} guardadas", noRuns: "Nenhuma execu\xE7\xE3o ainda.", stateLine: "Ativo \xB7 pr\xF3xima execu\xE7\xE3o {when}" }, form: { titleNew: "Novo agendamento", titleEdit: "Editar agendamento", withClaude: "Configurar com o Claude em vez disso", name: "Nome", namePlaceholder: "ex.: Resumo di\xE1rio", prompt: "O que fazer", promptPlaceholder: "O que o Claude deve fazer em cada execu\xE7\xE3o, e como", promptHint: "Vai como a primeira mensagem da conversa. N\xE3o coloque senhas nem chaves: o texto fica guardado e aparece na conversa.", folder: "Pasta", noFolder: "Escolha uma pasta", choose: "Escolher", hide: "Esconder", checking: "Conferindo a pasta\u2026", trusted: "\u2713 Pasta confi\xE1vel para o Claude Code", notTrusted: "O Claude Code ainda n\xE3o confia nesta pasta: rode claude nela uma vez e aceite, sen\xE3o a execu\xE7\xE3o falha.", repeat: "Repetir", daily: "Todo dia", weekdays: "Dias da semana", monthly: "Uma vez por m\xEAs", days: "Dias da semana", pickDays: "Escolha pelo menos um dia.", day: "Dia", dayHint: "de 1 a 28, para existir em todo m\xEAs", time: "Hor\xE1rio", model: "Modelo", effort: "Esfor\xE7o", default: "Padr\xE3o", permissions: "Permiss\xF5es", more: "Mais op\xE7\xF5es", maxTime: "Tempo m\xE1ximo", maxTimeUnit: "min, depois para a sess\xE3o ({min} a {max})", keep: "Guardar execu\xE7\xF5es", keepHint: "(at\xE9 {max}; as mais antigas s\xE3o apagadas)", askMissed: "Perguntar antes de rodar uma execu\xE7\xE3o perdida", askMissedHint: "Quando o computador voltar; fica registrada mesmo se voc\xEA pular", notify: "Notifica\xE7\xE3o do sistema ao terminar", notifyHint: "Tamb\xE9m quando falhar ou parar esperando voc\xEA (com as notifica\xE7\xF5es do app ligadas)", cancel: "Cancelar", save: "Salvar e ativar", saveEdit: "Salvar", saving: "Salvando\u2026" }, confirm: { title: 'Ativar "{name}"?', titleEdit: 'Salvar "{name}"?', body: "{when}, o Claude vai trabalhar sozinho em", auto: ", no modo Autom\xE1tico: ele aprova sozinho o que for seguro, inclusive editar arquivos e rodar comandos nessa pasta.", manual: ", no modo Pergunta tudo: ele para na primeira a\xE7\xE3o que precisar de permiss\xE3o e espera voc\xEA.", os: "Para acordar no hor\xE1rio, o app registra um aviso no agendador do sistema ({os}). Ele s\xF3 abre o AI Chat Center alguns minutos antes; n\xE3o roda nada sozinho.", noOs: "N\xE3o foi encontrado um agendador do sistema: s\xF3 roda com o AI Chat Center aberto.", back: "Voltar", activate: "Ativar", save: "Salvar" }, missedDialog: { titleOne: "1 execu\xE7\xE3o n\xE3o rodou", title: "{n} execu\xE7\xF5es n\xE3o rodaram", body: "O computador estava desligado ou suspenso. Elas ficam registradas no hist\xF3rico, rodando ou n\xE3o.", times: "{n} vezes, a \xFAltima {when}", skip: "Pular", run: "Rodar", collapse: "Mais de uma perdida do mesmo agendamento vira uma s\xF3 pergunta.", later: "Decidir depois" }, windows: { body: "No Windows, os agendamentos usam o Agendador de Tarefas e ainda n\xE3o foram testados numa m\xE1quina de verdade. Confira a primeira execu\xE7\xE3o de cada um e conte se algo der errado.", dontShow: "N\xE3o mostrar de novo", ok: "Entendi" }, delete: { title: 'Apagar "{name}"?', body: "O registro no agendador do sistema, o hist\xF3rico e as sess\xF5es das execu\xE7\xF5es tamb\xE9m s\xE3o removidos.", cancel: "Cancelar", confirm: "Apagar" }, errors: { "home-folder": "A pasta pessoal n\xE3o aceita sess\xF5es em segundo plano (regra do Claude Code). Escolha uma subpasta, como ~/Documentos.", "folder-missing": "Essa pasta n\xE3o existe.", "folder-outside": "Escolha uma pasta dentro da sua pasta pessoal.", busy: "Uma execu\xE7\xE3o deste agendamento ainda est\xE1 rodando.", "invalid-signature": "A assinatura deste agendamento n\xE3o confere: apague e crie de novo.", "too-many": "J\xE1 existem 50 agendamentos.", invalid: "Confira os campos marcados em vermelho.", "not-missed": "Essa execu\xE7\xE3o perdida j\xE1 foi decidida.", failed: "N\xE3o deu certo. Tente de novo." }, notify: { done: "Tarefa agendada conclu\xEDda", failed: "Tarefa agendada falhou", "timed-out": "Tarefa agendada parada no tempo m\xE1ximo", waiting: "Tarefa agendada esperando voc\xEA", stopped: "A sess\xE3o da tarefa agendada foi encerrada" }, chat: { title: "Novo agendamento com o Claude", subtitle: "Conte o que quer automatizar. O Claude pergunta o que faltar e preenche o formul\xE1rio; nada \xE9 ativado sem voc\xEA conferir.", back: "Voltar ao formul\xE1rio", fillMyself: "Preencher eu mesmo", intro: 'Por exemplo: "Todo dia \xFAtil de manh\xE3, leia o changelog do Claude Code e anote no backlog o que pode quebrar o app. Commit s\xF3 do backlog, sem push."', label: "Mensagem para o Claude", placeholder: "Responder ou pedir uma mudan\xE7a\u2026", send: "Enviar", thinking: "O Claude est\xE1 pensando\u2026", draftTitle: "Rascunho do agendamento", byClaude: "preenchido pelo Claude", empty: "O Claude preenche aqui enquanto voc\xEAs conversam.", note: "O Claude s\xF3 preenche o rascunho, sem ferramentas e sem acesso aos seus arquivos. Para ativar, o app abre a confirma\xE7\xE3o de sempre.", openForm: "Abrir no formul\xE1rio", review: "Revisar e ativar", errors: { "draft-busy": "O Claude ainda est\xE1 respondendo a mensagem anterior.", "draft-failed": "O Claude n\xE3o conseguiu responder. Confira se o Claude Code est\xE1 com login feito e tente de novo.", "draft-unreadable": "N\xE3o deu para ler a resposta do Claude. Tente de novo, ou preencha o formul\xE1rio voc\xEA mesmo.", "draft-invalid": "Essa mensagem n\xE3o pode ser enviada (longa demais, ou a conversa ficou longa demais)." } } },
+    overview: { open: "Painel geral", openWaiting: "Painel geral, {n} esperando voc\xEA", title: "Painel geral", close: "Fechar o painel geral", back: "Voltar para a lista", summary: { waiting: "{n} esperando voc\xEA", working: "{n} trabalhando", stopped: "{n} paradas", stoppedOne: "{n} parada", empty: "Nenhuma sess\xE3o" }, filters: "Filtrar por estado", filter: { all: "Todas", waiting: "Esperando voc\xEA", working: "Trabalhando", stopped: "Paradas" }, state: { waiting: "Esperando voc\xEA", working: "Trabalhando", workingFor: "Trabalhando {d}", agents: "Agentes trabalhando", idle: "Parada", ended: "Encerrada" }, group: "Agrupar por projeto", groupCount: "\xB7 {n}", groupStopped: "\xB7 {n} paradas", groupStoppedOne: "\xB7 {n} parada", chip: { background: "2\xBA plano", terminal: "terminal", context: "{pct}%", agents: "agentes {n}", notConnected: "n\xE3o conectada" }, stoppedHint: "Parada no Claude Code esperando sua resposta: nenhum processo roda, ent\xE3o o app n\xE3o consegue conect\xE1-la. Abra-a na tela claude agents e responda (isso a retoma); depois digite /cc nela.", resumeHint: "Parada no Claude Code esperando a sua resposta: nenhum processo roda. Retomar a reinicia na mesma conversa; depois conecte-a para responder por aqui.", parkedSummary: "Parada no Claude Code: retome-a para responder por aqui", resume: { aria: "Retomar {name}", button: "Retomar", sending: "Retomando\u2026", sent: "Retomada: o Conectar aparece aqui em alguns segundos.", failed: "N\xE3o foi poss\xEDvel retomar a sess\xE3o. Abra-a na tela do claude agents e responda l\xE1." }, notConnectedSummary: "N\xE3o conectada ao app", noMatch: "Nenhuma sess\xE3o neste estado.", reply: "Responder", replyAria: "Responder a {name}", ago: { now: "agora", minutes: "{n} min", hours: "{n} h", days: "{n} d" }, duration: { seconds: "{n} s", minutes: "{n} min", hours: "{h} h {m}" }, connectHint: "Para conversar com ela aqui, conecte: o app digita /cc na sess\xE3o (ou rode claude attach e digite /cc voc\xEA mesmo).", connectHintManual: "Para conversar com ela aqui, rode claude attach e digite /cc nela.", connect: { button: "Conectar", sending: "Conectando\u2026", sent: "/cc digitado: a sess\xE3o aparece como conversa em alguns segundos.", busy: "A sess\xE3o est\xE1 ocupada ou esperando numa janela de confirma\xE7\xE3o: tente de novo quando ela estiver parada.", already: "A sess\xE3o j\xE1 est\xE1 conectada.", terminalOpen: "Esta sess\xE3o est\xE1 aberta no modo terminal do app: digite /cc l\xE1.", underWay: "J\xE1 h\xE1 uma conex\xE3o em andamento: espere alguns segundos.", windows: "Ainda n\xE3o dispon\xEDvel no Windows.", noClaude: "N\xE3o foi poss\xEDvel listar as sess\xF5es (claude n\xE3o encontrado?).", failed: "N\xE3o foi poss\xEDvel digitar /cc na sess\xE3o.", notNow: "Conectar funciona quando a sess\xE3o est\xE1 parada." } },
     waiting: "Esperando por voc\xEA no terminal",
     disconnected: "Desconectada \u2014 digite /cc de novo",
+    continuedPreview: "Continuou em outra conversa",
     noMessages: "Nenhuma mensagem ainda",
     noResults: "Nenhuma conversa encontrada",
     empty: "Nenhuma sess\xE3o conectada ainda. Digite /cc em uma sess\xE3o do terminal para conect\xE1-la.",
@@ -1766,7 +1917,9 @@ var pt_BR_default = {
       }
     },
     stopped: { open: "Limpar sess\xF5es paradas", title: "Sess\xF5es em segundo plano paradas", body: "Sess\xF5es em segundo plano que o Claude Code ainda lista, mas que n\xE3o est\xE3o mais rodando. Remover uma roda claude rm: a worktree dela \xE9 apagada quando \xE9 seguro, e a conversa continua dispon\xEDvel com claude --resume.", loading: "Carregando\u2026", empty: "Nenhuma sess\xE3o em segundo plano parada.", loadFailed: "N\xE3o foi poss\xEDvel listar as sess\xF5es em segundo plano.", selectAll: "Selecionar todas", remove: "Remover ({n})", confirm: "Remover {n} sess\xF5es em segundo plano? N\xE3o d\xE1 para desfazer.", confirmOne: "Remover esta sess\xE3o em segundo plano? N\xE3o d\xE1 para desfazer.", confirmYes: "Remover", confirmBack: "Voltar", removing: "Removendo\u2026", failed: "N\xE3o foi poss\xEDvel remover {name}", close: "Fechar", unnamed: "Sem nome" },
-    newSession: { open: "Nova sess\xE3o", title: "Nova sess\xE3o", body: "Inicia o Claude Code em segundo plano numa pasta do seu computador. Ela j\xE1 entra conectada ao app, sem terminal.", folder: "Pasta", noFolders: "Nenhuma pasta recente ainda: navegue at\xE9 uma abaixo.", foldersFailed: "N\xE3o foi poss\xEDvel listar as pastas.", name: "Nome (opcional)", namePlaceholder: "ex.: corre\xE7\xF5es do faturamento", nameInvalid: "S\xF3 letras, n\xFAmeros, espa\xE7os e . _ -", model: "Modelo", effort: "Esfor\xE7o", chosenApply: "O modelo e o esfor\xE7o escolhidos aqui j\xE1 valem desde a primeira mensagem.", default: "Padr\xE3o", start: "Iniciar", starting: "Iniciando\u2026", cancel: "Cancelar", failed: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o.", failedWith: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o: {error}", recent: "Pastas recentes", browse: "Procurar pastas\u2026", browseHide: "Fechar o navegador de pastas", browser: "Navegador de pastas", current: "Pasta atual", up: "Subir uma pasta", showHidden: "Mostrar pastas ocultas", use: "Usar esta pasta", pathField: "Ou digite ou cole um caminho completo", pathPlaceholder: "/home/voce/projeto", go: "Ir", empty: "Nenhuma subpasta aqui.", truncated: "S\xF3 as primeiras {count} pastas aparecem.", loading: "Carregando\u2026", browseFailed: "N\xE3o foi poss\xEDvel abrir esta pasta.", folderInvalid: "Digite um caminho completo (come\xE7ando com / ou com a letra do disco).", folderOutside: "S\xF3 d\xE1 para usar pastas dentro da sua pasta pessoal.", folderNotFound: "Esta pasta n\xE3o existe.", folderDenied: "Sem permiss\xE3o para abrir esta pasta.", untrusted: 'O Claude Code ainda n\xE3o confia nesta pasta. Abra um terminal em {folder}, rode claude uma vez e aceite "Yes, I trust this folder"; depois tente de novo.', worktree: "Sess\xE3o isolada (worktree)", worktreeHint: "O Claude trabalha numa c\xF3pia pr\xF3pria do reposit\xF3rio, num branch novo, sem mexer na sua pasta.", worktreeNotGit: "S\xF3 para pastas num reposit\xF3rio git.", worktreeName: "Nome do worktree", worktreePlaceholder: "ex.: correcao-cobranca", worktreeInvalid: "S\xF3 letras, n\xFAmeros e . _ - (sem espa\xE7os), come\xE7ando com letra ou n\xFAmero.", notGit: "Esta pasta n\xE3o est\xE1 num reposit\xF3rio git, ent\xE3o n\xE3o pode ter um worktree." },
+    modeMenu: { title: "Modo de permiss\xE3o", switch: "Trocar o modo de permiss\xE3o", switching: "Trocando\u2026", unknown: "Modo de permiss\xE3o", names: { default: "Manual", acceptEdits: "Aceitar edi\xE7\xF5es", plan: "Planejamento", auto: "Autom\xE1tico", bypassPermissions: "Ignorar permiss\xF5es", dontAsk: "N\xE3o perguntar" }, hints: { default: "Pergunta antes de editar arquivos ou rodar comandos.", acceptEdits: "Edita arquivos sem perguntar; pergunta antes do resto.", plan: "L\xEA e planeja; n\xE3o muda nada at\xE9 voc\xEA aprovar o plano.", auto: "O Claude Code aprova sozinho o que for seguro e para no que for arriscado.", bypassPermissions: "Roda tudo sem perguntar. S\xF3 para ambientes isolados.", dontAsk: "Roda s\xF3 o que j\xE1 foi permitido; recusa o resto." }, reason: { terminalOnly: "S\xF3 no modo terminal", unavailable: "Indispon\xEDvel nesta sess\xE3o", busy: "Dispon\xEDvel quando a sess\xE3o terminar o turno", busyTerminal: "Dispon\xEDvel quando a sess\xE3o terminar o turno, ou use Shift+Tab no terminal", window: "Esta sess\xE3o roda numa janela de terminal: troque por l\xE1 (Shift+Tab)", windows: "Ainda n\xE3o dispon\xEDvel no Windows: troque no terminal (Shift+Tab)", terminalOpen: "O terminal desta sess\xE3o est\xE1 aberto: troque no modo terminal", dontAsk: "Iniciada em N\xE3o perguntar: troque no terminal" }, confirmBypass: "Roda tudo sem perguntar. Trocar?", confirm: "Trocar", cancel: "Cancelar", error: { busy: "A sess\xE3o est\xE1 trabalhando: tente de novo quando o turno terminar.", "mode-unavailable": "Esse modo n\xE3o est\xE1 dispon\xEDvel nesta sess\xE3o.", "not-at-prompt": "A sess\xE3o est\xE1 mostrando uma pergunta ou um menu: tente de novo quando ela estiver no prompt.", "terminal-open": "O terminal desta sess\xE3o est\xE1 aberto: troque no modo terminal.", "bypass-terminal-only": "Ignorar permiss\xF5es s\xF3 \xE9 trocado no modo terminal.", "not-background": "Esta sess\xE3o roda numa janela de terminal: troque por l\xE1 (Shift+Tab).", windows: "Ainda n\xE3o dispon\xEDvel no Windows.", failed: "N\xE3o foi poss\xEDvel trocar o modo. O chip mostra o modo em que a sess\xE3o est\xE1." } },
+    newSession: { open: "Nova sess\xE3o", title: "Nova sess\xE3o", body: "Inicia o Claude Code em segundo plano numa pasta do seu computador. Ela j\xE1 entra conectada ao app, sem terminal.", folder: "Pasta", noFolders: "Nenhuma pasta recente ainda: navegue at\xE9 uma abaixo.", foldersFailed: "N\xE3o foi poss\xEDvel listar as pastas.", name: "Nome (opcional)", namePlaceholder: "ex.: corre\xE7\xF5es do faturamento", nameInvalid: "S\xF3 letras, n\xFAmeros, espa\xE7os e . _ -", model: "Modelo", effort: "Esfor\xE7o", mode: "Modo inicial", modeDefault: "Padr\xE3o (configura\xE7\xE3o do Claude Code)", modeHint: "Ignorar permiss\xF5es n\xE3o aparece aqui: troque para ele no modo terminal, numa sess\xE3o iniciada com ele liberado.", chosenApply: "O modelo e o esfor\xE7o escolhidos aqui j\xE1 valem desde a primeira mensagem.", default: "Padr\xE3o", start: "Iniciar", starting: "Iniciando\u2026", cancel: "Cancelar", failed: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o.", failedWith: "N\xE3o foi poss\xEDvel iniciar a sess\xE3o: {error}", recent: "Pastas recentes", browse: "Procurar pastas\u2026", browseHide: "Fechar o navegador de pastas", browser: "Navegador de pastas", current: "Pasta atual", up: "Subir uma pasta", showHidden: "Mostrar pastas ocultas", use: "Usar esta pasta", pathField: "Ou digite ou cole um caminho completo", pathPlaceholder: "/home/voce/projeto", go: "Ir", empty: "Nenhuma subpasta aqui.", truncated: "S\xF3 as primeiras {count} pastas aparecem.", loading: "Carregando\u2026", browseFailed: "N\xE3o foi poss\xEDvel abrir esta pasta.", folderInvalid: "Digite um caminho completo (come\xE7ando com / ou com a letra do disco).", folderOutside: "S\xF3 d\xE1 para usar pastas dentro da sua pasta pessoal.", folderNotFound: "Esta pasta n\xE3o existe.", folderDenied: "Sem permiss\xE3o para abrir esta pasta.", homeFolder: "O Claude Code recusou uma sess\xE3o em segundo plano nesta pasta: ele confia na pasta pessoal uma sess\xE3o de terminal por vez. Escolha uma subpasta, ou rode claude num terminal nela.", untrusted: 'O Claude Code ainda n\xE3o confia nesta pasta. Abra um terminal em {folder}, rode claude uma vez e aceite "Yes, I trust this folder"; depois tente de novo.', worktree: "Sess\xE3o isolada (worktree)", worktreeHint: "O Claude trabalha numa c\xF3pia pr\xF3pria do reposit\xF3rio, num branch novo, sem mexer na sua pasta.", worktreeNotGit: "S\xF3 para pastas num reposit\xF3rio git.", worktreeName: "Nome do worktree", worktreePlaceholder: "ex.: correcao-cobranca", worktreeInvalid: "S\xF3 letras, n\xFAmeros e . _ - (sem espa\xE7os), come\xE7ando com letra ou n\xFAmero.", notGit: "Esta pasta n\xE3o est\xE1 num reposit\xF3rio git, ent\xE3o n\xE3o pode ter um worktree.", template: "Modelo de in\xEDcio", templateNone: "Nenhum", templateSkills: "Skills", templateAgents: "Agentes", templateFolder: "{name} (desta pasta)", templateHint: "Come\xE7ar como uma das suas skills ou agentes do Claude Code.", templateSkillHint: "Digitado como /{name} assim que a sess\xE3o conectar. Se n\xE3o aparecer, digite no chat.", templateAgentHint: "A sess\xE3o roda como o agente {name}.", templateNoSkillsWindows: "No Windows, as skills ainda n\xE3o podem iniciar uma sess\xE3o; os agentes podem.", templatesFailed: "N\xE3o foi poss\xEDvel listar os modelos.", templateGone: "Este modelo n\xE3o \xE9 mais oferecido para esta pasta." },
+    sceneSettings: { open: "Cenas", title: "Cenas", same: "Usar a mesma configura\xE7\xE3o em todas as cenas", sameHint: "Desligue para ajustar cada cena separadamente.", tabs: "Cena", drivers: "O que move a cena", driversHint: "Marque pelo menos um. Cada um mexe numa parte da cena.", driver: { context: "Contexto", agents: "Agentes trabalhando", usage: "Uso de 5 horas" }, driverHint: { context: "Quanto da janela de contexto a conversa j\xE1 usou: os est\xE1gios da cena.", agents: "Cada subagente trabalhando p\xF5e mais um trabalhador na cena.", usage: "Esvazia o recurso da cena, como o cofrinho. Precisa de /ai-chat-center:cc usage on." }, limits: "Limites dos est\xE1gios", limitsOf: "{driver} (%)", stageFrom: "Est\xE1gio {n} a partir de", bad: "Cada limite precisa ser um n\xFAmero inteiro de 1 a 100, maior que o anterior.", reset: "Voltar ao padr\xE3o", pieNote: "A pizza do contexto continua avisando em 80% e 90%; isto muda s\xF3 o fundo.", reactions: "Rea\xE7\xF5es (em todas as cenas)", reaction: { compact: "Compacta\xE7\xE3o", model: "Modelo e esfor\xE7o", waiting: "Pergunta ou permiss\xE3o esperando", cold: "Cache frio", queue: "Mensagens do app na fila", longTurn: "Turno longo" }, reactionHint: { compact: "A cena faz faxina quando o contexto \xE9 compactado.", model: "O tamanho ou a ferramenta do personagem principal segue o modelo; com esfor\xE7o alto, ele se concentra.", waiting: "Um sino toca, o telefone toca ou algu\xE9m levanta a m\xE3o.", cold: "Sess\xE3o parada h\xE1 muito: a cena escurece, com uma teia de aranha.", queue: "Um envelope com o n\xFAmero de mensagens esperando.", longTurn: "Mais de 10 minutos trabalhando: suor e caf\xE9 (escrit\xF3rio e mina)." }, preview: "Pr\xE9via", previewStage: "Mostrar o est\xE1gio {n}", previewHint: "Mostra a cena da conversa nesse est\xE1gio por 10 segundos.", adjust: "Ajustar cenas\u2026", close: "Fechar" },
     theme: { label: "Tema", system: "Sistema", light: "Claro", dark: "Escuro", dracula: "Dracula", terminal: "Terminal", solarizedLight: "Solarized claro", nord: "Nord" },
     language: "Idioma",
     showDiffs: "Mostrar altera\xE7\xF5es dos arquivos",
@@ -1808,7 +1961,8 @@ var pt_BR_default = {
       agents: "agentes trabalhando ({n})",
       idle: "parada",
       waiting: "aguardando voc\xEA no terminal",
-      disconnected: "desconectada \u2014 digite /cc de novo"
+      disconnected: "desconectada \u2014 digite /cc de novo",
+      continued: "continuou em outra conversa"
     },
     chat: {
       respawned: "Reiniciando com a vers\xE3o atual do Claude Code. A conversa se reconecta sozinha; se n\xE3o voltar em um minuto, abra no terminal e digite /cc.",
@@ -1845,12 +1999,15 @@ var pt_BR_default = {
       diffShow: "Ver altera\xE7\xF5es (+{added} -{removed})",
       diffHide: "Ocultar altera\xE7\xF5es",
       diffMore: "Ver mais ({n} linhas)",
+      output: "sa\xEDda",
+      outputCut: "Mostrando s\xF3 as \xFAltimas linhas da sa\xEDda.",
       diffCut: "Diff cortado por tamanho",
       diffOpenPanel: "Abrir no painel",
       showLess: "Ver menos",
       branch: "Branch",
       model: "Modelo",
       search: "Buscar nesta conversa",
+      searchChatOnly: "A busca funciona no modo chat",
       searchPlaceholder: "Buscar mensagens\u2026",
       searchNone: "Nenhuma mensagem encontrada",
       searchPosition: "{i} de {n}",
@@ -1865,23 +2022,37 @@ var pt_BR_default = {
       controlsWindows: "Trocar o modelo ou o esfor\xE7o pelo app ainda n\xE3o funciona no Windows: troque no terminal",
       pluginVersion: "Vers\xE3o do plugin nesta sess\xE3o",
       pluginVersionValue: "plugin {v}",
-      versionOld: "vers\xE3o antiga: rode /reload-plugins e /ai-chat-center:cc",
+      versionOld: "vers\xE3o antiga: rode /reload-plugins nesta sess\xE3o, ou use Atualizar",
       versionHubOld: "o app est\xE1 desatualizado: rode /ai-chat-center:cc em qualquer sess\xE3o",
+      update: {
+        button: "Atualizar",
+        buttonTitle: "Atualizar o AI Chat Center neste computador e recarregar as sess\xF5es em vers\xE3o antiga",
+        running: "Atualizando o AI Chat Center\u2026",
+        updated: "AI Chat Center atualizado para a {v}.",
+        updatedNoVersion: "AI Chat Center atualizado.",
+        upToDate: "O AI Chat Center est\xE1 atualizado ({v}).",
+        upToDateNoVersion: "O AI Chat Center est\xE1 atualizado.",
+        folder: "O AI Chat Center est\xE1 instalado de uma pasta deste computador: atualize essa pasta para ter uma vers\xE3o nova.",
+        failed: "A atualiza\xE7\xE3o n\xE3o deu certo: {error}",
+        thisReloaded: "Esta sess\xE3o est\xE1 recarregando o plugin; a vers\xE3o aqui muda depois da pr\xF3xima mensagem dela.",
+        thisManual: "Digite /reload-plugins no terminal desta sess\xE3o.",
+        othersReloaded: "Plugin recarregado em outras sess\xF5es em segundo plano: {n}.",
+        othersManual: "Outras sess\xF5es em que \xE9 preciso digitar /reload-plugins no terminal: {n}.",
+        alreadyRunning: "J\xE1 h\xE1 uma atualiza\xE7\xE3o em andamento.",
+        couldNotRun: "N\xE3o foi poss\xEDvel falar com o AI Chat Center para atualizar. Tente de novo.",
+        hubSwap: "O hub reinicia na vers\xE3o nova em alguns segundos. Se o app n\xE3o abrir de novo sozinho, rode /cc.",
+        reloadedSessions: "Plugin recarregado em sess\xF5es em segundo plano: {n}.",
+        manualSessions: "Sess\xF5es em que \xE9 preciso digitar /reload-plugins no terminal: {n}.",
+        noInstall: "Este AI Chat Center n\xE3o roda de um plugin instalado, ent\xE3o n\xE3o pode se atualizar.",
+        blocked: { detached: "A pasta do plugin n\xE3o est\xE1 num branch. Atualize-a num terminal.", "no-upstream": "O branch da pasta do plugin n\xE3o segue um branch remoto. Atualize-a num terminal.", "in-progress": "H\xE1 um merge, rebase ou outra opera\xE7\xE3o do git em andamento na pasta do plugin. Termine-a antes.", dirty: "A pasta do plugin tem altera\xE7\xF5es n\xE3o commitadas. Fa\xE7a commit delas ou descarte-as e tente de novo.", diverged: "Seu branch tem commits que n\xE3o est\xE3o no remoto. Atualize-o num terminal.", "fetch-failed": "N\xE3o foi poss\xEDvel acessar o reposit\xF3rio remoto do plugin.", refused: "O git recusou a atualiza\xE7\xE3o (um arquivo local est\xE1 no caminho, ou o git est\xE1 ocupado). Nada foi alterado.", "git-missing": "O git n\xE3o foi encontrado neste computador, ent\xE3o a pasta do plugin n\xE3o pode ser atualizada pelo app. Nada foi alterado.", "not-a-repo": "A pasta do plugin n\xE3o est\xE1 num reposit\xF3rio git. Atualize-a num terminal.", timeout: "O git demorou demais para responder na pasta do plugin. Nada foi alterado. Tente de novo mais tarde.", "no-version": "N\xE3o foi poss\xEDvel ler a vers\xE3o do plugin na pasta do plugin. Nada foi alterado. Atualize-a num terminal.", "git-failed": "Um comando do git falhou na pasta do plugin. Nada foi alterado. Atualize-a num terminal.", "merge-timeout": "A atualiza\xE7\xE3o demorou demais e foi interrompida. Rode git status na pasta do plugin para ver em que ponto ela ficou." },
+        dismiss: "Fechar"
+      },
       claudeVersion: "Vers\xE3o do Claude Code",
       claudeVersionValue: "Claude Code {v}",
       switchModel: "Trocar modelo",
       switchEffort: "Trocar esfor\xE7o",
       switchSavesDefault: "tamb\xE9m vira o padr\xE3o das novas sess\xF5es",
       switchWhenIdle: "ser\xE1 aplicado quando a sess\xE3o terminar",
-      mode: "Modo de permiss\xE3o",
-      modes: {
-        default: "padr\xE3o",
-        acceptEdits: "aceitar edi\xE7\xF5es",
-        plan: "planejamento",
-        auto: "auto mode",
-        bypassPermissions: "sem permiss\xF5es",
-        dontAsk: "n\xE3o perguntar"
-      },
       loading: "Carregando mensagens\u2026",
       loadFailed: "N\xE3o foi poss\xEDvel carregar esta conversa.",
       loadRetry: "Tentar de novo",
@@ -1905,7 +2076,8 @@ var pt_BR_default = {
       commandRunning: "{cmd} rodando\u2026",
       commandDone: "{cmd} terminou \xB7 {time}",
       attachments: "Arquivos anexados",
-      resume: { title: "Sess\xE3o encerrada", body: "Retome-a em segundo plano: ela volta conectada ao app, sem abrir terminal.", button: "Retomar em segundo plano", resuming: "Retomando\u2026", failed: "N\xE3o foi poss\xEDvel retomar: {error}", running: "Esta sess\xE3o ainda est\xE1 aberta num terminal. Digite /cc nela para reconectar.", error: "N\xE3o foi poss\xEDvel retomar a sess\xE3o." },
+      resume: { title: "Sess\xE3o encerrada", body: "Retome-a em segundo plano: ela volta conectada ao app, sem abrir terminal.", homeBody: "O Claude Code recusou retomar esta sess\xE3o em segundo plano: ele confia na pasta pessoal uma sess\xE3o de terminal por vez. Para continuar, abra um terminal na pasta pessoal e rode:", homeCommand: "Rode num terminal aberto na pasta pessoal", button: "Retomar em segundo plano", resuming: "Retomando\u2026", failed: "N\xE3o foi poss\xEDvel retomar: {error}", running: "Esta sess\xE3o ainda est\xE1 aberta num terminal. Digite /cc nela para reconectar.", error: "N\xE3o foi poss\xEDvel retomar a sess\xE3o.", folderMissing: "A pasta desta sess\xE3o n\xE3o existe mais ({folder}), nem a pasta principal do projeto: n\xE3o h\xE1 onde retom\xE1-la.", folderGone: "A pasta desta sess\xE3o e a pasta principal do projeto n\xE3o existem mais: n\xE3o h\xE1 onde retom\xE1-la.", copyRunning: "Um Retomar anterior abriu uma c\xF3pia desta conversa, e ela ainda roda no Claude Code. Conecte essa c\xF3pia (Painel geral, sess\xF5es n\xE3o conectadas) em vez de retomar de novo." },
+      continued: { title: "Continuou em outra conversa", body: "Outro processo do Claude Code ainda estava com esta conversa, ent\xE3o o Retomar abriu uma c\xF3pia dela. Ela segue em \u201C{name}\u201D.", open: "Abrir", from: "Continua \u201C{name}\u201D, onde est\xE3o as mensagens anteriores.", openFrom: "Abrir a conversa anterior" },
       attach: "Abrir no terminal",
       attachCopy: "Copiar {cmd}",
       attachCopied: "Copiado",
@@ -1923,8 +2095,10 @@ var pt_BR_default = {
       placeholder: "Mensagem para {name}\u2026",
       answerPlaceholder: "Responda a pergunta acima",
       disconnectedPlaceholder: "Sess\xE3o desconectada",
+      hintShort: "Enter envia \xB7 Shift+Enter nova linha \xB7 Ctrl+Enter entra no turno",
       hint: "Enter envia \xB7 Shift+Enter quebra a linha \xB7 enquanto o Claude trabalha, as mensagens ficam na fila \xB7 Ctrl+Enter (\u2318+Enter no Mac) envia agora, no turno em andamento",
       disconnectedHint: "Esta sess\xE3o est\xE1 desconectada. Digite /cc no terminal dela para reconectar.",
+      continuedHint: "Esta conversa segue em \u201C{name}\u201D: escreva l\xE1.",
       suggestionHint: "Tab, \u2192 ou um toque usa a sugest\xE3o do Claude Code \xB7 Esc esconde",
       suggestionTake: "Usar esta sugest\xE3o",
       suggestionLabel: "Sugest\xE3o do Claude Code: {text}. Aperte Tab para usar.",
@@ -1955,11 +2129,26 @@ var pt_BR_default = {
       sendAsText: "Enviar como texto",
       cancel: "Cancelar"
     },
+    coldCache: {
+      resumeTitle: "Cache frio \xB7 retomar recarrega ~{tokens} tokens de contexto",
+      resumeBody: "Esta conversa ficou parada mais tempo do que dura o cache do prompt, ent\xE3o a primeira requisi\xE7\xE3o processa todo o contexto de novo. Isso conta nos seus limites de uso.",
+      usage: "Uso de 5 horas agora: {pct}%",
+      resumeAnyway: "Retomar mesmo assim",
+      cancel: "Cancelar",
+      reply: "Cache frio \xB7 a pr\xF3xima mensagem recarrega ~{tokens} tokens",
+      replyTitle: "A conversa ficou parada mais tempo do que dura o cache do prompt: a pr\xF3xima requisi\xE7\xE3o processa todo o contexto de novo, o que conta nos seus limites de uso.",
+      resumeLine: "Cache frio \xB7 retomar recarrega ~{tokens} tokens",
+      resumeLineTitle: "Esta conversa ficou parada mais tempo do que dura o cache do prompt: a primeira requisi\xE7\xE3o depois de retomar processa todo o contexto de novo, o que conta nos seus limites de uso. Para o app perguntar antes, ligue Configura\xE7\xF5es \u2192 Sess\xF5es \u2192 Perguntar antes de retomar com cache frio.",
+      askSetting: "Perguntar antes de retomar com cache frio",
+      askSettingHint: "Uma conversa longa que ficou parada recarrega todo o contexto ao ser retomada. Desligado: o Retomar segue direto e o custo aparece ao lado dele."
+    },
+    pluginOptions: { window: "Abrir o app numa janela pr\xF3pria", windowHelp: "A cada /cc. A mudan\xE7a vale a partir do pr\xF3ximo /cc.", updates: "Procurar vers\xE3o nova", updatesHelp: "Uma vez por dia. A mudan\xE7a vale a partir da pr\xF3xima verifica\xE7\xE3o, em at\xE9 uma hora.", updatesLocked: "Desligado: AI_CHAT_CENTER_NO_UPDATE_CHECK est\xE1 definido onde o servidor do app roda. Tire a vari\xE1vel para mudar aqui.", answers: "Responder perguntas pelo app", answersHelp: "O app pode responder \xE0s perguntas de m\xFAltipla escolha do Claude, inclusive confirma\xE7\xF5es.", terminal: "Modo terminal", terminalHelp: "O app pode mostrar o terminal de verdade de uma sess\xE3o em segundo plano e mandar cada tecla para ele, inclusive aprova\xE7\xF5es.", terminalWindows: "Ainda n\xE3o dispon\xEDvel no Windows.", usage: "Uso de 5 horas", usageHelp: "Mostra o seu uso de 5 horas no app, pela status line do Claude Code.", usageUnknown: "O app n\xE3o consegue saber se a status line passa pelo AI Chat Center. O comando abaixo configura de novo.", commandTitle: "Digite numa sess\xE3o do Claude Code", terminalOnly: "Respostas, modo terminal e uso de 5 horas d\xE3o mais poder ao app ou mudam a status line do Claude Code, ent\xE3o s\xF3 um comando digitado numa sess\xE3o do Claude Code muda essas op\xE7\xF5es.", state: { on: "Ligado", off: "Desligado", unknown: "Desconhecido" }, loadFailed: "N\xE3o foi poss\xEDvel ler as op\xE7\xF5es do plugin.", saveFailed: "N\xE3o foi poss\xEDvel salvar. Tente de novo." },
     usage: {
       label: "Uso de 5 horas",
       fiveHour: "Per\xEDodo de 5 horas",
       sevenDay: "Per\xEDodo de 7 dias",
       summary: "{pct}% \xB7 reinicia em {left}",
+      resetsIn: "reinicia em {left}",
       used: "{pct}% usado",
       resetsAt: "Reinicia \xE0s {time} (em {left})",
       resetsOn: "Reinicia {time}",
@@ -1969,7 +2158,11 @@ var pt_BR_default = {
       updated: "Atualizado \xE0s {time} (pela status line de uma sess\xE3o)",
       hours: "{h}h{m}",
       minutes: "{m} min",
-      hint: "Uso de 5 horas: ative com /ai-chat-center:cc usage on"
+      elapsedHours: "{h} h {m} min",
+      elapsedWholeHours: "{h} h",
+      paceNow: "Agora: {elapsed} de 5 h",
+      paceDay: "Agora: dia {day} de 7",
+      abovePace: "acima do ritmo"
     },
     notifications: {
       enable: "Notifica\xE7\xF5es do sistema",
@@ -1996,14 +2189,16 @@ var pt_BR_default = {
       danger: "quase cheio",
       tokens: "{used} / {size} tokens",
       model: "Modelo: {model}",
-      left: "faltam {pct}% at\xE9 o limite ({tokens} tokens)",
+      left: "faltam {pct}% at\xE9 compactar ({tokens} tokens)",
       autoCompact: "O Claude Code compacta sozinho antes do limite; o ponto exato n\xE3o \xE9 informado.",
-      estimated: "Tamanho da janela estimado pelo modelo. Com /ai-chat-center:cc usage on, o Claude Code informa o tamanho exato.",
+      compactAt: "O Claude Code compacta perto de {tokens} tokens (a janela de compacta\xE7\xE3o autom\xE1tica); o percentual conta at\xE9 ali, como na barra de status dele.",
+      estimated: "Tamanho da janela e ponto de compacta\xE7\xE3o estimados pelo modelo. Com /ai-chat-center:cc usage on, o Claude Code informa os dois.",
       lastCompact: "\xDAltima compacta\xE7\xE3o: {time}",
       noCompact: "Nenhuma compacta\xE7\xE3o ainda"
     },
     quickReplies: {
       label: "Respostas r\xE1pidas",
+      short: "Respostas",
       use: "Usar: {text}",
       remove: "Remover: {text}",
       edit: "Editar",
@@ -2058,24 +2253,265 @@ function isCcCommand(prompt) {
   if (arg === "usage off") return "usage-off";
   if (arg === "terminal on") return "terminal-on";
   if (arg === "terminal off") return "terminal-off";
+  if (arg === "updates on") return "updates-on";
+  if (arg === "updates off") return "updates-off";
   return "unknown";
+}
+
+// src/core/pluginInstall.ts
+import fs12 from "node:fs";
+import path12 from "node:path";
+var MARKETPLACE = "ai-chat-center";
+var PLUGIN_ID = `ai-chat-center@${MARKETPLACE}`;
+var MAX_FILE = 1024 * 1024;
+async function readEntry(file, keyPath) {
+  const st = await fs12.promises.stat(file);
+  if (!st.isFile() || st.size > MAX_FILE) return null;
+  let cur = JSON.parse(await fs12.promises.readFile(file, "utf8"));
+  for (const k of [...keyPath, MARKETPLACE]) {
+    if (!cur || typeof cur !== "object" || Array.isArray(cur) || !Object.hasOwn(cur, k)) return null;
+    cur = cur[k];
+  }
+  return cur && typeof cur === "object" && !Array.isArray(cur) ? cur : null;
+}
+async function readMarketplaceInstall(configDir) {
+  try {
+    const entry = await readEntry(path12.join(configDir, "plugins", "known_marketplaces.json"), []);
+    const kind = entry?.source?.source;
+    if (typeof kind !== "string") return null;
+    if (kind === "directory" || kind === "file") return { kind: "folder" };
+    const declared = await readEntry(path12.join(configDir, "settings.json"), ["extraKnownMarketplaces"]).catch(() => null);
+    const setting = declared?.autoUpdate;
+    return { kind: "remote", autoUpdate: typeof setting === "boolean" ? setting : entry?.autoUpdate === true };
+  } catch {
+    return null;
+  }
 }
 
 // src/core/claudeAgents.ts
 import { execFile } from "node:child_process";
+import os5 from "node:os";
+
+// src/core/claudePath.ts
+import { execFileSync } from "node:child_process";
+import fs13 from "node:fs";
 import os4 from "node:os";
-function runClaudeAgentsJson(platform = process.platform, all = false) {
+import path13 from "node:path";
+function claudeDirs(home, platform, execPath, env = process.env) {
+  const dirs = [];
+  if (platform === "win32") {
+    dirs.push(path13.win32.join(home, ".local", "bin"));
+    if (env.APPDATA) dirs.push(path13.win32.join(env.APPDATA, "npm"));
+  } else {
+    dirs.push(path13.join(home, ".local", "bin"), path13.join(home, ".claude", "local"), path13.join(home, ".npm-global", "bin"));
+    dirs.push(path13.join(home, ".bun", "bin"), path13.join(home, ".volta", "bin"), path13.join(home, "bin"));
+    dirs.push(path13.dirname(execPath));
+    const nvm = path13.join(home, ".nvm", "versions", "node");
+    try {
+      const versions = fs13.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
+        const pa = a.slice(1).split(".").map(Number);
+        const pb = b.slice(1).split(".").map(Number);
+        return pb[0] - pa[0] || pb[1] - pa[1] || pb[2] - pa[2];
+      });
+      for (const v of versions) dirs.push(path13.join(nvm, v, "bin"));
+    } catch {
+    }
+    if (platform === "darwin") dirs.push("/opt/homebrew/bin");
+    dirs.push("/usr/local/bin");
+  }
+  return dirs;
+}
+var pathFor = (platform) => platform === "win32" ? path13.win32 : path13.posix;
+var realFs = { stat: (p) => fs13.statSync(p), access: (p) => fs13.accessSync(p, fs13.constants.X_OK) };
+var CMD_QUOTED_UNSAFE = /[%!"\x00-\x1f]/;
+function isUsableExecutable(p, platform, xfs = realFs) {
+  if (!p || !pathFor(platform).isAbsolute(p) || /[\x00-\x1f]/.test(p)) return false;
+  if (platform === "win32") {
+    const ext = path13.win32.extname(p).toLowerCase();
+    if (p.includes('"')) return false;
+    if (ext === ".cmd" || ext === ".bat") {
+      if (CMD_QUOTED_UNSAFE.test(p)) return false;
+    } else if (ext !== ".exe") return false;
+  }
+  try {
+    if (!xfs.stat(p).isFile()) return false;
+    if (platform !== "win32") xfs.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function isClaudeExecutable(p, platform) {
+  const pp = pathFor(platform);
+  if (/^claude(\.exe)?$/i.test(pp.basename(p))) return true;
+  const dir = pp.dirname(p);
+  return pp.basename(dir) === "versions" && pp.basename(pp.dirname(dir)) === "claude";
+}
+function searchClaude(o) {
+  const pp = pathFor(o.platform);
+  const sep = o.platform === "win32" ? ";" : ":";
+  const names = o.platform === "win32" ? ["claude.exe", "claude.cmd", "claude.bat"] : ["claude"];
+  const inDirs = (dirs) => {
+    for (const d of dirs) {
+      if (!d || !pp.isAbsolute(d)) continue;
+      for (const n of names) {
+        const f = pp.join(d, n);
+        if (isUsableExecutable(f, o.platform, o.fs)) return f;
+      }
+    }
+    return null;
+  };
+  const onPath = inDirs((o.PATH ?? "").split(sep));
+  if (onPath) return { path: onPath, source: "path" };
+  const inFolder = inDirs(o.dirs);
+  if (inFolder) return { path: inFolder, source: "install-folder" };
+  for (const pid of o.livePids?.() ?? []) {
+    let exe = null;
+    try {
+      exe = o.exeOf?.(pid) ?? null;
+    } catch {
+      exe = null;
+    }
+    if (exe && isClaudeExecutable(exe, o.platform) && isUsableExecutable(exe, o.platform, o.fs)) return { path: exe, source: "running-session" };
+  }
+  return null;
+}
+var CLAUDE_SEARCH_EVERY_MS = 5 * 6e4;
+var ExecutableLocator = class {
+  constructor(search, usable, now = Date.now, note = () => {
+  }) {
+    this.search = search;
+    this.usable = usable;
+    this.now = now;
+    this.note = note;
+  }
+  search;
+  usable;
+  now;
+  note;
+  found = null;
+  missAt = null;
+  get() {
+    if (this.found !== null) {
+      if (this.usable(this.found)) return this.found;
+      this.found = null;
+      this.missAt = null;
+    }
+    const t2 = this.now();
+    if (this.missAt !== null && t2 >= this.missAt && t2 - this.missAt < CLAUDE_SEARCH_EVERY_MS) return null;
+    let r = null;
+    try {
+      r = this.search();
+    } catch {
+      r = null;
+    }
+    this.found = r?.path ?? null;
+    this.missAt = r ? null : t2;
+    this.note(r);
+    return this.found;
+  }
+};
+function registeredPids() {
+  const dir = paths().sessionsDir;
+  const pids = [];
+  let names;
+  try {
+    names = fs13.readdirSync(dir).filter((n) => n.endsWith(".json"));
+  } catch {
+    return pids;
+  }
+  for (const n of names.slice(0, 500)) {
+    try {
+      const r = JSON.parse(fs13.readFileSync(path13.join(dir, n), "utf8"));
+      if (!r.disconnectedAt && Number.isInteger(r.pid) && r.pid > 1) pids.push(r.pid);
+    } catch {
+    }
+  }
+  return pids;
+}
+function processExe(pid, platform) {
+  try {
+    if (platform === "linux") return fs13.readlinkSync(`/proc/${pid}/exe`);
+    if (platform === "darwin") {
+      const out = execFileSync("/bin/ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] }).trim();
+      return out || null;
+    }
+  } catch {
+  }
+  return null;
+}
+var claudeNote = () => {
+};
+var defaultClaude = new ExecutableLocator(
+  () => searchClaude({
+    PATH: process.env.PATH,
+    platform: process.platform,
+    dirs: claudeDirs(os4.homedir(), process.platform, process.execPath),
+    livePids: process.platform === "win32" ? void 0 : registeredPids,
+    exeOf: (pid) => processExe(pid, process.platform)
+  }),
+  (p) => isUsableExecutable(p, process.platform),
+  Date.now,
+  (r) => claudeNote(
+    r ? `claude: using ${r.path}${r.source === "running-session" ? " (the executable of a running session: not on the PATH nor in the usual install folders)" : ""}` : `claude not found in the absolute PATH entries, the usual install folders or a running session: background sessions and session status will not work (PATH=${process.env.PATH ?? ""})`
+  )
+);
+var resolveClaude = () => defaultClaude.get();
+function searchScript(PATH, platform, xfs = realFs) {
+  if (platform === "win32") return null;
+  const dirs = [...(PATH ?? "").split(":").filter((d) => path13.posix.isAbsolute(d)), "/usr/bin", "/bin"];
+  for (const d of dirs) {
+    const f = path13.posix.join(d, "script");
+    if (isUsableExecutable(f, platform, xfs)) return f;
+  }
+  return null;
+}
+var defaultScript = new ExecutableLocator(
+  () => {
+    const p = searchScript(process.env.PATH, process.platform);
+    return p ? { path: p } : null;
+  },
+  (p) => isUsableExecutable(p, process.platform),
+  Date.now,
+  (r) => {
+    if (!r) claudeNote("script not found in the absolute PATH entries, /usr/bin or /bin: typing commands and terminal mode will not work");
+  }
+);
+function winQuote(a) {
+  return /^[\w:./-]+$/.test(a) ? a : `"${a}"`;
+}
+function winCmdExe(env) {
+  const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
+  return root && path13.win32.isAbsolute(root) ? path13.win32.join(root, "System32", "cmd.exe") : null;
+}
+function claudeCommand(claude, argv, platform, env = process.env) {
+  if (platform !== "win32" || path13.win32.extname(claude).toLowerCase() === ".exe") return { file: claude, args: argv, shell: false };
+  const cmd = winCmdExe(env);
+  if (!cmd) throw new Error("SystemRoot is not set: cmd.exe cannot be found");
+  return { file: [`"${claude}"`, ...argv.map(winQuote)].join(" "), args: [], shell: cmd };
+}
+
+// src/core/claudeAgents.ts
+function runClaudeAgentsJson(platform = process.platform, all = false, claude = resolveClaude) {
   const win = platform === "win32";
   const argv = all ? ["agents", "--json", "--all"] : ["agents", "--json"];
   return new Promise((resolve, reject) => {
+    const exe = claude();
+    if (!exe) return reject(Object.assign(new Error("claude not found"), { code: "ENOENT" }));
+    let c;
+    try {
+      c = claudeCommand(exe, argv, platform);
+    } catch (e) {
+      return reject(e);
+    }
     execFile(
-      win ? `claude ${argv.join(" ")}` : "claude",
-      win ? [] : argv,
+      c.file,
+      c.args,
       {
-        cwd: os4.homedir(),
-        // Windows: never a claude.cmd from the current folder, the PATH only (see bgSessions.runClaude).
+        cwd: os5.homedir(),
+        // Windows: never a claude.cmd from the current folder, even in what cmd.exe runs (see bgSessions.runClaude).
         ...win ? { env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" } } : {},
-        shell: win,
+        shell: c.shell,
         windowsHide: true,
         timeout: 5e3,
         maxBuffer: 10 * 1024 * 1024
@@ -2108,8 +2544,8 @@ async function resolveClaudePid(sessionId, opts = {}) {
 }
 
 // src/hooks/parentClaude.ts
-import fs11 from "node:fs";
-import { execFileSync } from "node:child_process";
+import fs14 from "node:fs";
+import { execFileSync as execFileSync2 } from "node:child_process";
 function isClaudeArgv(argv) {
   const base = (s) => s.split(/[\\/]/).pop() ?? "";
   if (/^claude(\.exe)?$/i.test(base(argv[0] ?? ""))) return true;
@@ -2129,9 +2565,9 @@ function macPsArgv(comm, args) {
 function readProcessArgv(pid, platform) {
   try {
     if (platform === "linux") {
-      return fs11.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      return fs14.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
     }
-    const ps = (field) => execFileSync("ps", ["-o", field, "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
+    const ps = (field) => execFileSync2("ps", ["-o", field, "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
     const comm = ps("comm=");
     if (!comm.trim()) return null;
     return macPsArgv(comm, ps("args="));
@@ -2141,28 +2577,28 @@ function readProcessArgv(pid, platform) {
 }
 
 // src/hooks/launcher.ts
-import fs15 from "node:fs";
-import os5 from "node:os";
-import path15 from "node:path";
+import fs18 from "node:fs";
+import os6 from "node:os";
+import path17 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/hooks/launcherFiles.ts
-import fs12 from "node:fs";
-import path12 from "node:path";
+import fs15 from "node:fs";
+import path14 from "node:path";
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 function writeIfChanged(file, data, mode = 420) {
   try {
-    if (fs12.readFileSync(file).equals(data)) {
-      if (process.platform !== "win32" && (fs12.statSync(file).mode & 511) !== mode) fs12.chmodSync(file, mode);
+    if (fs15.readFileSync(file).equals(data)) {
+      if (process.platform !== "win32" && (fs15.statSync(file).mode & 511) !== mode) fs15.chmodSync(file, mode);
       return;
     }
   } catch {
   }
-  fs12.mkdirSync(path12.dirname(file), { recursive: true });
+  fs15.mkdirSync(path14.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs12.writeFileSync(tmp, data, { mode });
-  if (process.platform !== "win32") fs12.chmodSync(tmp, mode);
-  fs12.renameSync(tmp, file);
+  fs15.writeFileSync(tmp, data, { mode });
+  if (process.platform !== "win32") fs15.chmodSync(tmp, mode);
+  fs15.renameSync(tmp, file);
 }
 function pngSize(png) {
   if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE) || png.toString("latin1", 12, 16) !== "IHDR") {
@@ -2199,17 +2635,17 @@ function pngToIcns(png) {
 }
 
 // src/hooks/launcherMac.ts
-import fs13 from "node:fs";
-import path13 from "node:path";
+import fs16 from "node:fs";
+import path15 from "node:path";
 var BUNDLE_ID = "com.ai-chat-center.launcher";
 var EXECUTABLE = "ai-chat-center";
 function macLauncherPaths(home) {
-  const app = path13.join(home, "Applications", "AI Chat Center.app");
+  const app = path15.join(home, "Applications", "AI Chat Center.app");
   return {
     app,
-    plist: path13.join(app, "Contents", "Info.plist"),
-    exec: path13.join(app, "Contents", "MacOS", EXECUTABLE),
-    icon: path13.join(app, "Contents", "Resources", "icon.icns")
+    plist: path15.join(app, "Contents", "Info.plist"),
+    exec: path15.join(app, "Contents", "MacOS", EXECUTABLE),
+    icon: path15.join(app, "Contents", "Resources", "icon.icns")
   };
 }
 var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
@@ -2240,20 +2676,20 @@ function infoPlist() {
     ""
   ].join("\n");
 }
-var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path13.join("Contents", "MacOS"), path13.join("Contents", "Resources")]);
-var OUR_EXEC = path13.join("Contents", "MacOS", EXECUTABLE);
-var OUR_ICON = path13.join("Contents", "Resources", "icon.icns");
+var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path15.join("Contents", "MacOS"), path15.join("Contents", "Resources")]);
+var OUR_EXEC = path15.join("Contents", "MacOS", EXECUTABLE);
+var OUR_ICON = path15.join("Contents", "Resources", "icon.icns");
 function onlyOurFiles(app) {
   const walk = (rel) => {
-    for (const e of fs13.readdirSync(path13.join(app, rel), { withFileTypes: true })) {
-      const r = rel ? path13.join(rel, e.name) : e.name;
+    for (const e of fs16.readdirSync(path15.join(app, rel), { withFileTypes: true })) {
+      const r = rel ? path15.join(rel, e.name) : e.name;
       if (e.isDirectory()) {
         if (!OUR_DIRS.has(r) || !walk(r)) return false;
       } else if (!e.isFile()) {
         return false;
       } else if (r === OUR_EXEC) {
-        const st = fs13.statSync(path13.join(app, r));
-        if (st.size > 64 * 1024 || !fs13.readFileSync(path13.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
+        const st = fs16.statSync(path15.join(app, r));
+        if (st.size > 64 * 1024 || !fs16.readFileSync(path15.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
       } else if (r !== OUR_ICON) {
         return false;
       }
@@ -2261,16 +2697,16 @@ function onlyOurFiles(app) {
     return true;
   };
   try {
-    return fs13.lstatSync(app).isDirectory() && walk("");
+    return fs16.lstatSync(app).isDirectory() && walk("");
   } catch {
     return false;
   }
 }
 function ownership(p) {
-  if (!fs13.existsSync(p.app)) return "none";
+  if (!fs16.existsSync(p.app)) return "none";
   let plist;
   try {
-    plist = fs13.readFileSync(p.plist, "utf8");
+    plist = fs16.readFileSync(p.plist, "utf8");
   } catch (e) {
     const missing = e.code === "ENOENT" && !lexists(p.plist);
     return missing && onlyOurFiles(p.app) ? "partial" : "foreign";
@@ -2279,7 +2715,7 @@ function ownership(p) {
 }
 function lexists(f) {
   try {
-    fs13.lstatSync(f);
+    fs16.lstatSync(f);
     return true;
   } catch {
     return false;
@@ -2289,30 +2725,30 @@ function installMacLauncher(o) {
   const p = macLauncherPaths(o.home);
   if (ownership(p) === "foreign") throw new Error(`launcher: ${p.app} exists and is not ours; left alone`);
   writeIfChanged(p.plist, Buffer.from(infoPlist(), "utf8"));
-  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path13.join(o.distDir, "open.mjs")), "utf8"), 493);
-  writeIfChanged(p.icon, pngToIcns(fs13.readFileSync(path13.join(o.distDir, "ui", "icons", "icon-512.png"))));
+  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path15.join(o.distDir, "open.mjs")), "utf8"), 493);
+  writeIfChanged(p.icon, pngToIcns(fs16.readFileSync(path15.join(o.distDir, "ui", "icons", "icon-512.png"))));
   return true;
 }
 function removeMacLauncher(home) {
   const p = macLauncherPaths(home);
   const owner = ownership(p);
-  if (owner === "ours" || owner === "partial") fs13.rmSync(p.app, { recursive: true, force: true });
+  if (owner === "ours" || owner === "partial") fs16.rmSync(p.app, { recursive: true, force: true });
 }
 
 // src/hooks/launcherWin.ts
 import { spawnSync } from "node:child_process";
-import fs14 from "node:fs";
-import path14 from "node:path";
+import fs17 from "node:fs";
+import path16 from "node:path";
 function winLauncherPaths(env, home) {
-  const roaming = env.APPDATA && path14.isAbsolute(env.APPDATA) ? env.APPDATA : path14.join(home, "AppData", "Roaming");
-  const local = env.LOCALAPPDATA && path14.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path14.join(home, "AppData", "Local");
-  const dir = path14.join(local, "ai-chat-center");
+  const roaming = env.APPDATA && path16.isAbsolute(env.APPDATA) ? env.APPDATA : path16.join(home, "AppData", "Roaming");
+  const local = env.LOCALAPPDATA && path16.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path16.join(home, "AppData", "Local");
+  const dir = path16.join(local, "ai-chat-center");
   return {
-    shortcut: path14.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
+    shortcut: path16.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
     dir,
-    icon: path14.join(dir, "ai-chat-center.ico"),
-    stamp: path14.join(dir, "launcher.json"),
-    failStamp: path14.join(dir, "launcher-failed.json")
+    icon: path16.join(dir, "ai-chat-center.ico"),
+    stamp: path16.join(dir, "launcher.json"),
+    failStamp: path16.join(dir, "launcher-failed.json")
   };
 }
 var SHORTCUT_SCRIPT = [
@@ -2329,7 +2765,7 @@ var SHORTCUT_SCRIPT = [
 var RETRY_AFTER_FAILURE_MS = 24 * 36e5;
 function lastFailure(file, stamp) {
   try {
-    const f = JSON.parse(fs14.readFileSync(file, "utf8"));
+    const f = JSON.parse(fs17.readFileSync(file, "utf8"));
     return f.stamp === stamp && typeof f.at === "number" ? f.at : null;
   } catch {
     return null;
@@ -2338,16 +2774,16 @@ function lastFailure(file, stamp) {
 var defaultSpawn = (cmd, args, opts) => spawnSync(cmd, args, opts);
 function powershell(env) {
   const root = env.SystemRoot ?? env.SYSTEMROOT;
-  return root ? path14.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
+  return root ? path16.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
 }
 function installWinLauncher(o) {
   const p = winLauncherPaths(o.env, o.home);
-  writeIfChanged(p.icon, pngToIco(fs14.readFileSync(path14.join(o.distDir, "ui", "icons", "icon-256.png"))));
-  const openScript = path14.join(o.distDir, "open.mjs");
+  writeIfChanged(p.icon, pngToIco(fs17.readFileSync(path16.join(o.distDir, "ui", "icons", "icon-256.png"))));
+  const openScript = path16.join(o.distDir, "open.mjs");
   const stamp = JSON.stringify({ node: o.node, openScript, icon: p.icon, comment: o.comment });
   let same = false;
   try {
-    same = fs14.existsSync(p.shortcut) && fs14.readFileSync(p.stamp, "utf8") === stamp;
+    same = fs17.existsSync(p.shortcut) && fs17.readFileSync(p.stamp, "utf8") === stamp;
   } catch {
   }
   if (same) return true;
@@ -2356,7 +2792,7 @@ function installWinLauncher(o) {
   if (failedAt !== null && now - failedAt >= 0 && now - failedAt < RETRY_AFTER_FAILURE_MS) {
     throw new Error(`launcher: Start menu shortcut skipped: PowerShell failed at ${new Date(failedAt).toISOString()}; next try 24 h later or when the plugin or Node path changes`);
   }
-  fs14.mkdirSync(path14.dirname(p.shortcut), { recursive: true });
+  fs17.mkdirSync(path16.dirname(p.shortcut), { recursive: true });
   const r = (o.spawn ?? defaultSpawn)(
     powershell(o.env),
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_SCRIPT],
@@ -2381,14 +2817,14 @@ function installWinLauncher(o) {
     throw new Error(`launcher: PowerShell could not create the Start menu shortcut (${r.error?.message ?? `exit ${r.status}`})`);
   }
   writeIfChanged(p.stamp, Buffer.from(stamp, "utf8"));
-  fs14.rmSync(p.failStamp, { force: true });
+  fs17.rmSync(p.failStamp, { force: true });
   return true;
 }
 function removeWinLauncher(env, home) {
   const p = winLauncherPaths(env, home);
-  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs14.rmSync(f, { force: true });
+  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs17.rmSync(f, { force: true });
   try {
-    fs14.rmdirSync(p.dir);
+    fs17.rmdirSync(p.dir);
   } catch {
   }
 }
@@ -2396,11 +2832,11 @@ function removeWinLauncher(env, home) {
 // src/hooks/launcher.ts
 var DESKTOP_ID = "ai-chat-center";
 var APP_WM_CLASS = "chrome-127.0.0.1__-Default";
-function launcherPaths(env = process.env, home = os5.homedir()) {
-  const data = env.XDG_DATA_HOME && path15.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path15.join(home, ".local", "share");
+function launcherPaths(env = process.env, home = os6.homedir()) {
+  const data = env.XDG_DATA_HOME && path17.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path17.join(home, ".local", "share");
   return {
-    desktopFile: path15.join(data, "applications", `${DESKTOP_ID}.desktop`),
-    iconFile: path15.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
+    desktopFile: path17.join(data, "applications", `${DESKTOP_ID}.desktop`),
+    iconFile: path17.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
   };
 }
 function quoteExecArg(a) {
@@ -2423,12 +2859,12 @@ function desktopEntry(o) {
     ""
   ].join("\n");
 }
-var defaultDist = () => path15.dirname(fileURLToPath4(import.meta.url));
+var defaultDist = () => path17.dirname(fileURLToPath4(import.meta.url));
 var DEFAULT_COMMENT = "Follow and answer your Claude Code sessions";
 function installLauncher(o = {}) {
   const platform = o.platform ?? process.platform;
   const env = o.env ?? process.env;
-  const home = o.home ?? os5.homedir();
+  const home = o.home ?? os6.homedir();
   const distDir = o.distDir ?? defaultDist();
   const node = o.node ?? process.execPath;
   const comment = o.comment ?? DEFAULT_COMMENT;
@@ -2436,25 +2872,25 @@ function installLauncher(o = {}) {
   if (platform === "darwin") return installMacLauncher({ home, node, distDir });
   if (platform !== "linux") return false;
   const p = launcherPaths(env, home);
-  writeIfChanged(p.iconFile, fs15.readFileSync(path15.join(distDir, "ui", "icons", "icon-512.png")));
-  const entry = desktopEntry({ node, openScript: path15.join(distDir, "open.mjs"), icon: p.iconFile, comment });
+  writeIfChanged(p.iconFile, fs18.readFileSync(path17.join(distDir, "ui", "icons", "icon-512.png")));
+  const entry = desktopEntry({ node, openScript: path17.join(distDir, "open.mjs"), icon: p.iconFile, comment });
   writeIfChanged(p.desktopFile, Buffer.from(entry, "utf8"));
   return true;
 }
 function removeLauncher(o = {}) {
   const platform = o.platform ?? process.platform;
   const env = o.env ?? process.env;
-  const home = o.home ?? os5.homedir();
+  const home = o.home ?? os6.homedir();
   if (platform === "win32") return removeWinLauncher(env, home);
   if (platform === "darwin") return removeMacLauncher(home);
   if (platform !== "linux") return;
   const p = launcherPaths(env, home);
-  for (const f of [p.desktopFile, p.iconFile]) fs15.rmSync(f, { force: true });
+  for (const f of [p.desktopFile, p.iconFile]) fs18.rmSync(f, { force: true });
 }
 
 // src/hooks/hook.ts
 var MAX_PREVIOUS_KEYS = 20;
-var UNKNOWN_ARG = "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on or /ai-chat-center:cc terminal off.";
+var UNKNOWN_ARG = "AI Chat Center: unknown argument. Use /cc, /ai-chat-center:cc off, /ai-chat-center:cc answers on, /ai-chat-center:cc answers off, /ai-chat-center:cc window on, /ai-chat-center:cc window off, /ai-chat-center:cc usage on, /ai-chat-center:cc usage off, /ai-chat-center:cc terminal on, /ai-chat-center:cc terminal off, /ai-chat-center:cc updates on or /ai-chat-center:cc updates off.";
 var WINDOW_ON = "AI Chat Center: opening the app in its own window is ON";
 var WINDOW_OFF = "AI Chat Center: opening the app in its own window is OFF";
 var USAGE_ON = "AI Chat Center: showing the 5-hour usage in the app is ON";
@@ -2464,6 +2900,8 @@ var ANSWERS_ON = "AI Chat Center: answering questions from the app is ON";
 var ANSWERS_OFF = "AI Chat Center: answering questions from the app is OFF";
 var TERMINAL_ON = "AI Chat Center: terminal mode in the app is ON";
 var TERMINAL_OFF = "AI Chat Center: terminal mode in the app is OFF";
+var UPDATES_ON = "AI Chat Center: looking for a new version once a day is ON";
+var UPDATES_OFF = "AI Chat Center: looking for a new version once a day is OFF";
 var CONNECTED = "AI Chat Center: connected";
 var NODE_TOO_OLD = "AI Chat Center: Node.js is too old";
 var MIN_NODE_MAJOR = 18;
@@ -2482,7 +2920,7 @@ var output = (context, systemMessage) => ({
 async function tightenHome() {
   try {
     await ensureDir(paths().home);
-    await fs16.promises.chmod(paths().home, DIR_MODE);
+    await fs19.promises.chmod(paths().home, DIR_MODE);
   } catch {
   }
 }
@@ -2509,7 +2947,7 @@ async function connect(input, resolve, ctx) {
   await setBusy(sid);
   await clearWaiting(sid);
   await clearTurnOrigin(sid);
-  await fs16.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
+  await fs19.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
   const { language, openWindow } = await loadConfig();
   const statuslineUnsigned = await refreshStatusline(ctx);
   let status;
@@ -2533,12 +2971,15 @@ ${t(language, "hook.noDisplay")}`;
     }
   } catch (e) {
     logError(e);
-    const log = path16.join(paths().logDir, "hook.log");
+    const log = path18.join(paths().logDir, "hook.log");
     status = `AI Chat Center: the hub failed to start. See ${log}`;
     shown = t(language, "hook.hubFailed", { log });
   }
   if (statuslineUnsigned) shown += `
 ${t(language, "hook.statuslineUnsigned")}`;
+  const install = await ctx.marketplaceInstall?.().catch(() => null);
+  if (install?.kind === "remote" && !install.autoUpdate) shown += `
+${t(language, "hook.autoUpdateOff")}`;
   const lines = [status, `AI Chat Center key: ${reg.key}`, ...notices];
   if (pid === null) lines.push(PID_UNKNOWN);
   return output(lines.join("\n"), [shown, ...notices].join("\n"));
@@ -2560,7 +3001,7 @@ async function usageCommand(on, ctx) {
     return output(USAGE_OFF, t(language, r === "changed-since" ? "hook.usageOffChanged" : "hook.usageOff"));
   } catch (e) {
     logError(e);
-    const log = path16.join(paths().logDir, "hook.log");
+    const log = path18.join(paths().logDir, "hook.log");
     return output(`${USAGE_FAILED}. See ${log}`, t(language, "hook.usageFailed", { log }));
   }
 }
@@ -2649,6 +3090,11 @@ ${t(language, "hook.windowLauncher")}`;
       const { language } = await saveConfig({ terminalMode: on });
       answersResult = output(on ? TERMINAL_ON : TERMINAL_OFF, t(language, on ? "hook.terminalOn" : "hook.terminalOff"));
     }
+    if (cmd === "updates-on" || cmd === "updates-off") {
+      const on = cmd === "updates-on";
+      const { language } = await saveConfig({ checkUpdates: on });
+      answersResult = output(on ? UPDATES_ON : UPDATES_OFF, t(language, on ? "hook.updatesOn" : "hook.updatesOff"));
+    }
     if (cmd === "usage-on" || cmd === "usage-off") answersResult = await usageCommand(cmd === "usage-on", ctx);
     if (cmd === "on") return connect(input, resolve, ctx);
     const reg = await getRegistration(sid);
@@ -2703,7 +3149,7 @@ async function readStdin() {
 function logError(e) {
   logLine("hook.log", errorText(e));
 }
-var wrapperSource = () => path16.join(path16.dirname(fileURLToPath5(import.meta.url)), "statusline.mjs");
+var wrapperSource = () => path18.join(path18.dirname(fileURLToPath5(import.meta.url)), "statusline.mjs");
 async function main() {
   let result = { exitCode: 0 };
   try {
@@ -2716,6 +3162,7 @@ async function main() {
     const input = JSON.parse(await readStdin());
     result = await handleHook(event, input, {
       ensureHub: (notice) => ensureHub({ notice }),
+      marketplaceInstall: () => readMarketplaceInstall(claudeConfigDir()),
       upgradeHub: () => {
         if (hubUpgradeDue()) spawnUpgradeHelper(logError);
       },

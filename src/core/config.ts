@@ -5,9 +5,15 @@ import { normalizeWindowSize, type WindowSize } from '../shared/windowSize.js';
 export type Lang = 'en' | 'pt-BR';
 export interface Config {
   language: Lang;
-  /** The app may answer Claude Code's multiple-choice dialogs (/cc answers on|off). */
+  /**
+   * The app may answer Claude Code's multiple-choice dialogs, confirmations included (/cc answers on|off). Never set
+   * by the app: it would give the page that holds the token the power to answer for the user.
+   */
   answersFromApp: boolean;
-  /** Opening the app in its own browser window (/cc window on|off). On unless `window off` saved false. */
+  /**
+   * Opening the app in its own browser window (/cc window on|off). On unless `window off` saved false. The app may
+   * set it too (Settings → Plugin, PUT /api/config).
+   */
   openWindow: boolean;
   /** The last size of the app window, reported by the app (PUT /api/window-size). Absent until then. */
   windowSize?: WindowSize;
@@ -16,6 +22,12 @@ export interface Config {
    * it off (on by default since 0.9.2; a config saved before keeps its false). Never set by the app.
    */
   terminalMode: boolean;
+  /**
+   * The hub looks for a new plugin version once a day (/cc updates on|off). On unless a saved false turns it off;
+   * AI_CHAT_CENTER_NO_UPDATE_CHECK=1 also turns it off (read by the hub, not saved here). The app may set it too
+   * (Settings → Plugin, PUT /api/config), except while that variable is set.
+   */
+  checkUpdates: boolean;
 }
 
 const LANGS: Lang[] = ['en', 'pt-BR'];
@@ -24,7 +36,7 @@ export async function loadConfig(): Promise<Config> {
   const c = await readJson<Partial<Config>>(paths().config);
   const language = LANGS.includes(c?.language as Lang) ? (c!.language as Lang) : 'en';
   const windowSize = normalizeWindowSize(c?.windowSize);
-  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, ...(windowSize ? { windowSize } : {}) };
+  return { language, answersFromApp: c?.answersFromApp === true, openWindow: c?.openWindow !== false, terminalMode: c?.terminalMode !== false, checkUpdates: c?.checkUpdates !== false, ...(windowSize ? { windowSize } : {}) };
 }
 
 export async function saveConfig(patch: Partial<Config>): Promise<Config> {

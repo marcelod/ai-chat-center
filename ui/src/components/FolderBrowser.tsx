@@ -18,6 +18,8 @@ const FOLDER_ERRORS: Record<string, string> = {
   'folder-invalid': 'ui.newSession.folderInvalid',
   'folder-outside': 'ui.newSession.folderOutside',
   'folder-not-found': 'ui.newSession.folderNotFound',
+  // Starting a session in a folder deleted after it was listed.
+  'folder-missing': 'ui.newSession.folderNotFound',
   'folder-denied': 'ui.newSession.folderDenied',
 };
 /** The message key for an error of the hub's folder checks. */

@@ -2,6 +2,7 @@
 // Copied verbatim from the implementation plan (Tasks 5 and 7); change only together with both sides.
 
 import type { ChatBackground } from './background.js';
+import type { FolderBlock } from './updateCheck.js';
 
 /** One line of a diff: unchanged, removed, added, or `~` (a gap between two edits of one file). */
 export type DiffLine = { op: ' ' | '-' | '+' | '~'; text: string };
@@ -17,8 +18,11 @@ export type ToolAction = {
   toolUseId: string;
   name: string;
   summary: string;
+  /** The output, with the app's secrets hidden; at most 2000 characters (the start, or the end of a failed action). */
   result?: string;
   isError?: boolean;
+  /** A failed action's output was longer: `result` holds its last lines only. */
+  resultTruncated?: true;
   /** Edit, MultiEdit and Write: what changed. */
   diff?: ToolDiff;
 };
@@ -81,6 +85,12 @@ export type LiveSession = {
    * (spec 2026-12-02-overview-panel). Absent for interactive sessions.
    */
   state?: 'done' | 'working' | 'blocked';
+  /** As SessionView.projectRoot (set by the hub's session list). */
+  projectRoot?: string;
+  /** As SessionView.worktreeRoot. */
+  worktreeRoot?: string;
+  /** As SessionView.scheduleId. */
+  scheduleId?: string;
 };
 
 /**
@@ -116,6 +126,13 @@ export type SessionView = {
   cwd: string;
   /** Git branch of the session folder (short hash when detached); absent outside a repository. */
   branch?: string;
+  /**
+   * The project the folder belongs to: the main checkout of its git repository, also for a linked worktree or a
+   * subfolder (the app groups by it). Absent outside a repository: the folder is its own project.
+   */
+  projectRoot?: string;
+  /** The top folder of the linked git worktree the folder sits in; absent in the main checkout. */
+  worktreeRoot?: string;
   /** Short model name of the last assistant reply ("Opus 5.5"); absent before the first reply. */
   model?: string;
   /** Reasoning effort level recorded at the last prompt; absent when Claude Code does not send it. */
@@ -195,6 +212,29 @@ export type SessionView = {
   resuming?: true;
   /** Why the last resume from the app failed (output of `claude --bg`, or a timeout). */
   resumeError?: string;
+  /**
+   * What the failure means, when the hub recognises it: `home-folder`, Claude Code refused a background session in
+   * the home folder ("trusted one session at a time"); the app explains it and shows `claude --resume <id>` instead of
+   * `resumeError`.
+   */
+  resumeErrorCode?: 'home-folder';
+  /**
+   * A resume from the app continued this ended conversation in a copy (Claude Code made one because a live
+   * process still held it): the copy's session id, set while the app lists the copy.
+   */
+  continuedAs?: string;
+  /** This session is such a copy: the session id of the conversation it continues, while the app lists that one. */
+  continuedFrom?: string;
+  /**
+   * An ended or idle session whose prompt cache has gone cold: the next request (Resume, or a reply) writes about
+   * this many tokens of context to the cache again. Only above 100k tokens (see shared/promptCache.ts).
+   */
+  coldCache?: { tokens: number };
+  /**
+   * The session is a run of this scheduled task (spec 2026-12-12-scheduled-tasks): the app shows it only under
+   * Schedules, never in the conversation list.
+   */
+  scheduleId?: string;
 };
 
 /** A session's context use (spec 2026-11-26-context-quick-replies). */
@@ -207,6 +247,13 @@ export type ContextUsage = {
   exact?: true;
   /** When the last compaction (`/compact` or automatic) ran. */
   lastCompactAt?: string;
+  /**
+   * The auto-compact window the percentage is measured against, as in Claude Code's status line (400k on a 1M
+   * model on `auto`); absent: `size`.
+   */
+  limit?: number;
+  /** The limit came from Claude Code's status line; otherwise estimated (see shared/context.ts). */
+  limitExact?: true;
 };
 
 export type QuestionOption ={ label: string; description?: string };
@@ -230,6 +277,27 @@ export type Usage = {
   detached?: boolean;
 };
 
+/**
+ * Whether the 5-hour usage reaches the app (`/cc usage on`): `on` only when settings.json runs the wrapper and the
+ * signed record of `usage on` is there; `unknown` when the hub cannot tell (see src/hub/pluginOptions.ts).
+ */
+export type UsageState = 'on' | 'off' | 'unknown';
+
+/**
+ * The `/ai-chat-center:cc` options in Settings → Plugin (GET /api/config). Only `window` and `updates` can be changed
+ * by the app; `answers`, `terminal` and `usage` give it more power, so only a command typed in a session changes them.
+ */
+export type PluginOptions = {
+  answers: boolean;
+  window: boolean;
+  terminal: boolean;
+  usage: UsageState;
+  /** The check that runs: off when the config says so or when AI_CHAT_CENTER_NO_UPDATE_CHECK is set. */
+  updates: boolean;
+  /** AI_CHAT_CENTER_NO_UPDATE_CHECK is set where the hub runs: `updates` is off and the app cannot change it. */
+  updatesLocked: boolean;
+};
+
 /** `hubVersion`: the AI Chat Center version the hub (and so the app) runs. */
 export type SessionsResponse = {
   connected: SessionView[];
@@ -242,7 +310,15 @@ export type SessionsResponse = {
   hubVersion?: string;
   /** The hub could not find the `claude` command: no session status, no background sessions. */
   claudeMissing?: true;
+  /**
+   * A newer AI Chat Center than the one installed, found by the hub's update check (spec
+   * 2026-12-10-new-version-notice), with how the hub's plugin is installed. Absent: none, unknown, or the check off.
+   */
+  newVersion?: NewVersion;
 };
+
+/** A newer version of the plugin the hub runs from: a GitHub (marketplace) install or a plugin folder. */
+export type NewVersion = { version: string; kind: 'marketplace' | 'folder' };
 
 /** A subagent of a session, for the side panel (spec 2026-11-26-side-panel). */
 export type SubagentInfo = {
@@ -265,3 +341,32 @@ export type SubagentInfo = {
   /** The name of the last tool it called. */
   lastTool?: string;
 };
+
+/**
+ * What the app's Update button got (backlog idea 29): `updated` from one version to another, `up-to-date`, `folder`
+ * (the plugin is read from a folder on this computer: update that folder), `failed` with the first lines of
+ * claude's message, or `blocked`: a plugin folder the hub would not fast-forward, with a fixed reason (never git's
+ * output, a path or a URL).
+ */
+export type PluginUpdateResult =
+  | { outcome: 'updated'; from?: string; to?: string }
+  | { outcome: 'up-to-date'; version?: string }
+  | { outcome: 'folder' }
+  | { outcome: 'failed'; error: string }
+  | { outcome: 'blocked'; reason: Exclude<FolderBlock, 'up-to-date'> };
+
+/**
+ * The answer of `POST /api/sessions/<id>/plugin-update` and `POST /api/plugin-update`: the update, then the
+ * sessions on an older plugin version in the same Claude config dir. `reloaded`: background sessions the hub typed
+ * /reload-plugins into; `manual`: sessions where it must be typed by hand (a terminal window, a busy session, a
+ * terminal open in the app, Windows). `hubSwap`: a plugin folder was fast-forwarded and the hub is being replaced
+ * by the new version (the page reconnects in a few seconds).
+ */
+export type PluginUpdateResponse = PluginUpdateResult & { reloaded: string[]; manual: string[]; hubSwap?: true };
+
+/** What a new session can start as (backlog idea 32): a Claude Code skill, typed after /cc, or an agent (`--agent`). */
+export type StartTemplateKind = 'skill' | 'agent';
+/** A start template: only its name and description ever reach the app, never the file. */
+export type StartTemplate = { kind: StartTemplateKind; name: string; description?: string; scope: 'user' | 'project' };
+/** `skillsUnavailable`: the hub runs on Windows, where it cannot type a skill into a session yet. */
+export type StartTemplatesResponse = { templates: StartTemplate[]; skillsUnavailable?: boolean };

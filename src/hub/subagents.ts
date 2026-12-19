@@ -274,7 +274,7 @@ export async function runningSubagents(dir: string, now: () => number = Date.now
 }
 
 /** The events of one subagent's transcript, or null when there is no such subagent. Rejects for a bad id. */
-export async function subagentEvents(dir: string, id: string): Promise<ChatEvent[] | null> {
+export async function subagentEvents(dir: string, id: string, secrets?: () => readonly string[]): Promise<ChatEvent[] | null> {
   if (!isAgentId(id)) throw new Error('invalid agent id');
   const file = path.join(dir, `agent-${id}.jsonl`);
   try {
@@ -282,7 +282,7 @@ export async function subagentEvents(dir: string, id: string): Promise<ChatEvent
   } catch {
     return null;
   }
-  const r = new TranscriptReader(file, undefined, { diffs: false, sidechain: true });
+  const r = new TranscriptReader(file, undefined, { diffs: false, sidechain: true, ...(secrets ? { secrets } : {}) });
   await r.readNew();
   return r.all();
 }
