@@ -381,6 +381,13 @@ O autor quer entender e comparar o painel geral: de onde o app puxa cada dado, o
 
 Próximo passo, só leitura (pode ser nesta sessão de backlog, com o acordo do autor): uma tabela campo a campo, com a fonte, um exemplo real do que chega (sem nomes, caminhos nem tokens), como o painel usa e o que falta ou podia mudar. Comparar com a tela do `claude agents`, que já mostra resumo de uma linha, PR e "Needs input".
 
+**Feito em 2026-12-19 (só leitura, nesta sessão):** levantamento no artefato "Painel geral: de onde vem cada dado", com uma tabela campo a campo, o que decide cada pílula e etiqueta, a comparação com o `claude agents` e o que já existe para o galpão. Principais achados:
+- As não conectadas vêm só do `claude agents --json` (9 chaves). O `startedAt` chega, mas é descartado em `toLive` (`src/hub/status.ts`), e por isso elas aparecem sem horário.
+- O resumo de uma linha, o PR e o texto do "Needs input" não estão no JSON. Ficam em `~/.claude/jobs/<bgId>/state.json` (`detail`, `children` com `kind: "pr"`, `needs`/`needsAsk`, `inFlight`), só para sessões de 2º plano. O hub já abre esse arquivo, mas lê apenas o `suggestedReply`. A ligação entre essas chaves e a tela foi deduzida pelos nomes, sem abrir a tela.
+- Subagentes: o hub já sabe a descrição, o tipo, o modelo, o estado (`running`/`waiting`/`finished`/`stale`), o início, a última atividade e a última ferramenta (`listSubagents`, `src/hub/subagents.ts`). Isso só sai pela rota do painel lateral; a lista leva apenas `agentsWorking`.
+- Uma não conectada pode levar até 30 s para mudar quando todas as conectadas estão paradas (`liveTtl`).
+- Sugestões: passar o `startedAt` adiante; ler `detail`/PR/`needs` do `state.json`; levar um resumo dos subagentes para a lista (ou só com o galpão aberto); diferenciar os tipos de espera; mostrar a ferramenta em uso; mostrar os agendamentos rodando. Nenhuma foi decidida ainda.
+
 ### Painel geral em forma de desenho: galpão com empresas, salas e bonecos (pedido em 2026-12-08)
 
 Uma segunda visão do painel geral, além da lista de hoje: um desenho de um galpão com várias empresas. Cada empresa é um agrupamento de pastas (um projeto), com uma ou mais salas; cada sala é uma sessão, e uma sessão que sobe muitos agentes pode ocupar mais de uma sala. Os agentes aparecem como bonecos andando: trabalhando, parados ou esperando a pessoa. A ideia segue a linha das cenas de fundo (o desenho muda com o estado).
