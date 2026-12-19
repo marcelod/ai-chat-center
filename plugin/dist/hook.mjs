@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.9";
+var VERSION = "0.11.10";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -144,9 +144,9 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/hook.ts
-import fs18 from "node:fs";
+import fs19 from "node:fs";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
-import path17 from "node:path";
+import path18 from "node:path";
 import crypto7 from "node:crypto";
 
 // src/core/logFile.ts
@@ -1600,7 +1600,7 @@ var en_default = {
       commandRunning: "{cmd} is running\u2026",
       commandDone: "{cmd} finished \xB7 {time}",
       attachments: "Attached files",
-      resume: { title: "Session ended", body: "Resume it in the background: it comes back connected to the app, with no terminal.", homeBody: "Claude Code refused to resume this session in the background: it trusts your home folder one terminal session at a time. To continue it, open a terminal in your home folder and run:", homeCommand: "Run in a terminal opened in your home folder", button: "Resume in the background", resuming: "Resuming\u2026", failed: "Could not resume: {error}", running: "This session is still open in a terminal. Type /cc there to reconnect.", error: "Could not resume the session.", copyRunning: "An earlier Resume started a copy of this conversation, and it still runs in Claude Code. Connect that copy (Overview, not connected sessions) instead of resuming again." },
+      resume: { title: "Session ended", body: "Resume it in the background: it comes back connected to the app, with no terminal.", homeBody: "Claude Code refused to resume this session in the background: it trusts your home folder one terminal session at a time. To continue it, open a terminal in your home folder and run:", homeCommand: "Run in a terminal opened in your home folder", button: "Resume in the background", resuming: "Resuming\u2026", failed: "Could not resume: {error}", running: "This session is still open in a terminal. Type /cc there to reconnect.", error: "Could not resume the session.", folderMissing: "This session's folder no longer exists ({folder}), and neither does its project's main folder: there is nowhere to resume it.", folderGone: "This session's folder and its project's main folder no longer exist: there is nowhere to resume it.", copyRunning: "An earlier Resume started a copy of this conversation, and it still runs in Claude Code. Connect that copy (Overview, not connected sessions) instead of resuming again." },
       continued: { title: "Continued in another conversation", body: "Another Claude Code process still held this conversation, so Resume started a copy of it. It goes on in \u201C{name}\u201D.", open: "Open", from: "Continues \u201C{name}\u201D, where the earlier messages are.", openFrom: "Open the earlier conversation" },
       attach: "Open in a terminal",
       attachCopy: "Copy {cmd}",
@@ -2076,7 +2076,7 @@ var pt_BR_default = {
       commandRunning: "{cmd} rodando\u2026",
       commandDone: "{cmd} terminou \xB7 {time}",
       attachments: "Arquivos anexados",
-      resume: { title: "Sess\xE3o encerrada", body: "Retome-a em segundo plano: ela volta conectada ao app, sem abrir terminal.", homeBody: "O Claude Code recusou retomar esta sess\xE3o em segundo plano: ele confia na pasta pessoal uma sess\xE3o de terminal por vez. Para continuar, abra um terminal na pasta pessoal e rode:", homeCommand: "Rode num terminal aberto na pasta pessoal", button: "Retomar em segundo plano", resuming: "Retomando\u2026", failed: "N\xE3o foi poss\xEDvel retomar: {error}", running: "Esta sess\xE3o ainda est\xE1 aberta num terminal. Digite /cc nela para reconectar.", error: "N\xE3o foi poss\xEDvel retomar a sess\xE3o.", copyRunning: "Um Retomar anterior abriu uma c\xF3pia desta conversa, e ela ainda roda no Claude Code. Conecte essa c\xF3pia (Painel geral, sess\xF5es n\xE3o conectadas) em vez de retomar de novo." },
+      resume: { title: "Sess\xE3o encerrada", body: "Retome-a em segundo plano: ela volta conectada ao app, sem abrir terminal.", homeBody: "O Claude Code recusou retomar esta sess\xE3o em segundo plano: ele confia na pasta pessoal uma sess\xE3o de terminal por vez. Para continuar, abra um terminal na pasta pessoal e rode:", homeCommand: "Rode num terminal aberto na pasta pessoal", button: "Retomar em segundo plano", resuming: "Retomando\u2026", failed: "N\xE3o foi poss\xEDvel retomar: {error}", running: "Esta sess\xE3o ainda est\xE1 aberta num terminal. Digite /cc nela para reconectar.", error: "N\xE3o foi poss\xEDvel retomar a sess\xE3o.", folderMissing: "A pasta desta sess\xE3o n\xE3o existe mais ({folder}), nem a pasta principal do projeto: n\xE3o h\xE1 onde retom\xE1-la.", folderGone: "A pasta desta sess\xE3o e a pasta principal do projeto n\xE3o existem mais: n\xE3o h\xE1 onde retom\xE1-la.", copyRunning: "Um Retomar anterior abriu uma c\xF3pia desta conversa, e ela ainda roda no Claude Code. Conecte essa c\xF3pia (Painel geral, sess\xF5es n\xE3o conectadas) em vez de retomar de novo." },
       continued: { title: "Continuou em outra conversa", body: "Outro processo do Claude Code ainda estava com esta conversa, ent\xE3o o Retomar abriu uma c\xF3pia dela. Ela segue em \u201C{name}\u201D.", open: "Abrir", from: "Continua \u201C{name}\u201D, onde est\xE3o as mensagens anteriores.", openFrom: "Abrir a conversa anterior" },
       attach: "Abrir no terminal",
       attachCopy: "Copiar {cmd}",
@@ -2290,19 +2290,228 @@ async function readMarketplaceInstall(configDir) {
 
 // src/core/claudeAgents.ts
 import { execFile } from "node:child_process";
+import os5 from "node:os";
+
+// src/core/claudePath.ts
+import { execFileSync } from "node:child_process";
+import fs13 from "node:fs";
 import os4 from "node:os";
-function runClaudeAgentsJson(platform = process.platform, all = false) {
+import path13 from "node:path";
+function claudeDirs(home, platform, execPath, env = process.env) {
+  const dirs = [];
+  if (platform === "win32") {
+    dirs.push(path13.win32.join(home, ".local", "bin"));
+    if (env.APPDATA) dirs.push(path13.win32.join(env.APPDATA, "npm"));
+  } else {
+    dirs.push(path13.join(home, ".local", "bin"), path13.join(home, ".claude", "local"), path13.join(home, ".npm-global", "bin"));
+    dirs.push(path13.join(home, ".bun", "bin"), path13.join(home, ".volta", "bin"), path13.join(home, "bin"));
+    dirs.push(path13.dirname(execPath));
+    const nvm = path13.join(home, ".nvm", "versions", "node");
+    try {
+      const versions = fs13.readdirSync(nvm).filter((v) => /^v\d+\.\d+\.\d+$/.test(v)).sort((a, b) => {
+        const pa = a.slice(1).split(".").map(Number);
+        const pb = b.slice(1).split(".").map(Number);
+        return pb[0] - pa[0] || pb[1] - pa[1] || pb[2] - pa[2];
+      });
+      for (const v of versions) dirs.push(path13.join(nvm, v, "bin"));
+    } catch {
+    }
+    if (platform === "darwin") dirs.push("/opt/homebrew/bin");
+    dirs.push("/usr/local/bin");
+  }
+  return dirs;
+}
+var pathFor = (platform) => platform === "win32" ? path13.win32 : path13.posix;
+var realFs = { stat: (p) => fs13.statSync(p), access: (p) => fs13.accessSync(p, fs13.constants.X_OK) };
+var CMD_QUOTED_UNSAFE = /[%!"\x00-\x1f]/;
+function isUsableExecutable(p, platform, xfs = realFs) {
+  if (!p || !pathFor(platform).isAbsolute(p) || /[\x00-\x1f]/.test(p)) return false;
+  if (platform === "win32") {
+    const ext = path13.win32.extname(p).toLowerCase();
+    if (p.includes('"')) return false;
+    if (ext === ".cmd" || ext === ".bat") {
+      if (CMD_QUOTED_UNSAFE.test(p)) return false;
+    } else if (ext !== ".exe") return false;
+  }
+  try {
+    if (!xfs.stat(p).isFile()) return false;
+    if (platform !== "win32") xfs.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function isClaudeExecutable(p, platform) {
+  const pp = pathFor(platform);
+  if (/^claude(\.exe)?$/i.test(pp.basename(p))) return true;
+  const dir = pp.dirname(p);
+  return pp.basename(dir) === "versions" && pp.basename(pp.dirname(dir)) === "claude";
+}
+function searchClaude(o) {
+  const pp = pathFor(o.platform);
+  const sep = o.platform === "win32" ? ";" : ":";
+  const names = o.platform === "win32" ? ["claude.exe", "claude.cmd", "claude.bat"] : ["claude"];
+  const inDirs = (dirs) => {
+    for (const d of dirs) {
+      if (!d || !pp.isAbsolute(d)) continue;
+      for (const n of names) {
+        const f = pp.join(d, n);
+        if (isUsableExecutable(f, o.platform, o.fs)) return f;
+      }
+    }
+    return null;
+  };
+  const onPath = inDirs((o.PATH ?? "").split(sep));
+  if (onPath) return { path: onPath, source: "path" };
+  const inFolder = inDirs(o.dirs);
+  if (inFolder) return { path: inFolder, source: "install-folder" };
+  for (const pid of o.livePids?.() ?? []) {
+    let exe = null;
+    try {
+      exe = o.exeOf?.(pid) ?? null;
+    } catch {
+      exe = null;
+    }
+    if (exe && isClaudeExecutable(exe, o.platform) && isUsableExecutable(exe, o.platform, o.fs)) return { path: exe, source: "running-session" };
+  }
+  return null;
+}
+var CLAUDE_SEARCH_EVERY_MS = 5 * 6e4;
+var ExecutableLocator = class {
+  constructor(search, usable, now = Date.now, note = () => {
+  }) {
+    this.search = search;
+    this.usable = usable;
+    this.now = now;
+    this.note = note;
+  }
+  search;
+  usable;
+  now;
+  note;
+  found = null;
+  missAt = null;
+  get() {
+    if (this.found !== null) {
+      if (this.usable(this.found)) return this.found;
+      this.found = null;
+      this.missAt = null;
+    }
+    const t2 = this.now();
+    if (this.missAt !== null && t2 >= this.missAt && t2 - this.missAt < CLAUDE_SEARCH_EVERY_MS) return null;
+    let r = null;
+    try {
+      r = this.search();
+    } catch {
+      r = null;
+    }
+    this.found = r?.path ?? null;
+    this.missAt = r ? null : t2;
+    this.note(r);
+    return this.found;
+  }
+};
+function registeredPids() {
+  const dir = paths().sessionsDir;
+  const pids = [];
+  let names;
+  try {
+    names = fs13.readdirSync(dir).filter((n) => n.endsWith(".json"));
+  } catch {
+    return pids;
+  }
+  for (const n of names.slice(0, 500)) {
+    try {
+      const r = JSON.parse(fs13.readFileSync(path13.join(dir, n), "utf8"));
+      if (!r.disconnectedAt && Number.isInteger(r.pid) && r.pid > 1) pids.push(r.pid);
+    } catch {
+    }
+  }
+  return pids;
+}
+function processExe(pid, platform) {
+  try {
+    if (platform === "linux") return fs13.readlinkSync(`/proc/${pid}/exe`);
+    if (platform === "darwin") {
+      const out = execFileSync("/bin/ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] }).trim();
+      return out || null;
+    }
+  } catch {
+  }
+  return null;
+}
+var claudeNote = () => {
+};
+var defaultClaude = new ExecutableLocator(
+  () => searchClaude({
+    PATH: process.env.PATH,
+    platform: process.platform,
+    dirs: claudeDirs(os4.homedir(), process.platform, process.execPath),
+    livePids: process.platform === "win32" ? void 0 : registeredPids,
+    exeOf: (pid) => processExe(pid, process.platform)
+  }),
+  (p) => isUsableExecutable(p, process.platform),
+  Date.now,
+  (r) => claudeNote(
+    r ? `claude: using ${r.path}${r.source === "running-session" ? " (the executable of a running session: not on the PATH nor in the usual install folders)" : ""}` : `claude not found in the absolute PATH entries, the usual install folders or a running session: background sessions and session status will not work (PATH=${process.env.PATH ?? ""})`
+  )
+);
+var resolveClaude = () => defaultClaude.get();
+function searchScript(PATH, platform, xfs = realFs) {
+  if (platform === "win32") return null;
+  const dirs = [...(PATH ?? "").split(":").filter((d) => path13.posix.isAbsolute(d)), "/usr/bin", "/bin"];
+  for (const d of dirs) {
+    const f = path13.posix.join(d, "script");
+    if (isUsableExecutable(f, platform, xfs)) return f;
+  }
+  return null;
+}
+var defaultScript = new ExecutableLocator(
+  () => {
+    const p = searchScript(process.env.PATH, process.platform);
+    return p ? { path: p } : null;
+  },
+  (p) => isUsableExecutable(p, process.platform),
+  Date.now,
+  (r) => {
+    if (!r) claudeNote("script not found in the absolute PATH entries, /usr/bin or /bin: typing commands and terminal mode will not work");
+  }
+);
+function winQuote(a) {
+  return /^[\w:./-]+$/.test(a) ? a : `"${a}"`;
+}
+function winCmdExe(env) {
+  const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir;
+  return root && path13.win32.isAbsolute(root) ? path13.win32.join(root, "System32", "cmd.exe") : null;
+}
+function claudeCommand(claude, argv, platform, env = process.env) {
+  if (platform !== "win32" || path13.win32.extname(claude).toLowerCase() === ".exe") return { file: claude, args: argv, shell: false };
+  const cmd = winCmdExe(env);
+  if (!cmd) throw new Error("SystemRoot is not set: cmd.exe cannot be found");
+  return { file: [`"${claude}"`, ...argv.map(winQuote)].join(" "), args: [], shell: cmd };
+}
+
+// src/core/claudeAgents.ts
+function runClaudeAgentsJson(platform = process.platform, all = false, claude = resolveClaude) {
   const win = platform === "win32";
   const argv = all ? ["agents", "--json", "--all"] : ["agents", "--json"];
   return new Promise((resolve, reject) => {
+    const exe = claude();
+    if (!exe) return reject(Object.assign(new Error("claude not found"), { code: "ENOENT" }));
+    let c;
+    try {
+      c = claudeCommand(exe, argv, platform);
+    } catch (e) {
+      return reject(e);
+    }
     execFile(
-      win ? `claude ${argv.join(" ")}` : "claude",
-      win ? [] : argv,
+      c.file,
+      c.args,
       {
-        cwd: os4.homedir(),
-        // Windows: never a claude.cmd from the current folder, the PATH only (see bgSessions.runClaude).
+        cwd: os5.homedir(),
+        // Windows: never a claude.cmd from the current folder, even in what cmd.exe runs (see bgSessions.runClaude).
         ...win ? { env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" } } : {},
-        shell: win,
+        shell: c.shell,
         windowsHide: true,
         timeout: 5e3,
         maxBuffer: 10 * 1024 * 1024
@@ -2335,8 +2544,8 @@ async function resolveClaudePid(sessionId, opts = {}) {
 }
 
 // src/hooks/parentClaude.ts
-import fs13 from "node:fs";
-import { execFileSync } from "node:child_process";
+import fs14 from "node:fs";
+import { execFileSync as execFileSync2 } from "node:child_process";
 function isClaudeArgv(argv) {
   const base = (s) => s.split(/[\\/]/).pop() ?? "";
   if (/^claude(\.exe)?$/i.test(base(argv[0] ?? ""))) return true;
@@ -2356,9 +2565,9 @@ function macPsArgv(comm, args) {
 function readProcessArgv(pid, platform) {
   try {
     if (platform === "linux") {
-      return fs13.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+      return fs14.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
     }
-    const ps = (field) => execFileSync("ps", ["-o", field, "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
+    const ps = (field) => execFileSync2("ps", ["-o", field, "-p", String(pid)], { encoding: "utf8", timeout: 2e3, stdio: ["ignore", "pipe", "ignore"] });
     const comm = ps("comm=");
     if (!comm.trim()) return null;
     return macPsArgv(comm, ps("args="));
@@ -2368,28 +2577,28 @@ function readProcessArgv(pid, platform) {
 }
 
 // src/hooks/launcher.ts
-import fs17 from "node:fs";
-import os5 from "node:os";
-import path16 from "node:path";
+import fs18 from "node:fs";
+import os6 from "node:os";
+import path17 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/hooks/launcherFiles.ts
-import fs14 from "node:fs";
-import path13 from "node:path";
+import fs15 from "node:fs";
+import path14 from "node:path";
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 function writeIfChanged(file, data, mode = 420) {
   try {
-    if (fs14.readFileSync(file).equals(data)) {
-      if (process.platform !== "win32" && (fs14.statSync(file).mode & 511) !== mode) fs14.chmodSync(file, mode);
+    if (fs15.readFileSync(file).equals(data)) {
+      if (process.platform !== "win32" && (fs15.statSync(file).mode & 511) !== mode) fs15.chmodSync(file, mode);
       return;
     }
   } catch {
   }
-  fs14.mkdirSync(path13.dirname(file), { recursive: true });
+  fs15.mkdirSync(path14.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs14.writeFileSync(tmp, data, { mode });
-  if (process.platform !== "win32") fs14.chmodSync(tmp, mode);
-  fs14.renameSync(tmp, file);
+  fs15.writeFileSync(tmp, data, { mode });
+  if (process.platform !== "win32") fs15.chmodSync(tmp, mode);
+  fs15.renameSync(tmp, file);
 }
 function pngSize(png) {
   if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE) || png.toString("latin1", 12, 16) !== "IHDR") {
@@ -2426,17 +2635,17 @@ function pngToIcns(png) {
 }
 
 // src/hooks/launcherMac.ts
-import fs15 from "node:fs";
-import path14 from "node:path";
+import fs16 from "node:fs";
+import path15 from "node:path";
 var BUNDLE_ID = "com.ai-chat-center.launcher";
 var EXECUTABLE = "ai-chat-center";
 function macLauncherPaths(home) {
-  const app = path14.join(home, "Applications", "AI Chat Center.app");
+  const app = path15.join(home, "Applications", "AI Chat Center.app");
   return {
     app,
-    plist: path14.join(app, "Contents", "Info.plist"),
-    exec: path14.join(app, "Contents", "MacOS", EXECUTABLE),
-    icon: path14.join(app, "Contents", "Resources", "icon.icns")
+    plist: path15.join(app, "Contents", "Info.plist"),
+    exec: path15.join(app, "Contents", "MacOS", EXECUTABLE),
+    icon: path15.join(app, "Contents", "Resources", "icon.icns")
   };
 }
 var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
@@ -2467,20 +2676,20 @@ function infoPlist() {
     ""
   ].join("\n");
 }
-var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path14.join("Contents", "MacOS"), path14.join("Contents", "Resources")]);
-var OUR_EXEC = path14.join("Contents", "MacOS", EXECUTABLE);
-var OUR_ICON = path14.join("Contents", "Resources", "icon.icns");
+var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path15.join("Contents", "MacOS"), path15.join("Contents", "Resources")]);
+var OUR_EXEC = path15.join("Contents", "MacOS", EXECUTABLE);
+var OUR_ICON = path15.join("Contents", "Resources", "icon.icns");
 function onlyOurFiles(app) {
   const walk = (rel) => {
-    for (const e of fs15.readdirSync(path14.join(app, rel), { withFileTypes: true })) {
-      const r = rel ? path14.join(rel, e.name) : e.name;
+    for (const e of fs16.readdirSync(path15.join(app, rel), { withFileTypes: true })) {
+      const r = rel ? path15.join(rel, e.name) : e.name;
       if (e.isDirectory()) {
         if (!OUR_DIRS.has(r) || !walk(r)) return false;
       } else if (!e.isFile()) {
         return false;
       } else if (r === OUR_EXEC) {
-        const st = fs15.statSync(path14.join(app, r));
-        if (st.size > 64 * 1024 || !fs15.readFileSync(path14.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
+        const st = fs16.statSync(path15.join(app, r));
+        if (st.size > 64 * 1024 || !fs16.readFileSync(path15.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
       } else if (r !== OUR_ICON) {
         return false;
       }
@@ -2488,16 +2697,16 @@ function onlyOurFiles(app) {
     return true;
   };
   try {
-    return fs15.lstatSync(app).isDirectory() && walk("");
+    return fs16.lstatSync(app).isDirectory() && walk("");
   } catch {
     return false;
   }
 }
 function ownership(p) {
-  if (!fs15.existsSync(p.app)) return "none";
+  if (!fs16.existsSync(p.app)) return "none";
   let plist;
   try {
-    plist = fs15.readFileSync(p.plist, "utf8");
+    plist = fs16.readFileSync(p.plist, "utf8");
   } catch (e) {
     const missing = e.code === "ENOENT" && !lexists(p.plist);
     return missing && onlyOurFiles(p.app) ? "partial" : "foreign";
@@ -2506,7 +2715,7 @@ function ownership(p) {
 }
 function lexists(f) {
   try {
-    fs15.lstatSync(f);
+    fs16.lstatSync(f);
     return true;
   } catch {
     return false;
@@ -2516,30 +2725,30 @@ function installMacLauncher(o) {
   const p = macLauncherPaths(o.home);
   if (ownership(p) === "foreign") throw new Error(`launcher: ${p.app} exists and is not ours; left alone`);
   writeIfChanged(p.plist, Buffer.from(infoPlist(), "utf8"));
-  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path14.join(o.distDir, "open.mjs")), "utf8"), 493);
-  writeIfChanged(p.icon, pngToIcns(fs15.readFileSync(path14.join(o.distDir, "ui", "icons", "icon-512.png"))));
+  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path15.join(o.distDir, "open.mjs")), "utf8"), 493);
+  writeIfChanged(p.icon, pngToIcns(fs16.readFileSync(path15.join(o.distDir, "ui", "icons", "icon-512.png"))));
   return true;
 }
 function removeMacLauncher(home) {
   const p = macLauncherPaths(home);
   const owner = ownership(p);
-  if (owner === "ours" || owner === "partial") fs15.rmSync(p.app, { recursive: true, force: true });
+  if (owner === "ours" || owner === "partial") fs16.rmSync(p.app, { recursive: true, force: true });
 }
 
 // src/hooks/launcherWin.ts
 import { spawnSync } from "node:child_process";
-import fs16 from "node:fs";
-import path15 from "node:path";
+import fs17 from "node:fs";
+import path16 from "node:path";
 function winLauncherPaths(env, home) {
-  const roaming = env.APPDATA && path15.isAbsolute(env.APPDATA) ? env.APPDATA : path15.join(home, "AppData", "Roaming");
-  const local = env.LOCALAPPDATA && path15.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path15.join(home, "AppData", "Local");
-  const dir = path15.join(local, "ai-chat-center");
+  const roaming = env.APPDATA && path16.isAbsolute(env.APPDATA) ? env.APPDATA : path16.join(home, "AppData", "Roaming");
+  const local = env.LOCALAPPDATA && path16.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path16.join(home, "AppData", "Local");
+  const dir = path16.join(local, "ai-chat-center");
   return {
-    shortcut: path15.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
+    shortcut: path16.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
     dir,
-    icon: path15.join(dir, "ai-chat-center.ico"),
-    stamp: path15.join(dir, "launcher.json"),
-    failStamp: path15.join(dir, "launcher-failed.json")
+    icon: path16.join(dir, "ai-chat-center.ico"),
+    stamp: path16.join(dir, "launcher.json"),
+    failStamp: path16.join(dir, "launcher-failed.json")
   };
 }
 var SHORTCUT_SCRIPT = [
@@ -2556,7 +2765,7 @@ var SHORTCUT_SCRIPT = [
 var RETRY_AFTER_FAILURE_MS = 24 * 36e5;
 function lastFailure(file, stamp) {
   try {
-    const f = JSON.parse(fs16.readFileSync(file, "utf8"));
+    const f = JSON.parse(fs17.readFileSync(file, "utf8"));
     return f.stamp === stamp && typeof f.at === "number" ? f.at : null;
   } catch {
     return null;
@@ -2565,16 +2774,16 @@ function lastFailure(file, stamp) {
 var defaultSpawn = (cmd, args, opts) => spawnSync(cmd, args, opts);
 function powershell(env) {
   const root = env.SystemRoot ?? env.SYSTEMROOT;
-  return root ? path15.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
+  return root ? path16.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
 }
 function installWinLauncher(o) {
   const p = winLauncherPaths(o.env, o.home);
-  writeIfChanged(p.icon, pngToIco(fs16.readFileSync(path15.join(o.distDir, "ui", "icons", "icon-256.png"))));
-  const openScript = path15.join(o.distDir, "open.mjs");
+  writeIfChanged(p.icon, pngToIco(fs17.readFileSync(path16.join(o.distDir, "ui", "icons", "icon-256.png"))));
+  const openScript = path16.join(o.distDir, "open.mjs");
   const stamp = JSON.stringify({ node: o.node, openScript, icon: p.icon, comment: o.comment });
   let same = false;
   try {
-    same = fs16.existsSync(p.shortcut) && fs16.readFileSync(p.stamp, "utf8") === stamp;
+    same = fs17.existsSync(p.shortcut) && fs17.readFileSync(p.stamp, "utf8") === stamp;
   } catch {
   }
   if (same) return true;
@@ -2583,7 +2792,7 @@ function installWinLauncher(o) {
   if (failedAt !== null && now - failedAt >= 0 && now - failedAt < RETRY_AFTER_FAILURE_MS) {
     throw new Error(`launcher: Start menu shortcut skipped: PowerShell failed at ${new Date(failedAt).toISOString()}; next try 24 h later or when the plugin or Node path changes`);
   }
-  fs16.mkdirSync(path15.dirname(p.shortcut), { recursive: true });
+  fs17.mkdirSync(path16.dirname(p.shortcut), { recursive: true });
   const r = (o.spawn ?? defaultSpawn)(
     powershell(o.env),
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_SCRIPT],
@@ -2608,14 +2817,14 @@ function installWinLauncher(o) {
     throw new Error(`launcher: PowerShell could not create the Start menu shortcut (${r.error?.message ?? `exit ${r.status}`})`);
   }
   writeIfChanged(p.stamp, Buffer.from(stamp, "utf8"));
-  fs16.rmSync(p.failStamp, { force: true });
+  fs17.rmSync(p.failStamp, { force: true });
   return true;
 }
 function removeWinLauncher(env, home) {
   const p = winLauncherPaths(env, home);
-  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs16.rmSync(f, { force: true });
+  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs17.rmSync(f, { force: true });
   try {
-    fs16.rmdirSync(p.dir);
+    fs17.rmdirSync(p.dir);
   } catch {
   }
 }
@@ -2623,11 +2832,11 @@ function removeWinLauncher(env, home) {
 // src/hooks/launcher.ts
 var DESKTOP_ID = "ai-chat-center";
 var APP_WM_CLASS = "chrome-127.0.0.1__-Default";
-function launcherPaths(env = process.env, home = os5.homedir()) {
-  const data = env.XDG_DATA_HOME && path16.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path16.join(home, ".local", "share");
+function launcherPaths(env = process.env, home = os6.homedir()) {
+  const data = env.XDG_DATA_HOME && path17.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path17.join(home, ".local", "share");
   return {
-    desktopFile: path16.join(data, "applications", `${DESKTOP_ID}.desktop`),
-    iconFile: path16.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
+    desktopFile: path17.join(data, "applications", `${DESKTOP_ID}.desktop`),
+    iconFile: path17.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
   };
 }
 function quoteExecArg(a) {
@@ -2650,12 +2859,12 @@ function desktopEntry(o) {
     ""
   ].join("\n");
 }
-var defaultDist = () => path16.dirname(fileURLToPath4(import.meta.url));
+var defaultDist = () => path17.dirname(fileURLToPath4(import.meta.url));
 var DEFAULT_COMMENT = "Follow and answer your Claude Code sessions";
 function installLauncher(o = {}) {
   const platform = o.platform ?? process.platform;
   const env = o.env ?? process.env;
-  const home = o.home ?? os5.homedir();
+  const home = o.home ?? os6.homedir();
   const distDir = o.distDir ?? defaultDist();
   const node = o.node ?? process.execPath;
   const comment = o.comment ?? DEFAULT_COMMENT;
@@ -2663,20 +2872,20 @@ function installLauncher(o = {}) {
   if (platform === "darwin") return installMacLauncher({ home, node, distDir });
   if (platform !== "linux") return false;
   const p = launcherPaths(env, home);
-  writeIfChanged(p.iconFile, fs17.readFileSync(path16.join(distDir, "ui", "icons", "icon-512.png")));
-  const entry = desktopEntry({ node, openScript: path16.join(distDir, "open.mjs"), icon: p.iconFile, comment });
+  writeIfChanged(p.iconFile, fs18.readFileSync(path17.join(distDir, "ui", "icons", "icon-512.png")));
+  const entry = desktopEntry({ node, openScript: path17.join(distDir, "open.mjs"), icon: p.iconFile, comment });
   writeIfChanged(p.desktopFile, Buffer.from(entry, "utf8"));
   return true;
 }
 function removeLauncher(o = {}) {
   const platform = o.platform ?? process.platform;
   const env = o.env ?? process.env;
-  const home = o.home ?? os5.homedir();
+  const home = o.home ?? os6.homedir();
   if (platform === "win32") return removeWinLauncher(env, home);
   if (platform === "darwin") return removeMacLauncher(home);
   if (platform !== "linux") return;
   const p = launcherPaths(env, home);
-  for (const f of [p.desktopFile, p.iconFile]) fs17.rmSync(f, { force: true });
+  for (const f of [p.desktopFile, p.iconFile]) fs18.rmSync(f, { force: true });
 }
 
 // src/hooks/hook.ts
@@ -2711,7 +2920,7 @@ var output = (context, systemMessage) => ({
 async function tightenHome() {
   try {
     await ensureDir(paths().home);
-    await fs18.promises.chmod(paths().home, DIR_MODE);
+    await fs19.promises.chmod(paths().home, DIR_MODE);
   } catch {
   }
 }
@@ -2738,7 +2947,7 @@ async function connect(input, resolve, ctx) {
   await setBusy(sid);
   await clearWaiting(sid);
   await clearTurnOrigin(sid);
-  await fs18.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
+  await fs19.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
   const { language, openWindow } = await loadConfig();
   const statuslineUnsigned = await refreshStatusline(ctx);
   let status;
@@ -2762,7 +2971,7 @@ ${t(language, "hook.noDisplay")}`;
     }
   } catch (e) {
     logError(e);
-    const log = path17.join(paths().logDir, "hook.log");
+    const log = path18.join(paths().logDir, "hook.log");
     status = `AI Chat Center: the hub failed to start. See ${log}`;
     shown = t(language, "hook.hubFailed", { log });
   }
@@ -2792,7 +3001,7 @@ async function usageCommand(on, ctx) {
     return output(USAGE_OFF, t(language, r === "changed-since" ? "hook.usageOffChanged" : "hook.usageOff"));
   } catch (e) {
     logError(e);
-    const log = path17.join(paths().logDir, "hook.log");
+    const log = path18.join(paths().logDir, "hook.log");
     return output(`${USAGE_FAILED}. See ${log}`, t(language, "hook.usageFailed", { log }));
   }
 }
@@ -2940,7 +3149,7 @@ async function readStdin() {
 function logError(e) {
   logLine("hook.log", errorText(e));
 }
-var wrapperSource = () => path17.join(path17.dirname(fileURLToPath5(import.meta.url)), "statusline.mjs");
+var wrapperSource = () => path18.join(path18.dirname(fileURLToPath5(import.meta.url)), "statusline.mjs");
 async function main() {
   let result = { exitCode: 0 };
   try {
