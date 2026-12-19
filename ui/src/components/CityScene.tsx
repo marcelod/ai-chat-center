@@ -249,8 +249,10 @@ export function CityScene({ view, now = defaultNow }: { view: SceneView; now?: (
 
 /**
  * One delivery quadcopter per working subagent, crossing the sky like the shared crossers (same scx-cross
- * animation, same seeds for height, speed and spacing). Its four rotors spin and the parcel sways: a transform on
- * five small SVG parts per drone, at most 11 drones (MAX_AGENTS); paused when hidden, still with reduced motion.
+ * animation, same seeds for height, speed and spacing). Its rotors flicker as they spin, the parcel sways and a
+ * light blinks: three animations per drone on HTML spans (measured: four separate rotor animations on SVG parts
+ * doubled the scene's main-thread time with 11 drones); at most 11 drones (MAX_AGENTS); paused when hidden, still
+ * with reduced motion.
  */
 function Drones({ count }: { count: number }) {
   return (
@@ -272,31 +274,50 @@ function Drones({ count }: { count: number }) {
   );
 }
 
-/** A quadcopter seen from the side: two rotors behind, two in front, the body, and a parcel on a hook at 20,15. */
+/** A rotor blur: an HTML ellipse centred on (cx, cy) of the drone's 40 x 30 box. */
+function Rotor({ cx, cy, rx, ry, fill, edge }: { cx: number; cy: number; rx: number; ry: number; fill: string; edge?: string }) {
+  return (
+    <span
+      className="cy-rotor"
+      style={{ position: 'absolute', left: cx - rx, top: cy - ry, width: rx * 2, height: ry * 2, borderRadius: '50%', background: fill, boxShadow: edge ? `inset 0 0 0 0.4px ${edge}` : undefined }}
+    />
+  );
+}
+
+/** A quadcopter seen from the side: four arms with rotors, the body, and a parcel on a hook at 20,15. */
 function Drone() {
   return (
-    <svg width="40" height="30" viewBox="0 0 40 30" data-testid="city-drone">
-      <path d="M17 10 L9 6.5 M23 10 L31 6.5" stroke="#6b7280" strokeWidth="1.4" strokeLinecap="round" />
-      <rect x="8" y="4.6" width="2" height="2.4" rx="0.5" fill="#4b5563" />
-      <rect x="30" y="4.6" width="2" height="2.4" rx="0.5" fill="#4b5563" />
-      <ellipse className="cy-rotor" cx="9" cy="4.4" rx="5.5" ry="0.9" fill="rgb(203 213 225 / 0.7)" style={{ animationDelay: '-0.05s' }} />
-      <ellipse className="cy-rotor" cx="31" cy="4.4" rx="5.5" ry="0.9" fill="rgb(203 213 225 / 0.7)" style={{ animationDelay: '-0.1s' }} />
-      <path d="M15 11 L5 9.5 M25 11 L35 9.5" stroke="#374151" strokeWidth="1.8" strokeLinecap="round" />
-      <rect x="4" y="7.4" width="2.4" height="2.8" rx="0.6" fill="#1f2937" />
-      <rect x="33.6" y="7.4" width="2.4" height="2.8" rx="0.6" fill="#1f2937" />
-      <ellipse className="cy-rotor" cx="5.2" cy="7.1" rx="5" ry="1.1" fill="rgb(226 232 240 / 0.85)" stroke="rgb(148 163 184 / 0.7)" strokeWidth="0.4" />
-      <ellipse className="cy-rotor" cx="34.8" cy="7.1" rx="5" ry="1.1" fill="rgb(226 232 240 / 0.85)" stroke="rgb(148 163 184 / 0.7)" strokeWidth="0.4" style={{ animationDelay: '-0.07s' }} />
-      <rect x="13.5" y="8" width="13" height="6.5" rx="3.2" fill="#1f2937" />
-      <rect x="15" y="8.6" width="10" height="2.2" rx="1.1" fill="#4b5563" />
-      <circle cx="25" cy="12" r="1" fill="#93c5fd" />
-      <circle cx="15.6" cy="12" r="1" className="scx-blink" fill="#22c55e" />
-      <path d="M15.5 14.5 L14 17 M24.5 14.5 L26 17" stroke="#374151" strokeWidth="1" strokeLinecap="round" />
-      <g className="cy-sway" data-testid="city-drone-parcel">
-        <path d="M20 14.5 L20 16 M20 16 L16.5 20 M20 16 L23.5 20" stroke="#4b5563" strokeWidth="0.7" fill="none" />
-        <rect x="15.5" y="20" width="9" height="7.5" rx="1" fill="#d6a35c" stroke="#8a6232" strokeWidth="0.8" />
-        <path d="M20 20 L20 27.5" stroke="#f3e2c0" strokeWidth="1.4" />
-      </g>
-    </svg>
+    <span data-testid="city-drone" style={{ position: 'relative', display: 'block', width: 40, height: 30 }}>
+      <svg width="40" height="30" viewBox="0 0 40 30" style={{ position: 'absolute', inset: 0 }}>
+        <path d="M17 10 L9 6.5 M23 10 L31 6.5" stroke="#6b7280" strokeWidth="1.4" strokeLinecap="round" />
+        <rect x="8" y="4.6" width="2" height="2.4" rx="0.5" fill="#4b5563" />
+        <rect x="30" y="4.6" width="2" height="2.4" rx="0.5" fill="#4b5563" />
+      </svg>
+      <svg width="40" height="30" viewBox="0 0 40 30" style={{ position: 'absolute', inset: 0 }}>
+        <path d="M15 11 L5 9.5 M25 11 L35 9.5" stroke="#374151" strokeWidth="1.8" strokeLinecap="round" />
+        <rect x="4" y="7.4" width="2.4" height="2.8" rx="0.6" fill="#1f2937" />
+        <rect x="33.6" y="7.4" width="2.4" height="2.8" rx="0.6" fill="#1f2937" />
+        <rect x="13.5" y="8" width="13" height="6.5" rx="3.2" fill="#1f2937" />
+        <rect x="15" y="8.6" width="10" height="2.2" rx="1.1" fill="#4b5563" />
+        <circle cx="25" cy="12" r="1" fill="#93c5fd" />
+        <path d="M15.5 14.5 L14 17 M24.5 14.5 L26 17" stroke="#374151" strokeWidth="1" strokeLinecap="round" />
+      </svg>
+      {/* one flickering group for the four rotor blurs: one animation per drone instead of four */}
+      <span className="cy-rotors" data-testid="city-drone-rotors" style={{ position: 'absolute', inset: 0 }}>
+        <Rotor cx={9} cy={4.4} rx={5.5} ry={0.9} fill="rgb(203 213 225 / 0.7)" />
+        <Rotor cx={31} cy={4.4} rx={5.5} ry={0.9} fill="rgb(203 213 225 / 0.7)" />
+        <Rotor cx={5.2} cy={7.1} rx={5} ry={1.1} fill="rgb(226 232 240 / 0.85)" edge="rgb(148 163 184 / 0.7)" />
+        <Rotor cx={34.8} cy={7.1} rx={5} ry={1.1} fill="rgb(226 232 240 / 0.85)" edge="rgb(148 163 184 / 0.7)" />
+      </span>
+      <span className="scx-blink" style={{ position: 'absolute', left: 14.6, top: 11, width: 2, height: 2, borderRadius: '50%', background: '#22c55e' }} />
+      <span className="cy-sway" data-testid="city-drone-parcel" style={{ position: 'absolute', inset: 0 }}>
+        <svg width="40" height="30" viewBox="0 0 40 30" style={{ position: 'absolute', inset: 0 }}>
+          <path d="M20 14.5 L20 16 M20 16 L16.5 20 M20 16 L23.5 20" stroke="#4b5563" strokeWidth="0.7" fill="none" />
+          <rect x="15.5" y="20" width="9" height="7.5" rx="1" fill="#d6a35c" stroke="#8a6232" strokeWidth="0.8" />
+          <path d="M20 20 L20 27.5" stroke="#f3e2c0" strokeWidth="1.4" />
+        </svg>
+      </span>
+    </span>
   );
 }
 

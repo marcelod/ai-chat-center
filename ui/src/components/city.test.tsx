@@ -116,6 +116,7 @@ describe('CityScene signals', () => {
     for (const d of drones) {
       expect(d).toHaveClass('scx-cross');
       expect(d.querySelectorAll('.cy-rotor')).toHaveLength(4);
+      expect(d.querySelector('[data-testid="city-drone-rotors"]')).toHaveClass('cy-rotors');
       expect(d.querySelector('[data-testid="city-drone-parcel"]')).toHaveClass('cy-sway');
     }
   });
