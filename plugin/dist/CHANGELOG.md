@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.12
+
+- Scene backgrounds were reviewed: the drawings are redone and the signals are easier to read
+- Weather: the thermometer is gone; the balloon fills with colour as your 5-hour usage rises (green, then yellow, red near the limit) and says when the window starts again at the limit; the sun shows more when it is cloudy
+- City: the agents' drones are quadcopters with spinning rotors and a parcel
+- Desk: the computer shows the model (a small laptop for Haiku, a laptop and monitor for Sonnet, two large monitors for Opus), each working agent adds a mug next to Claude's, and the piggy bank is redrawn
+- Aquarium: the big fish's species shows the model (shark for Opus, ray for Sonnet, clownfish for Haiku, orca for Fable), orange fish are only the agents, the food jar is redrawn and the Loch Ness monster is bigger
+- Office: the model shows on the wall board with its own chart, every monitor is the same size, the coffee machine stands on a counter and the window is bigger
+- Mine: the pickaxe, the sledgehammer and the jackhammer no longer look alike
+- A cold cache no longer shows the same cobweb everywhere: snow falls in the weather and the city, the desk window fogs up, the aquarium glass frosts, and snow covers the office window and the top of the mine
+- The Fable model is recognised by the scenes
+
 ## 0.11.11
 
 - The app's build and test tools were updated; nothing changes in how it works
