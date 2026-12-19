@@ -16,7 +16,7 @@ const bgSession = (over: Partial<SessionView> = {}): SessionView => ({
 });
 
 import { crewSize, flee, MAX_CREW, pace, resourceOf } from './crew';
-import { deskLayout, DESK_ORDER, MAIN_DESK, officeModel, officeOffset, wallLayout, type OfficePerson } from './office';
+import { BOARD_W, deskLayout, DESK_ORDER, MAIN_DESK, officeModel, officeOffset, wallLayout, WINDOW_BOTTOM, type OfficePerson } from './office';
 import { OfficeScene } from './OfficeScene';
 import { sceneView, usageLevel, USED_AT_STAGE, type SceneStage, type SceneView } from './scene';
 import { designBox } from './sceneCanvas';
@@ -69,7 +69,7 @@ describe('crew', () => {
 
 describe('office model', () => {
   it('gets messier at each stage: mugs, then stacks and phones, then flicker, flying papers and a wilted plant, then the alarm and the fire', () => {
-    const m = STAGES.map((s) => model({ stage: s }));
+    const m = STAGES.map((s) => model({ stage: s, usage: usage(0) }));
     expect(m[0]).toMatchObject({ lights: 'steady', plant: 'green', alarm: false, fire: false, flying: 0, floor: [], steam: true, clockSpin: 'normal' });
     expect(m[0].desks.some((d) => d.mug || d.stack > 0)).toBe(false);
     expect(m[1].desks.some((d) => d.mug)).toBe(true);
@@ -140,12 +140,22 @@ describe('office model', () => {
     expect(clean.desks.some((d) => d.mug || d.stack > 0)).toBe(false);
   });
 
-  it('the main desk monitor follows the model: large for Opus, medium for Sonnet, small for Haiku', () => {
-    expect(model({ model: 'opus' }).desks[MAIN_DESK].monitor).toBe('large');
-    expect(model({ model: 'sonnet' }).desks[MAIN_DESK].monitor).toBe('medium');
-    expect(model({ model: 'haiku' }).desks[MAIN_DESK].monitor).toBe('small');
-    expect(model().desks[MAIN_DESK].monitor).toBe('medium');
-    expect(model({ model: 'opus' }).desks.filter((d) => d.monitor === 'large')).toHaveLength(1);
+  it('the wall board shows the model: Opus bars, Sonnet a line, Haiku a donut, Fable bars under its own name', () => {
+    expect(model({ model: 'opus' }).board).toEqual({ name: 'Opus', chart: 'bars' });
+    expect(model({ model: 'sonnet' }).board).toEqual({ name: 'Sonnet', chart: 'line' });
+    expect(model({ model: 'haiku' }).board).toEqual({ name: 'Haiku', chart: 'donut' });
+    expect(model({ model: 'fable' }).board).toEqual({ name: 'Fable', chart: 'bars' });
+  });
+
+  it('with no model (or one the app does not know) the board has notes and no name', () => {
+    expect(model().board).toEqual({ chart: 'notes' });
+    expect(model({ model: 'gpt' as unknown as SceneView['model'] }).board).toEqual({ chart: 'notes' });
+  });
+
+  it('a cold cache brings snow to the window; a warm one none', () => {
+    expect(model({ cold: true }).snow).toBe(true);
+    expect(model().snow).toBe(false);
+    expect(model({ stage: 4, cold: true, compacting: true }).snow).toBe(true);
   });
 
   it('waiting: the conversation raises a hand and its phone rings, which it never does otherwise', () => {
@@ -168,6 +178,7 @@ describe('office model', () => {
 
   it('the coffee pot follows the 5-hour usage, empty at the limit with the reset time; none without usage', () => {
     expect(model().coffee).toBeNull();
+    expect(model().steam).toBe(false);
     expect(model({ usage: usage(1) }).coffee?.level).toBe(0.75);
     const empty = model({ usage: usage(4) });
     expect(empty.coffee).toMatchObject({ level: 0, empty: true, resetsAt: RESET });
@@ -189,8 +200,19 @@ describe('office model', () => {
       for (const w of wall.windows) expect(w.x + w.w).toBeLessThanOrEqual(width - 140);
       expect(wall.door).toBeGreaterThanOrEqual(0);
       expect(wall.clock).toBeLessThan(width);
+      // the board hangs right of the last window, inside the box; the coffee counter (110 wide) too
+      const last = wall.windows[wall.windows.length - 1];
+      expect(wall.board).toBeGreaterThan(last.x + last.w + 12);
+      expect(wall.board + BOARD_W).toBeLessThanOrEqual(width);
+      expect(wall.counter - 55).toBeGreaterThanOrEqual(0);
+      expect(wall.counter + 55).toBeLessThan(wall.board + BOARD_W);
+      expect(wall.counter - 55).toBeGreaterThanOrEqual(wall.printer + 30);
     }
     expect(wallLayout(1600).windows.length).toBeGreaterThan(wallLayout(480).windows.length);
+    // the window is bigger than before (it was 190 wide at most, 140 tall)
+    expect(wallLayout(480).windows).toEqual([{ x: 106, w: 226 }]);
+    expect(Math.max(...wallLayout(1600).windows.map((w) => w.w))).toBeGreaterThan(190);
+    expect(WINDOW_BOTTOM - 46).toBeGreaterThan(140);
     expect(officeOffset(600)).toBe(0);
     expect(officeOffset(1100)).toBe(200);
   });
@@ -221,7 +243,9 @@ describe('OfficeScene', () => {
     expect(s).toHaveAttribute('data-stage', '2');
     expect(s).toHaveAttribute('data-time', 'night');
     expect(s).toHaveAttribute('data-people', '4');
-    expect(s).toHaveAttribute('data-monitor', 'large');
+    expect(s).toHaveAttribute('data-board-chart', 'bars');
+    expect(s).toHaveAttribute('data-board-name', 'Opus');
+    expect(s).not.toHaveAttribute('data-cold-snow');
     for (const a of ['data-focus', 'data-waiting', 'data-cleaner', 'data-long-turn']) expect(s).toHaveAttribute(a, 'true');
     expect(s).toHaveAttribute('data-coffee', '0.75');
     expect(s).not.toHaveAttribute('data-coffee-empty');
@@ -235,8 +259,8 @@ describe('OfficeScene', () => {
     expect(s).toHaveAttribute('data-stage', '0');
     expect(s).toHaveAttribute('data-time', 'day');
     expect(s).toHaveAttribute('data-people', '1');
-    expect(s).toHaveAttribute('data-monitor', 'medium');
-    for (const a of ['data-focus', 'data-waiting', 'data-cleaner', 'data-long-turn', 'data-coffee']) expect(s).not.toHaveAttribute(a);
+    expect(s).toHaveAttribute('data-board-chart', 'notes');
+    for (const a of ['data-focus', 'data-waiting', 'data-cleaner', 'data-long-turn', 'data-coffee', 'data-board-name', 'data-cold-snow', 'data-monitor']) expect(s).not.toHaveAttribute(a);
   });
 
   it('an empty coffee pot says when the 5-hour window starts again', () => {
@@ -271,10 +295,37 @@ describe('OfficeScene', () => {
     }
   });
 
-  it('a cold cache dims the office and queued app messages show an envelope', () => {
+  it('a cold cache dims the office, snows on the window, and queued app messages show an envelope', () => {
     renderOffice(sceneView({ stage: 1, cold: true, queued: 2 }));
     expect(screen.getByTestId('scene-cold')).toBeInTheDocument();
+    expect(screen.getByTestId('office-scene')).toHaveAttribute('data-cold-snow', 'true');
     expect(screen.getByTestId('scene-queue')).toHaveTextContent('2');
+  });
+
+  it('shows each model on the board', () => {
+    const charts = { opus: 'bars', sonnet: 'line', haiku: 'donut', fable: 'bars' } as const;
+    for (const [family, chart] of Object.entries(charts)) {
+      const { unmount } = renderOffice(sceneView({ model: family as keyof typeof charts }));
+      const s = screen.getByTestId('office-scene');
+      expect(s).toHaveAttribute('data-board-chart', chart);
+      expect(s).toHaveAttribute('data-board-name', family[0].toUpperCase() + family.slice(1));
+      unmount();
+    }
+  });
+
+  it('draws the board, the pot, the snow and the empty tag in one still frame (night, a cold cache, out of coffee)', () => {
+    const restore = mockReducedMotion(true);
+    try {
+      for (const family of ['opus', 'sonnet', 'haiku', undefined] as const) {
+        const { unmount } = renderOffice(sceneView({ stage: 1, model: family, cold: true, usage: usage(4) }), 22);
+        expect(screen.getByTestId('office-scene')).toHaveAttribute('data-coffee-empty');
+        unmount();
+      }
+      const drew = (name: string) => canvas.contexts.some((c) => c[name].mock.calls.length > 0);
+      for (const name of ['fillText', 'arc', 'quadraticCurveTo', 'clip', 'strokeRect']) expect(drew(name)).toBe(true);
+    } finally {
+      restore();
+    }
   });
 
   it('still renders without a 2D context', () => {

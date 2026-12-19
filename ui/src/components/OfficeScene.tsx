@@ -1,7 +1,23 @@
 import { useMemo, useRef } from 'react';
 import { useLang, useT } from '../i18n';
 import { pace } from './crew';
-import { deskLayout, FLOOR_TOP, LANES, MAIN_DESK, officeModel, officeOffset, ROWS, COLS, wallLayout, type OfficeModel, type OfficePerson } from './office';
+import {
+  BOARD_W,
+  COLS,
+  deskLayout,
+  FLOOR_TOP,
+  LANES,
+  MAIN_DESK,
+  officeModel,
+  officeOffset,
+  ROWS,
+  wallLayout,
+  WINDOW_BOTTOM,
+  WINDOW_TOP,
+  type OfficeBoard,
+  type OfficeModel,
+  type OfficePerson,
+} from './office';
 import { seeded, type SceneView } from './scene';
 import {
   bubble,
@@ -29,7 +45,8 @@ import { SceneOverlays } from './SceneExtras';
 
 const LOOKS = Array.from({ length: 12 }, (_, i) => lookOf(i, i === 0 ? MAIN_COLOR : SHIRTS[(i - 1) % SHIRTS.length]));
 const CLEANER = { ...lookOf(97, '#3f8f8a'), hair: '#3a2a20' };
-const MONITOR_SIZE = { large: [30, 21], medium: [19, 15], small: [12, 10] } as const;
+/** Every monitor is the same size (scene review 0.11.12): the model shows on the wall board instead. */
+const MONITOR = [19, 15] as const;
 
 type Seated = Extract<OfficePerson, { at: 'desk' }>;
 type Walker = Extract<OfficePerson, { at: 'floor' }>;
@@ -43,7 +60,7 @@ const layoutOf = lastOf((key) => {
 
 // ---------- the room (drawn once per size and time of day) ----------
 
-function paintRoom(c: Ctx, W: number, H: number, night: boolean): void {
+function paintRoom(c: Ctx, W: number, H: number, night: boolean, board: OfficeBoard, snow: boolean): void {
   const oy = officeOffset(H);
   c.save();
   c.translate(0, oy);
@@ -61,29 +78,31 @@ function paintRoom(c: Ctx, W: number, H: number, night: boolean): void {
   c.fillStyle = night ? '#3a4152' : '#e9e3d6';
   c.fillRect(0, 296, W, 5);
   const L = wallLayout(W);
-  // windows
+  // windows (bigger since the scene review 0.11.12: panes from WT to WB)
+  const WT = WINDOW_TOP;
+  const WB = WINDOW_BOTTOM;
   L.windows.forEach((w, wi) => {
-    const sky = c.createLinearGradient(0, 55, 0, 195);
+    const sky = c.createLinearGradient(0, WT, 0, WB);
     sky.addColorStop(0, night ? '#0e1838' : '#6fb6ea');
     sky.addColorStop(1, night ? '#2a3a66' : '#d3ecfd');
-    rr(c, w.x - 7, 47, w.w + 14, 156, 6, night ? '#20242e' : '#b9b09c');
+    rr(c, w.x - 7, WT - 8, w.w + 14, WB - WT + 16, 6, night ? '#20242e' : '#b9b09c');
     c.fillStyle = sky;
-    c.fillRect(w.x, 55, w.w, 140);
+    c.fillRect(w.x, WT, w.w, WB - WT);
     if (wi === 0) {
       if (night) {
-        circle(c, w.x + w.w * 0.25, 86, 11, '#f2efd8');
-        circle(c, w.x + w.w * 0.25 + 5, 83, 10, '#1b2850');
+        circle(c, w.x + w.w * 0.25, WT + 31, 11, '#f2efd8');
+        circle(c, w.x + w.w * 0.25 + 5, WT + 28, 10, '#1b2850');
       } else {
-        glow(c, w.x + w.w * 0.25, 88, 34, '255,230,140', 0.6);
-        circle(c, w.x + w.w * 0.25, 88, 12, '#ffd66b');
+        glow(c, w.x + w.w * 0.25, WT + 33, 34, '255,230,140', 0.6);
+        circle(c, w.x + w.w * 0.25, WT + 33, 12, '#ffd66b');
       }
     }
-    if (night) for (let k = 0; k < Math.round(w.w / 16); k++) circle(c, w.x + seeded(k + wi * 20) * w.w, 60 + seeded(k + 7 + wi * 20) * 60, 0.8 + seeded(k + 3) * 0.5, '#fff');
+    if (night) for (let k = 0; k < Math.round(w.w / 16); k++) circle(c, w.x + seeded(k + wi * 20) * w.w, WT + 5 + seeded(k + 7 + wi * 20) * 66, 0.8 + seeded(k + 3) * 0.5, '#fff');
     else {
       // a couple of clouds
       for (let k = 0; k < 2; k++) {
         const cx = w.x + (0.3 + k * 0.4 + seeded(wi * 5 + k) * 0.15) * w.w;
-        const cy = 78 + k * 22;
+        const cy = WT + 25 + k * 26;
         ellipse(c, cx, cy, 16, 6, 'rgba(255,255,255,0.85)');
         ellipse(c, cx + 9, cy - 4, 10, 6, 'rgba(255,255,255,0.85)');
       }
@@ -91,24 +110,24 @@ function paintRoom(c: Ctx, W: number, H: number, night: boolean): void {
     // skyline far and near
     c.save();
     c.beginPath();
-    c.rect(w.x, 55, w.w, 140);
+    c.rect(w.x, WT, w.w, WB - WT);
     c.clip();
     for (let k = 0; k * 22 < w.w + 22; k++) {
       const bh = 40 + seeded(k + wi * 9 + 300) * 50;
       c.fillStyle = night ? '#1b2340' : '#a9b8c9';
-      c.fillRect(w.x + k * 22 - 6, 195 - bh, 20, bh);
+      c.fillRect(w.x + k * 22 - 6, WB - bh, 20, bh);
     }
     for (let k = 0; k * 26 < w.w + 10; k++) {
       const bw = 18 + seeded(k + wi * 9) * 14;
       const bh = 26 + seeded(k + 3 + wi * 9) * 58;
       const bx = w.x + k * 26;
       c.fillStyle = night ? '#121829' : '#8496ab';
-      c.fillRect(bx, 195 - bh, bw, bh);
+      c.fillRect(bx, WB - bh, bw, bh);
       for (let q = 0; q < 8; q++) {
         const lit = seeded(k * 13 + q + wi * 31);
         if (night ? lit > 0.5 : lit > 0.75) {
           c.fillStyle = night ? '#ffd97a' : 'rgba(255,255,255,0.45)';
-          c.fillRect(bx + 3 + (q % 2) * 8, 195 - bh + 6 + Math.floor(q / 2) * 10, 4, 4);
+          c.fillRect(bx + 3 + (q % 2) * 8, WB - bh + 6 + Math.floor(q / 2) * 10, 4, 4);
         }
       }
     }
@@ -116,20 +135,21 @@ function paintRoom(c: Ctx, W: number, H: number, night: boolean): void {
     // frame, mullion and sill
     c.strokeStyle = night ? '#20242e' : '#b9b09c';
     c.lineWidth = 5;
-    line(c, w.x + w.w / 2, 55, w.x + w.w / 2, 195);
+    line(c, w.x + w.w / 2, WT, w.x + w.w / 2, WB);
     c.lineWidth = 3;
-    line(c, w.x, 125, w.x + w.w, 125);
-    rr(c, w.x - 12, 198, w.w + 24, 7, 2, night ? '#3b4253' : '#f2eee6');
+    line(c, w.x, (WT + WB) / 2, w.x + w.w, (WT + WB) / 2);
+    rr(c, w.x - 12, WB + 3, w.w + 24, 7, 2, night ? '#3b4253' : '#f2eee6');
     // light from the window on the wall below it (day)
     if (!night) {
       c.fillStyle = 'rgba(255,250,230,0.18)';
       c.beginPath();
-      c.moveTo(w.x, 205);
-      c.lineTo(w.x + w.w, 205);
+      c.moveTo(w.x, WB + 10);
+      c.lineTo(w.x + w.w, WB + 10);
       c.lineTo(w.x + w.w + 30, FLOOR_TOP);
       c.lineTo(w.x - 10, FLOOR_TOP);
       c.fill();
     }
+    if (snow) paintSnow(c, w.x, w.w);
   });
   // the door frame (the leaf is drawn every frame: it opens for the cleaner)
   rr(c, L.door - 6, 234, 78, 158, 3, night ? '#1f232c' : '#a99f8b');
@@ -144,28 +164,10 @@ function paintRoom(c: Ctx, W: number, H: number, night: boolean): void {
     c.fillStyle = 'rgba(255,255,255,0.4)';
     c.fillRect(x - 7, 292, 3, 32);
   }
-  // filing cabinet (the coffee machine sits on it)
-  const cab = L.cabinet;
-  rr(c, cab - 26, 318, 52, 74, 3, night ? '#59606b' : '#9ba4ad');
-  for (let k = 0; k < 3; k++) {
-    rr(c, cab - 22, 323 + k * 23, 44, 20, 2, night ? '#646c78' : '#aab3bc');
-    rr(c, cab - 7, 331 + k * 23, 14, 3, 1, night ? '#3c424b' : '#6c7580');
-  }
-  // whiteboard with a chart, under the clock
-  const wb = W - 124;
-  rr(c, wb - 4, 206, 86, 64, 3, night ? '#5c6270' : '#8f8a80');
-  rr(c, wb, 210, 78, 56, 2, night ? '#b9bcc2' : '#fbfbf7');
-  c.strokeStyle = '#3d8adf';
-  c.lineWidth = 2;
-  c.beginPath();
-  c.moveTo(wb + 8, 254);
-  c.lineTo(wb + 24, 244);
-  c.lineTo(wb + 38, 249);
-  c.lineTo(wb + 54, 232);
-  c.lineTo(wb + 70, 222);
-  c.stroke();
-  rr(c, wb + 58, 246, 12, 10, 1, '#ffe066');
-  rr(c, wb + 8, 216, 12, 10, 1, '#ffadc6');
+  // the low coffee counter (the machine on it is drawn every frame: its pot follows the usage)
+  paintCounter(c, L.counter, night);
+  // the wall board under the clock: the model's name and chart
+  paintBoard(c, L.board, night, board);
   // clock face (hands drawn every frame)
   circle(c, L.clock, 120, 23, '#3a3a3a');
   circle(c, L.clock, 120, 20.5, night ? '#d8d3c4' : '#fbfaf5');
@@ -214,7 +216,315 @@ function lampXs(W: number): number[] {
   return out;
 }
 
+
+// ---------- the back-wall props (scene review 0.11.12; drawn from the approved mockup at a 480-wide room) ----------
+
+/** The counter's centre in the mockup: its drawing is offset from there to the layout's counter. */
+const COUNTER_AT = 347;
+/** Bar heights of the board's rising bars. */
+const BARS = [12, 17, 22, 27, 32, 37, 43, 49] as const;
+/** The board's line chart points, from its left edge. */
+const LINE_PTS = [
+  [16, 222],
+  [28, 213],
+  [40, 217],
+  [52, 204],
+  [64, 208],
+  [76, 195],
+  [88, 198],
+  [102, 184],
+] as const;
+/** The donut's slices (share of the turn) and colours, with a legend line as long as each share. */
+const DONUT = [
+  { share: 0.5, color: '#3d8adf', legend: 31 },
+  { share: 0.3, color: MAIN_COLOR, legend: 23 },
+  { share: 0.2, color: '#f2c230', legend: 17 },
+] as const;
+
+function strokePath(c: Ctx, pts: readonly (readonly [number, number])[]): void {
+  c.beginPath();
+  pts.forEach(([x, y], k) => (k ? c.lineTo(x, y) : c.moveTo(x, y)));
+  c.stroke();
+}
+
+/** The low coffee counter on the back wall, centred at x: a wooden top and a two-door cupboard. */
+function paintCounter(c: Ctx, x: number, night: boolean): void {
+  c.save();
+  c.translate(x - COUNTER_AT, 0);
+  rr(c, 292, 347, 110, 7, 2, night ? '#6f523a' : '#8a6648');
+  rr(c, 296, 354, 102, 38, 1, night ? '#5e4430' : '#7a573b');
+  c.strokeStyle = 'rgba(0,0,0,0.25)';
+  c.lineWidth = 1.2;
+  line(c, 347, 358, 347, 388);
+  circle(c, 342, 372, 1.7, '#d9c39a');
+  circle(c, 352, 372, 1.7, '#d9c39a');
+  c.restore();
+}
+
+/**
+ * The wall board (left edge x, under the clock): the model's name with its chart (Opus rising bars, Sonnet a
+ * line, Haiku a donut), or sticky notes and a to-do list when no model is known.
+ */
+function paintBoard(c: Ctx, x: number, night: boolean, board: OfficeBoard): void {
+  const frame = night ? '#5c6270' : '#8f8a80';
+  c.save();
+  c.translate(x, 0);
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  rr(c, 0, 148, BOARD_W, 92, 3, frame);
+  rr(c, 4, 152, BOARD_W - 8, 84, 2, night ? '#b9bcc2' : '#fbfbf7');
+  // the marker tray
+  rr(c, 28, 240, 62, 3, 1, frame);
+  rr(c, 34, 237, 12, 3, 1, '#3d8adf');
+  rr(c, 50, 237, 12, 3, 1, '#e5484d');
+  if (board.name) {
+    c.fillStyle = '#1f2a44';
+    c.font = '700 17px Inter, system-ui, sans-serif';
+    c.textAlign = 'left';
+    c.textBaseline = 'alphabetic';
+    c.fillText(board.name, 10, 171);
+  }
+  if (board.chart === 'bars' || board.chart === 'line') {
+    c.strokeStyle = '#5b6170';
+    c.lineWidth = 1.4;
+    strokePath(c, [
+      [12, 178],
+      [12, 230],
+      [108, 230],
+    ]);
+  }
+  if (board.chart === 'bars') {
+    c.fillStyle = '#3d8adf';
+    BARS.forEach((h, k) => c.fillRect(16 + k * 11.2, 229 - h, 8, h));
+  } else if (board.chart === 'line') {
+    c.strokeStyle = '#2f9e44';
+    c.lineWidth = 2.6;
+    strokePath(c, LINE_PTS);
+    for (const [px, py] of LINE_PTS) circle(c, px, py, 2.2, '#2f9e44');
+  } else if (board.chart === 'donut') {
+    c.lineCap = 'butt';
+    c.lineWidth = 9;
+    let from = -Math.PI / 2;
+    for (const d of DONUT) {
+      const to = from + d.share * TAU;
+      c.strokeStyle = d.color;
+      c.beginPath();
+      c.arc(34, 206, 14, from, to);
+      c.stroke();
+      from = to;
+    }
+    c.lineCap = 'round';
+    c.strokeStyle = '#8a8f99';
+    c.lineWidth = 2;
+    DONUT.forEach((d, k) => {
+      c.fillStyle = d.color;
+      c.fillRect(60, 190 + k * 13, 7, 7);
+      line(c, 71, 193.5 + k * 13, 71 + d.legend, 193.5 + k * 13);
+    });
+  } else {
+    rr(c, 10, 158, 16, 14, 1, '#ffadc6');
+    rr(c, 90, 212, 16, 14, 1, '#ffe066');
+    c.strokeStyle = '#8a8f99';
+    [40, 32, 46].forEach((len, k) => {
+      c.lineWidth = 1.2;
+      c.strokeRect(34, 161 + k * 16, 6, 6);
+      c.lineWidth = 2;
+      line(c, 46, 164 + k * 16, 46 + len, 164 + k * 16);
+    });
+    line(c, 16, 214, 66, 214);
+    line(c, 16, 224, 50, 224);
+  }
+  c.restore();
+}
+
+/**
+ * A cold cache on a window pane at x, w wide (spec scene review 0.11.12): a frosty tint, snow on the transom and
+ * the pane's bottom edge, a pile on the sill and icicles under it. The falling flakes are drawn every frame.
+ */
+function paintSnow(c: Ctx, x: number, w: number): void {
+  const WT = WINDOW_TOP;
+  const WB = WINDOW_BOTTOM;
+  const mid = (WT + WB) / 2;
+  const half = w / 2 - 4.5;
+  c.fillStyle = 'rgba(225,234,246,0.32)';
+  c.fillRect(x, WT, w, WB - WT);
+  // on the transom, either side of the mullion
+  c.fillStyle = 'rgba(246,249,253,0.95)';
+  for (const x0 of [x, x + w - half]) {
+    c.beginPath();
+    c.moveTo(x0, mid + 1);
+    c.lineTo(x0, mid - 3);
+    c.quadraticCurveTo(x0 + half / 2, mid - 7, x0 + half, mid - 3);
+    c.lineTo(x0 + half, mid + 1);
+    c.fill();
+  }
+  // drifts at the bottom of each pane
+  c.fillStyle = '#f6f9fd';
+  c.strokeStyle = '#c9d6e6';
+  c.lineWidth = 0.8;
+  for (const x0 of [x, x + w - half]) {
+    c.beginPath();
+    c.moveTo(x0, WB);
+    c.lineTo(x0, WB - 8);
+    c.quadraticCurveTo(x0 + half * 0.23, WB - 15, x0 + half * 0.5, WB - 10);
+    c.quadraticCurveTo(x0 + half * 0.77, WB - 16, x0 + half, WB - 10);
+    c.lineTo(x0 + half, WB);
+    c.closePath();
+    c.fill();
+    c.stroke();
+  }
+  // the pile on the sill, in soft humps
+  const sill = WB + 10;
+  const x0 = x - 15;
+  const x1 = x + w + 15;
+  const humps = Math.max(2, Math.round((x1 - x0 - 10) / 33));
+  const step = (x1 - x0 - 10) / humps;
+  c.fillStyle = '#f8fbff';
+  c.strokeStyle = '#b9c9dd';
+  c.lineWidth = 1.1;
+  c.beginPath();
+  c.moveTo(x0, sill);
+  c.quadraticCurveTo(x0 - 1, sill - 11, x0 + 5, sill - 16);
+  for (let k = 0; k < humps; k++) {
+    const a = x0 + 5 + k * step;
+    c.quadraticCurveTo(a + step / 2, sill - 26 - seeded(k + 600) * 3, a + step, sill - 19 - seeded(k + 620) * 5);
+  }
+  c.quadraticCurveTo(x1 + 1, sill - 11, x1, sill);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  // icicles hanging from it
+  c.fillStyle = '#dfeaf6';
+  c.lineWidth = 0.6;
+  for (let k = 0, ix = x - 1; ix <= x + w - 13; k++, ix += 26) {
+    const len = 8 + Math.round(seeded(k + 640) * 8);
+    c.beginPath();
+    c.moveTo(ix, sill);
+    c.lineTo(ix + 3, sill + len);
+    c.lineTo(ix + 6, sill);
+    c.closePath();
+    c.fill();
+    c.stroke();
+  }
+}
+
 // ---------- things drawn every frame ----------
+
+/** Snowflakes per window pane: a few, falling slowly (still with reduced motion), so a cold cache costs little. */
+const FLAKES = 14;
+
+function drawFlakes(c: Ctx, f: Frame, t: number, windows: { x: number; w: number }[]): void {
+  const span = WINDOW_BOTTOM - WINDOW_TOP + 8;
+  c.fillStyle = '#ffffff';
+  c.strokeStyle = 'rgba(90,110,140,0.55)';
+  c.lineWidth = 0.7;
+  windows.forEach((w, wi) => {
+    c.save();
+    c.beginPath();
+    c.rect(w.x, WINDOW_TOP, w.w, WINDOW_BOTTOM - WINDOW_TOP);
+    c.clip();
+    for (let k = 0; k < FLAKES; k++) {
+      const seed = k + wi * 37 + 700;
+      const fall = f.still ? 0 : t * (8 + seeded(seed + 1) * 6);
+      const y = WINDOW_TOP - 4 + ((seeded(seed + 2) * span + fall) % span);
+      const x = w.x + seeded(seed) * w.w + (f.still ? 0 : Math.sin(t * 0.8 + k) * 2);
+      c.beginPath();
+      c.arc(x, y, 2 + seeded(seed + 3) * 1.3, 0, TAU);
+      c.fill();
+      c.stroke();
+    }
+    c.restore();
+  });
+}
+
+/**
+ * The coffee machine on its counter (centred at x): a drip machine with a glass pot whose coffee follows the
+ * 5-hour usage, a red light that goes out when it is empty, two buttons and a cup beside it. No pot when the usage
+ * driver is off.
+ */
+function drawCoffee(c: Ctx, f: Frame, t: number, x: number): void {
+  const m = f.m;
+  const on = !!m.coffee && !m.coffee.empty;
+  c.save();
+  c.translate(x - COUNTER_AT, 0);
+  c.translate(338, 347);
+  c.scale(1.2, 1.2);
+  c.translate(-338, -347);
+  if (m.steam) {
+    for (let k = 0; k < 3; k++) {
+      const p = f.still ? 0.3 + k * 0.2 : (t * 0.5 + k / 3) % 1;
+      c.globalAlpha = 0.55 * (1 - p);
+      ellipse(c, 326 + Math.sin(t * 2 + k) * 3, 274 - p * 24, 3 + p * 3, 2.5 + p * 2, '#ffffff');
+    }
+    c.globalAlpha = 1;
+  }
+  rr(c, 309, 337, 58, 10, 2, '#2f3136');
+  rr(c, 349, 284, 18, 55, 2, '#3b3e44');
+  rr(c, 307, 279, 60, 17, 4, '#2f3136');
+  rr(c, 310, 282, 36, 2, 1, '#4a4e55');
+  rr(c, 325, 296, 10, 4, 1, '#1f2023');
+  const light = on ? '#ff4a3a' : '#555a60';
+  if (on) {
+    c.globalAlpha = 0.35;
+    circle(c, 358, 300, 5.5, light);
+    c.globalAlpha = 1;
+  }
+  circle(c, 358, 300, 2.6, light);
+  rr(c, 354, 309, 8, 3, 1, '#6b7178');
+  rr(c, 354, 315, 8, 3, 1, '#6b7178');
+  if (m.coffee) {
+    // the glass pot: handle, glass, the coffee inside it, a highlight and the lid
+    c.strokeStyle = '#2f3136';
+    c.lineWidth = 2.4;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(316, 317);
+    c.quadraticCurveTo(308, 319, 309, 327);
+    c.quadraticCurveTo(310, 334, 316, 333);
+    c.stroke();
+    const glass = () => {
+      c.beginPath();
+      c.moveTo(318, 311);
+      c.lineTo(342, 311);
+      c.lineTo(345, 333);
+      c.quadraticCurveTo(345, 337, 341, 337);
+      c.lineTo(319, 337);
+      c.quadraticCurveTo(315, 337, 315, 333);
+      c.closePath();
+    };
+    glass();
+    c.fillStyle = 'rgba(225,238,246,0.55)';
+    c.fill();
+    const lvl = m.coffee.level;
+    if (lvl > 0) {
+      c.save();
+      c.clip();
+      c.fillStyle = '#5a321b';
+      c.fillRect(314, 337 - 22 * lvl, 32, 22 * lvl);
+      c.restore();
+      glass();
+    }
+    c.strokeStyle = 'rgba(255,255,255,0.85)';
+    c.lineWidth = 0.8;
+    c.stroke();
+    rr(c, 319.5, 315, 2, 17, 1, 'rgba(255,255,255,0.5)');
+    rr(c, 317, 308, 26, 4, 1.5, '#2f3136');
+  }
+  // a cup beside the machine
+  rr(c, 372, 335, 10, 12, 2, '#fbfaf5');
+  c.strokeStyle = '#fbfaf5';
+  c.lineWidth = 1.6;
+  c.beginPath();
+  c.moveTo(382, 338);
+  c.quadraticCurveTo(387, 339, 386, 342);
+  c.quadraticCurveTo(385, 345, 382, 344);
+  c.stroke();
+  c.fillStyle = '#6b4226';
+  c.fillRect(373, 335.5, 8, 2);
+  c.fillStyle = MAIN_COLOR;
+  c.fillRect(372, 340, 10, 2.5);
+  c.restore();
+}
 
 function drawDesk(c: Ctx, f: Frame, t: number, di: number, x: number, y: number, s: number, night: boolean): void {
   const m = f.m;
@@ -247,7 +557,7 @@ function drawDesk(c: Ctx, f: Frame, t: number, di: number, x: number, y: number,
   // keyboard
   rr(c, x - 8 * s, y - 27 * s, 16 * s, 2.4 * s, 1 * s, night ? '#9aa1aa' : '#d9dde2');
   // monitor (its back; the screen faces the person)
-  const [mw, mh] = MONITOR_SIZE[d.monitor];
+  const [mw, mh] = MONITOR;
   if (d.knocked) {
     c.save();
     c.translate(x - 18 * s, y - 27 * s);
@@ -332,7 +642,9 @@ function drawFrame(c: Ctx, f: Frame, layer: Layer, tSec: number, w: number, h: n
   c.clearRect(0, 0, w, h);
   c.save();
   c.scale(box.scale, box.scale);
-  const room = layer.get(`${Math.round(W)}x${Math.round(H)}|${night}|${dpr}|${box.scale.toFixed(3)}`, W, H, dpr * box.scale, (g) => paintRoom(g, W, H, night));
+  // the board and the snow on the sill are part of the room layer, so they are in its key
+  const roomKey = `${Math.round(W)}x${Math.round(H)}|${night}|${dpr}|${box.scale.toFixed(3)}|${m.board.chart}|${m.board.name ?? ''}|${m.snow}`;
+  const room = layer.get(roomKey, W, H, dpr * box.scale, (g) => paintRoom(g, W, H, night, m.board, m.snow));
   if (room) c.drawImage(room, 0, 0, W, H);
   const oy = officeOffset(H);
   c.translate(0, oy);
@@ -394,50 +706,15 @@ function drawFrame(c: Ctx, f: Frame, layer: Layer, tSec: number, w: number, h: n
     if (p < 0.5) circle(c, L.cooler - 2 + Math.sin(t * 5) * 2, 325 - p * 70, 2, 'rgba(255,255,255,0.7)');
   }
 
-  // coffee machine and pot (5-hour usage)
-  const cab = L.cabinet;
-  c.save();
-  c.translate(cab, 318);
-  c.scale(1.35, 1.35);
-  c.translate(-cab, -318);
-  rr(c, cab - 20, 288, 40, 30, 3, '#2f3136');
-  rr(c, cab - 20, 282, 40, 8, 3, '#3b3e44');
-  circle(c, cab + 12, 296, 2, m.coffee && !m.coffee.empty ? '#ff6b4a' : '#555');
-  if (m.coffee) {
-    const lvl = m.coffee.level;
-    c.fillStyle = 'rgba(220,235,245,0.55)';
-    c.beginPath();
-    c.moveTo(cab - 12, 302);
-    c.lineTo(cab + 6, 302);
-    c.lineTo(cab + 8, 317);
-    c.lineTo(cab - 14, 317);
-    c.fill();
-    if (lvl > 0) {
-      const top = 317 - 14 * lvl;
-      c.fillStyle = '#5a321b';
-      c.beginPath();
-      c.moveTo(cab - 14 + (317 - top) * 0.13, top);
-      c.lineTo(cab + 7.5, top);
-      c.lineTo(cab + 8, 317);
-      c.lineTo(cab - 14, 317);
-      c.fill();
-    }
-    c.strokeStyle = '#2f3136';
-    c.lineWidth = 2;
-    c.beginPath();
-    c.arc(cab + 9, 309, 4, -1.2, 1.2);
-    c.stroke();
+  // snow falling outside (a cold cache), the coffee machine and pot (5-hour usage) with its empty tag
+  if (m.snow) drawFlakes(c, f, t, L.windows);
+  drawCoffee(c, f, t, L.counter);
+  if (m.coffee?.empty && f.emptyLabel) {
+    // over the machine, kept inside the right edge whatever the label's length (as tag() measures it)
+    c.font = '600 11px Inter, system-ui, sans-serif';
+    const half = ((c.measureText?.(f.emptyLabel)?.width ?? f.emptyLabel.length * 6) + 14) / 2;
+    tag(c, Math.min(L.counter + 33, W - 6 - half), 253, f.emptyLabel, night ? '#2b2f38' : '#fff', night ? '#f87171' : '#b42318');
   }
-  if (m.steam && !(m.coffee?.empty ?? false)) {
-    for (let k = 0; k < 3; k++) {
-      const p = f.still ? 0.3 + k * 0.2 : (t * 0.5 + k / 3) % 1;
-      c.globalAlpha = 0.55 * (1 - p);
-      ellipse(c, cab - 4 + Math.sin(t * 2 + k) * 3, 282 - p * 26, 3 + p * 4, 2.5 + p * 3, '#ffffff');
-    }
-    c.globalAlpha = 1;
-  }
-  c.restore();
-  if (m.coffee?.empty && f.emptyLabel) tag(c, Math.min(cab, W - 90), 250, f.emptyLabel, night ? '#2b2f38' : '#fff', night ? '#f87171' : '#b42318');
 
   // plant
   c.save();
@@ -618,7 +895,9 @@ export function OfficeScene({ view, now = defaultNow }: { view: SceneView; now?:
       data-time={m.time}
       data-people={m.people.length}
       data-mood={view.mood}
-      data-monitor={m.desks[MAIN_DESK].monitor}
+      data-board-chart={m.board.chart}
+      data-board-name={m.board.name}
+      data-cold-snow={m.snow || undefined}
       data-focus={m.focus || undefined}
       data-waiting={m.waiting || undefined}
       data-cleaner={m.cleaner || undefined}

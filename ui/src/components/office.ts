@@ -1,6 +1,8 @@
 // The office scene background (spec 2026-12-10-scene-signals): people at desks, one for the conversation (the
 // orange shirt) and one per working subagent; the room gets messier with the context stages, the coffee pot
-// empties with the 5-hour usage, and the reactions play on top. Pure data here; OfficeScene.tsx draws it.
+// empties with the 5-hour usage, the wall board shows the model, and the reactions play on top (scene review
+// 0.11.12: one monitor size, the model on the board, the coffee machine on a counter, snow for a cold cache).
+// Pure data here; OfficeScene.tsx draws it.
 
 import type { ModelFamily, SceneStage, SceneView } from './scene';
 import { seeded } from './scene';
@@ -31,8 +33,20 @@ export const MAIN_DESK = 4;
 /** Which desk each person takes, from the right side of the room to the left. Desk index = row * COLS + column. */
 export const DESK_ORDER = [4, 8, 0, 5, 9, 1, 6, 10, 2, 7, 11, 3] as const;
 
-export type MonitorSize = 'large' | 'medium' | 'small';
-export const MONITOR: Record<ModelFamily, MonitorSize> = { opus: 'large', sonnet: 'medium', haiku: 'small', fable: 'large' };
+/**
+ * The wall board's chart: one per model family (Opus rising bars, Sonnet a line, Haiku a small donut); Fable has
+ * no drawing of its own and shows Opus's bars under its own name. No model (or one the app does not know) leaves
+ * the board with sticky notes and a to-do list, no name.
+ */
+export type BoardChart = 'bars' | 'line' | 'donut' | 'notes';
+export type OfficeBoard = { name?: string; chart: BoardChart };
+export const BOARD: Record<ModelFamily, Required<OfficeBoard>> = {
+  opus: { name: 'Opus', chart: 'bars' },
+  sonnet: { name: 'Sonnet', chart: 'line' },
+  haiku: { name: 'Haiku', chart: 'donut' },
+  fable: { name: 'Fable', chart: 'bars' },
+};
+const NO_BOARD: OfficeBoard = { chart: 'notes' };
 
 export type SeatPose = 'type' | 'rest' | 'raise' | 'panic';
 export type WalkPose = 'carry' | 'run' | 'panic';
@@ -54,7 +68,6 @@ export type OfficeDesk = {
   knocked: boolean;
   /** Paper coffee cups piled on the main desk during a long turn. */
   cups: number;
-  monitor: MonitorSize;
 };
 
 export type Scrap = { x: number; y: number; turn: number };
@@ -86,8 +99,12 @@ export type OfficeModel = {
   fire: boolean;
   /** The coffee pot (5-hour usage); none when that driver is off. */
   coffee: Resource | null;
-  /** Steam over the coffee while the room is calm and there is coffee left. */
+  /** Steam over the pot while the room is calm and there is coffee left (no pot, no steam: usage off). */
   steam: boolean;
+  /** The model's name and chart on the wall board. */
+  board: OfficeBoard;
+  /** A cold cache: snow falls outside the window and piles on the sill. */
+  snow: boolean;
 };
 
 const FLOOR_PAPERS = [0, 0, 2, 7, 14] as const;
@@ -137,7 +154,6 @@ export function officeModel(view: SceneView, day: boolean): OfficeModel {
       ringing: main ? view.waiting : stage >= 2 && seeded(index + 70) > 0.55,
       knocked: who === null && stage >= 3 && seeded(index + 90) > 0.45,
       cups: main && view.longTurn ? 3 : 0,
-      monitor: main && view.model ? MONITOR[view.model] : 'medium',
     };
   });
   const floor: Scrap[] = tidy
@@ -167,7 +183,9 @@ export function officeModel(view: SceneView, day: boolean): OfficeModel {
     alarm: stage === 4,
     fire: stage === 4,
     coffee,
-    steam: stage <= 1 && !(coffee?.empty ?? false),
+    steam: stage <= 1 && !!coffee && !coffee.empty,
+    board: (view.model && BOARD[view.model]) || NO_BOARD,
+    snow: view.cold,
   };
 }
 
@@ -185,23 +203,34 @@ export function deskLayout(width: number): { x: number; y: number; s: number }[]
   return out;
 }
 
-/** The back wall for a room `width` units wide: the door on the left, windows, the coffee cabinet, the printer and the clock on the right. */
-export function wallLayout(width: number): { door: number; cooler: number | null; windows: { x: number; w: number }[]; plant: number; cabinet: number; printer: number; clock: number } {
+/** The back-wall window panes run from WINDOW_TOP to WINDOW_BOTTOM (design units), with the sill just below. */
+export const WINDOW_TOP = 46;
+export const WINDOW_BOTTOM = 204;
+/** The wall board's width; it hangs under the clock, its left edge `width - BOARD_RIGHT`. */
+export const BOARD_W = 118;
+export const BOARD_RIGHT = 126;
+
+/**
+ * The back wall for a room `width` units wide: the door on the left, windows, the coffee counter, the printer, and
+ * the clock with the board under it on the right. `counter` is the coffee counter's centre.
+ */
+export function wallLayout(width: number): { door: number; cooler: number | null; windows: { x: number; w: number }[]; plant: number; counter: number; printer: number; clock: number; board: number } {
   const gap = deskGap(width);
   const right = deskRight(width);
-  // the cabinet, the plant and the printer stand in the gaps between the back row's desks
-  const cabinet = Math.round(right - gap * 0.5 - 6);
+  // the coffee counter, the plant and the printer stand in the gaps between the back row's desks
+  const counter = Math.round(right - gap * 0.5 - 13);
   const printer = Math.round(right - gap * 1.5);
   const door = Math.max(16, width - 960);
   const cooler = width >= 640 ? door + 96 : null;
-  const start = (cooler ?? door + 60) + 70;
-  const end = width - 150;
+  // a bigger window than before (scene review 0.11.12): it starts closer to the door and is up to 240 wide
+  const start = (cooler ?? door + 60) + 30;
+  const end = width - 148;
   let count = Math.max(1, Math.floor((end - start + 40) / 230));
-  let w = Math.min(190, (end - start - 40 * (count - 1)) / count);
+  let w = Math.min(240, (end - start - 40 * (count - 1)) / count);
   if (w < 110) {
     count = 1;
-    w = Math.max(96, Math.min(190, end - start));
+    w = Math.max(96, Math.min(240, end - start));
   }
   const windows = Array.from({ length: count }, (_, k) => ({ x: Math.round(start + k * (w + 40)), w: Math.round(w) }));
-  return { door, cooler, windows, plant: Math.round(right - gap * 2.5), cabinet, printer, clock: width - 52 };
+  return { door, cooler, windows, plant: Math.round(right - gap * 2.5), counter, printer, clock: width - 52, board: width - BOARD_RIGHT };
 }
