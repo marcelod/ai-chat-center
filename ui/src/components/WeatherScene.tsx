@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
-import { CLOUD_COLOR, CLOUD_SPOTS, CLOUDS, DROPS, seeded, SKY, STARS, SUN } from './weather';
-import type { SceneView, UsagePart } from './scene';
-import { abs, AskBubble, Crossers, modelScale, ResetTag, SceneOverlays, Sweep } from './SceneExtras';
+import { useId, useMemo } from 'react';
+import { BALLOON_FILL, balloonColor, balloonFill, CLOUD_COLOR, CLOUD_SPOTS, cloudSpot, CLOUDS, DROPS, MOON, seeded, SKY, STARS, SUN } from './weather';
+import type { SceneView } from './scene';
+import { abs, AskBubble, Crossers, modelScale, ResetTag, SceneOverlays, Snowfall, Sweep } from './SceneExtras';
 import { defaultNow, useDaytime, usePageHidden } from './useScene';
 
 const STAR_COUNT = 40;
@@ -11,8 +11,8 @@ const MAX_DROPS = DROPS[DROPS.length - 1];
  * The weather scene: a clear sky (sun by day, moon and stars by night) that clouds over, rains and storms as
  * the context fills up. Stages fade into each other; with reduced motion the scene stays still. Scene signals
  * (spec 2026-12-10-scene-signals): a bird per working subagent, a hot-air balloon sized by the model (its flame
- * burns with high effort), a flag goes up while Claude waits for you, a thermometer for the 5-hour usage, and a
- * gust (a broom) after a compaction.
+ * burns with high effort) that fills with colour from the bottom up to the 5-hour usage, a flag goes up while
+ * Claude waits for you, a gust (a broom) after a compaction, and snow falls when the prompt cache is cold.
  */
 export function WeatherScene({ view, now = defaultNow }: { view: SceneView; now?: () => Date }) {
   const stage = view.stage;
@@ -62,11 +62,12 @@ export function WeatherScene({ view, now = defaultNow }: { view: SceneView; now?
           />
         ))}
       {day ? (
-        <div className="wx-sun wx-fade absolute rounded-full" style={{ opacity: SUN[stage] }} />
+        <div className="wx-sun wx-fade absolute rounded-full" data-testid="weather-sun" style={{ opacity: SUN[stage], boxShadow: stage === 1 ? '0 0 60px 18px rgb(255 211 77 / 0.6)' : undefined }} />
       ) : (
-        <div className="wx-moon wx-fade absolute rounded-full" style={{ opacity: SUN[stage] === 1 ? 1 : SUN[stage] * 0.8 }} />
+        <div className="wx-moon wx-fade absolute rounded-full" style={{ opacity: MOON[stage] }} />
       )}
-      {CLOUD_SPOTS.map(([left, top, scale], k) => {
+      {CLOUD_SPOTS.map((_, k) => {
+        const [left, top, scale] = cloudSpot(k, stage);
         const color = CLOUD_COLOR[time][stage];
         return (
           <div
@@ -105,32 +106,78 @@ export function WeatherScene({ view, now = defaultNow }: { view: SceneView; now?
         </>
       )}
       <Crossers count={view.agents} kind="bird" top={6} spread={22} />
-      <Balloon view={view} />
+      <Balloon view={view} day={day} />
       {view.waiting && <Flag />}
-      {view.usage && <Thermometer usage={view.usage} day={day} />}
       {view.compacting && <Sweep kind="broom" bottom={24} />}
-      <SceneOverlays view={view} />
+      <SceneOverlays view={view} cold={<Snowfall />} />
     </div>
   );
 }
 
-/** A hot-air balloon on the right: its size follows the model; its flame burns with high effort. */
-function Balloon({ view }: { view: SceneView }) {
+const ENVELOPE = 'M24 2 C10.5 2 2 11.5 2 23.5 C2 34 9 41.5 15.5 49 L32.5 49 C39 41.5 46 34 46 23.5 C46 11.5 37.5 2 24 2 Z';
+/** The envelope runs from y 2 to 49 in the balloon's 48 x 76 box. */
+const ENVELOPE_TOP = 2;
+const ENVELOPE_H = 47;
+
+/**
+ * A hot-air balloon on the right: its size follows the model (Fable as Opus) and its flame burns with high effort.
+ * The 5-hour usage fills the envelope with colour from the bottom up to the usage (green, then yellow and red near
+ * the limit); without usage it stays undyed. At the limit a tag below says when the window starts again.
+ */
+function Balloon({ view, day }: { view: SceneView; day: boolean }) {
   const k = modelScale(view.model);
+  const id = useId().replace(/[^\w-]/g, '');
+  const clip = `wx-env-${id}`;
+  const shade = `wx-shade-${id}`;
+  const usage = view.usage;
+  const fill = usage ? balloonFill(usage.used) : 0;
+  const color = usage ? balloonColor(usage.stage) : undefined;
+  const fillH = fill * ENVELOPE_H;
   return (
-    <span data-testid="weather-balloon" data-scale={k} className="scx-bob" style={abs({ right: '12%', top: '26%', width: 44, height: 70, transform: `scale(${k})`, transformOrigin: 'center top' })}>
-      <svg width="44" height="70" viewBox="0 0 44 70">
-        <path d="M22 2 C6 2 0 16 4 28 C8 38 16 44 18 50 L26 50 C28 44 36 38 40 28 C44 16 38 2 22 2 Z" fill="#ef476f" />
-        <path d="M22 2 C16 12 16 38 20 50 M22 2 C28 12 28 38 24 50" stroke="#ffd166" strokeWidth="3" fill="none" />
-        <path d="M18 50 L17 58 M26 50 L27 58" stroke="#5b4636" strokeWidth="1.2" />
-        <rect x="15" y="58" width="14" height="10" rx="2" fill="#a0522d" />
-      </svg>
-      {view.effortHigh && (
-        <svg data-testid="weather-flame" className="scx-flame" width="10" height="12" viewBox="0 0 10 12" style={abs({ left: 17, top: 44 })}>
-          <path d="M5 0 Q10 7 5 12 Q0 7 5 0 Z" fill="#ffb703" />
+    <>
+      <span
+        data-testid="weather-balloon"
+        data-scale={k}
+        data-fill={usage ? fill.toFixed(2) : undefined}
+        data-color={color}
+        className="scx-bob"
+        style={abs({ right: '12%', top: '26%', width: 48, height: 76, transform: `scale(${k})`, transformOrigin: 'center top' })}
+      >
+        <svg width="48" height="76" viewBox="0 0 48 76">
+          <defs>
+            <clipPath id={clip}>
+              <path d={ENVELOPE} />
+            </clipPath>
+            <linearGradient id={shade} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stopColor="#ffffff" stopOpacity="0.5" />
+              <stop offset="0.38" stopColor="#ffffff" stopOpacity="0" />
+              <stop offset="0.66" stopColor="#000000" stopOpacity="0" />
+              <stop offset="1" stopColor="#000000" stopOpacity="0.3" />
+            </linearGradient>
+          </defs>
+          <path d={ENVELOPE} fill="#f1ebdd" />
+          {color && fillH > 0 && <rect data-testid="weather-balloon-fill" x="0" y={(ENVELOPE_TOP + ENVELOPE_H - fillH).toFixed(2)} width="48" height={fillH.toFixed(2)} fill={BALLOON_FILL[color]} clipPath={`url(#${clip})`} />}
+          <path d="M24 2 L24 49 M24 2 C15.5 9 13.5 34 19.5 49 M24 2 C32.5 9 34.5 34 28.5 49 M24 2 C9 8 6 32 15.5 49 M24 2 C39 8 42 32 32.5 49" stroke="rgb(70 52 34 / 0.3)" strokeWidth="0.8" fill="none" clipPath={`url(#${clip})`} />
+          <path d={ENVELOPE} fill={`url(#${shade})`} stroke="rgb(70 52 34 / 0.5)" strokeWidth="0.8" />
+          <ellipse cx="15" cy="13" rx="4" ry="6" fill="#ffffff" opacity="0.28" transform="rotate(-24 15 13)" />
+          <path d="M15.5 49 L32.5 49 L30 55 L18 55 Z" fill="#c8b495" stroke="rgb(70 52 34 / 0.5)" strokeWidth="0.6" />
+          <path d="M18.4 55 L19.6 62.5 M22.2 55 L22.6 62.5 M25.8 55 L25.4 62.5 M29.6 55 L28.4 62.5" stroke="#5b4636" strokeWidth="0.7" />
+          <rect x="18.5" y="63" width="11" height="9" rx="1.5" fill="#a8743f" />
+          <path d="M19 66.5 h10 M19 69.5 h10 M21.5 64 v8 M24 64 v8 M26.5 64 v8" stroke="#7a5230" strokeWidth="0.6" />
+          <rect x="17.5" y="62" width="13" height="2.4" rx="1" fill="#7a5230" />
         </svg>
-      )}
-    </span>
+        {view.effortHigh && (
+          <>
+            <span style={abs({ left: 18, top: 51, width: 12, height: 12, borderRadius: '50%', background: 'radial-gradient(circle, rgb(255 190 60 / 0.6), rgb(255 190 60 / 0))' })} />
+            <svg data-testid="weather-flame" className="scx-flame" width="6" height="8" viewBox="0 0 10 12" style={abs({ left: 21, top: 54 })}>
+              <path d="M5 0 Q10 7 5 12 Q0 7 5 0 Z" fill="#ffb703" />
+              <path d="M5 4 Q7.5 8 5 11 Q2.5 8 5 4 Z" fill="#fff1a8" />
+            </svg>
+          </>
+        )}
+      </span>
+      {usage?.stage === 4 && <ResetTag label="atLimit" resetsAt={usage.resetsAt} day={day} style={{ right: '4%', top: `calc(26% + ${Math.round(76 * k) + 8}px)` }} />}
+    </>
   );
 }
 
@@ -142,22 +189,5 @@ function Flag() {
       <span className="scx-wave" style={abs({ left: 4, top: 4, width: 38, height: 24, background: '#3b5bdb', clipPath: 'polygon(0 0, 100% 15%, 85% 50%, 100% 85%, 0 100%)' })} />
       <AskBubble style={{ left: 44, top: -6 }} />
     </span>
-  );
-}
-
-/** The 5-hour usage as a thermometer: the mercury rises stage by stage and bursts at the limit. */
-function Thermometer({ usage, day }: { usage: UsagePart; day: boolean }) {
-  const burst = usage.stage === 4;
-  const fill = Math.round((1 - usage.level) * 52);
-  return (
-    <>
-      <span data-testid="weather-thermometer" data-stage={usage.stage} style={abs({ left: 14, bottom: 18, width: 22, height: 96 })}>
-        <span style={abs({ left: 6, top: 0, width: 10, height: 76, borderRadius: 5, background: 'rgb(255 255 255 / 0.85)', boxShadow: 'inset 0 0 0 1.5px #6b7280' })} />
-        <span style={abs({ left: 9, bottom: 18, width: 4, height: burst ? 58 : 6 + fill, borderRadius: 2, background: '#e63946' })} />
-        <span style={abs({ left: 1, bottom: 0, width: 20, height: 20, borderRadius: '50%', background: '#e63946', boxShadow: '0 0 0 1.5px #6b7280' })} />
-        {burst && <span style={abs({ left: -4, top: -10, width: 30, height: 14, background: '#e63946', clipPath: 'polygon(0 100%, 15% 20%, 30% 80%, 50% 0, 70% 80%, 85% 20%, 100% 100%)' })} />}
-      </span>
-      {burst && <ResetTag label="atLimit" resetsAt={usage.resetsAt} day={day} style={{ left: 40, bottom: 92 }} />}
-    </>
   );
 }

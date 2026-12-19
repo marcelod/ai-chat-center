@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isDaytime, weatherStage } from './weather';
+import { balloonColor, balloonFill, CLOUD_SPOTS, cloudSpot, isDaytime, SUN, weatherStage } from './weather';
 import { WeatherScene } from './WeatherScene';
 import { sceneStage, sceneView, usageLevel, USED_AT_STAGE, type SceneStage, type SceneView } from './scene';
 import { LangProvider } from '../i18n';
@@ -103,15 +103,44 @@ describe('WeatherScene signals', () => {
     expect(screen.getByTestId('scene-sweep')).toHaveAttribute('data-kind', 'broom');
   });
 
-  it('a calm view: the balloon without a flame, no birds, flag, thermometer or broom', () => {
+  it('a calm view: the balloon without a flame or colour, no birds, flag, broom or snow', () => {
     render(<WeatherScene view={v(10)} now={() => at(10)} />);
-    expect(screen.getByTestId('weather-balloon')).toHaveAttribute('data-scale', '1');
-    for (const id of ['scene-agent', 'weather-flame', 'weather-flag', 'weather-thermometer', 'scene-sweep']) expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+    const balloon = screen.getByTestId('weather-balloon');
+    expect(balloon).toHaveAttribute('data-scale', '1');
+    expect(balloon).not.toHaveAttribute('data-fill');
+    expect(balloon).not.toHaveAttribute('data-color');
+    for (const id of ['scene-agent', 'weather-flame', 'weather-flag', 'weather-balloon-fill', 'scene-sweep', 'scene-cold', 'scene-snow', 'scene-reset-tag']) expect(screen.queryByTestId(id)).not.toBeInTheDocument();
   });
 
-  it('the thermometer follows the usage stage and bursts at the limit, saying when the window starts again', () => {
-    const { unmount } = render(<WeatherScene view={v(10, { usage: part(2) })} now={() => at(10)} />);
-    expect(screen.getByTestId('weather-thermometer')).toHaveAttribute('data-stage', '2');
+  it('the balloon is drawn small for Haiku and as Opus for Fable', () => {
+    const { rerender } = render(<WeatherScene view={v(10, { model: 'haiku' })} now={() => at(10)} />);
+    expect(screen.getByTestId('weather-balloon')).toHaveAttribute('data-scale', '0.72');
+    rerender(<WeatherScene view={v(10, { model: 'fable' })} now={() => at(10)} />);
+    expect(screen.getByTestId('weather-balloon')).toHaveAttribute('data-scale', '1.35');
+  });
+
+  it('the 5-hour usage fills the balloon from the bottom up to the usage: green, then yellow from 50%, red from 85%', () => {
+    const fillOf = (stage: SceneStage, used: number) => {
+      const { unmount } = render(<WeatherScene view={v(10, { usage: { ...part(stage), used } })} now={() => at(10)} />);
+      const balloon = screen.getByTestId('weather-balloon');
+      const out = [balloon.getAttribute('data-fill'), balloon.getAttribute('data-color'), screen.getByTestId('weather-balloon-fill').getAttribute('height')];
+      unmount();
+      return out;
+    };
+    expect(fillOf(1, 40)).toEqual(['0.40', 'green', '18.80']);
+    expect(fillOf(2, 60)).toEqual(['0.60', 'yellow', '28.20']);
+    expect(fillOf(3, 90)).toEqual(['0.90', 'red', '42.30']);
+    expect(fillOf(4, 100)).toEqual(['1.00', 'red', '47.00']);
+  });
+
+  it('no usage yet (0%): the balloon has its colour but nothing filled', () => {
+    render(<WeatherScene view={v(10, { usage: { ...part(0), used: 0 } })} now={() => at(10)} />);
+    expect(screen.getByTestId('weather-balloon')).toHaveAttribute('data-fill', '0.00');
+    expect(screen.queryByTestId('weather-balloon-fill')).not.toBeInTheDocument();
+  });
+
+  it('at the limit a tag says when the window starts again', () => {
+    const { unmount } = render(<WeatherScene view={v(10, { usage: part(3) })} now={() => at(10)} />);
     expect(screen.queryByTestId('scene-reset-tag')).not.toBeInTheDocument();
     unmount();
     render(
@@ -120,5 +149,30 @@ describe('WeatherScene signals', () => {
       </LangProvider>,
     );
     expect(screen.getByTestId('scene-reset-tag')).toHaveTextContent(/^at the limit · back at /);
+  });
+
+  it('a cold cache dims the sky and snows', () => {
+    render(<WeatherScene view={v(10, { cold: true })} now={() => at(10)} />);
+    expect(screen.getByTestId('scene-cold')).toBeInTheDocument();
+    expect(screen.getByTestId('scene-snow')).toBeInTheDocument();
+  });
+});
+
+describe('weather sky', () => {
+  it('the sun still shines in full when it is cloudy, with the first cloud moved off it, and hides from the rain', () => {
+    expect(SUN.slice(0, 3)).toEqual([1, 1, 0]);
+    expect(cloudSpot(0, 1)).not.toEqual(CLOUD_SPOTS[0]);
+    expect(cloudSpot(0, 2)).toEqual(CLOUD_SPOTS[0]);
+    expect(cloudSpot(1, 1)).toEqual(CLOUD_SPOTS[1]);
+    const { rerender } = render(<WeatherScene view={v(50)} now={() => at(10)} />);
+    expect(screen.getByTestId('weather-sun')).toHaveStyle({ opacity: '1' });
+    rerender(<WeatherScene view={v(70)} now={() => at(10)} />);
+    expect(screen.getByTestId('weather-sun')).toHaveStyle({ opacity: '0' });
+  });
+
+  it('balloon colour and fill helpers', () => {
+    expect([0, 1, 2, 3, 4].map((s) => balloonColor(s as SceneStage))).toEqual(['green', 'green', 'yellow', 'red', 'red']);
+    expect(balloonFill(-5)).toBe(0);
+    expect(balloonFill(130)).toBe(1);
   });
 });
