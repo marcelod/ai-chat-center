@@ -61,6 +61,14 @@ const codeWrap = booleanPref('acc.codeWrap');
 export const saveCodeWrap = codeWrap.save;
 export const useCodeWrap = codeWrap.use;
 
+// "Ask before resuming with a cold cache" (Settings → Sessions, backlog 2026-12-17): off by default, so Resume of
+// an ended conversation whose prompt cache went cold goes straight on and shows the cost as a line next to it; on,
+// the ColdCacheDialog asks first (the 0.9.14 behaviour).
+const askColdResume = booleanPref('acc.askColdResume');
+export const readAskColdResume = askColdResume.read;
+export const saveAskColdResume = askColdResume.save;
+export const useAskColdResume = askColdResume.use;
+
 // Folders whose group is closed in the session list; groups are open unless listed here.
 const CLOSED_GROUPS = 'acc.closedGroups';
 let closedMemory: string[] | null = null; // set only when storage failed to save

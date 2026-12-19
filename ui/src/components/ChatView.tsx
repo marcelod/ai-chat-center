@@ -12,7 +12,7 @@ import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CloseIcon, SearchIcon,
 import { ModeMenu, type ModeBlock } from './ModeMenu';
 import type { PermissionTarget } from '@shared/permissionModes';
 import { lastReplyAsksForTerminal } from '../terminalAsk';
-import { useTerminalMode } from '../prefs';
+import { useAskColdResume, useTerminalMode } from '../prefs';
 
 // Terminal mode (spec 2026-12-03-terminal-mode): xterm.js is fetched only when a conversation enters it.
 const TerminalView = lazy(() => import('./TerminalView'));
@@ -358,12 +358,25 @@ function OpenTerminalButton({ onOpen }: { onOpen: () => void }) {
 
 /**
  * Offers to resume an ended session in the background; shows the hub's progress and failures. `asking`: the cold
- * cache question is open (ColdCacheDialog): the button does not say "Resuming…" yet. After Claude Code refused the
+ * cache question is open (ColdCacheDialog): the button does not say "Resuming…" yet. `coldTokens`: Resume goes
+ * straight on (Settings → Sessions does not ask first) though the prompt cache went cold: a line under the text says
+ * what it reloads, like the one above the message box of an idle session. After Claude Code refused the
  * resume because of the home folder ("trusted one session at a time"), no button: the panel explains it and says to
  * run `claude --resume <id>` in a terminal opened there.
  */
-function ResumePanel({ session, onResume, asking = false }: { session: SessionView; onResume: () => Promise<void>; asking?: boolean }) {
+function ResumePanel({
+  session,
+  onResume,
+  asking = false,
+  coldTokens,
+}: {
+  session: SessionView;
+  onResume: () => Promise<void>;
+  asking?: boolean;
+  coldTokens?: number;
+}) {
   const t = useT();
+  const lang = useLang();
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<'running' | 'copyRunning' | 'claudeMissing' | 'error' | null>(null);
   const resuming = (sending && !asking) || !!session.resuming;
@@ -396,6 +409,11 @@ function ResumePanel({ session, onResume, asking = false }: { session: SessionVi
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">{t('ui.chat.resume.title')}</p>
         <p className="mt-0.5 text-[13px] text-muted">{t('ui.chat.resume.body')}</p>
+        {coldTokens !== undefined && (
+          <p data-testid="resume-cold-notice" role="note" title={t('ui.coldCache.resumeLineTitle')} className="mt-1 text-[13px] text-waiting-text">
+            {t('ui.coldCache.resumeLine', { tokens: formatTokens(coldTokens, lang) })}
+          </p>
+        )}
         {session.resumeError && !resuming && (
           <p role="alert" className="mt-1 text-[13px] text-danger">
             {t('ui.chat.resume.failed', { error: session.resumeError })}
@@ -724,8 +742,11 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
   const continuedTo = state === 'disconnected' ? linkTo(session.continuedAs) : null;
   const continuedFrom = linkTo(session.continuedFrom);
   // Cold prompt cache (backlog idea 26): Resume, from the panel or the menu, asks first when it would reload a
-  // large context. The question settles the caller's promise: Cancel resolves it, Resume anyway runs onResume.
+  // large context, if Settings → Sessions says so (off by default since the 2026-12-17 request: the panel then
+  // shows the cost as a line and Resume goes straight on). The question settles the caller's promise: Cancel
+  // resolves it, Resume anyway runs onResume.
   const coldTokens = state === 'disconnected' ? session.coldCache?.tokens : undefined;
+  const askCold = useAskColdResume();
   const [coldAsk, setColdAsk] = useState<{ tokens: number; resolve: () => void; reject: (e: unknown) => void } | null>(null);
   const coldAskRef = useRef(coldAsk);
   coldAskRef.current = coldAsk;
@@ -737,7 +758,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
     [session.sessionId],
   );
   const resume =
-    onResume && coldTokens !== undefined
+    onResume && coldTokens !== undefined && askCold
       ? () => new Promise<void>((resolve, reject) => setColdAsk({ tokens: coldTokens, resolve, reject }))
       : onResume;
   const confirmCold = () => {
@@ -1343,7 +1364,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
         {continuedTo ? (
           <ContinuedPanel name={continuedTo.name} onOpen={continuedTo.open} />
         ) : (
-          state === 'disconnected' && resume && <ResumePanel session={session} onResume={resume} asking={coldAsk !== null} />
+          state === 'disconnected' && resume && <ResumePanel session={session} onResume={resume} asking={coldAsk !== null} coldTokens={askCold ? undefined : coldTokens} />
         )}
         {coldAsk && <ColdCacheDialog tokens={coldAsk.tokens} usage={usage} now={now} onConfirm={confirmCold} onCancel={cancelCold} />}
         {state === 'waiting' && (

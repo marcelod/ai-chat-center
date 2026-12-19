@@ -1,13 +1,20 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionView, Usage } from '@shared/types';
 import { LangProvider } from '../i18n';
 import { ChatView } from './ChatView';
 import { fiveHourPct } from './ColdCacheDialog';
+import { saveAskColdResume } from '../prefs';
 
-// Cold prompt cache warning (backlog idea 26): a question before Resume of an ended conversation, a line above
-// the message box of an idle one.
+// Cold prompt cache warning (backlog idea 26): before Resume of an ended conversation, a line in the panel or (with
+// Settings → Sessions → "Ask before resuming with a cold cache" on) a question; a line above the message box of an
+// idle one.
+
+afterEach(() => {
+  saveAskColdResume(false);
+  localStorage.clear();
+});
 
 const NOW = Date.parse('2026-12-09T10:00:00Z');
 const session = (over: Partial<SessionView> = {}): SessionView => ({
@@ -37,7 +44,63 @@ function chat(s: SessionView, props: { onResume?: () => Promise<void>; onSend?: 
 
 const panelButton = () => screen.getByRole('button', { name: 'Resume in the background' });
 
-describe('Resume of an ended conversation with a cold cache', () => {
+// Backlog 2026-12-17: whoever presses Resume wants to resume, so by default it does not ask.
+describe('Resume with a cold cache, not asking first (the default)', () => {
+  it('resumes at once, with no question, and the panel shows the cost as a line', async () => {
+    const onResume = vi.fn(async () => {});
+    chat(session({ coldCache: { tokens: 250_000 } }), { onResume, usage: usage() });
+    const line = screen.getByTestId('resume-cold-notice');
+    expect(line).toHaveTextContent('Cold cache · resuming reloads ~250k tokens');
+    expect(line).toHaveAttribute('role', 'note');
+    expect(line.getAttribute('title')).toContain('Settings → Sessions → Ask before resuming with a cold cache');
+    expect(screen.getByTestId('resume-panel')).toContainElement(line);
+    await userEvent.setup().click(panelButton());
+    expect(onResume).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('the Resume item of the conversation menu resumes at once too', async () => {
+    const onResume = vi.fn(async () => {});
+    chat(session({ coldCache: { tokens: 1_250_000 } }), { onResume });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Conversation actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Resume in the background' }));
+    expect(onResume).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('no line without a cold cache', () => {
+    chat(session(), { onResume: async () => {} });
+    expect(screen.getByTestId('resume-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('resume-cold-notice')).toBeNull();
+  });
+
+  it('a refusal is shown as before', async () => {
+    chat(session({ coldCache: { tokens: 250_000 } }), { onResume: async () => Promise.reject(err(409)) });
+    await userEvent.setup().click(panelButton());
+    expect((await screen.findByRole('alert')).textContent).toContain('still open in a terminal');
+  });
+
+  it('turning the setting on brings back the question, and the line gives way to it', async () => {
+    const onResume = vi.fn(async () => {});
+    chat(session({ coldCache: { tokens: 250_000 } }), { onResume });
+    expect(screen.getByTestId('resume-cold-notice')).toBeInTheDocument();
+    act(() => saveAskColdResume(true));
+    expect(screen.queryByTestId('resume-cold-notice')).toBeNull();
+    await userEvent.setup().click(panelButton());
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(onResume).not.toHaveBeenCalled();
+  });
+});
+
+describe('Resume of an ended conversation with a cold cache, asking first', () => {
+  beforeEach(() => saveAskColdResume(true));
+
+  it('no line in the panel: the question tells it', () => {
+    chat(session({ coldCache: { tokens: 250_000 } }), { onResume: async () => {} });
+    expect(screen.queryByTestId('resume-cold-notice')).toBeNull();
+  });
+
   it('asks first, with the tokens and the 5-hour usage; Resume anyway resumes', async () => {
     const onResume = vi.fn(async () => {});
     chat(session({ coldCache: { tokens: 250_000 } }), { onResume, usage: usage() });
@@ -105,6 +168,7 @@ describe('Resume of an ended conversation with a cold cache', () => {
 // Backlog (2026-12-11, 0.9.15): Resume did nothing. The question opened and closed at once: the second press of a
 // double click (or a repeated click on an app that answered slowly) landed on the backdrop, which cancelled it.
 describe('the cold-cache question stays open', () => {
+  beforeEach(() => saveAskColdResume(true));
   const backdrop = () => screen.getByTestId('cold-cache-dialog').parentElement!;
 
   it('a double click on Resume, or a second click a moment later, leaves the question open', async () => {

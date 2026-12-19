@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Language } from '../api';
 import { useLang, useT } from '../i18n';
 import { BackIcon, CloseIcon } from './icons';
-import { saveGroupByProject, saveShowDiffs, useGroupByProject, useShowDiffs, useSystemNotificationsPref } from '../prefs';
+import { saveAskColdResume, saveGroupByProject, saveShowDiffs, useAskColdResume, useGroupByProject, useShowDiffs, useSystemNotificationsPref } from '../prefs';
 import { notificationStatus, setNotificationsEnabled, type NotificationStatus } from '../notify';
 import { readTheme, saveTheme, THEMES, type Theme } from '../theme';
 import { SceneSettingsFields } from './SceneSettingsDialog';
@@ -74,6 +74,7 @@ export function SettingsPage({
   const [theme, setTheme] = useState<Theme>(readTheme);
   const showDiffs = useShowDiffs();
   const groupByProject = useGroupByProject();
+  const askColdResume = useAskColdResume();
   const notifyPref = useSystemNotificationsPref();
   /** The browser permission can change in its own settings: read again whenever the page opens. */
   const [notifyStatus, setNotifyStatus] = useState<NotificationStatus>(notificationStatus);
@@ -231,24 +232,42 @@ export function SettingsPage({
               </p>
             </Section>
 
-            {onCleanup && (
-              <Section id="settings-sessions" title={t('ui.settingsPage.sessions')}>
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  onClick={onCleanup}
-                  className="flex min-h-12 w-full items-center gap-3 rounded-[10px] px-2 text-left text-sm text-ink hover:bg-field"
-                >
-                  <RowIcon tint="bg-field text-muted">
-                    <path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" />
+            <Section id="settings-sessions" title={t('ui.settingsPage.sessions')}>
+              <SwitchRow
+                icon={
+                  <RowIcon tint="bg-field text-accent">
+                    <path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9" />
+                    <path d="M9.5 4.5 12 6l2.5-1.5M9.5 19.5 12 18l2.5 1.5" />
                   </RowIcon>
-                  <span className="min-w-0 flex-1">{t('ui.stopped.open')}</span>
-                  <span aria-hidden="true" className="text-muted">
-                    ›
-                  </span>
-                </button>
-              </Section>
-            )}
+                }
+                label={t('ui.coldCache.askSetting')}
+                on={askColdResume}
+                describedBy="acc-cold-resume-hint"
+                onChange={saveAskColdResume}
+              />
+              <p id="acc-cold-resume-hint" className="px-2 pb-1 pl-[3.25rem] text-xs text-muted">
+                {t('ui.coldCache.askSettingHint')}
+              </p>
+              {onCleanup && (
+                <>
+                  <div className="my-1 h-px bg-line" />
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={onCleanup}
+                    className="flex min-h-12 w-full items-center gap-3 rounded-[10px] px-2 text-left text-sm text-ink hover:bg-field"
+                  >
+                    <RowIcon tint="bg-field text-muted">
+                      <path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" />
+                    </RowIcon>
+                    <span className="min-w-0 flex-1">{t('ui.stopped.open')}</span>
+                    <span aria-hidden="true" className="text-muted">
+                      ›
+                    </span>
+                  </button>
+                </>
+              )}
+            </Section>
 
             {plugin && (
               <Section id="settings-plugin" title={t('ui.settingsPage.plugin')}>

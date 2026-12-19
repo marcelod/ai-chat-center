@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LangProvider } from '../i18n';
-import { saveGroupByProject, saveShowDiffs, saveSystemNotifications } from '../prefs';
+import { readAskColdResume, saveAskColdResume, saveGroupByProject, saveShowDiffs, saveSystemNotifications } from '../prefs';
 import { SettingsPage } from './SettingsMenu';
 import { readSceneSettings } from './sceneSettings';
 
@@ -10,6 +10,7 @@ import { readSceneSettings } from './sceneSettings';
 
 afterEach(() => {
   saveShowDiffs(false);
+  saveAskColdResume(false);
   localStorage.clear();
   delete document.documentElement.dataset.theme;
 });
@@ -162,9 +163,29 @@ describe('Settings page sessions and about', () => {
     expect(section('About')).not.toHaveTextContent('/ai-chat-center:cc');
   });
 
-  it('no Sessions section when the app cannot clean up', () => {
+  it('without cleanup, Sessions still has the cold cache switch but no cleanup row', () => {
     setup();
-    expect(screen.queryByRole('region', { name: 'Sessions' })).toBeNull();
+    expect(within(section('Sessions')).getByRole('switch', { name: 'Ask before resuming with a cold cache' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clean up stopped sessions' })).toBeNull();
+  });
+
+  it('ask before resuming with a cold cache: off by default, explained, and remembered', async () => {
+    const user = userEvent.setup();
+    setup('en', { onCleanup: () => {} });
+    const box = within(section('Sessions')).getByRole('switch', { name: 'Ask before resuming with a cold cache' });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(/Off: Resume goes straight on and the cost shows next to it\./);
+    await user.click(box);
+    expect(box).toBeChecked();
+    expect(localStorage.getItem('acc.askColdResume')).toBe('1');
+    expect(readAskColdResume()).toBe(true);
+    await user.click(box);
+    expect(localStorage.getItem('acc.askColdResume')).toBe('0');
+  });
+
+  it('the Portuguese name of the switch', () => {
+    setup('pt-BR');
+    expect(within(section('Sessões')).getByRole('switch', { name: 'Perguntar antes de retomar com cache frio' })).not.toBeChecked();
   });
 });
 

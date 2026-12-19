@@ -388,7 +388,11 @@
       "resumeAnyway": "Resume anyway",
       "cancel": "Cancel",
       "reply": "Cold cache · the next message reloads ~{tokens} tokens",
-      "replyTitle": "The conversation has been idle longer than its prompt cache lasts: the next request processes the whole context again, which counts toward your usage limits."
+      "replyTitle": "The conversation has been idle longer than its prompt cache lasts: the next request processes the whole context again, which counts toward your usage limits.",
+      "resumeLine": "Cold cache · resuming reloads ~{tokens} tokens",
+      "resumeLineTitle": "This conversation has been idle longer than its prompt cache lasts: the first request after resuming processes the whole context again, which counts toward your usage limits. To have the app ask first, turn on Settings → Sessions → Ask before resuming with a cold cache.",
+      "askSetting": "Ask before resuming with a cold cache",
+      "askSettingHint": "A long conversation that sat idle reloads its whole context when resumed. Off: Resume goes straight on and the cost shows next to it."
     },
     "pluginOptions": {"window": "Open the app in its own window", "windowHelp": "On every /cc. A change counts from the next /cc.", "updates": "Look for a new version", "updatesHelp": "Once a day. A change counts from the next check, within the hour.", "updatesLocked": "Off: AI_CHAT_CENTER_NO_UPDATE_CHECK is set where the app's server runs. Remove it to change this here.", "answers": "Answer questions from the app", "answersHelp": "The app can answer Claude's multiple-choice questions, confirmations included.", "terminal": "Terminal mode", "terminalHelp": "The app can show a background session's real terminal and send it every key, approvals included.", "terminalWindows": "Not available on Windows yet.", "usage": "5-hour usage", "usageHelp": "Shows your 5-hour usage in the app, through Claude Code's status line.", "usageUnknown": "The app can't tell whether the status line goes through AI Chat Center. The command below sets it up again.", "commandTitle": "Type it in a Claude Code session", "terminalOnly": "Answers, terminal mode and 5-hour usage give the app more power or change Claude Code's status line, so only a command typed in a Claude Code session changes them.", "state": {"on": "On", "off": "Off", "unknown": "Unknown"}, "loadFailed": "Couldn't read the plugin options.", "saveFailed": "Couldn't save. Try again."},
     "usage": {
