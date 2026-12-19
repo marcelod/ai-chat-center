@@ -436,6 +436,18 @@ O autor usa o modo terminal no dia a dia e sente, de vez em quando, pequenas que
 
 Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escritório e Mina, com os sinais da sessão da 0.9.15). Conferir nos temas claro e escuro, no celular, em conversa longa e com a lista de sessões aberta e fechada: legibilidade das mensagens por cima, desempenho (CPU com o app parado), consistência de estilo entre as cenas e se os sinais (contexto, agentes, uso de 5 h, cache frio, fila) são entendidos sem explicação. Detalhar com o autor o que mais o incomoda antes de mandar para o dev.
 - 2026-12-17: no teste da 0.9.15 o autor confirmou que as cenas funcionam e que a melhoria delas está no radar dele.
+- **Revisão do autor em 2026-12-19** (olhando o artefato "AI Chat Center — Fundo de clima (5 estágios)" e o app; código em `ui/src/components/WeatherScene.tsx`, `CityScene.tsx` e `DeskScene.tsx`):
+  - **Clima:**
+    - No estágio nublado, o sol pode aparecer um pouco mais.
+    - O balão (o modelo: o tamanho segue o modelo e a chama acende com esforço alto) ficou feio; redesenhar.
+    - O termômetro (o uso de 5 horas) ficou ruim. Juntar ao balão: a cor do balão vai mudando de baixo para cima (ou de cima para baixo) conforme o uso. O termômetro sai.
+  - **Cidade:** melhorar o desenho dos drones (um por agente trabalhando).
+  - **Mesa:**
+    - Melhorar todos os desenhos.
+    - Hoje o modelo é o tamanho da caneca; passar para o computador.
+    - Os agentes trabalhando, hoje robôs pequenos, passam a ser canecas na mesa, uma por agente.
+    - O uso de 5 horas continua no cofrinho.
+  - Aquário, Escritório e Mina: ainda não revisados.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
