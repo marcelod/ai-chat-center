@@ -86,9 +86,9 @@ async function guard(page, c, what) {
 }
 
 /** Screenshots the current page in the light theme, then the dark one. */
-async function both(page, c, name) {
+async function both(page, c, name, themes = ['light', 'dark']) {
   const dir = path.join(c.OUT, 'screenshots', ...(c.lang === 'en' ? [] : [c.lang]));
-  for (const theme of ['light', 'dark']) {
+  for (const theme of themes) {
     await setTheme(page, theme);
     await sleep(700);
     await guard(page, c, name);
@@ -234,10 +234,13 @@ export const SHOTS = [
   {
     name: '09-settings',
     async run(page, c) {
-      await fresh(page, c);
-      await clickLabel(page, t(c.lang, 'ui.settings'));
-      await sleep(1200);
-      await both(page, c, this.name);
+      // Loaded once per theme: the theme picker shows the theme the page loaded with.
+      for (const theme of ['light', 'dark']) {
+        await fresh(page, c, { theme });
+        await clickLabel(page, t(c.lang, 'ui.settings'));
+        await sleep(1200);
+        await both(page, c, this.name, [theme]);
+      }
     },
   },
 ];
@@ -327,7 +330,7 @@ export const CLIPS = [
         await send(page, started.name, started.reply);
         await waitText(page, started.steps.find((s) => s.say).say.slice(0, 40), 40_000);
         await sleep(3000);
-      }, { poster: 14 });
+      }, { poster: 22 });
     },
   },
   {
