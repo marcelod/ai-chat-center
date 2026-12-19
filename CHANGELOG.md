@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.9
+
+- Resume of a long conversation with a cold cache no longer asks first: the cost shows as a line next to Resume
+- To be asked again, turn on "Ask before resuming with a cold cache" in Settings → Sessions
+
 ## 0.11.8
 
 - On Linux, a pairing code seen by another account on the same computer no longer opens the app

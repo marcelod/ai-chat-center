@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.8";
+var VERSION = "0.11.9";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1660,7 +1660,11 @@ var en_default = {
       resumeAnyway: "Resume anyway",
       cancel: "Cancel",
       reply: "Cold cache \xB7 the next message reloads ~{tokens} tokens",
-      replyTitle: "The conversation has been idle longer than its prompt cache lasts: the next request processes the whole context again, which counts toward your usage limits."
+      replyTitle: "The conversation has been idle longer than its prompt cache lasts: the next request processes the whole context again, which counts toward your usage limits.",
+      resumeLine: "Cold cache \xB7 resuming reloads ~{tokens} tokens",
+      resumeLineTitle: "This conversation has been idle longer than its prompt cache lasts: the first request after resuming processes the whole context again, which counts toward your usage limits. To have the app ask first, turn on Settings \u2192 Sessions \u2192 Ask before resuming with a cold cache.",
+      askSetting: "Ask before resuming with a cold cache",
+      askSettingHint: "A long conversation that sat idle reloads its whole context when resumed. Off: Resume goes straight on and the cost shows next to it."
     },
     pluginOptions: { window: "Open the app in its own window", windowHelp: "On every /cc. A change counts from the next /cc.", updates: "Look for a new version", updatesHelp: "Once a day. A change counts from the next check, within the hour.", updatesLocked: "Off: AI_CHAT_CENTER_NO_UPDATE_CHECK is set where the app's server runs. Remove it to change this here.", answers: "Answer questions from the app", answersHelp: "The app can answer Claude's multiple-choice questions, confirmations included.", terminal: "Terminal mode", terminalHelp: "The app can show a background session's real terminal and send it every key, approvals included.", terminalWindows: "Not available on Windows yet.", usage: "5-hour usage", usageHelp: "Shows your 5-hour usage in the app, through Claude Code's status line.", usageUnknown: "The app can't tell whether the status line goes through AI Chat Center. The command below sets it up again.", commandTitle: "Type it in a Claude Code session", terminalOnly: "Answers, terminal mode and 5-hour usage give the app more power or change Claude Code's status line, so only a command typed in a Claude Code session changes them.", state: { on: "On", off: "Off", unknown: "Unknown" }, loadFailed: "Couldn't read the plugin options.", saveFailed: "Couldn't save. Try again." },
     usage: {
@@ -2132,7 +2136,11 @@ var pt_BR_default = {
       resumeAnyway: "Retomar mesmo assim",
       cancel: "Cancelar",
       reply: "Cache frio \xB7 a pr\xF3xima mensagem recarrega ~{tokens} tokens",
-      replyTitle: "A conversa ficou parada mais tempo do que dura o cache do prompt: a pr\xF3xima requisi\xE7\xE3o processa todo o contexto de novo, o que conta nos seus limites de uso."
+      replyTitle: "A conversa ficou parada mais tempo do que dura o cache do prompt: a pr\xF3xima requisi\xE7\xE3o processa todo o contexto de novo, o que conta nos seus limites de uso.",
+      resumeLine: "Cache frio \xB7 retomar recarrega ~{tokens} tokens",
+      resumeLineTitle: "Esta conversa ficou parada mais tempo do que dura o cache do prompt: a primeira requisi\xE7\xE3o depois de retomar processa todo o contexto de novo, o que conta nos seus limites de uso. Para o app perguntar antes, ligue Configura\xE7\xF5es \u2192 Sess\xF5es \u2192 Perguntar antes de retomar com cache frio.",
+      askSetting: "Perguntar antes de retomar com cache frio",
+      askSettingHint: "Uma conversa longa que ficou parada recarrega todo o contexto ao ser retomada. Desligado: o Retomar segue direto e o custo aparece ao lado dele."
     },
     pluginOptions: { window: "Abrir o app numa janela pr\xF3pria", windowHelp: "A cada /cc. A mudan\xE7a vale a partir do pr\xF3ximo /cc.", updates: "Procurar vers\xE3o nova", updatesHelp: "Uma vez por dia. A mudan\xE7a vale a partir da pr\xF3xima verifica\xE7\xE3o, em at\xE9 uma hora.", updatesLocked: "Desligado: AI_CHAT_CENTER_NO_UPDATE_CHECK est\xE1 definido onde o servidor do app roda. Tire a vari\xE1vel para mudar aqui.", answers: "Responder perguntas pelo app", answersHelp: "O app pode responder \xE0s perguntas de m\xFAltipla escolha do Claude, inclusive confirma\xE7\xF5es.", terminal: "Modo terminal", terminalHelp: "O app pode mostrar o terminal de verdade de uma sess\xE3o em segundo plano e mandar cada tecla para ele, inclusive aprova\xE7\xF5es.", terminalWindows: "Ainda n\xE3o dispon\xEDvel no Windows.", usage: "Uso de 5 horas", usageHelp: "Mostra o seu uso de 5 horas no app, pela status line do Claude Code.", usageUnknown: "O app n\xE3o consegue saber se a status line passa pelo AI Chat Center. O comando abaixo configura de novo.", commandTitle: "Digite numa sess\xE3o do Claude Code", terminalOnly: "Respostas, modo terminal e uso de 5 horas d\xE3o mais poder ao app ou mudam a status line do Claude Code, ent\xE3o s\xF3 um comando digitado numa sess\xE3o do Claude Code muda essas op\xE7\xF5es.", state: { on: "Ligado", off: "Desligado", unknown: "Desconhecido" }, loadFailed: "N\xE3o foi poss\xEDvel ler as op\xE7\xF5es do plugin.", saveFailed: "N\xE3o foi poss\xEDvel salvar. Tente de novo." },
     usage: {
