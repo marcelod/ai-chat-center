@@ -468,6 +468,7 @@ Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escrit�
     - Quadro do Escritório: o nome do modelo escrito e um tipo de gráfico diferente para cada modelo.
     - Próximo passo: atualizar o artefato com as propostas para o autor aprovar vendo; só depois mandar para o dev.
     - 2026-12-19: artefato atualizado com as propostas (versão "Revisão das cenas (propostas de 2026-12-19)"; o que mudou está marcado "(proposta)" nas legendas). Escolhas do Claude a confirmar: peixe-palhaço vinho (o laranja ficou só para os agentes), o aviso "no limite · volta às HH:MM" no balão a 100%, uma faixa de neve na calçada da Cidade e um porta-canetas no lugar da segunda caneca da Mesa no estágio Corrida. Espera a aprovação do autor.
+    - 2026-12-19: o autor pediu para aumentar a janela do Escritório (a neve quase não aparecia) e, em seguida, o prompt para o dev. As escolhas acima seguem como no artefato.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
