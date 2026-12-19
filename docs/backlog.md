@@ -467,6 +467,7 @@ Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escrit�
     - Canecas da Mesa: a do personagem continua, com vapor no esforço alto, e cada agente trabalhando põe mais uma caneca ao lado.
     - Quadro do Escritório: o nome do modelo escrito e um tipo de gráfico diferente para cada modelo.
     - Próximo passo: atualizar o artefato com as propostas para o autor aprovar vendo; só depois mandar para o dev.
+    - 2026-12-19: artefato atualizado com as propostas (versão "Revisão das cenas (propostas de 2026-12-19)"; o que mudou está marcado "(proposta)" nas legendas). Escolhas do Claude a confirmar: peixe-palhaço vinho (o laranja ficou só para os agentes), o aviso "no limite · volta às HH:MM" no balão a 100%, uma faixa de neve na calçada da Cidade e um porta-canetas no lugar da segunda caneca da Mesa no estágio Corrida. Espera a aprovação do autor.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
