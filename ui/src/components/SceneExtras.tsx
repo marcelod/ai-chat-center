@@ -15,23 +15,13 @@ export function modelScale(model: ModelFamily | undefined): number {
   return model === 'opus' || model === 'fable' ? 1.35 : model === 'haiku' ? 0.72 : 1;
 }
 
-export type CrosserKind = 'bird' | 'drone' | 'fish';
+export type CrosserKind = 'bird' | 'fish';
 
 function Crosser({ kind }: { kind: CrosserKind }) {
   if (kind === 'bird')
     return (
       <svg width="26" height="12" viewBox="0 0 26 12">
         <path className="scx-ring" d="M1 4 Q7 -1 13 6 Q19 -1 25 4" stroke="#2b2f38" strokeWidth="2.2" fill="none" strokeLinecap="round" />
-      </svg>
-    );
-  if (kind === 'drone')
-    return (
-      <svg width="34" height="22" viewBox="0 0 34 22">
-        <rect x="2" y="3" width="10" height="2" rx="1" fill="#4b5563" />
-        <rect x="22" y="3" width="10" height="2" rx="1" fill="#4b5563" />
-        <rect x="11" y="6" width="12" height="7" rx="3" fill="#374151" />
-        <rect x="13" y="13" width="8" height="7" rx="1" fill="#d6a35c" stroke="#8a6232" />
-        <circle cx="17" cy="9" r="1.4" className="scx-blink" fill="#22c55e" />
       </svg>
     );
   return (

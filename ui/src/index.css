@@ -363,11 +363,17 @@ body {
 @keyframes cy-hop { to { transform: translateY(-2px); } }
 @keyframes cy-wave { from { transform: rotate(-30deg); } to { transform: rotate(30deg); } }
 @keyframes cy-bob { from { transform: translateY(0); } to { transform: translateY(8px); } }
+/* The agents' quadcopters: each rotor blur narrows and widens around its own centre (fill-box), the parcel sways
+   from the hook at 20,15 of the drone's SVG. */
+.cy-rotor { transform-box: fill-box; transform-origin: center; animation: cy-rotor 0.14s linear infinite alternate; }
+.cy-sway { transform-origin: 20px 15px; animation: cy-sway 1.4s ease-in-out infinite alternate; }
+@keyframes cy-rotor { from { transform: scaleX(1); } to { transform: scaleX(0.3); } }
+@keyframes cy-sway { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
 .city[data-paused] * { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
   /* Paused, not removed: the negative delay is what spreads vehicles and people along the street. */
   .cy-move { animation-play-state: paused; }
-  .cy-blink, .cy-flick, .cy-eq, .cy-hop, .cy-wave, .cy-bob { animation: none; }
+  .cy-blink, .cy-flick, .cy-eq, .cy-hop, .cy-wave, .cy-bob, .cy-rotor, .cy-sway { animation: none; }
 }
 
 /* The desk scene background (DeskScene.tsx): paused while the page is hidden, still with reduced motion (the

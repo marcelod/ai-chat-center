@@ -109,6 +109,40 @@ describe('CityScene signals', () => {
     expect(screen.getByTestId('scene-sweep')).toHaveAttribute('data-kind', 'truck');
   });
 
+  it('each agent is a quadcopter with four rotors and a hanging parcel, up to eleven', () => {
+    render(<CityScene view={v(10, { agents: 11 })} now={at(10)} />);
+    const drones = screen.getAllByTestId('scene-agent');
+    expect(drones).toHaveLength(11);
+    for (const d of drones) {
+      expect(d).toHaveClass('scx-cross');
+      expect(d.querySelectorAll('.cy-rotor')).toHaveLength(4);
+      expect(d.querySelector('[data-testid="city-drone-parcel"]')).toHaveClass('cy-sway');
+    }
+  });
+
+  it('no drones while no agent works', () => {
+    render(<CityScene view={v(10)} now={at(10)} />);
+    expect(screen.queryByTestId('scene-agent')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('city-drone')).not.toBeInTheDocument();
+  });
+
+  it('a cold cache dims the city, snows over it and lays snow on the sidewalk', () => {
+    render(<CityScene view={v(10, { cold: true })} now={at(10)} />);
+    expect(screen.getByTestId('scene-cold')).toBeInTheDocument();
+    expect(screen.getByTestId('scene-snow')).toBeInTheDocument();
+    expect(screen.getByTestId('city-snow-sidewalk')).toBeInTheDocument();
+  });
+
+  it('no snow while the cache is warm', () => {
+    render(<CityScene view={v(10)} now={at(10)} />);
+    for (const id of ['scene-cold', 'scene-snow', 'city-snow-sidewalk']) expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+  });
+
+  it('Fable is drawn as Opus: the big blimp', () => {
+    render(<CityScene view={v(10, { model: 'fable' })} now={at(10)} />);
+    expect(screen.getByTestId('city-blimp')).toHaveAttribute('data-scale', '1.35');
+  });
+
   it('the water tower empties with the usage stage and says when the window starts again', () => {
     render(
       <LangProvider lang="en">
