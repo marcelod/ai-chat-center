@@ -157,7 +157,7 @@ function Thermometer({ usage, day }: { usage: UsagePart; day: boolean }) {
         <span style={abs({ left: 1, bottom: 0, width: 20, height: 20, borderRadius: '50%', background: '#e63946', boxShadow: '0 0 0 1.5px #6b7280' })} />
         {burst && <span style={abs({ left: -4, top: -10, width: 30, height: 14, background: '#e63946', clipPath: 'polygon(0 100%, 15% 20%, 30% 80%, 50% 0, 70% 80%, 85% 20%, 100% 100%)' })} />}
       </span>
-      {burst && <ResetTag label="thermoBurst" resetsAt={usage.resetsAt} day={day} style={{ left: 40, bottom: 92 }} />}
+      {burst && <ResetTag label="atLimit" resetsAt={usage.resetsAt} day={day} style={{ left: 40, bottom: 92 }} />}
     </>
   );
 }

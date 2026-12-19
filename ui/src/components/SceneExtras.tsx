@@ -1,17 +1,18 @@
 // Pieces the scene backgrounds share (spec 2026-12-10-scene-signals): workers crossing for the agents, the
-// clean-up that crosses once after a compaction, the tag of an empty 5-hour resource, and the overlays every scene
-// draws the same way (a cold cache, app messages in the queue). Each scene places them; see index.css (scx-*).
+// clean-up that crosses once after a compaction, the tag of an empty 5-hour resource, falling snow, and the
+// overlays every scene draws the same way (a cold cache dims it, app messages in the queue). Each scene places them
+// and draws its own cold on top of the dimming; see index.css (scx-*).
 
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useLang, useT } from '../i18n';
 import type { ModelFamily, SceneView } from './scene';
 import { seeded } from './scene';
 
 export const abs = (s: CSSProperties): CSSProperties => ({ position: 'absolute', ...s });
 
-/** How big the main character is drawn for each model family (unknown: as Sonnet). */
+/** How big the main character is drawn for each model family (Fable as Opus, unknown as Sonnet). */
 export function modelScale(model: ModelFamily | undefined): number {
-  return model === 'opus' ? 1.35 : model === 'haiku' ? 0.72 : 1;
+  return model === 'opus' || model === 'fable' ? 1.35 : model === 'haiku' ? 0.72 : 1;
 }
 
 export type CrosserKind = 'bird' | 'drone' | 'fish';
@@ -103,7 +104,7 @@ export function Sweep({ kind, bottom }: { kind: SweepKind; bottom: number }) {
 }
 
 /** The tag next to an empty 5-hour resource: when the window starts again. */
-export function ResetTag({ label, resetsAt, day, style }: { label: 'piggyBroken' | 'foodEmpty' | 'thermoBurst' | 'towerEmpty'; resetsAt: string; day: boolean; style: CSSProperties }) {
+export function ResetTag({ label, resetsAt, day, style }: { label: 'piggyBroken' | 'foodEmpty' | 'atLimit' | 'towerEmpty'; resetsAt: string; day: boolean; style: CSSProperties }) {
   const t = useT();
   const lang = useLang();
   return (
@@ -126,19 +127,27 @@ export function AskBubble({ style }: { style: CSSProperties }) {
 }
 
 /**
- * What every scene draws the same way, on top of it: a cold prompt cache dims the scene with a cobweb in the top
- * corner, and app messages waiting in the queue show as an envelope with their number.
+ * Falling snow over the whole scene (the cold cache of the weather and the city): two tiled layers moved by the
+ * compositor, still with reduced motion.
  */
-export function SceneOverlays({ view }: { view: SceneView }) {
+export function Snowfall() {
+  return (
+    <span data-testid="scene-snow" className="scx-snow" aria-hidden>
+      <span className="scx-snow-layer scx-snow-far" />
+      <span className="scx-snow-layer scx-snow-near" />
+    </span>
+  );
+}
+
+/**
+ * What every scene draws the same way, on top of it: a cold prompt cache dims the scene, with the scene's own `cold`
+ * drawn over the dimming (snow, frost, a fogged window; a canvas scene may draw it on the canvas instead), and app messages waiting in the queue show as an envelope with their number.
+ */
+export function SceneOverlays({ view, cold }: { view: SceneView; cold?: ReactNode }) {
   return (
     <>
-      {view.cold && (
-        <span data-testid="scene-cold" style={abs({ inset: 0, background: 'rgb(15 23 42 / 0.35)' })}>
-          <svg width="90" height="90" viewBox="0 0 90 90" style={abs({ right: 0, top: 0 })}>
-            <path d="M90 0 L20 0 M90 0 L90 70 M90 0 L36 54 M90 0 L60 10 M90 0 L80 30 M54 0 Q58 26 90 32 M34 0 Q44 48 90 54 M72 0 Q72 14 90 16" stroke="rgb(229 231 235 / 0.75)" strokeWidth="1.3" fill="none" />
-          </svg>
-        </span>
-      )}
+      {view.cold && <span data-testid="scene-cold" style={abs({ inset: 0, background: 'rgb(15 23 42 / 0.35)' })} />}
+      {view.cold && cold}
       {view.queued > 0 && (
         <span data-testid="scene-queue" style={abs({ right: 14, top: 12, width: 34, height: 24 })}>
           <svg width="34" height="24" viewBox="0 0 34 24">

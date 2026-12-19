@@ -18,13 +18,13 @@ const bgSession = (over: Partial<SessionView> = {}): SessionView => ({
 import { crewSize, flee, MAX_CREW, pace, resourceOf } from './crew';
 import { deskLayout, DESK_ORDER, MAIN_DESK, officeModel, officeOffset, wallLayout, type OfficePerson } from './office';
 import { OfficeScene } from './OfficeScene';
-import { sceneView, usageLevel, type SceneStage, type SceneView } from './scene';
+import { sceneView, usageLevel, USED_AT_STAGE, type SceneStage, type SceneView } from './scene';
 import { designBox } from './sceneCanvas';
 import { installCanvas, mockHidden, mockReducedMotion } from './testCanvas';
 
 const STAGES = [0, 1, 2, 3, 4] as const;
 const RESET = '2026-12-10T14:30:00.000Z';
-const usage = (stage: SceneStage) => ({ stage, level: usageLevel(stage), resetsAt: RESET });
+const usage = (stage: SceneStage) => ({ stage, used: USED_AT_STAGE[stage], level: usageLevel(stage), resetsAt: RESET });
 const model = (over: Partial<SceneView> = {}, day = true) => officeModel(sceneView({ mood: 'working', ...over }), day);
 const walkers = (people: OfficePerson[]) => people.filter((p) => p.at === 'floor');
 

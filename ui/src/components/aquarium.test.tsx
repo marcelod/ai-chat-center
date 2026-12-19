@@ -4,7 +4,7 @@ import type { SessionView, Usage } from '@shared/types';
 import { LangProvider } from '../i18n';
 import type { OverviewState } from '../overview';
 import { aquariumModel, foodModel } from './aquarium';
-import { sceneStage, sceneView, usageLevel, type SceneStage, type SceneView, type UsagePart } from './scene';
+import { sceneStage, sceneView, usageLevel, USED_AT_STAGE, type SceneStage, type SceneView, type UsagePart } from './scene';
 import { AquariumScene } from './AquariumScene';
 import { ChatBackground } from './ChatBackground';
 
@@ -16,7 +16,7 @@ const usage = (pct: number, resetsInMin = 90, extra: Partial<Usage> = {}): Usage
   ...extra,
 });
 
-const part = (stage: SceneStage): UsagePart => ({ stage, level: usageLevel(stage), resetsAt: new Date(NOW + 90 * 60_000).toISOString() });
+const part = (stage: SceneStage): UsagePart => ({ stage, used: USED_AT_STAGE[stage], level: usageLevel(stage), resetsAt: new Date(NOW + 90 * 60_000).toISOString() });
 
 describe('aquarium model', () => {
   it('more fish and longer algae at each stage; the diver from 80%, the swamp at 90%', () => {

@@ -40,7 +40,7 @@ describe('scene view', () => {
     const v = view(session({ agentsWorking: 3 }), { usage: usage(60) });
     expect(v.stage).toBe(2);
     expect(v.agents).toBe(3);
-    expect(v.usage).toMatchObject({ stage: 2, level: 0.5 });
+    expect(v.usage).toMatchObject({ stage: 2, used: 60, level: 0.5 });
   });
 
   it('the scene\'s own limits apply', () => {
@@ -69,6 +69,7 @@ describe('scene view', () => {
     const v = view(session({ state: 'busy', busySince, model: 'Opus 5.5', effort: 'xhigh', coldCache: { tokens: 200_000 }, pendingAppMessageIds: ['a', 'b'] }), { compacting: true });
     expect(v).toMatchObject({ mood: 'working', model: 'opus', effortHigh: true, cold: true, queued: 2, longTurn: true, compacting: true, waiting: false });
     expect(view(session({ state: 'waiting', waitingKind: 'permission' })).waiting).toBe(true);
+    expect(view(session({ model: 'Fable 5' })).model).toBe('fable');
     expect(view(session({ state: 'busy', busySince: new Date(NOW - 60_000).toISOString(), effort: 'medium' }))).toMatchObject({ longTurn: false, effortHigh: false });
   });
 
@@ -83,7 +84,10 @@ describe('scene view', () => {
   it('model families', () => {
     expect(modelFamily('Sonnet 5.5')).toBe('sonnet');
     expect(modelFamily('claude-haiku-5-5')).toBe('haiku');
-    expect(modelFamily('Fable 5.2')).toBeUndefined();
+    expect(modelFamily('Opus 5.5')).toBe('opus');
+    expect(modelFamily('Fable 5.2')).toBe('fable');
+    expect(modelFamily('claude-fable-5')).toBe('fable');
+    expect(modelFamily('Some Other 1')).toBeUndefined();
     expect(modelFamily(undefined)).toBeUndefined();
   });
 });

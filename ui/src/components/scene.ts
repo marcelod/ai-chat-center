@@ -21,11 +21,17 @@ export function stageOf(value: number | undefined, limits: readonly number[] = S
 /** The stage for a context percentage at the default limits. */
 export const sceneStage = (pct: number | undefined): SceneStage => stageOf(pct);
 
-export type ModelFamily = 'opus' | 'sonnet' | 'haiku';
+export type ModelFamily = 'opus' | 'sonnet' | 'haiku' | 'fable';
+
+/** The families a scene without its own Fable drawing knows: Fable is drawn as Opus. */
+export type DrawnFamily = Exclude<ModelFamily, 'fable'>;
+export const drawnFamily = (model: ModelFamily | undefined): DrawnFamily | undefined => (model === 'fable' ? 'opus' : model);
 
 /** The 5-hour usage drawn as a resource that empties (the piggy bank, the coffee pot). */
 export type UsagePart = {
   stage: SceneStage;
+  /** The 5-hour usage itself, 0 to 100 (the weather balloon fills up to it). */
+  used: number;
   /** How full the resource is, from 1 to 0 (see usageLevel). */
   level: number;
   /** When the 5-hour window starts again (shown when it is empty). */
@@ -48,13 +54,13 @@ export type SceneView = {
   mood: OverviewState;
   /** A compaction just ran: the scene cleans up for a few seconds. */
   compacting: boolean;
-  /** Family of the last reply's model: the size or the tool of the main character. */
+  /** Family of the last reply's model: each scene draws it its own way (the balloon, the computer, the fish…). */
   model?: ModelFamily;
   /** Effort high, xhigh or max: the main character concentrates. */
   effortHigh: boolean;
   /** A question, a permission or "needs input" waiting for the author. */
   waiting: boolean;
-  /** The prompt cache has gone cold: the scene dims, with a cobweb. */
+  /** The prompt cache has gone cold: the scene dims and shows its own cold (snow, frost, a fogged window). */
   cold: boolean;
   /** Messages from the app in the queue. */
   queued: number;
@@ -81,6 +87,9 @@ export const sceneView = (over: Partial<SceneView> = {}): SceneView => ({ ...CAL
 const LEVELS = [1, 0.75, 0.5, 0.15, 0] as const;
 /** How full the 5-hour resource is at a usage stage: full, three quarters, half, low, empty. */
 export const usageLevel = (stage: SceneStage): number => LEVELS[stage];
+
+/** A usage at the middle of each stage at the default limits (tests and previews): 10, 35, 65, 90 and 100%. */
+export const USED_AT_STAGE = [10, 35, 65, 90, 100] as const;
 
 /** Day from 6:00 to 17:59 on the computer's clock, night otherwise. */
 export const isDaytime = (d: Date): boolean => d.getHours() >= 6 && d.getHours() < 18;

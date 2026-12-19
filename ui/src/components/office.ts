@@ -32,7 +32,7 @@ export const MAIN_DESK = 4;
 export const DESK_ORDER = [4, 8, 0, 5, 9, 1, 6, 10, 2, 7, 11, 3] as const;
 
 export type MonitorSize = 'large' | 'medium' | 'small';
-export const MONITOR: Record<ModelFamily, MonitorSize> = { opus: 'large', sonnet: 'medium', haiku: 'small' };
+export const MONITOR: Record<ModelFamily, MonitorSize> = { opus: 'large', sonnet: 'medium', haiku: 'small', fable: 'large' };
 
 export type SeatPose = 'type' | 'rest' | 'raise' | 'panic';
 export type WalkPose = 'carry' | 'run' | 'panic';

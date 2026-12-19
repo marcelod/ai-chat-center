@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { SessionView, Usage } from '@shared/types';
 import { LangProvider } from '../i18n';
 import { deskModel, piggyModel } from './desk';
-import { sceneStage, sceneView, usageLevel, type SceneStage, type SceneView, type UsagePart } from './scene';
+import { sceneStage, sceneView, usageLevel, USED_AT_STAGE, type SceneStage, type SceneView, type UsagePart } from './scene';
 import { ChatBackground } from './ChatBackground';
 import { DeskScene } from './DeskScene';
 
@@ -31,7 +31,7 @@ describe('desk model', () => {
   });
 });
 
-const part = (stage: SceneStage): UsagePart => ({ stage, level: usageLevel(stage), resetsAt: new Date(NOW + 90 * 60_000).toISOString() });
+const part = (stage: SceneStage): UsagePart => ({ stage, used: USED_AT_STAGE[stage], level: usageLevel(stage), resetsAt: new Date(NOW + 90 * 60_000).toISOString() });
 
 describe('piggy bank', () => {
   it('is full at stage 0, loses coins at each usage stage, cries at stage 3 and breaks at stage 4', () => {

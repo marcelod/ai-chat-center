@@ -15,7 +15,7 @@ export const TUNNEL_H = 78;
 export const SPOTS = 4;
 
 export type MineTool = 'drill' | 'pickaxe' | 'hammer';
-export const TOOL: Record<ModelFamily, MineTool> = { opus: 'drill', sonnet: 'pickaxe', haiku: 'hammer' };
+export const TOOL: Record<ModelFamily, MineTool> = { opus: 'drill', sonnet: 'pickaxe', haiku: 'hammer', fable: 'drill' };
 
 export type MinerPose = 'swing' | 'rest' | 'walk' | 'run' | 'flee';
 

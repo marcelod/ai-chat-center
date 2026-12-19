@@ -17,10 +17,12 @@ export const COMPACT_PLAY_MS = 8_000;
 /** Most extra workers a scene draws. */
 export const MAX_AGENTS = 11;
 
-/** The family of a short model name ("Opus 5.5" → opus); others are undefined. */
+const FAMILIES: readonly ModelFamily[] = ['opus', 'sonnet', 'haiku', 'fable'];
+
+/** The family of a short model name or a model id ("Opus 5.5", "claude-fable-5" → fable); others are undefined. */
 export function modelFamily(model: string | undefined): ModelFamily | undefined {
   const m = model?.toLowerCase() ?? '';
-  return m.includes('opus') ? 'opus' : m.includes('sonnet') ? 'sonnet' : m.includes('haiku') ? 'haiku' : undefined;
+  return FAMILIES.find((f) => m.includes(f));
 }
 
 const HIGH_EFFORT = new Set(['high', 'xhigh', 'max']);
@@ -43,7 +45,7 @@ export function buildSceneView({ session: s, usage, now, tuning, reactions, comp
   return {
     stage: tuning.drivers.context ? stageOf(contextPct(s.context), tuning.context) : 0,
     agents: tuning.drivers.agents ? Math.min(MAX_AGENTS, Math.max(0, s.agentsWorking ?? 0)) : 0,
-    usage: five ? { stage: usageStage, level: usageLevel(usageStage), resetsAt: five.resetsAt } : null,
+    usage: five ? { stage: usageStage, used: five.used, level: usageLevel(usageStage), resetsAt: five.resetsAt } : null,
     mood,
     compacting: reactions.compact && compacting,
     model: reactions.model ? modelFamily(s.model) : undefined,

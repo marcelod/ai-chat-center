@@ -17,12 +17,12 @@ const bgSession = (over: Partial<SessionView> = {}): SessionView => ({
 
 import { mineLayout, mineModel, SPOTS, SURFACE, TUNNEL_H, type Miner } from './mine';
 import { MineScene } from './MineScene';
-import { sceneView, usageLevel, type SceneStage, type SceneView } from './scene';
+import { sceneView, usageLevel, USED_AT_STAGE, type SceneStage, type SceneView } from './scene';
 import { installCanvas, mockHidden, mockReducedMotion } from './testCanvas';
 
 const STAGES = [0, 1, 2, 3, 4] as const;
 const RESET = '2026-12-10T14:30:00.000Z';
-const usage = (stage: SceneStage) => ({ stage, level: usageLevel(stage), resetsAt: RESET });
+const usage = (stage: SceneStage) => ({ stage, used: USED_AT_STAGE[stage], level: usageLevel(stage), resetsAt: RESET });
 const model = (over: Partial<SceneView> = {}, day = true) => mineModel(sceneView({ mood: 'working', ...over }), day);
 const walking = (miners: Miner[]) => miners.filter((p) => p.spot === null);
 

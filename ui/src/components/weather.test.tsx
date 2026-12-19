@@ -2,11 +2,11 @@ import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isDaytime, weatherStage } from './weather';
 import { WeatherScene } from './WeatherScene';
-import { sceneStage, sceneView, usageLevel, type SceneStage, type SceneView } from './scene';
+import { sceneStage, sceneView, usageLevel, USED_AT_STAGE, type SceneStage, type SceneView } from './scene';
 import { LangProvider } from '../i18n';
 
 const v = (pct: number, over: Partial<SceneView> = {}) => sceneView({ stage: sceneStage(pct), ...over });
-const part = (stage: SceneStage) => ({ stage, level: usageLevel(stage), resetsAt: '2026-12-07T15:00:00.000Z' });
+const part = (stage: SceneStage) => ({ stage, used: USED_AT_STAGE[stage], level: usageLevel(stage), resetsAt: '2026-12-07T15:00:00.000Z' });
 
 const at = (h: number) => new Date(2026, 11, 7, h, 30);
 
@@ -119,6 +119,6 @@ describe('WeatherScene signals', () => {
         <WeatherScene view={v(10, { usage: part(4) })} now={() => at(10)} />
       </LangProvider>,
     );
-    expect(screen.getByTestId('scene-reset-tag')).toHaveTextContent(/^burst · back at /);
+    expect(screen.getByTestId('scene-reset-tag')).toHaveTextContent(/^at the limit · back at /);
   });
 });
