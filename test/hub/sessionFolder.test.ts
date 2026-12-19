@@ -16,6 +16,11 @@ describe('mainCheckoutOf', () => {
     expect(mainCheckoutOf('r/.claude/worktrees/w', 'linux')).toBeNull();
     expect(mainCheckoutOf('C:\\Users\\u\\r\\.claude\\worktrees\\w', 'win32')).toBe('C:\\Users\\u\\r');
     expect(mainCheckoutOf('C:\\.claude\\worktrees\\w', 'win32')).toBe('C:\\');
+    expect(mainCheckoutOf('C:\\repo\\.claude\\worktrees\\a\\.claude\\worktrees\\b\\src', 'win32')).toBe('C:\\repo\\.claude\\worktrees\\a');
+    // Claude Code reports Windows folders with backslashes; one written with forward slashes still gives a real folder.
+    expect(mainCheckoutOf('C:/repo/.claude/worktrees/w', 'win32')).toBe('C:\\repo');
+    expect(mainCheckoutOf('\\\\srv\\share\\repo\\.claude\\worktrees\\w', 'win32')).toBe('\\\\srv\\share\\repo');
+    expect(mainCheckoutOf('repo\\.claude\\worktrees\\w', 'win32')).toBeNull();
   });
 });
 
@@ -26,6 +31,13 @@ describe('walkBackToCheckout', () => {
     expect(await walkBackToCheckout(p, exists('/r'), '/h', 'linux')).toBe('/r');
     expect(await walkBackToCheckout(p, exists(), '/h', 'linux')).toBeNull();
     expect(await walkBackToCheckout('/h/.claude/worktrees/w', exists('/h'), '/h', 'linux')).toBeNull();
+  });
+  it('Windows paths: C:\\repo\\.claude\\worktrees\\w gives C:\\repo; the home folder in any letter case is skipped', async () => {
+    const p = 'C:\\repo\\.claude\\worktrees\\a\\.claude\\worktrees\\b';
+    expect(await walkBackToCheckout('C:\\repo\\.claude\\worktrees\\w', exists('C:\\repo'), 'C:\\Users\\h', 'win32')).toBe('C:\\repo');
+    expect(await walkBackToCheckout(p, exists('C:\\repo'), 'C:\\Users\\h', 'win32')).toBe('C:\\repo');
+    expect(await walkBackToCheckout(p, exists('C:\\repo\\.claude\\worktrees\\a', 'C:\\repo'), 'C:\\Users\\h', 'win32')).toBe('C:\\repo\\.claude\\worktrees\\a');
+    expect(await walkBackToCheckout('C:\\Users\\h\\.claude\\worktrees\\w', exists('C:\\Users\\h'), 'c:\\users\\H', 'win32')).toBeNull();
   });
 });
 
@@ -50,6 +62,12 @@ describe('resumeFolder', () => {
     expect(await resumeFolder('/gone', async () => 'rel', o('rel'))).toBeNull();
     // The home folder as the registered one is the session's own choice.
     expect(await resumeFolder('/h', async () => undefined, o('/h'))).toEqual({ cwd: '/h', from: 'registered' });
+  });
+  it('Windows: the transcript folder, then the main checkout, with Windows paths', async () => {
+    const w = { isDir: exists('C:\\repo'), home: 'C:\\Users\\h', platform: 'win32' as const };
+    expect(await resumeFolder('C:\\repo\\.claude\\worktrees\\w', async () => 'C:\\repo', w)).toEqual({ cwd: 'C:\\repo', from: 'transcript' });
+    expect(await resumeFolder('C:\\repo\\.claude\\worktrees\\w', async () => 'C:\\repo\\.claude\\worktrees\\v', w)).toEqual({ cwd: 'C:\\repo', from: 'main-checkout' });
+    expect(await resumeFolder('C:\\gone', async () => 'C:\\Users\\h', { ...w, isDir: exists('C:\\Users\\h') })).toBeNull();
   });
   it('a transcript that cannot be read counts as none', async () => {
     expect(await resumeFolder('/r/.claude/worktrees/w', () => Promise.reject(new Error('EACCES')), o('/r'))).toEqual({ cwd: '/r', from: 'main-checkout' });

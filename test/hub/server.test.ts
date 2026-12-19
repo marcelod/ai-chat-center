@@ -1505,52 +1505,59 @@ describe('resume endpoint (background sessions)', () => {
     await vi.waitFor(() => expect(resumeView('s1', null)).toEqual({ resumeError: msg, resumeErrorCode: 'home-folder' }), { timeout: 5000 });
   });
   // Backlog "Retomar falhou com claude not found on the PATH" (0.11.9): the session's folder was a deleted worktree.
-  describe('a registered folder that no longer exists', () => {
+  // The platform is pinned and the paths are that platform's own (a POSIX path read as a Windows one would not walk
+  // back to the same string): both run on every OS.
+  describe.each([
+    { platform: 'linux' as const, repo: '/repo', home: '/h', wt: (root: string, n: string) => `${root}/.claude/worktrees/${n}` },
+    { platform: 'win32' as const, repo: 'C:\\repo', home: 'C:\\Users\\h', wt: (root: string, n: string) => `${root}\\.claude\\worktrees\\${n}` },
+  ])('a registered folder that no longer exists ($platform)', ({ platform, repo, home: h, wt }) => {
     const transcript = (cwd: string) => {
       const f = path.join(home, 'proj', 's1.jsonl');
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, JSON.stringify({ type: 'user', cwd: '/elsewhere' }) + '\n' + JSON.stringify({ type: 'assistant', cwd }) + '\n');
       return f;
     };
+    const bg = (resume: () => Promise<{ ok: true }>) => ({ platform, folderExists, home: h, listLive: async () => [], resume });
     it("resumes in the folder of the transcript's last line, and records it", async () => {
-      await register({ sessionId: 's1', transcriptPath: transcript('/repo'), cwd: '/repo/.claude/worktrees/w', pid: 42 });
+      await register({ sessionId: 's1', transcriptPath: transcript(repo), cwd: wt(repo, 'w'), pid: 42 });
       await markDisconnected('s1', 'exited');
-      dirs = new Set(['/repo']);
+      dirs = new Set([repo]);
       const resume = vi.fn(async () => ({ ok: true as const }));
-      const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume } });
+      const u = await start(fakeProvider(), { bg: bg(resume) });
       expect((await post(u)).status).toBe(202);
-      expect((resume.mock.calls[0] as unknown as [{ cwd: string }])[0].cwd).toBe('/repo');
-      expect((await getRegistration('s1'))?.cwd).toBe('/repo');
+      expect((resume.mock.calls[0] as unknown as [{ cwd: string }])[0].cwd).toBe(repo);
+      expect((await getRegistration('s1'))?.cwd).toBe(repo);
     });
     it('both gone: walks back to the main checkout of the worktree', async () => {
-      await register({ sessionId: 's1', transcriptPath: transcript('/repo/.claude/worktrees/w2/sub'), cwd: '/repo/.claude/worktrees/w', pid: 42 });
+      await register({ sessionId: 's1', transcriptPath: transcript(`${wt(repo, 'w2')}${platform === 'win32' ? '\\' : '/'}sub`), cwd: wt(repo, 'w'), pid: 42 });
       await markDisconnected('s1', 'exited');
-      dirs = new Set(['/repo']);
+      dirs = new Set([repo]);
       const resume = vi.fn(async () => ({ ok: true as const }));
-      const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume } });
+      const u = await start(fakeProvider(), { bg: bg(resume) });
       expect((await post(u)).status).toBe(202);
-      expect((resume.mock.calls[0] as unknown as [{ cwd: string }])[0].cwd).toBe('/repo');
-      expect((await getRegistration('s1'))?.cwd).toBe('/repo');
+      expect((resume.mock.calls[0] as unknown as [{ cwd: string }])[0].cwd).toBe(repo);
+      expect((await getRegistration('s1'))?.cwd).toBe(repo);
     });
     it('none exists: 409 folder-missing, nothing runs and the registry keeps its folder', async () => {
-      await register({ sessionId: 's1', transcriptPath: transcript('/repo/.claude/worktrees/w'), cwd: '/repo/.claude/worktrees/w', pid: 42 });
+      await register({ sessionId: 's1', transcriptPath: transcript(wt(repo, 'w')), cwd: wt(repo, 'w'), pid: 42 });
       await markDisconnected('s1', 'exited');
       dirs = new Set();
       const resume = vi.fn(async () => ({ ok: true as const }));
-      const u = await start(fakeProvider(), { bg: { folderExists, listLive: async () => [], resume } });
+      const u = await start(fakeProvider(), { bg: bg(resume) });
       const r = await post(u);
       expect(r.status).toBe(409);
       expect(JSON.parse(r.body).code).toBe('folder-missing');
       expect(resume).not.toHaveBeenCalled();
       expect(isResuming('s1')).toBe(false);
-      expect((await getRegistration('s1'))?.cwd).toBe('/repo/.claude/worktrees/w');
+      expect((await getRegistration('s1'))?.cwd).toBe(wt(repo, 'w'));
     });
     it('never walks back to the home folder', async () => {
-      await register({ sessionId: 's1', transcriptPath: transcript('/h'), cwd: '/h/.claude/worktrees/w', pid: 42 });
+      await register({ sessionId: 's1', transcriptPath: transcript(h), cwd: wt(h, 'w'), pid: 42 });
       await markDisconnected('s1', 'exited');
-      dirs = new Set(['/h']);
+      // The home folder exists: only the rule keeps Resume out of it.
+      dirs = new Set([h]);
       const resume = vi.fn(async () => ({ ok: true as const }));
-      const u = await start(fakeProvider(), { bg: { folderExists, home: '/h', listLive: async () => [], resume } });
+      const u = await start(fakeProvider(), { bg: bg(resume) });
       expect(JSON.parse((await post(u)).body).code).toBe('folder-missing');
       expect(resume).not.toHaveBeenCalled();
     });
