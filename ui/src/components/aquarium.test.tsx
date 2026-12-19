@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { SessionView, Usage } from '@shared/types';
 import { LangProvider } from '../i18n';
 import type { OverviewState } from '../overview';
-import { aquariumModel, foodModel } from './aquarium';
-import { sceneStage, sceneView, usageLevel, USED_AT_STAGE, type SceneStage, type SceneView, type UsagePart } from './scene';
+import { aquariumModel, bigFish, FISH_COLORS, foodModel } from './aquarium';
+import { sceneStage, sceneView, usageLevel, USED_AT_STAGE, type ModelFamily, type SceneStage, type SceneView, type UsagePart } from './scene';
 import { AquariumScene } from './AquariumScene';
 import { ChatBackground } from './ChatBackground';
 
@@ -46,6 +46,20 @@ describe('aquarium model', () => {
     expect(foodModel(part(2))).toMatchObject({ left: 50, empty: false });
     expect(foodModel(part(4))).toMatchObject({ left: 0, empty: true });
     expect(foodModel(null)).toBeNull();
+  });
+
+  it('orange is only for the agents\' fish: no tank fish is orange, with all seven colours in the water', () => {
+    const colors = aquariumModel(4, true, 'stopped').fish.map((f) => f.color);
+    expect(new Set(colors).size).toBe(FISH_COLORS.length);
+    expect(colors).not.toContain('#ff8c42');
+  });
+
+  it('the big fish is a species per model, its size with it; an unknown model keeps the purple fish', () => {
+    expect(bigFish('opus')).toMatchObject({ species: 'shark', width: 120 });
+    expect(bigFish('sonnet')).toMatchObject({ species: 'ray', width: 92, top: 18 });
+    expect(bigFish('haiku')).toMatchObject({ species: 'clownfish', width: 52 });
+    expect(bigFish('fable')).toMatchObject({ species: 'orca', width: 126 });
+    expect(bigFish(undefined)).toMatchObject({ species: 'default', width: 64, top: 22 });
   });
 });
 
@@ -89,25 +103,69 @@ describe('AquariumScene', () => {
     expect(screen.getAllByTestId('aq-kraken')).toHaveLength(3);
   });
 
+  it.each([
+    [0, '100', '62px'],
+    [1, '75', '47px'],
+    [2, '50', '31px'],
+    [3, '15', '9px'],
+  ] as const)('the food jar at usage stage %i: labelled, %s%% full, no reset tag', (stage, left, height) => {
+    renderTank(30, 10, 'stopped', stage);
+    expect(screen.getByTestId('aq-food')).toHaveAttribute('data-left', left);
+    expect(screen.getByTestId('aq-food')).toHaveTextContent('FOOD');
+    expect(screen.getByTestId('aq-food-level').style.height).toBe(height);
+    expect(screen.queryByTestId('scene-reset-tag')).not.toBeInTheDocument();
+  });
+
   it('an empty jar at the limit says when the window starts again', () => {
     renderTank(30, 10, 'stopped', 4);
     expect(screen.getByTestId('aq-food')).toHaveAttribute('data-left', '0');
-    expect(screen.getByTestId('aq-food-tag')).toHaveTextContent(/^out of food · back at /);
+    expect(screen.queryByTestId('aq-food-level')).not.toBeInTheDocument();
+    expect(screen.getByTestId('scene-reset-tag')).toHaveTextContent(/^out of food · back at /);
   });
 
-  it('signals: a small fish per agent, the big fish sized by the model with a trail on high effort, "?" while waiting, the diver', () => {
+  it('the Loch Ness monster is drawn 1.4 times its first size', () => {
+    renderTank(95, 10, 'stopped');
+    const svg = screen.getByTestId('aq-nessie').querySelector('svg');
+    expect(svg).toHaveAttribute('width', '168');
+    expect(svg).toHaveAttribute('height', '90');
+  });
+
+  it('a cold cache frosts the glass over the dimming, only when cold', () => {
+    const { unmount } = renderTank(30, 10, 'stopped');
+    expect(screen.queryByTestId('aquarium-frost')).not.toBeInTheDocument();
+    unmount();
+    renderTank(30, 10, 'stopped', undefined, { cold: true });
+    expect(screen.getByTestId('scene-cold')).toBeInTheDocument();
+    expect(screen.getByTestId('aquarium-frost')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['opus', 'shark', '120'],
+    ['sonnet', 'ray', '92'],
+    ['haiku', 'clownfish', '52'],
+    ['fable', 'orca', '126'],
+    [undefined, 'default', '64'],
+  ] as [ModelFamily | undefined, string, string][])('model %s: the big fish is a %s, %s px wide', (model, species, width) => {
+    renderTank(30, 10, 'working', undefined, { model });
+    const big = screen.getByTestId('aq-big-fish');
+    expect(big).toHaveAttribute('data-species', species);
+    expect(big).toHaveAttribute('data-width', width);
+    expect(big.querySelector('svg')).toHaveAttribute('width', width);
+  });
+
+  it('signals: a small fish per agent, the big fish as the model\'s species with a trail on high effort, "?" while waiting, the diver', () => {
     renderTank(30, 10, 'waiting', undefined, { agents: 2, model: 'haiku', effortHigh: true, waiting: true, compacting: true });
     expect(screen.getAllByTestId('scene-agent')).toHaveLength(2);
-    expect(screen.getByTestId('aq-big-fish')).toHaveAttribute('data-width', '46');
+    expect(screen.getByTestId('aq-big-fish')).toHaveAttribute('data-species', 'clownfish');
     expect(screen.getAllByTestId('aq-trail')).toHaveLength(3);
     expect(screen.getByTestId('scene-ask')).toBeInTheDocument();
     expect(screen.getByTestId('scene-sweep')).toHaveAttribute('data-kind', 'diver');
   });
 
-  it('a calm view: the big fish at its usual size and no signals', () => {
+  it('a calm view: the usual purple big fish and no signals', () => {
     renderTank(30, 10, 'stopped');
-    expect(screen.getByTestId('aq-big-fish')).toHaveAttribute('data-width', '64');
-    for (const id of ['scene-agent', 'aq-trail', 'scene-ask', 'scene-sweep']) expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+    expect(screen.getByTestId('aq-big-fish')).toHaveAttribute('data-species', 'default');
+    for (const id of ['scene-agent', 'aq-trail', 'scene-ask', 'scene-sweep', 'scene-cold', 'aquarium-frost']) expect(screen.queryByTestId(id)).not.toBeInTheDocument();
   });
 });
 

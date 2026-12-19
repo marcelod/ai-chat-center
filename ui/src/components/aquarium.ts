@@ -3,7 +3,7 @@
 // account's 5-hour usage. Pure data here; AquariumScene.tsx draws it.
 
 import type { OverviewState } from '../overview';
-import { seeded, type SceneStage, type UsagePart } from './scene';
+import { seeded, type ModelFamily, type SceneStage, type UsagePart } from './scene';
 
 /** Water from top to bottom, for each stage, by day and by night (only the tank's light). */
 export const WATER: Record<'day' | 'night', [string, string][]> = {
@@ -13,7 +13,8 @@ export const WATER: Record<'day' | 'night', [string, string][]> = {
 /** How murky the water is over everything, for each stage. */
 export const MURK = [0, 0.05, 0.12, 0.25, 0.42] as const;
 
-const FISH_COLORS: [string, string][] = [['#ff8c42', '#ffd166'], ['#ef476f', '#ffd1dc'], ['#4cc9f0', '#caf0f8'], ['#ffd166', '#fff3c4'], ['#9d4edd', '#e0c3fc'], ['#06d6a0', '#c7f9e8'], ['#f72585', '#ffc8dd']];
+// Orange is kept for the agents' small fish (Crossers in SceneExtras.tsx), so no other fish is orange.
+export const FISH_COLORS: [string, string][] = [['#5e60ce', '#c8c9ff'], ['#ef476f', '#ffd1dc'], ['#4cc9f0', '#caf0f8'], ['#ffd166', '#fff3c4'], ['#9d4edd', '#e0c3fc'], ['#06d6a0', '#c7f9e8'], ['#f72585', '#ffc8dd']];
 const FISH = [3, 4, 5, 6, 7] as const;
 const ALGAE = [0, 6, 12, 18, 24] as const;
 const ALGAE_H = [0, 30, 60, 110, 170] as const;
@@ -74,6 +75,24 @@ export function aquariumModel(stage: SceneStage, day: boolean, mood: OverviewSta
     diver: stage === 4 ? 'fleeing' : stage === 3 ? 'cleaning' : null,
     swamp: stage === 4,
   };
+}
+
+/** The big fish's species, one per model family; an unknown model keeps the purple fish. */
+export type BigSpecies = 'shark' | 'ray' | 'clownfish' | 'orca' | 'default';
+
+/** The big fish: its species follows the model and its size comes with the species (the clownfish small, the orca big). */
+export type BigFish = { species: BigSpecies; width: number; height: number; /** Height in the water, percent from the top. */ top: number };
+
+const SPECIES: Record<ModelFamily, BigFish> = {
+  opus: { species: 'shark', width: 120, height: 48, top: 22 },
+  sonnet: { species: 'ray', width: 92, height: 59, top: 18 },
+  // Wine red with white stripes, not the usual orange: orange is the agents' fish.
+  haiku: { species: 'clownfish', width: 52, height: 31, top: 22 },
+  fable: { species: 'orca', width: 126, height: 53, top: 22 },
+};
+
+export function bigFish(model: ModelFamily | undefined): BigFish {
+  return model ? SPECIES[model] : { species: 'default', width: 64, height: 38, top: 22 };
 }
 
 /** The jar of fish food: how full (0–100) and, when empty, when the 5-hour window starts again. */

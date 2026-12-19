@@ -409,7 +409,10 @@ body {
 /* The aquarium scene background (AquariumScene.tsx): fish, the diver and the Loch Ness monster cross the whole
    width; paused while the page is hidden, still with reduced motion. */
 .aq-swim { position: absolute; left: 2%; animation: aq-swim 20s linear infinite; }
-.aq-nessie { position: absolute; left: -130px; animation: aq-nessie 30s linear infinite; }
+/* The big fish turns its own width (--fish-w, set by its species) before the right edge. */
+.aq-swim-wide { animation-name: aq-swim-wide; }
+/* The monster is 168 px wide: it starts and ends its crossing fully out of the tank. */
+.aq-nessie { position: absolute; left: -180px; animation: aq-nessie 30s linear infinite; }
 .aq-rise { animation: aq-rise 3s ease-in infinite; }
 .aq-sway { transform-origin: bottom center; animation: aq-sway 3.4s ease-in-out infinite alternate; }
 .aq-bob { animation: aq-bob 1.4s ease-in-out infinite alternate; }
@@ -423,7 +426,14 @@ body {
   98% { left: 2%; transform: scaleX(-1); }
   100% { left: 2%; transform: scaleX(1); }
 }
-@keyframes aq-nessie { from { left: -130px; } to { left: calc(100% + 10px); } }
+@keyframes aq-swim-wide {
+  0% { left: 2%; transform: scaleX(1); }
+  48% { left: calc(98% - var(--fish-w, 64px)); transform: scaleX(1); }
+  50% { left: calc(98% - var(--fish-w, 64px)); transform: scaleX(-1); }
+  98% { left: 2%; transform: scaleX(-1); }
+  100% { left: 2%; transform: scaleX(1); }
+}
+@keyframes aq-nessie { from { left: -180px; } to { left: calc(100% + 10px); } }
 @keyframes aq-rise { from { transform: translateY(0); opacity: 0.9; } to { transform: translateY(-420px); opacity: 0; } }
 @keyframes aq-sway { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
 @keyframes aq-bob { to { transform: translateY(-4px); } }
