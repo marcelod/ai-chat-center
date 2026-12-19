@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.11
+
+- The app's build and test tools were updated; nothing changes in how it works
+
 ## 0.11.10
 
 - Resuming a conversation whose worktree was deleted now resumes it in the project's main folder, instead of failing with "claude not found on the PATH"
