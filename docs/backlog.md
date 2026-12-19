@@ -460,6 +460,13 @@ Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escrit�
     - Cache frio: neve na parte de cima, em vez da teia.
     - Ferramenta por modelo: hoje só o mineiro principal muda (Opus martelete, Sonnet picareta, Haiku marreta) e os agentes usam sempre picareta. O autor quase sempre usa Opus e viu um subagente "com marreta". Conferir se a picareta dos agentes parece uma marreta, ou se o modelo da última resposta veio como Haiku. Se estiver como o esperado, mantém, mas a ferramenta tem que ficar clara.
   - **Cache frio em geral:** hoje toda cena escurece e mostra a mesma teia (`SceneExtras.tsx`). Como a teia já aparece em muitas cenas, cada cena passa a ter o seu frio. Pedido do autor: neve na janela do escritório e neve no alto da mina. Para as outras, propor no mesmo espírito (geada no vidro do aquário, neve no céu do clima e da cidade, a janela da mesa embaçada) e confirmar com o autor.
+  - **Decisões do autor (2026-12-19):**
+    - Cache frio: cada cena tem o seu (neve na janela do Escritório, neve no alto da Mina, geada no vidro do Aquário, neve caindo no Clima e na Cidade, janela embaçada na Mesa). Sai a teia comum.
+    - Balão do Clima: enche de cor de baixo para cima conforme o uso de 5 horas sobe (verde até a metade, depois amarelo e vermelho perto do limite). O termômetro sai.
+    - Computador da Mesa: o tipo segue o modelo. Haiku num notebook pequeno, Sonnet num notebook com monitor ao lado, Opus numa estação com dois monitores grandes.
+    - Canecas da Mesa: a do personagem continua, com vapor no esforço alto, e cada agente trabalhando põe mais uma caneca ao lado.
+    - Quadro do Escritório: o nome do modelo escrito e um tipo de gráfico diferente para cada modelo.
+    - Próximo passo: atualizar o artefato com as propostas para o autor aprovar vendo; só depois mandar para o dev.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
