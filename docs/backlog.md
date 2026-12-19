@@ -16,9 +16,9 @@ O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimen
 
 A tarefa agendada de análise escreve aqui o que achou em cada versão nova do Claude Code. O autor decide o que passa para "A fazer" ou para "Liberado para o dev agendado" e apaga o resto.
 
-Última versão analisada: 2.1.351 (analisada em 2026-12-17; a anterior era a 2.1.348)
+Última versão analisada: 2.1.353 (analisada em 2026-12-19; a anterior era a 2.1.351)
 
-Instalada em 2026-12-17: 2.1.351 (todas as versões abaixo já valem na máquina do autor).
+Instalada em 2026-12-19: 2.1.353 (todas as versões abaixo já valem na máquina do autor).
 
 #### 2.1.339 (analisada em 2026-12-13)
 
@@ -122,6 +122,31 @@ Sem efeito: 1 linha ("Bug fixes and reliability improvements").
 #### 2.1.351 (analisada em 2026-12-17)
 
 Sem efeito: 1 linha ("Bug fixes and reliability improvements").
+
+#### 2.1.352 (analisada em 2026-12-19)
+
+Pode quebrar o app:
+- `claude -p` não devolve mais só o último pedaço da resposta (nem nada quando a resposta termina em raciocínio). O rascunho de agendamentos roda `claude -p --output-format json` e lê só o `result` (`src/hub/scheduler/draftChat.ts:42` e `:85`): só melhora.
+- Uma cópia feita com `claude --bg --resume <id>` não perde mais a conversa quando é reiniciada antes do primeiro turno. É o "Retomar" do app (`src/hub/bgSessions.ts:222`): só melhora.
+- Sessões não ficam mais marcadas como "precisa de você" depois de a pergunta ser respondida com um agente em segundo plano rodando. O app tira o "Precisa de você" do `state: "blocked"` de `claude agents --json` (`src/hub/provider.ts:297`): só melhora.
+- Transcrições de sessões muito longas não crescem mais gigabytes (cada compactação gravava de novo a lista de todas as ferramentas). O hub lê essas transcrições (`src/hub/transcript/`): só melhora.
+- Uma mensagem enviada depois de `/clear` com o Claude trabalhando não se perde mais. O waiter `async` do `SessionStart` de `clear|fork` (`plugin/hooks/hooks.json`) entrega mensagens do app nessa hora: só melhora; entra na conferência de `/clear` das 2.1.345 e 2.1.347.
+
+Sem efeito: 107 linhas.
+
+#### 2.1.353 (analisada em 2026-12-19)
+
+Pode quebrar o app:
+- `claude agents` não corta mais perguntas longas numa linha, e a segunda pergunta de uma sessão em segundo plano não some mais depois da primeira. O "Precisa de você" vem do `state` de `claude agents --json` (`src/hub/provider.ts:297`): só melhora; vale guardar uma amostra nova em `test/fixtures/claude-code/` (ver a 2.1.346).
+- `claude -p`: campo novo `earlier_results` no JSON; não volta mais vazio quando a resposta troca para o modelo reserva; não inventa mais chamadas de ferramenta com `--tools ""`. O rascunho de agendamentos usa exatamente `-p --tools ""` e lê só `result` e `is_error` (`src/hub/scheduler/draftChat.ts:42` e `:85`): campo a mais ignorado, o resto só melhora.
+- `disableAllHooks` no `~/.claude/settings.json` passa a valer acima do `.claude/settings.json` de um projeto. Desligaria todos os hooks do app (`plugin/hooks/hooks.json`) em qualquer projeto; o autor não usa esse ajuste hoje: sem efeito.
+- O pedido de um site bloqueado pela sandbox virou duas linhas curtas embaixo do comando, com `ctrl+x d` novo para negar e passar ao próximo; o pedido também não some mais depois de uma mensagem na fila. O modo terminal não lê esse cartão (`src/hub/terminalScreen.ts`); a mensagem do app chega como mensagem na fila (`src/hooks/waiter.ts`, `asyncRewake`), então só melhora. Continua valendo a conferência do item da 2.1.349 (notificação desse pedido).
+- O diálogo de confiança na pasta ao abrir mostra só a pasta e um aviso. O app reconhece a recusa pelo texto do erro de `claude --bg` (`isUntrustedError` em `src/hub/routes/background.ts`), não pelo diálogo: sem efeito; conferir no próximo uso de uma pasta nova que o texto do erro não mudou.
+
+Vale trazer para o app:
+- Com o `ctrl+x d`, o cartão da sandbox sugerido na 2.1.349 ganharia o terceiro botão "Negar" pelo modo terminal (`Ctrl+X O`, `Ctrl+X Y`, `Ctrl+X D`). Ligado ao item da 2.1.349 e ao item "Trocar o modo de permissão pelo app".
+
+Sem efeito: 128 linhas.
 
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
