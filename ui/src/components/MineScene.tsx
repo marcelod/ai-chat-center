@@ -31,8 +31,26 @@ const layoutOf = lastOf((key) => {
 
 // ---------- the mountain (drawn once per size and time of day) ----------
 
-function paintMountain(c: Ctx, W: number, H: number, night: boolean): void {
+/** The tops of the far and the near hills at x (the snow of a cold cache follows them). */
+const farTop = (x: number) => 92 - Math.sin(x / 210 + 1) * 18 - seeded(x + 5) * 5;
+const nearTop = (x: number) => 114 - Math.sin(x / 140) * 10 - seeded(x) * 5;
+
+/** A band of snow `depth` units deep (plus up to `rough` more) along the ridge `top`, from 0 to W. */
+function ridgeSnow(c: Ctx, W: number, step: number, top: (x: number) => number, depth: number, rough: number, fill: string): void {
+  c.fillStyle = fill;
+  c.beginPath();
+  c.moveTo(0, top(0) - 0.5);
+  let last = 0;
+  for (let x = step; x <= W + step; x += step) c.lineTo((last = x), top(x) - 0.5);
+  for (let x = last; x >= 0; x -= step) c.lineTo(x, top(x) + depth + seeded(x + 70) * rough);
+  c.fill();
+}
+
+function paintMountain(c: Ctx, W: number, H: number, night: boolean, snow: boolean): void {
   const L = mineLayout(W, H);
+  // a cold cache: the colours of its snow (the scene is dimmed over it by SceneOverlays)
+  const snowFront = night ? '#c7d2e2' : '#f4f8fc';
+  const snowBack = night ? '#aab8cc' : '#e4edf6';
   const sky = c.createLinearGradient(0, 0, 0, SURFACE);
   sky.addColorStop(0, night ? '#0b1634' : '#6dbcef');
   sky.addColorStop(1, night ? '#26375f' : '#d8efff');
@@ -57,27 +75,42 @@ function paintMountain(c: Ctx, W: number, H: number, night: boolean): void {
   c.fillStyle = night ? '#1c3326' : '#8fbf7a';
   c.beginPath();
   c.moveTo(0, SURFACE);
-  for (let x = 0; x <= W + 30; x += 30) c.lineTo(x, 92 - Math.sin(x / 210 + 1) * 18 - seeded(x + 5) * 5);
+  for (let x = 0; x <= W + 30; x += 30) c.lineTo(x, farTop(x));
   c.lineTo(W, SURFACE);
   c.fill();
+  if (snow) ridgeSnow(c, W, 30, farTop, 10, 6, snowBack);
   c.fillStyle = night ? '#24402c' : '#6aa25a';
   c.beginPath();
   c.moveTo(0, SURFACE + 2);
-  for (let x = 0; x <= W + 40; x += 40) c.lineTo(x, 114 - Math.sin(x / 140) * 10 - seeded(x) * 5);
+  for (let x = 0; x <= W + 40; x += 40) c.lineTo(x, nearTop(x));
   c.lineTo(W, SURFACE + 2);
   c.fill();
+  if (snow) ridgeSnow(c, W, 40, nearTop, 13, 6, snowFront);
   for (let k = 0; k * 70 < W; k++) {
     const x = k * 70 + seeded(k + 30) * 40;
     if (x > L.shaft - 70 && x < L.shaft + 120) continue;
     const y = 120 - Math.sin(x / 140) * 10;
     c.fillStyle = night ? '#3b2a1c' : '#6b4a2b';
     c.fillRect(x - 1.5, y - 8, 3, 9);
+    const top = y - 26 - seeded(k) * 8;
     c.fillStyle = night ? '#173022' : '#3f7a3c';
     c.beginPath();
-    c.moveTo(x, y - 26 - seeded(k) * 8);
+    c.moveTo(x, top);
     c.lineTo(x + 9, y - 6);
     c.lineTo(x - 9, y - 6);
     c.fill();
+    if (snow) {
+      // a cap of snow on the top half of the tree, its lower edge uneven
+      const d = (y - 6 - top) * 0.45;
+      const half = (9 * d) / (y - 6 - top);
+      c.fillStyle = snowFront;
+      c.beginPath();
+      c.moveTo(x, top - 0.5);
+      c.lineTo(x + half, top + d);
+      c.quadraticCurveTo(x + half * 0.45, top + d * 0.8, x, top + d);
+      c.quadraticCurveTo(x - half * 0.45, top + d * 1.15, x - half, top + d);
+      c.fill();
+    }
   }
   // a cabin by the shaft when there is room on the left
   if (L.left > 140) {
@@ -89,6 +122,16 @@ function paintMountain(c: Ctx, W: number, H: number, night: boolean): void {
     c.lineTo(x, SURFACE - 50);
     c.lineTo(x + 32, SURFACE - 28);
     c.fill();
+    if (snow) {
+      c.fillStyle = snowFront;
+      c.beginPath();
+      c.moveTo(x - 33, SURFACE - 27);
+      c.lineTo(x, SURFACE - 52);
+      c.lineTo(x + 33, SURFACE - 27);
+      c.quadraticCurveTo(x + 20, SURFACE - 33, x, SURFACE - 44);
+      c.quadraticCurveTo(x - 20, SURFACE - 31, x - 33, SURFACE - 27);
+      c.fill();
+    }
     rr(c, x - 16, SURFACE - 22, 12, 10, 1, night ? '#ffd97a' : '#bfe3f7');
     rr(c, x + 6, SURFACE - 20, 10, 20, 1, night ? '#2e2018' : '#5a3b24');
     if (night) glow(c, x - 10, SURFACE - 17, 26, '255,210,120', 0.5);
@@ -174,6 +217,32 @@ function paintMountain(c: Ctx, W: number, H: number, night: boolean): void {
     c.lineWidth = 2;
     line(c, L.shaft + 42, ty - 4, L.face - 6, ty - 4);
   });
+  if (snow) {
+    // snow on the ground, over the rim of the shaft but not into it, drifts banked against its mouth, and flakes
+    // caught inside it
+    c.fillStyle = snowFront;
+    c.beginPath();
+    c.moveTo(0, SURFACE + 3);
+    for (let x = 0; x < W + 20; x += 20) c.lineTo(x, SURFACE - 6 - seeded(x + 3) * 3);
+    c.lineTo(W, SURFACE + 3);
+    c.lineTo(L.shaft + 42, SURFACE + 3);
+    c.lineTo(L.shaft + 42, SURFACE);
+    c.lineTo(L.shaft, SURFACE);
+    c.lineTo(L.shaft, SURFACE + 3);
+    c.closePath();
+    c.fill();
+    c.beginPath();
+    c.moveTo(L.shaft - 24, SURFACE);
+    c.quadraticCurveTo(L.shaft - 10, SURFACE - 12, L.shaft, SURFACE - 7);
+    c.lineTo(L.shaft, SURFACE + 2);
+    c.fill();
+    c.beginPath();
+    c.moveTo(L.shaft + 42, SURFACE - 7);
+    c.quadraticCurveTo(L.shaft + 54, SURFACE - 12, L.shaft + 68, SURFACE);
+    c.lineTo(L.shaft + 42, SURFACE + 2);
+    c.fill();
+    for (let k = 0; k < 7; k++) circle(c, L.shaft + 4 + seeded(k + 2400) * 34, SURFACE + 6 + seeded(k + 2500) * 60, 0.9 + seeded(k + 2600) * 0.9, 'rgba(255,255,255,0.85)');
+  }
   // headframe legs
   const sx = L.shaft + 21;
   c.strokeStyle = night ? '#4a321c' : '#5b3d22';
@@ -184,6 +253,13 @@ function paintMountain(c: Ctx, W: number, H: number, night: boolean): void {
   c.lineWidth = 3;
   line(c, sx - 24, 112, sx + 15, 75);
   line(c, sx + 24, 112, sx - 15, 75);
+  if (snow) {
+    c.strokeStyle = snowFront;
+    c.lineCap = 'round';
+    c.lineWidth = 3;
+    line(c, sx - 21, 97, sx + 21, 97);
+    c.lineCap = 'butt';
+  }
 }
 
 // ---------- things drawn every frame ----------
@@ -216,14 +292,14 @@ function drawCart(c: Ctx, x: number, ty: number, load: 'ore' | 'rubble', tilt: n
 function drawMiner(c: Ctx, f: Frame, t: number, p: Miner, L: Layout): void {
   const m = f.m;
   const ty = L.floors[p.tunnel];
-  const tool = p.main ? m.tool : 'pickaxe';
+  const tool = p.tool;
   if (p.spot !== null) {
     const x = L.spots[p.spot] ?? L.spots[L.spots.length - 1];
     // rubble pile in front of the miner
     for (let k = 0; k < m.rubble * 2; k++) circle(c, x + 26 + (k % 3) * 5, ty - 4 - Math.floor(k / 3) * 4, 3 + seeded(p.id * 7 + k) * 1.5, k % 2 ? '#6d5c4b' : '#7c6a58');
     if (p.pose === 'swing' && !f.still) {
       const hit = Math.sin(t * (tool === 'hammer' ? 8 : 5) * m.swing + LOOKS[p.id].ph);
-      if (hit > 0.9 || tool === 'drill') for (let k = 0; k < 4; k++) circle(c, x + 28 + k * 3 + (tool === 'drill' ? 8 : 0), ty - 16 - k * 3 - ((t * 9) % 1) * 3, 1.4, '#e9dcc4');
+      if (hit > 0.9 || tool === 'drill') for (let k = 0; k < 4; k++) circle(c, x + 28 + k * 3 + (tool === 'drill' ? 16 : 0), ty - 16 - k * 3 - ((t * 9) % 1) * 3, 1.4, '#e9dcc4');
     }
     glow(c, x + 6, ty - 40, 30, '255,246,190', 0.3);
     person(c, x, ty - 2, MINER_S, { t, pose: p.pose === 'swing' ? 'swing' : 'idle', look: LOOKS[p.id], tool, lines: p.main && m.swingLines, speed: m.swing, sweat: p.sweat });
@@ -252,7 +328,8 @@ function drawFrame(c: Ctx, f: Frame, layer: Layer, t: number, w: number, h: numb
   c.clearRect(0, 0, w, h);
   c.save();
   c.scale(box.scale, box.scale);
-  const rock = layer.get(`${Math.round(W)}x${Math.round(H)}|${night}|${dpr}|${box.scale.toFixed(3)}`, W, H, dpr * box.scale, (g) => paintMountain(g, W, H, night));
+  // the snow of a cold cache is part of the cached mountain, so it is in the key
+  const rock = layer.get(`${Math.round(W)}x${Math.round(H)}|${night}|${m.snow}|${dpr}|${box.scale.toFixed(3)}`, W, H, dpr * box.scale, (g) => paintMountain(g, W, H, night, m.snow));
   if (rock) c.drawImage(rock, 0, 0, W, H);
   const { L, props } = layoutOf(`${W}x${H}`);
   const sx = L.shaft + 21;
@@ -459,8 +536,8 @@ function drawFrame(c: Ctx, f: Frame, layer: Layer, t: number, w: number, h: numb
 
 /**
  * The mine scene: a cut through the mountain with three tunnels and a shaft; a miner for the conversation (the
- * orange helmet) and one per working subagent, the shaft lantern's oil for the 5-hour usage, and the reactions.
- * Drawn on a canvas; the tunnels fill the right side. Animates only while the page is visible; one still frame
+ * orange helmet) and one per working subagent, the shaft lantern's oil for the 5-hour usage, and the reactions (a
+ * cold cache puts snow on the hills, the ground and the mouth of the shaft, under the shared dimming). Drawn on a canvas; the tunnels fill the right side. Animates only while the page is visible; one still frame
  * with reduced motion.
  */
 export function MineScene({ view, now = defaultNow }: { view: SceneView; now?: () => Date }) {
@@ -488,6 +565,7 @@ export function MineScene({ view, now = defaultNow }: { view: SceneView; now?: (
       data-people={m.miners.length}
       data-mood={view.mood}
       data-tool={m.tool}
+      data-cold-snow={m.snow || undefined}
       data-swing-lines={m.swingLines || undefined}
       data-bell={m.bell || undefined}
       data-haul={m.haul || undefined}

@@ -404,28 +404,16 @@ export function person(c: Ctx, x: number, y: number, s: number, o: PersonOpts): 
     line(c, 4, sh, 10, -20 + by + breathe);
     circle(c, -5, -13.5 + by, 1.9, look.skin);
     circle(c, 10, -20 + by + breathe, 1.9, look.skin);
-    if (o.tool) {
-      c.strokeStyle = '#7a5531';
-      c.lineWidth = 2.2;
-      line(c, 12, -0.5, 11, -24 + by);
-      c.strokeStyle = o.tool === 'drill' ? '#d1a33a' : o.tool === 'hammer' ? '#6b7178' : '#9aa3ab';
-      c.lineWidth = o.tool === 'pickaxe' ? 2.6 : 4;
-      if (o.tool === 'pickaxe') {
-        c.beginPath();
-        c.moveTo(4, -22 + by);
-        c.quadraticCurveTo(11, -27 + by, 18, -22 + by);
-        c.stroke();
-      } else line(c, 8, -25 + by, 14, -25 + by);
-    }
+    // the tool rests beside the miner, each in its own shape (see toolAt; only the mine passes a tool)
+    if (o.tool === 'drill') drillAt(c, 13, -30, Math.PI / 2, 0);
+    else if (o.tool === 'hammer') toolAt(c, 'hammer', 11, -20 + by, Math.PI / 2, 15);
+    else if (o.tool === 'pickaxe') toolAt(c, 'pickaxe', 12, -0.5, -Math.PI / 2 - 0.06, 25);
   } else if (pose === 'flee' && o.tool) {
     // tool over the shoulder
     line(c, 2, sh, 8, -30 + by);
-    c.strokeStyle = '#7a5531';
-    c.lineWidth = 2.2;
-    line(c, -10, -22 + by, 10, -36 + by);
-    c.strokeStyle = '#9aa3ab';
-    c.lineWidth = 2.6;
-    line(c, -12, -18 + by, -8, -27 + by);
+    circle(c, 8, -30.5 + by, 1.9, look.skin);
+    if (o.tool === 'drill') drillAt(c, 0, -30 + by, Math.PI, 0);
+    else toolAt(c, o.tool === 'hammer' ? 'hammer' : 'pickaxe', 9, -33 + by, 2.55, o.tool === 'hammer' ? 12 : 21);
   } else {
     const a = Math.sin(t * walkRate * sp + look.ph) * 0.7;
     line(c, 0, sh, Math.sin(-a) * 8, -14 + by);
@@ -483,17 +471,27 @@ function swingArm(c: Ctx, t: number, sp: number, look: Look, sh: number, tool: T
   if (tool === 'drill') {
     // a jackhammer held level against the rock, shaking
     const j = Math.sin(t * 60 * sp) * 0.8;
-    line(c, 2, sh, 9, -19 + j);
-    line(c, -3, sh, 7, -16 + j);
-    rr(c, 8, -24 + j, 12, 9, 2, '#d1a33a');
-    rr(c, 10, -27 + j, 4, 4, 1, '#3a3a3a');
-    c.strokeStyle = '#9aa3ab';
-    c.lineWidth = 2.4;
-    line(c, 20, -19.5 + j, 30, -19.5 + j);
+    drillAt(c, 7, -19.5, 0, j);
+    c.strokeStyle = look.shirt;
+    c.lineWidth = 3.6;
+    line(c, 2, sh, 6, -20 + j);
+    line(c, -3, sh, 10, -14 + j);
+    circle(c, 6, -20 + j, 1.9, look.skin);
+    circle(c, 10, -14 + j, 1.9, look.skin);
+    // vibration marks: always on, it is a power tool
+    c.strokeStyle = 'rgba(255,240,200,0.8)';
+    c.lineWidth = 0.9;
+    for (let k = 0; k < 2; k++) {
+      const yy = k ? -11.5 : -28;
+      c.beginPath();
+      c.moveTo(9, yy + j);
+      for (let q = 1; q <= 4; q++) c.lineTo(9 + q * 2.5, yy + (q % 2 ? -1.4 : 1.4) + j);
+      c.stroke();
+    }
     if (lines) {
       c.strokeStyle = 'rgba(255,240,200,0.75)';
       c.lineWidth = 1;
-      for (let k = 0; k < 3; k++) line(c, 31 + k * 2, -24 + k * 4, 35 + k * 2, -25 + k * 4);
+      for (let k = 0; k < 3; k++) line(c, 38 + k * 2, -24 + k * 4, 42 + k * 2, -25 + k * 4);
     }
     return;
   }
@@ -504,9 +502,7 @@ function swingArm(c: Ctx, t: number, sp: number, look: Look, sh: number, tool: T
   const ey = sh + Math.sin(a) * 11;
   line(c, 2, sh, ex, ey);
   circle(c, ex, ey, 1.9, look.skin);
-  const len = tool === 'hammer' ? 8 : 13;
-  const hx = ex + Math.cos(a) * len;
-  const hy = ey + Math.sin(a) * len;
+  const len = tool === 'hammer' ? 9 : 16;
   if (lines) {
     c.strokeStyle = 'rgba(255,240,200,0.55)';
     c.lineWidth = 1.2;
@@ -517,21 +513,74 @@ function swingArm(c: Ctx, t: number, sp: number, look: Look, sh: number, tool: T
     c.arc(2, sh, 7 + len, a - 0.7, a - 0.2);
     c.stroke();
   }
+  toolAt(c, tool === 'hammer' ? 'hammer' : 'pickaxe', ex, ey, a, len);
+}
+
+/**
+ * A pickaxe or a sledgehammer held at (ex, ey), its handle `len` units long at angle `a`. The two must not be
+ * mixed up at the mine's scale (the author's scene review saw an old pickaxe as a sledgehammer). The pickaxe has a long handle and a
+ * curved, double-pointed steel head across it; the sledgehammer a short, thicker handle and a heavy block.
+ */
+export function toolAt(c: Ctx, tool: 'pickaxe' | 'hammer', ex: number, ey: number, a: number, len: number): void {
+  const dx = Math.cos(a);
+  const dy = Math.sin(a);
+  const nx = -dy;
+  const ny = dx;
+  const hx = ex + dx * len;
+  const hy = ey + dy * len;
   c.strokeStyle = '#7a5531';
-  c.lineWidth = 2.4;
-  line(c, ex, ey, hx, hy);
-  const nx = Math.cos(a + 1.57);
-  const ny = Math.sin(a + 1.57);
+  c.lineWidth = tool === 'hammer' ? 2.8 : 2.2;
+  line(c, ex - dx * 2, ey - dy * 2, hx, hy);
   if (tool === 'hammer') {
-    c.strokeStyle = '#6b7178';
-    c.lineWidth = 4.2;
-    line(c, hx + nx * 3.5, hy + ny * 3.5, hx - nx * 3.5, hy - ny * 3.5);
-  } else {
-    c.strokeStyle = '#9aa3ab';
-    c.lineWidth = 2.6;
-    c.beginPath();
-    c.moveTo(hx + nx * 7 - Math.cos(a) * 2, hy + ny * 7 - Math.sin(a) * 2);
-    c.quadraticCurveTo(hx + Math.cos(a) * 1.5, hy + Math.sin(a) * 1.5, hx - nx * 7 - Math.cos(a) * 2, hy - ny * 7 - Math.sin(a) * 2);
-    c.stroke();
+    c.save();
+    c.translate(hx, hy);
+    c.rotate(a);
+    rr(c, -4, -6.5, 8, 13, 1.2, '#4b5157');
+    rr(c, -4, -6.5, 8, 2.2, 0.8, '#8a929a');
+    rr(c, -4, 4.3, 8, 2.2, 0.8, '#8a929a');
+    c.restore();
+    return;
   }
+  // a crescent: two pointed tips bent away from the hands, filled so it reads as steel, not a bar
+  c.fillStyle = '#c3cad1';
+  c.beginPath();
+  c.moveTo(hx + nx * 10.5 - dx * 4.5, hy + ny * 10.5 - dy * 4.5);
+  c.quadraticCurveTo(hx + dx * 6.5, hy + dy * 6.5, hx - nx * 10.5 - dx * 4.5, hy - ny * 10.5 - dy * 4.5);
+  c.quadraticCurveTo(hx - dx * 0.5, hy - dy * 0.5, hx + nx * 10.5 - dx * 4.5, hy + ny * 10.5 - dy * 4.5);
+  c.fill();
+  c.strokeStyle = '#5f676f';
+  c.lineWidth = 0.6;
+  c.stroke();
+  circle(c, hx + dx * 0.6, hy + dy * 0.6, 1.3, '#5f676f');
+}
+
+/** A jackhammer at (x, y) turned by `a`, shaken by `j`: a yellow body with grooves, an air hose and a long spiral bit. */
+export function drillAt(c: Ctx, x: number, y: number, a: number, j: number): void {
+  c.save();
+  c.translate(x, y + j);
+  c.rotate(a);
+  c.strokeStyle = '#1f1f1f';
+  c.lineWidth = 1.6;
+  c.beginPath();
+  c.moveTo(-2, 2);
+  c.quadraticCurveTo(-12, 10, -16, 18);
+  c.stroke();
+  c.strokeStyle = '#222';
+  c.lineWidth = 2;
+  c.beginPath();
+  c.arc(-1, 0, 4.2, Math.PI / 2, Math.PI * 1.5);
+  c.stroke();
+  rr(c, -1, -5.5, 15, 11, 2.5, '#e3b230');
+  rr(c, -1, -5.5, 15, 3, 1.5, '#f2cc5a');
+  c.strokeStyle = '#8a6a14';
+  c.lineWidth = 0.8;
+  for (let k = 0; k < 3; k++) line(c, 3 + k * 3, -2, 3 + k * 3, 3.5);
+  rr(c, 14, -2.6, 4, 5.2, 1, '#3a3a3a');
+  c.strokeStyle = '#c3cad1';
+  c.lineWidth = 2.2;
+  line(c, 18, 0, 30, 0);
+  c.strokeStyle = '#6b737b';
+  c.lineWidth = 0.7;
+  for (let k = 0; k < 4; k++) line(c, 19 + k * 2.6, -1.3, 20.4 + k * 2.6, 1.3);
+  c.restore();
 }

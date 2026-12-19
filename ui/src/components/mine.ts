@@ -30,14 +30,18 @@ export type Miner = {
   /** Walking speed (design units a second), 0 at the face. */
   speed: number;
   sweat: boolean;
+  /** What the miner digs with: the main miner's follows the model, the agents always have a pickaxe. */
+  tool: MineTool;
 };
 
 export type MineModel = {
   stage: SceneStage;
   time: 'day' | 'night';
   miners: Miner[];
-  /** The main miner's tool, from the model family (a pickaxe when unknown). */
+  /** The main miner's tool, from the model family (a pickaxe when unknown); the agents always dig with a pickaxe. */
   tool: MineTool;
+  /** A cold cache: snow on the hills, the ground and the mouth of the shaft (static, in the cached mountain). */
+  snow: boolean;
   /** Swing lines behind the tools (high effort), and faster swings. */
   swingLines: boolean;
   /** Swing speed: fast with high effort, slow at rest. */
@@ -86,22 +90,24 @@ export function mineModel(view: SceneView, day: boolean): MineModel {
   const n = crewSize(view);
   const working = view.mood === 'working';
   const speed = moodPace(view.mood);
+  const mainTool: MineTool = view.model ? TOOL[view.model] : 'pickaxe';
   const miners: Miner[] = [];
   for (let i = 0; i < n; i++) {
+    const tool: MineTool = i === 0 ? mainTool : 'pickaxe';
     const tunnel = (i % 3) as 0 | 1 | 2;
     const sweat = stage >= 3 || (i === 0 && view.longTurn) || (view.longTurn && working);
     if (walks(i, stage)) {
       const pose: MinerPose = stage === 4 ? 'flee' : stage === 3 ? 'run' : 'walk';
-      miners.push({ id: i, main: i === 0, tunnel, spot: null, pose, speed: Math.round((WALK_SPEED[stage] + seeded(i) * 30) * speed), sweat });
+      miners.push({ id: i, main: i === 0, tunnel, spot: null, pose, speed: Math.round((WALK_SPEED[stage] + seeded(i) * 30) * speed), sweat, tool });
     } else {
-      miners.push({ id: i, main: i === 0, tunnel, spot: Math.floor(i / 3), pose: working ? 'swing' : 'rest', speed: 0, sweat });
+      miners.push({ id: i, main: i === 0, tunnel, spot: Math.floor(i / 3), pose: working ? 'swing' : 'rest', speed: 0, sweat, tool });
     }
   }
   return {
     stage,
     time: day ? 'day' : 'night',
     miners,
-    tool: view.model ? TOOL[view.model] : 'pickaxe',
+    tool: mainTool,
     swingLines: view.effortHigh,
     swing: (view.effortHigh ? 1.6 : 1) * speed,
     bell: view.waiting,
@@ -118,6 +124,7 @@ export function mineModel(view: SceneView, day: boolean): MineModel {
     longTurn: view.longTurn,
     oil: resourceOf(view.usage),
     wheel: stage === 4 ? 6 : stage >= 2 ? 2.5 : 1.2,
+    snow: view.cold,
   };
 }
 

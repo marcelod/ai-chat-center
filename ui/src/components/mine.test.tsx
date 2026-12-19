@@ -15,7 +15,7 @@ const bgSession = (over: Partial<SessionView> = {}): SessionView => ({
   ...over,
 });
 
-import { mineLayout, mineModel, SPOTS, SURFACE, TUNNEL_H, type Miner } from './mine';
+import { mineLayout, mineModel, SPOTS, SURFACE, TUNNEL_H, type Miner, type MineTool } from './mine';
 import { MineScene } from './MineScene';
 import { sceneView, usageLevel, USED_AT_STAGE, type SceneStage, type SceneView } from './scene';
 import { installCanvas, mockHidden, mockReducedMotion } from './testCanvas';
@@ -48,7 +48,7 @@ describe('mine model', () => {
   });
 
   it('one miner for the conversation at the top tunnel face, one more per agent across the tunnels, up to 12', () => {
-    expect(model().miners).toEqual([{ id: 0, main: true, tunnel: 0, spot: 0, pose: 'swing', speed: 0, sweat: false }]);
+    expect(model().miners).toEqual([{ id: 0, main: true, tunnel: 0, spot: 0, pose: 'swing', speed: 0, sweat: false, tool: 'pickaxe' }]);
     const five = model({ agents: 4 }).miners;
     expect(five).toHaveLength(5);
     expect(five.map((p) => p.tunnel)).toEqual([0, 1, 2, 0, 1]);
@@ -80,11 +80,31 @@ describe('mine model', () => {
     expect(hard.swing).toBeGreaterThan(1);
   });
 
-  it("the main miner's tool follows the model: a drill for Opus, a pickaxe for Sonnet, a hammer for Haiku", () => {
-    expect(model({ model: 'opus' }).tool).toBe('drill');
-    expect(model({ model: 'sonnet' }).tool).toBe('pickaxe');
-    expect(model({ model: 'haiku' }).tool).toBe('hammer');
+  it("the main miner's tool follows the model: a drill for Opus and Fable, a pickaxe for Sonnet, a hammer for Haiku", () => {
+    const tools = { opus: 'drill', fable: 'drill', sonnet: 'pickaxe', haiku: 'hammer' } as const;
+    for (const [family, tool] of Object.entries(tools) as [keyof typeof tools, MineTool][]) {
+      const m = model({ model: family, agents: 4 });
+      expect(m.tool).toBe(tool);
+      expect(m.miners[0]).toMatchObject({ main: true, tool });
+    }
+    // an unknown model (or the model reaction off): a pickaxe, as before
     expect(model().tool).toBe('pickaxe');
+    expect(model().miners[0].tool).toBe('pickaxe');
+  });
+
+  it('the agents always dig with a pickaxe, whatever the model, at work, at rest and on the move', () => {
+    for (const family of ['opus', 'fable', 'sonnet', 'haiku', undefined] as const)
+      for (const over of [{}, { mood: 'stopped' as const }, { stage: 3 as SceneStage }, { stage: 4 as SceneStage }]) {
+        const agents = model({ model: family, agents: 11, ...over }).miners.filter((p) => !p.main);
+        expect(agents).toHaveLength(11);
+        expect(agents.every((p) => p.tool === 'pickaxe')).toBe(true);
+      }
+  });
+
+  it('a cold cache puts snow on top of the mine, only while cold', () => {
+    expect(model().snow).toBe(false);
+    expect(model({ cold: true }).snow).toBe(true);
+    expect(model({ cold: true, stage: 4 }, false).snow).toBe(true);
   });
 
   it('a compaction sends a cart with the rubble to the shaft and clears the piles', () => {
@@ -206,10 +226,62 @@ describe('MineScene', () => {
     }
   });
 
-  it('a cold cache dims the mine and queued app messages show an envelope', () => {
+  it('a cold cache dims the mine and snows on it; queued app messages show an envelope', () => {
     renderMine(sceneView({ stage: 1, cold: true, queued: 2 }));
     expect(screen.getByTestId('scene-cold')).toBeInTheDocument();
+    expect(screen.getByTestId('mine-scene')).toHaveAttribute('data-cold-snow', 'true');
     expect(screen.getByTestId('scene-queue')).toHaveTextContent('2');
+  });
+
+  it('no snow while the cache is warm', () => {
+    renderMine(sceneView({ stage: 1 }));
+    expect(screen.getByTestId('mine-scene')).not.toHaveAttribute('data-cold-snow');
+    expect(screen.queryByTestId('scene-cold')).toBeNull();
+  });
+
+  it('the snow is painted into the mountain, still with reduced motion, and repaints it when the cache goes cold', () => {
+    const restore = mockReducedMotion(true);
+    const fills = () => canvas.contexts.reduce((n, c) => n + c.fill.mock.calls.length, 0);
+    const mine = (view: SceneView) => (
+      <LangProvider lang="en">
+        <MineScene view={view} now={() => new Date(2026, 11, 10, 10, 0)} />
+      </LangProvider>
+    );
+    try {
+      const { rerender } = render(mine(sceneView({ stage: 1 })));
+      const f0 = fills();
+      // a new frame over the cached mountain
+      rerender(mine(sceneView({ stage: 2 })));
+      const f1 = fills();
+      // the same frame, and the mountain painted again with its snow
+      rerender(mine(sceneView({ stage: 2, cold: true })));
+      const f2 = fills();
+      expect(screen.getByTestId('mine-scene')).toHaveAttribute('data-animating', 'false');
+      expect(screen.getByTestId('mine-scene')).toHaveAttribute('data-cold-snow', 'true');
+      expect(f1).toBeGreaterThan(f0);
+      expect(f2 - f1).toBeGreaterThan(f1 - f0);
+    } finally {
+      restore();
+    }
+  });
+
+  it('draws every tool at work, at rest and fleeing, warm and cold, by day and by night', () => {
+    const restore = mockHidden(true);
+    try {
+      for (const family of ['opus', 'fable', 'sonnet', 'haiku', undefined] as const)
+        for (const over of [{ mood: 'working' as const }, { mood: 'stopped' as const }, { stage: 4 as SceneStage }])
+          for (const [cold, h] of [
+            [false, 10],
+            [true, 23],
+          ] as const) {
+            const { unmount } = renderMine(sceneView({ model: family, agents: 3, effortHigh: true, cold, ...over }), h);
+            expect(screen.getByTestId('mine-scene')).toHaveAttribute('data-tool', family === 'opus' || family === 'fable' ? 'drill' : family === 'haiku' ? 'hammer' : 'pickaxe');
+            unmount();
+          }
+      expect(canvas.contexts.some((c) => c.drawImage.mock.calls.length > 0)).toBe(true);
+    } finally {
+      restore();
+    }
   });
 
   it('still renders without a 2D context', () => {
