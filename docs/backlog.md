@@ -447,7 +447,19 @@ Pedido do autor: revisar todos os fundos (Clima, Cidade, Mesa, Aquário, Escrit�
     - Hoje o modelo é o tamanho da caneca; passar para o computador.
     - Os agentes trabalhando, hoje robôs pequenos, passam a ser canecas na mesa, uma por agente.
     - O uso de 5 horas continua no cofrinho.
-  - Aquário, Escritório e Mina: ainda não revisados.
+  - **Aquário** (`AquariumScene.tsx`, `aquarium.ts`):
+    - Peixe laranja só para agente trabalhando; nenhum outro peixe laranja na cena.
+    - O peixe grande do modelo muda de espécie, em vez de só de tamanho: Opus um tubarão, Sonnet uma raia, Haiku um peixe-palhaço, Fable uma orca (pouco usado). Hoje `ModelFamily` só tem opus, sonnet e haiku; o Fable precisa entrar em `scene.ts` e no reconhecimento do modelo.
+    - O pote de ração (uso de 5 horas) faz sentido, mas o desenho ficou muito ruim; redesenhar.
+    - O monstro do lago Ness (aos 90% do contexto) pode ser um pouco maior.
+  - **Escritório** (`OfficeScene.tsx`, `office.ts`, `crew.ts`):
+    - A máquina de café (uso de 5 horas) não dá para reconhecer, ainda mais em cima de um armário; redesenhar e rever o lugar.
+    - O modelo sai do tamanho do monitor, que quase não se vê, e vai para o quadro com o gráfico na parede do fundo.
+    - Cache frio: neve na janela, em vez da teia.
+  - **Mina** (`MineScene.tsx`, `mine.ts`):
+    - Cache frio: neve na parte de cima, em vez da teia.
+    - Ferramenta por modelo: hoje só o mineiro principal muda (Opus martelete, Sonnet picareta, Haiku marreta) e os agentes usam sempre picareta. O autor quase sempre usa Opus e viu um subagente "com marreta". Conferir se a picareta dos agentes parece uma marreta, ou se o modelo da última resposta veio como Haiku. Se estiver como o esperado, mantém, mas a ferramenta tem que ficar clara.
+  - **Cache frio em geral:** hoje toda cena escurece e mostra a mesma teia (`SceneExtras.tsx`). Como a teia já aparece em muitas cenas, cada cena passa a ter o seu frio. Pedido do autor: neve na janela do escritório e neve no alto da mina. Para as outras, propor no mesmo espírito (geada no vidro do aquário, neve no céu do clima e da cidade, a janela da mesa embaçada) e confirmar com o autor.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
