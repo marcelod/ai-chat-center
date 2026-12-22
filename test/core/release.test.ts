@@ -6,7 +6,7 @@ import path from 'node:path';
 // @ts-expect-error plain JavaScript without type declarations
 import * as script from '../../scripts/release.mjs';
 
-const { changelogEntries, compareVersions, decide, parseRemoteTags, release, run } = script;
+const { changelogEntries, compareVersions, decide, parseReleases, parseRemoteTags, release, run } = script;
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -56,8 +56,23 @@ describe('release decision', () => {
     expect(plan.notes.match(/^## .+$/gm)).toEqual(['## 0.11.16', '## 0.11.15', '## 0.11.14']);
   });
 
-  it('an older version published after a newer one is not marked as latest', () => {
-    expect(decide({ ...facts, tags: new Map([...facts.tags, ['v0.11.17', B]]) })).toMatchObject({ action: 'tag-and-release', notes: '- Sixteen', latest: false });
+  it('the text starts after the last version with a Release, not after a version that got only its tag', () => {
+    // 0.11.15 has a tag and no Release: its entry would be in no Release at all.
+    expect(decide({ ...facts, released: ['v0.11.9', 'v0.11.14'] }).notes).toBe('## 0.11.16\n\n- Sixteen\n\n## 0.11.15\n\n- Fifteen\n\n- And more');
+    expect(decide({ ...facts, released: ['v0.11.15'] }).notes).toBe('- Sixteen');
+    // Only a newer version has a Release: as with none, after the last older tag.
+    expect(decide({ ...facts, released: ['v0.11.17'] }).notes).toBe('- Sixteen');
+  });
+
+  it('is marked as latest unless a newer version has a Release', () => {
+    const tags = new Map([...facts.tags, ['v0.11.17', B]]);
+    expect(decide({ ...facts, tags, released: ['v0.11.15', 'v0.11.17'] })).toMatchObject({ action: 'tag-and-release', latest: false });
+    expect(decide({ ...facts, tags, released: ['v0.11.9'] }).latest).toBe(true); // 0.11.17 has only its tag
+  });
+
+  it('a draft Release does not count as published', () => {
+    expect(parseReleases('v0.11.16\ttrue\r\nv0.11.15\tfalse\n')).toEqual(['v0.11.15']);
+    expect(parseReleases('')).toEqual([]);
   });
 
   it.each([
@@ -89,6 +104,7 @@ describe('release run, on a temporary repository', () => {
   let repo: string;
   let commits: Record<string, string>;
   let released: string[];
+  let drafts: string[];
   let calls: { args: string[]; input?: string }[];
   let logs: string[];
 
@@ -114,7 +130,7 @@ describe('release run, on a temporary repository', () => {
   /** The GitHub side: the tags live in the bare `origin`, the Releases in `released`. */
   const gh = (args: string[], input?: string): string => {
     calls.push({ args, input });
-    if (args.includes('--paginate')) return released.map((t) => `${t}\n`).join('');
+    if (args.includes('--paginate')) return [...drafts.map((t) => `${t}\ttrue\n`), ...released.map((t) => `${t}\tfalse\n`)].join('');
     if (args[1]?.endsWith('/git/tags')) {
       const { tag, message, object } = JSON.parse(input!);
       git('tag', '-a', tag, object, '-m', message);
@@ -131,14 +147,14 @@ describe('release run, on a temporary repository', () => {
     }
     throw new Error(`unexpected gh ${args.join(' ')}`);
   };
-  const publish = (options = {}) => release({ git, gh, log: (line: string) => logs.push(line), ...options });
+  const publish = (options = {}) => release({ git, gh, env: { GITHUB_ACTIONS: 'true' }, log: (line: string) => logs.push(line), ...options });
   const remoteTags = () => Object.fromEntries(parseRemoteTags(git('ls-remote', '--tags', 'origin')));
   const writes = () => calls.filter((c) => !c.args.includes('--paginate'));
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-release-'));
     repo = path.join(dir, 'repo');
-    [commits, released, calls, logs] = [{}, [], [], []];
+    [commits, released, drafts, calls, logs] = [{}, [], [], [], []];
     run('git', ['init', '-q', '--bare', path.join(dir, 'origin.git')], { cwd: dir });
     run('git', ['init', '-q', repo], { cwd: dir });
     for (const [key, value] of Object.entries({ 'user.name': 'Test', 'user.email': 'test@example.com', 'commit.gpgsign': 'false', 'tag.gpgsign': 'false', 'core.autocrlf': 'false', 'core.hooksPath': path.join(dir, 'no-hooks') })) {
@@ -157,7 +173,9 @@ describe('release run, on a temporary repository', () => {
     publish();
     expect(remoteTags()).toEqual({ 'v0.1.9': commits['0.1.9'], 'v0.1.10': commits['0.1.10'] });
     expect(commits['0.1.10']).not.toBe(head);
-    expect(git('for-each-ref', '--format=%(objecttype) %(contents:subject)', 'refs/tags/v0.1.10').trim()).toBe('tag 0.1.10');
+    // Annotated on the remote, not only in the clone.
+    const origin = gitIn(path.join(dir, 'origin.git'));
+    expect(origin('for-each-ref', '--format=%(objecttype) %(contents:subject)', 'refs/tags/v0.1.10').trim()).toBe('tag 0.1.10');
     // The text goes by stdin, and gh may not create a tag of its own.
     expect(calls.at(-1)).toEqual({ args: ['release', 'create', 'v0.1.10', '--verify-tag', '--title', 'v0.1.10', '--notes-file', '-'], input: '- Change of 0.1.10' });
 
@@ -198,6 +216,29 @@ describe('release run, on a temporary repository', () => {
     expect(writes().map((c) => c.args.slice(0, 3))).toEqual([['release', 'create', 'v0.1.10']]);
   });
 
+  it('a version that got only its tag is in the text of the next Release', () => {
+    released.push('v0.1.9');
+    build('0.1.10');
+    git('push', '-q', 'origin', 'HEAD:refs/tags/v0.1.10');
+    build('0.1.11');
+    publish();
+    expect(calls.at(-1)!.input).toBe('## 0.1.11\n\n- Change of 0.1.11\n\n## 0.1.10\n\n- Change of 0.1.10');
+  });
+
+  it('tells gh when a newer version keeps the "Latest" mark', () => {
+    build('0.1.10');
+    released.push('v0.2.0');
+    publish();
+    expect(calls.at(-1)!.args).toEqual(['release', 'create', 'v0.1.10', '--verify-tag', '--title', 'v0.1.10', '--notes-file', '-', '--latest=false']);
+  });
+
+  it('a draft of the same version does not stop the Release', () => {
+    build('0.1.10');
+    drafts.push('v0.1.10');
+    expect(publish().action).toBe('tag-and-release');
+    expect(released).toEqual(['v0.1.10']);
+  });
+
   it('a tag on another commit stops it before any change', () => {
     build('0.1.10');
     docs('one');
@@ -209,11 +250,52 @@ describe('release run, on a temporary repository', () => {
   it('a dry run only reads and prints the plan', () => {
     build('0.1.10');
     const before = remoteTags();
-    expect(publish({ dryRun: true }).action).toBe('tag-and-release');
+    expect(publish({ dryRun: true, env: {} }).action).toBe('tag-and-release'); // works anywhere
     expect(writes()).toEqual([]);
     expect(remoteTags()).toEqual(before);
     expect(logs.join('\n')).toContain(`would create the tag v0.1.10 and its Release, on ${commits['0.1.10']}`);
     expect(logs.join('\n')).toContain('- Change of 0.1.10');
+    expect(logs.join('\n')).not.toContain('Warning');
+  });
+
+  it('a dry run warns when the workflow files changed after the commit of the version', () => {
+    build('0.1.10');
+    fs.mkdirSync(path.join(repo, '.github/workflows'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '.github/workflows/ci.yml'), 'name: CI\n');
+    commit('ci: new workflow');
+    expect(publish({ dryRun: true }).action).toBe('tag-and-release');
+    const warning = logs.at(-1);
+    expect(warning).toContain('Warning');
+    expect(warning).toContain('.github/workflows/ci.yml');
+    expect(warning).toContain(`git tag -a v0.1.10 ${commits['0.1.10']} -m 0.1.10 && git push origin v0.1.10`);
+    // With the tag already there, GitHub has nothing to refuse.
+    git('push', '-q', 'origin', `${commits['0.1.10']}:refs/tags/v0.1.10`);
+    logs = [];
+    expect(publish({ dryRun: true }).action).toBe('release');
+    expect(logs.join('\n')).not.toContain('Warning');
+  });
+
+  it('publishes only in GitHub Actions', () => {
+    build('0.1.10');
+    for (const env of [undefined, {}, { GITHUB_ACTIONS: 'false' }]) expect(() => publish({ env })).toThrow('--dry-run');
+    expect(calls).toEqual([]);
+  });
+
+  it('the command reads GITHUB_ACTIONS from its environment', () => {
+    // A copy inside the temporary repository, whose remote is not on GitHub, with an invalid token: it can never publish.
+    build('0.1.10');
+    fs.mkdirSync(path.join(repo, 'scripts'));
+    fs.copyFileSync('scripts/release.mjs', path.join(repo, 'scripts/release.mjs'));
+    const start = (GITHUB_ACTIONS: string) => {
+      const { GH_REPO: _repo, ...env } = process.env;
+      return spawnSync(process.execPath, [path.join(repo, 'scripts/release.mjs')], { encoding: 'utf8', env: { ...env, GH_TOKEN: 'invalid', GITHUB_ACTIONS } });
+    };
+    const outside = start('');
+    expect(outside.status).toBe(1);
+    expect(outside.stderr).toContain('--dry-run');
+    const inside = start('true');
+    expect(inside.status).toBe(1);
+    expect(inside.stderr).toMatch(/^Release: gh /); // got as far as asking gh for the Releases
   });
 
   it('a gh failure while listing the Releases is an error, never "no Release"', () => {
@@ -252,7 +334,9 @@ describe('release run, on a temporary repository', () => {
   });
 
   it('refuses an unknown argument instead of publishing', () => {
-    const r = spawnSync(process.execPath, ['scripts/release.mjs', '--dryrun'], { encoding: 'utf8' });
+    // --dry-run and an invalid token: if the check breaks, this test still cannot publish.
+    const env = { ...process.env, GH_TOKEN: 'invalid' };
+    const r = spawnSync(process.execPath, ['scripts/release.mjs', '--dry-run', '--dryrun'], { encoding: 'utf8', env });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('usage:');
   });

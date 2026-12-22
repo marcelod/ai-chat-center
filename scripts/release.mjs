@@ -2,6 +2,7 @@
 // .github/workflows/ci.yml runs it after every other job is green on main. It needs only Node, git (full
 // history) and gh (GH_TOKEN with contents: write).
 //   node scripts/release.mjs [--dry-run]     --dry-run only reads and prints what it would do
+// Only GitHub Actions can publish: anywhere else it stops, except with --dry-run.
 // Safe to run again: it never moves a tag, and a tag left without its Release gets the Release.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -48,12 +49,28 @@ export function parseRemoteTags(output) {
   return tags;
 }
 
+/** Tag names with a published Release, from `tag<TAB>draft` lines: a draft is not public, so it does not count. */
+export function parseReleases(output) {
+  return output
+    .split(/\r?\n/)
+    .map((line) => line.split('\t'))
+    .filter(([tag, draft]) => tag && draft === 'false')
+    .map(([tag]) => tag);
+}
+
+/** The X.Y.Z versions among tag names, oldest first. */
+const versionsOf = (names) =>
+  names
+    .filter((name) => name.startsWith('v') && parseVersion(name.slice(1)))
+    .map((name) => name.slice(1))
+    .sort(compareVersions);
+
 /**
  * What to do for `version`, from facts already read:
  *   commit    the commit that set the version, or null
  *   shallow   the clone has no full history
  *   tags      Map of tag name -> commit on the remote
- *   released  tag names that already have a Release
+ *   released  tag names that already have a published Release
  *   changelog text of CHANGELOG.md
  * Returns { action: 'nothing' | 'tag-and-release' | 'release' | 'fail', ... }: `reason` for nothing and fail,
  * otherwise { tag, commit, notes, latest }.
@@ -71,12 +88,12 @@ export function decide({ version, commit, shallow, tags, released, changelog }) 
     return fail(`the tag ${tag} points at ${tagged}, but ${version} was set in ${commit}. Tags are never moved: check which one is right`);
   }
 
-  const others = [...tags.keys()]
-    .filter((name) => name !== tag && name.startsWith('v') && parseVersion(name.slice(1)))
-    .map((name) => name.slice(1))
-    .sort(compareVersions);
-  const previous = others.filter((v) => compareVersions(v, version) < 0).at(-1);
-  if (!previous) return fail(`no version tag older than ${tag} on the remote: tags are missing, so the text of the Release is unknown`);
+  // The text starts after the last version with a Release, so one that got only its tag is not lost. While no older
+  // version has a Release, it starts after the last tag.
+  const releases = versionsOf(released);
+  const newestOlder = (versions) => versions.filter((v) => compareVersions(v, version) < 0).at(-1);
+  const previous = newestOlder(releases) ?? newestOlder(versionsOf([...tags.keys()]));
+  if (!previous) return fail(`no Release or version tag older than ${tag} on the remote: tags are missing, so the text of the Release is unknown`);
 
   const entries = changelogEntries(changelog)
     .filter((e) => compareVersions(e.version, previous) > 0 && compareVersions(e.version, version) <= 0)
@@ -90,7 +107,7 @@ export function decide({ version, commit, shallow, tags, released, changelog }) 
     // The title already names the version: headings only when the text covers several.
     notes: entries.length === 1 ? entries[0].body : entries.map((e) => `## ${e.version}\n\n${e.body}`).join('\n\n'),
     // An old CI run started again must not take "Latest" from a newer version.
-    latest: compareVersions(others.at(-1), version) < 0,
+    latest: releases.every((v) => compareVersions(v, version) < 0),
   };
 }
 
@@ -120,10 +137,12 @@ export function readFacts(git, gh) {
     commit: shallow ? null : releaseCommit(version, git),
     tags: parseRemoteTags(git('ls-remote', '--tags', 'origin')),
     // The whole list, not `gh release view`: there "not found" and a network or permission failure both exit 1.
-    released: gh(['api', '--paginate', 'repos/{owner}/{repo}/releases?per_page=100', '--jq', '.[].tag_name']).split(/\r?\n/).filter(Boolean),
+    released: parseReleases(gh(['api', '--paginate', 'repos/{owner}/{repo}/releases?per_page=100', '--jq', '.[] | [.tag_name, .draft] | @tsv'])),
     changelog: git('show', 'HEAD:CHANGELOG.md'),
   };
 }
+
+const tagByHand = ({ tag, commit }) => `  git tag -a ${tag} ${commit} -m ${tag.slice(1)} && git push origin ${tag}`;
 
 /** Annotated, with the bare version as message, like the tags made by hand. */
 function createTag({ tag, commit }, gh) {
@@ -136,14 +155,16 @@ function createTag({ tag, commit }, gh) {
   } catch (e) {
     // GitHub may refuse the job token on a commit whose .github/workflows differ from main.
     throw new Error(
-      `the tag ${tag} was not created: ${e.message}\nIf GitHub refuses it, create it by hand and run this again, it then makes only the Release:\n` +
-        `  git tag -a ${tag} ${commit} -m ${version} && git push origin ${tag}`,
+      `the tag ${tag} was not created: ${e.message}\nIf GitHub refuses it, create it by hand and re-run the job, it then makes only the Release:\n${tagByHand({ tag, commit })}`,
     );
   }
 }
 
 /** Decides and, without `dryRun`, publishes. Returns the decision; throws when a command fails. */
-export function release({ git, gh, dryRun = false, log = console.log }) {
+export function release({ git, gh, env = {}, dryRun = false, log = console.log }) {
+  if (!dryRun && env.GITHUB_ACTIONS !== 'true') {
+    throw new Error('only the release job of GitHub Actions publishes. To see what it would do: node scripts/release.mjs --dry-run');
+  }
   const plan = decide(readFacts(git, gh));
   if (plan.action === 'fail') throw new Error(plan.reason);
   if (plan.action === 'nothing') {
@@ -154,6 +175,13 @@ export function release({ git, gh, dryRun = false, log = console.log }) {
   const what = plan.action === 'release' ? `the Release of the existing tag ${tag}` : `the tag ${tag} and its Release`;
   if (dryRun) {
     log(`Dry run: would create ${what}, on ${commit}${latest ? '' : ', not marked as latest'}, with this text:\n\n${notes}`);
+    const workflows = git('diff', '--name-only', commit, 'HEAD', '--', '.github/workflows').trim();
+    if (plan.action === 'tag-and-release' && workflows) {
+      log(
+        `\nWarning: these workflow files changed after the commit of ${tag}, so GitHub may refuse the tag to the release job:\n${workflows.replace(/^/gm, '  ')}\n` +
+          `If the job fails for that reason, create the tag by hand and re-run the job:\n${tagByHand(plan)}`,
+      );
+    }
     return plan;
   }
   // The tag first and on its own. `gh release create --target` would do both, but GitHub refuses it to the job
@@ -174,6 +202,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     release({
       git: (...a) => run('git', a),
       gh: (a, input) => run('gh', a, { input }),
+      env: process.env,
       dryRun: args.includes('--dry-run'),
     });
   } catch (e) {
