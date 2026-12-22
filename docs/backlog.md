@@ -430,6 +430,23 @@ Combinado com o autor (2026-12-22): ditado testado e aprovado; começar o modo c
 Combinado com o autor (2026-12-22): aprovou no artefato de telas o P7 (ditado, como ficou no app) e a proposta P8 do modo chamada (A: rodapé com os dois botões; B: em chamada, ouvindo; C: em chamada, Claude falando). Modo chamada feito na 0.11.14 (ver "Feito" e "A testar no uso"). Falta atualizar o artefato de telas com a barra como ficou no app.
 Combinado com o autor (2026-12-21): quando o ditado estiver pronto, atualizar o artefato "AI Chat Center — telas do app" com o botão de microfone como ficou no app, e desenhar ali o espaço do botão do modo chamada como próxima etapa.
 
+### Modo chamada: voz mais natural e ritmo de conversa (visto em 2026-12-22, 0.11.14)
+
+O autor testou a chamada ao vivo: funciona, mas "não ficou muito bom" e está "bem raso ainda" perto do modo de voz do app desktop do Claude. A voz é a do Google (Chrome) e soa robótica. Ele esperava uma chamada parecida com a do desktop também na forma de conversar.
+
+**Voz (em aberto, o autor vai avaliar):**
+
+- Local e gratuita: Kokoro (o autor já usou: ainda robótico, mas melhor que a atual) ou Piper (o autor não conhece). O texto não sai do computador; precisa baixar um modelo e o app gerar o áudio.
+- Na nuvem (ElevenLabs, OpenAI): tende a ser a mais natural, mas é paga, exige chave e envia as respostas para fora (muda a nota de privacidade dos READMEs).
+- Antes de escolher: gerar a mesma frase em pt-BR em cada uma, para o autor ouvir.
+
+**Ritmo (sugestões do Claude, a combinar):**
+
+1. Na chamada, pedir ao Claude respostas curtas e em tom de conversa. Hoje o app lê o começo de um texto feito para a tela. Parece ser o mais simples.
+2. Começar a ler enquanto a resposta ainda é escrita. Hoje a leitura espera o fim do turno.
+3. Perceber melhor o fim da fala. Hoje são 1,5 s fixos de pausa (`SEND_PAUSE_MS` em `ui/src/useVoiceCall.ts`), o que pode cortar quem para para pensar.
+4. Interromper falando por cima. Hoje só com um toque, porque o microfone ouviria o alto-falante; precisa investigar o cancelamento de eco.
+
 ### Modo terminal: pontos menores da revisão de 0.8.0
 Seis pontos feitos na 0.9.0. Sobrou:
 - A primeira tela da visão de agentes pode piscar no app antes do rodapé aparecer (conferir no teste ao vivo; o autor quer entender melhor o caso, explicado na sessão de 2026-12-04).
@@ -629,7 +646,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## A testar no uso
 
-- 0.11.14 (modo chamada, passo 2 de "Entrada por voz"). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho); recarregue a janela do app. Precisa ser o Google Chrome.
+- 0.11.14 (modo chamada, passo 2 de "Entrada por voz"). **Testado pelo autor em 2026-12-22:** as mensagens faladas chegam à sessão, mas a voz soa robótica e a conversa ainda está longe da do app desktop (ver "Modo chamada: voz mais natural e ritmo de conversa" em "A fazer"). Os outros pontos abaixo ainda não foram conferidos. Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho); recarregue a janela do app. Precisa ser o Google Chrome.
   - Botão de onda sonora ao lado do microfone. Ao entrar, o app diz "Pode falar." e a caixa vira a barra "Em chamada · 00:00" com Ouvindo…, Silenciar e Encerrar.
   - Fale e faça uma pausa (~1,5 s): o texto aparece entre aspas e é enviado como mensagem normal; "Claude está trabalhando…"; no fim do turno a resposta é lida em voz alta e o app volta a ouvir.
   - O que é lido: sem Markdown, "Há um bloco de código, veja na tela" no lugar de código (tabela idem), caminhos só pelo nome do arquivo, resposta longa cortada com "O resto está na tela". A voz em pt-BR soa bem? A pausa de 1,5 s é boa ou corta a fala no meio?
