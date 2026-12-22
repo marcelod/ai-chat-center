@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ContextUsage, SessionView } from '@shared/types';
+import { compactLimit, contextWindowSize } from '@shared/context';
 import { LangProvider } from '../i18n';
 import { ContextMeter, formatTokens } from './ContextMeter';
 import { ChatView } from './ChatView';
@@ -59,6 +60,12 @@ describe('ContextMeter', () => {
     expect(screen.getByRole('button')).toHaveAttribute('aria-describedby', tip.id);
     await userEvent.unhover(screen.getByRole('button'));
     expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('100k tokens on a 5.6 model without the status line: 25% of the 400k it compacts at, not 50% of 200k', () => {
+    const { size } = contextWindowSize('claude-opus-5-6', 100_000);
+    show({ used: 100_000, size, limit: compactLimit(size, 100_000).limit });
+    expect(screen.getByRole('button', { name: /Context: 25% used/ })).toHaveTextContent('25%');
   });
 
   it('says when the size is estimated and when there was no compaction', async () => {

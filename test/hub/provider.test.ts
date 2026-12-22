@@ -1014,10 +1014,10 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
     });
 
     describe('context size', () => {
-      const usageLine = (uuid: string, tokens: number) =>
+      const usageLine = (uuid: string, tokens: number, model = 'claude-opus-4-6') =>
         JSON.stringify({
           type: 'assistant', uuid, timestamp: '2026-01-01T00:00:00Z',
-          message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'x' }], usage: { input_tokens: 2, cache_read_input_tokens: tokens - 2, output_tokens: 50 } },
+          message: { role: 'assistant', model, content: [{ type: 'text', text: 'x' }], usage: { input_tokens: 2, cache_read_input_tokens: tokens - 2, output_tokens: 50 } },
         }) + '\n';
       const compactLine = (uuid: string, post: number) =>
         JSON.stringify({ type: 'system', subtype: 'compact_boundary', uuid, timestamp: '2026-01-01T01:00:00Z', compactMetadata: { trigger: 'manual', preTokens: 150_000, postTokens: post } }) + '\n';
@@ -1031,6 +1031,19 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
         fs.appendFileSync(transcript, usageLine('a1', 124_000));
         const v = (await new ClaudeCodeProvider(async () => [live()]).listSessions()).connected[0];
         expect(v.context).toEqual({ used: 124_000, size: 200_000 });
+      });
+      it('a model with the 1M window by default, without the status line: 1M, measured against the 400k it compacts at', async () => {
+        await reg();
+        fs.appendFileSync(transcript, usageLine('a1', 100_000, 'claude-opus-5-6'));
+        const p = new ClaudeCodeProvider(async () => [live()]);
+        await p.poll();
+        const v = (await p.listSessions()).connected[0];
+        expect(v.context).toEqual({ used: 100_000, size: 1_000_000, limit: 400_000 });
+        // After `/model`, only the printed name is known until the next reply.
+        const out = '<local-command-stdout>Set model to `Sonnet 5.6` and saved as your default for new sessions</local-command-stdout>';
+        fs.appendFileSync(transcript, JSON.stringify({ type: 'user', uuid: 'l1', timestamp: '2026-01-01T00:00:01Z', message: { role: 'user', content: out } }) + '\n');
+        await p.poll();
+        expect((await p.listSessions()).connected[0]).toMatchObject({ model: 'Sonnet 5.6', context: { size: 1_000_000, limit: 400_000 } });
       });
       it('the size the status line recorded wins, and is marked exact', async () => {
         const { setContextWindow } = await import('../../src/core/meta.js');
