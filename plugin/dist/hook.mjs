@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.15";
+var VERSION = "0.11.16";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1600,6 +1600,8 @@ var en_default = {
       compacted: "Conversation compacted \xB7 {time}",
       commandRunning: "{cmd} is running\u2026",
       commandDone: "{cmd} finished \xB7 {time}",
+      commandUnknown: "The command {cmd} does not exist.",
+      commandUnknownSuggestion: "The command {cmd} does not exist. Did you mean {suggestion}?",
       attachments: "Attached files",
       resume: { title: "Session ended", body: "Resume it in the background: it comes back connected to the app, with no terminal.", homeBody: "Claude Code refused to resume this session in the background: it trusts your home folder one terminal session at a time. To continue it, open a terminal in your home folder and run:", homeCommand: "Run in a terminal opened in your home folder", button: "Resume in the background", resuming: "Resuming\u2026", failed: "Could not resume: {error}", running: "This session is still open in a terminal. Type /cc there to reconnect.", error: "Could not resume the session.", folderMissing: "This session's folder no longer exists ({folder}), and neither does its project's main folder: there is nowhere to resume it.", folderGone: "This session's folder and its project's main folder no longer exist: there is nowhere to resume it.", copyRunning: "An earlier Resume started a copy of this conversation, and it still runs in Claude Code. Connect that copy (Overview, not connected sessions) instead of resuming again." },
       continued: { title: "Continued in another conversation", body: "Another Claude Code process still held this conversation, so Resume started a copy of it. It goes on in \u201C{name}\u201D.", open: "Open", from: "Continues \u201C{name}\u201D, where the earlier messages are.", openFrom: "Open the earlier conversation" },
@@ -2146,6 +2148,8 @@ var pt_BR_default = {
       compacted: "Conversa compactada \xB7 {time}",
       commandRunning: "{cmd} rodando\u2026",
       commandDone: "{cmd} terminou \xB7 {time}",
+      commandUnknown: "Comando {cmd} n\xE3o existe.",
+      commandUnknownSuggestion: "Comando {cmd} n\xE3o existe. Voc\xEA quis dizer {suggestion}?",
       attachments: "Arquivos anexados",
       resume: { title: "Sess\xE3o encerrada", body: "Retome-a em segundo plano: ela volta conectada ao app, sem abrir terminal.", homeBody: "O Claude Code recusou retomar esta sess\xE3o em segundo plano: ele confia na pasta pessoal uma sess\xE3o de terminal por vez. Para continuar, abra um terminal na pasta pessoal e rode:", homeCommand: "Rode num terminal aberto na pasta pessoal", button: "Retomar em segundo plano", resuming: "Retomando\u2026", failed: "N\xE3o foi poss\xEDvel retomar: {error}", running: "Esta sess\xE3o ainda est\xE1 aberta num terminal. Digite /cc nela para reconectar.", error: "N\xE3o foi poss\xEDvel retomar a sess\xE3o.", folderMissing: "A pasta desta sess\xE3o n\xE3o existe mais ({folder}), nem a pasta principal do projeto: n\xE3o h\xE1 onde retom\xE1-la.", folderGone: "A pasta desta sess\xE3o e a pasta principal do projeto n\xE3o existem mais: n\xE3o h\xE1 onde retom\xE1-la.", copyRunning: "Um Retomar anterior abriu uma c\xF3pia desta conversa, e ela ainda roda no Claude Code. Conecte essa c\xF3pia (Painel geral, sess\xF5es n\xE3o conectadas) em vez de retomar de novo." },
       continued: { title: "Continuou em outra conversa", body: "Outro processo do Claude Code ainda estava com esta conversa, ent\xE3o o Retomar abriu uma c\xF3pia dela. Ela segue em \u201C{name}\u201D.", open: "Abrir", from: "Continua \u201C{name}\u201D, onde est\xE3o as mensagens anteriores.", openFrom: "Abrir a conversa anterior" },

@@ -8084,7 +8084,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.11.15";
+var VERSION = "0.11.16";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -8609,6 +8609,7 @@ function withIndex(events, uuid) {
   if (events.length > 1) events.forEach((e, i) => e.id = `${uuid}#${i}`);
   return events;
 }
+var UNKNOWN_COMMAND = /^Unknown command: (\/\S+?)(?:\. Did you mean (\/\S+?)\?)?\.?$/;
 var TranscriptParser = class {
   /** @param keys trusted marker keys of the session; when given, other app-message blocks are ignored. */
   constructor(keys, opts = {}) {
@@ -8674,6 +8675,8 @@ var TranscriptParser = class {
   cacheTtl;
   /** The latest compaction (`compact_boundary`): when, and whether `/compact` or automatic. */
   lastCompact;
+  /** The latest command Claude Code rejected as unknown (a `system` entry; see UNKNOWN_COMMAND). */
+  rejectedCommand;
   /**
    * User and assistant entries dropped for their shape (no uuid or timestamp, no message, content neither text
    * nor blocks): a sign that Claude Code changed its transcript format. Other entry types are not counted: Claude
@@ -8714,6 +8717,11 @@ var TranscriptParser = class {
     else if (entry.type === "assistant") this.turnEndedAt = void 0;
     if (entry.type === "system" && entry.subtype === "compact_boundary") {
       this.compacted(ts, entry.compactMetadata);
+      return [];
+    }
+    if (entry.type === "system" && entry.subtype === "informational" && typeof entry.content === "string") {
+      const m = UNKNOWN_COMMAND.exec(entry.content.trim());
+      if (m) this.rejectedCommand = { cmd: m[1], ...m[2] ? { suggestion: m[2] } : {}, at: ts };
       return [];
     }
     if (entry.type === "attachment") return this.attachment(uuid, ts, entry.attachment);
@@ -9221,6 +9229,10 @@ var TranscriptReader = class _TranscriptReader {
   /** Effort level the latest reply ran at, when it says so (see TranscriptParser.effort). */
   effort() {
     return this.parser.effort;
+  }
+  /** The latest command Claude Code rejected as unknown, if any. */
+  rejectedCommand() {
+    return this.parser.rejectedCommand;
   }
   /** The name the person gave the conversation in Claude Code (`-n`, `/rename`), if any (see TranscriptParser). */
   customTitle() {
@@ -10822,7 +10834,8 @@ function sessionsSignature({ connected, others, usage }) {
       s.agentsWorking ?? 0,
       s.suggestion ?? null,
       s.coldCache?.tokens ?? null,
-      s.scheduleId ?? null
+      s.scheduleId ?? null,
+      s.rejectedCommand ?? null
     ])
   });
 }
@@ -11555,6 +11568,8 @@ var ClaudeCodeProvider = class {
       if (!disconnected && reg.version) view.pluginVersion = reg.version;
       const claudeVersion = disconnected ? void 0 : this.transcripts.reader(sid)?.claudeVersion();
       if (claudeVersion) view.claudeVersion = claudeVersion;
+      const rejected = disconnected ? void 0 : this.transcripts.reader(sid)?.rejectedCommand();
+      if (rejected) view.rejectedCommand = rejected;
       if (!disconnected && l?.bgId) view.bgId = l.bgId;
       const ctx = disconnected ? void 0 : this.transcripts.reader(sid)?.context();
       if (ctx?.tokens !== void 0) {
@@ -15086,6 +15101,7 @@ function createBackgroundRoutes(ctx, terminals) {
       if (blocked === "terminal-open") throw new HttpError(409, "a terminal is open", "terminal-open");
       if (blocked) throw new HttpError(409, "session is busy");
       typing.add(sid);
+      const typedAt = (/* @__PURE__ */ new Date()).toISOString();
       try {
         await type(l.bgId, text);
       } catch (e) {
@@ -15096,7 +15112,7 @@ function createBackgroundRoutes(ctx, terminals) {
       } finally {
         typing.delete(sid);
       }
-      return sendJson(res, 200, { ok: true });
+      return sendJson(res, 200, { ok: true, typedAt });
     }
     if (m[2] === "permission-mode" && method === "POST") {
       const body2 = await readJsonBody(req);

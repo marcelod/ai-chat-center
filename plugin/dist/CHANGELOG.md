@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.16
+
+- A mistyped command (`/effor`) no longer shows as finished: the app says the command does not exist and, when Claude Code suggests one, which command you may have meant
+
 ## 0.11.15
 
 - The context percentage is right on Opus 5.6, Sonnet 5.6 and the other models with a 1M context, also with the usage display (`/cc usage on`) off: it used to show double until the conversation passed 200k tokens
