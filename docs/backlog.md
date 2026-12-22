@@ -16,9 +16,9 @@ O autor põe aqui, em ordem, só os itens que a tarefa agendada de desenvolvimen
 
 A tarefa agendada de análise escreve aqui o que achou em cada versão nova do Claude Code. O autor decide o que passa para "A fazer" ou para "Liberado para o dev agendado" e apaga o resto.
 
-Última versão analisada: 2.1.353 (analisada em 2026-12-19; a anterior era a 2.1.351)
+Última versão analisada: 2.1.355 (analisada em 2026-12-22; a anterior era a 2.1.353)
 
-Instalada em 2026-12-19: 2.1.353 (todas as versões abaixo já valem na máquina do autor).
+Instalada em 2026-12-22: 2.1.355 (todas as versões abaixo já valem na máquina do autor).
 
 #### 2.1.339 (analisada em 2026-12-13)
 
@@ -147,6 +147,29 @@ Vale trazer para o app:
 - Com o `ctrl+x d`, o cartão da sandbox sugerido na 2.1.349 ganharia o terceiro botão "Negar" pelo modo terminal (`Ctrl+X O`, `Ctrl+X Y`, `Ctrl+X D`). Ligado ao item da 2.1.349 e ao item "Trocar o modo de permissão pelo app".
 
 Sem efeito: 128 linhas.
+
+#### 2.1.354 (analisada em 2026-12-22)
+
+Pode quebrar o app:
+- Opus 5.6 e Sonnet 5.6 viram os modelos padrão, os dois com 1M de contexto, e escolhas salvas do 5.5 passam para o 5.6. O nome curto e o chip já entendem os ids novos (`src/core/meta.ts:203`, `modelAlias` em `ui/src/components/SessionControls.tsx`). **A conta de contexto não:** sem o tamanho dado pela status line, o app supõe 200 mil para um id sem `[1m]` (`contextWindowSize` em `src/shared/context.ts:21`; `claude-opus-5-6` aparece assim nas transcrições), então 100 mil tokens aparecem como 50% até a conversa passar de 200 mil. Com `/cc usage on` o valor vem certo (1M nos registros recentes desta máquina). Correção sugerida: tratar os modelos 5.6 como 1M.
+- O esforço começa em médio no Opus 5.6 e no Sonnet 5.6; o nível e a janela de compactação salvos para o 5.5 não passam para o 5.6. Sessões novas e agendamentos com o esforço em "Padrão" (`src/hub/bgSessions.ts:335`, `src/hub/scheduler/scheduler.ts:541`) podem rodar em médio: conferir ao vivo se o `effortLevel` do `~/.claude/settings.json` ainda vale. Sem a status line, o app supõe compactação em 400 mil (`AUTO_COMPACT_1M` em `src/shared/context.ts`): conferir no 5.6.
+- Shift+↑/↓ muda o esforço no terminal. O app só percebe a troca pela saída do `/effort` na transcrição (`localCommand` em `src/hub/transcript/parse.ts:581`) ou pelo hook do prompt (`src/hooks/hook.ts:356`), e nenhum dos registros em `~/.ai-chat-center/meta` tem o esforço hoje: o chip pode ficar com o nível antigo ou sem nível. Conferir ao vivo; ligado à ideia 27 (ler o esforço gravado em cada resposta).
+- O rascunho de agendamentos usa `--model sonnet` (`DRAFT_ARGS` em `src/hub/scheduler/draftChat.ts:43`), que agora é o Sonnet 5.6: conferir que o JSON do rascunho continua sendo lido. O `claude -p` também não sai mais com erro 1 quando um aviso de limite de uso chega depois do resultado: só melhora.
+- Apagar uma sessão em segundo plano não leva mais junto o worktree com mudanças de outra sessão parada, aberta dentro dele. O "Remover" do app usa `claude rm <bgId>` (`src/hub/bgSessions.ts`): só melhora; conferir se vale para o `claude rm`, junto com o item da 2.1.346.
+- `claude stop`, `attach`, `logs`, `respawn` e `rm` aceitam o id completo da sessão. O app manda o id curto (`isBgId` em `src/hub/bgSessions.ts`): sem efeito, desde que o curto continue aceito.
+- Uma sessão retomada ou movida para segundo plano não fica mais presa no modelo de uma skill ou comando que valia só um turno. Vale para o "Retomar" do app (`src/hub/bgSessions.ts:249`): só melhora.
+- Hooks `SessionStart` rodam mesmo com a pasta de configuração só de leitura. O app usa esse evento (`plugin/hooks/hooks.json`): só melhora.
+- A linha "Sandbox blocked" acima do campo do terminal saiu. A troca de modo lê o rodapé e a caixa do prompt (`src/hub/modeSwitch.ts`), não essa linha: sem efeito esperado.
+
+Vale trazer para o app:
+- Aviso ao retomar no terminal uma conversa ainda aberta em outro lugar. O app poderia avisar o mesmo quando mostra `claude --resume <id>` para copiar (`src/hub/routes/sessions.ts:143`).
+- O `/usage` contava os tokens de duas a três vezes; agora cada resposta conta uma vez. Na ideia 18 (uso e custo por sessão), somar os tokens da transcrição uma vez por resposta, não por linha.
+
+Sem efeito: 147 linhas.
+
+#### 2.1.355 (analisada em 2026-12-22)
+
+Sem efeito: 1 linha ("Bug fixes and reliability improvements").
 
 ### Avisar que o Claude Code encerrou uma sessão parada (proposta de 2026-12-11, aguarda o autor)
 
