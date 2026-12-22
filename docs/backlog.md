@@ -452,6 +452,7 @@ O autor comparou o detalhe do contexto do app desktop do Claude com o do app (pr
 - **Causa provável da diferença:** o app só tem o total, que vem da transcrição ou da status line (`src/core/meta.ts`). A divisão por tipo sai do `/context` do Claude Code, que o app já consegue rodar e mostrar na tela da sessão desde a 0.6.8. A investigar:
   - se dá para ler o `/context` de forma estruturada, sem raspar a tela e sem expor o token;
   - qual configuração o seletor "Compactar automaticamente em" grava.
+- **O `/context` no terminal (rodado pelo autor em 2026-12-21):** mostra os mesmos dados do painel do desktop, como Markdown (modelo, total e tabelas). Tem mais detalhe que o desktop: os tokens de cada ferramenta MCP, de cada skill e de cada arquivo de memória. Nessa sessão, as ferramentas MCP de carregamento adiado somavam 112,8 mil tokens (14,1%), e havia 113 skills. Como é Markdown com tabelas, o app pode ler essa saída de forma estruturada. Ainda falta ver como pegá-la sem raspar a tela.
 - **Próximo passo:** maquete com o subagente de design antes de implementar.
 
 ### Rodada de desempenho (levantamento de 2026-12-01)
