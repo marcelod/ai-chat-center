@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.14
+
+- Voice call: tap the sound-wave button next to the microphone to talk to a session out loud. Speak, and a short pause sends what you said; Claude's reply is read aloud (without code blocks and tables, which stay on screen) and the app listens again. Interrupt the reading with a tap, mute the microphone, or end the call with End or Esc. Questions are read with their options and you answer by saying the number or the name. Works in Chrome
+
 ## 0.11.13
 
 - Dictate a message: tap the microphone next to Send and speak; the words appear in the box as you talk. Send (or Enter) sends it right away, or tap the microphone again to stop and edit first. Works in Chrome, which sends the audio to Google to turn it into text
