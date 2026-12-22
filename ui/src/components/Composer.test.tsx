@@ -1,8 +1,10 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LangProvider } from '../i18n';
 import { Composer, LINE_PX, MAX_HEIGHT, MAX_LINES, PAD_PX } from './Composer';
+import { FakeRecognition, installSpeech } from '../speechMock';
+import { saveDraft } from '../drafts';
 
 let scroll = 46;
 vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => scroll);
@@ -571,5 +573,139 @@ describe('Composer next-message suggestion', () => {
     expect(ghost()).toBeNull();
     await user.keyboard('{Tab}');
     expect(box().value).toBe('/compact '); // the completed name, ready for its argument
+  });
+});
+
+describe('Composer dictation', () => {
+  let undo: (() => void) | undefined;
+  beforeEach(() => saveDraft('dict', '')); // the box text is kept as the conversation's draft
+  afterEach(() => {
+    undo?.();
+    undo = undefined;
+  });
+  const mic = () => screen.getByTestId('dictate');
+  const mount = (onSend: (t: string, o?: { now?: boolean }) => Promise<void> = async () => {}, lang: 'en' | 'pt-BR' = 'en', props: Partial<Parameters<typeof Composer>[0]> = {}) =>
+    render(
+      <LangProvider lang={lang}>
+        <Composer sessionId="dict" name="x" disabled={false} onSend={onSend} {...props} />
+      </LangProvider>,
+    );
+
+  it('has no microphone where the browser cannot recognise speech', () => {
+    mount();
+    expect(screen.queryByTestId('dictate')).toBeNull();
+    cleanup();
+    undo = installSpeech({ secure: false });
+    mount();
+    expect(screen.queryByTestId('dictate')).toBeNull();
+  });
+
+  it('shows what is said in the box, after what was typed, and stops to edit', async () => {
+    undo = installSpeech();
+    const onSend = vi.fn(async () => {});
+    mount(onSend);
+    const user = userEvent.setup();
+    await user.type(box(), 'Note:  ');
+    await user.click(mic());
+    expect(mic()).toHaveAttribute('aria-pressed', 'true');
+    expect(mic()).toHaveAccessibleName('Stop dictating');
+    expect(screen.getByTestId('dictation-status')).toHaveTextContent('Listening…');
+    expect(box()).toHaveAttribute('readonly');
+    const r = FakeRecognition.last;
+    expect(r.lang).toBe('en-US');
+    act(() => r.say(['fix the', false]));
+    expect(box().value).toBe('Note: fix the');
+    act(() => r.say(['fix the tests', true]));
+    expect(box().value).toBe('Note: fix the tests');
+    await user.click(mic());
+    expect(r.stopped).toBe(true);
+    expect(screen.queryByTestId('dictation-status')).toBeNull();
+    expect(box()).not.toHaveAttribute('readonly');
+    expect(box()).toHaveFocus();
+    act(() => r.end());
+    await user.type(box(), ' please');
+    expect(box().value).toBe('Note: fix the tests please');
+    expect(onSend).not.toHaveBeenCalled(); // silence or stopping never sends
+  });
+
+  it('Send while listening stops and sends what the box shows, interim words included', async () => {
+    undo = installSpeech();
+    const onSend = vi.fn(async () => {});
+    mount(onSend);
+    const user = userEvent.setup();
+    await user.click(mic());
+    const r = FakeRecognition.last;
+    act(() => r.say(['run the build', true], [' now', false]));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onSend).toHaveBeenCalledWith('run the build now');
+    expect(r.aborted).toBe(true);
+    expect(box().value).toBe('');
+    expect(mic()).toHaveAttribute('aria-pressed', 'false');
+    act(() => r.say(['run the build now please', true])); // a late result after sending is dropped
+    expect(box().value).toBe('');
+  });
+
+  it('Enter while listening sends; Esc stops and keeps the text', async () => {
+    undo = installSpeech();
+    const onSend = vi.fn(async () => {});
+    mount(onSend);
+    const user = userEvent.setup();
+    await user.click(mic());
+    act(() => FakeRecognition.last.say(['first', true]));
+    fireEvent.keyDown(box(), { key: 'Escape' });
+    expect(FakeRecognition.last.stopped).toBe(true);
+    expect(box().value).toBe('first');
+    act(() => FakeRecognition.last.end());
+    await user.click(mic());
+    act(() => FakeRecognition.last.say(['second', false]));
+    expect(box().value).toBe('first second');
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(onSend).toHaveBeenCalledWith('first second');
+  });
+
+  it('a late result after stop does not overwrite what the person typed', async () => {
+    undo = installSpeech();
+    mount();
+    const user = userEvent.setup();
+    await user.click(mic());
+    const r = FakeRecognition.last;
+    act(() => r.say(['hello', false]));
+    await user.click(mic());
+    await user.type(box(), '!');
+    act(() => r.say(['hello world', true]));
+    expect(box().value).toBe('hello!');
+  });
+
+  it('recognises Portuguese when the app is in Portuguese', async () => {
+    undo = installSpeech();
+    mount(undefined, 'pt-BR');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Ditar uma mensagem' }));
+    expect(FakeRecognition.last.lang).toBe('pt-BR');
+  });
+
+  it('says why dictation stopped, and the message goes away on typing', async () => {
+    undo = installSpeech();
+    mount();
+    const user = userEvent.setup();
+    await user.click(mic());
+    act(() => FakeRecognition.last.fail('not-allowed'));
+    expect(screen.getByRole('alert')).toHaveTextContent('The microphone is blocked');
+    expect(mic()).toHaveAttribute('aria-pressed', 'false');
+    await user.type(box(), 'a');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('is off while the session is disconnected, and turns off when it disconnects', async () => {
+    undo = installSpeech();
+    const view = mount();
+    await userEvent.setup().click(mic());
+    const r = FakeRecognition.last;
+    view.rerender(
+      <LangProvider lang="en">
+        <Composer sessionId="dict" name="x" disabled onSend={async () => {}} />
+      </LangProvider>,
+    );
+    expect(r.aborted).toBe(true);
+    expect(mic()).toBeDisabled();
   });
 });

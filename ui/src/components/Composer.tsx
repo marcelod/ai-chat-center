@@ -3,11 +3,12 @@ import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, withAttachments } from '@shared/
 import { MAX_MESSAGE_TEXT } from '@shared/limits';
 import { useLang, useT } from '../i18n';
 import { loadDraft, saveDraft } from '../drafts';
-import { InfoIcon, PaperclipIcon, SendIcon } from './icons';
+import { InfoIcon, MicIcon, PaperclipIcon, SendIcon } from './icons';
 import { PendingAttachments, type PendingFile } from './Attachments';
 import { classify, suggestions } from '../commands';
 import { QuickReplies } from './QuickReplies';
 import { useMessageHistory } from '../useMessageHistory';
+import { speechLang, useSpeechRecognition } from '../useSpeechRecognition';
 
 type Props = {
   sessionId: string;
@@ -93,6 +94,9 @@ const statusOf = (e: unknown): number | undefined => {
 
 const codeOf = (e: unknown): unknown => (e as { code?: unknown } | null)?.code;
 
+/** What was typed before dictation started, then what is being said, one space between them. */
+const withSpoken = (base: string, said: string) => (!base ? said : !said ? base : `${base} ${said}`);
+
 /** Two texts kept in one box, the older first, a blank line between them. */
 const joinText = (a: string, b: string) => (!a ? b : !b ? a : `${a}\n\n${b}`);
 
@@ -137,11 +141,28 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
   }, [active, menuKey]);
   const showTerminalHint = Boolean(terminalHint) && !onCommand && !disabled && asText === null && suggestions(text).length > 0;
   const menuId = `${sessionId}-commands`;
+  // Dictation (backlog "Entrada por voz", step 1): what is said shows up in the box while it is spoken, after
+  // what was already typed. The box is read-only while listening; Send (or Enter) stops and sends at once, the
+  // microphone button stops and leaves the text to edit. Silence never sends.
+  const speechBase = useRef('');
+  /** The text dictation last put in the box: a late result after stop is dropped once the box changed. */
+  const spoken = useRef<string | null>(null);
+  const speech = useSpeechRecognition({
+    lang: speechLang(lang),
+    onTranscript: (said) => {
+      if (spoken.current !== null && textRef.current !== spoken.current) return;
+      const next = withSpoken(speechBase.current, said);
+      spoken.current = next;
+      textRef.current = next;
+      setText(next);
+    },
+  });
+  const listening = speech.listening;
   // The suggestion as grey text in the empty field (spec 2026-12-02-next-message-suggestion). Esc puts it
   // away until Claude Code proposes another one.
   const [dismissed, setDismissed] = useState<string | null>(null);
   const ghost =
-    suggestion && suggestion !== dismissed && text === '' && !edit && !disabled && !uploading && files.length === 0 && asText === null ? suggestion : null;
+    suggestion && suggestion !== dismissed && text === '' && !edit && !disabled && !uploading && !listening && files.length === 0 && asText === null ? suggestion : null;
   const ghostId = `${sessionId}-suggestion`;
   const picker = useRef<HTMLInputElement>(null);
   const filesRef = useRef(files);
@@ -225,6 +246,25 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
     }
     // Only a new edit (or its end) resets the box, not every render.
   }, [editKey]);
+  const startDictation = () => {
+    speechBase.current = textRef.current.replace(/\s+$/, '');
+    spoken.current = null;
+    setAsText(null);
+    speech.start();
+  };
+  const stopDictation = () => {
+    speech.stop();
+    const el = ref.current;
+    el?.focus();
+    setTimeout(() => el?.setSelectionRange(el.value.length, el.value.length), 0);
+  };
+  // The microphone goes off when the box is taken away from dictation: no session, a question, an upload, an edit.
+  const { cancel: cancelDictation } = speech;
+  useEffect(() => {
+    if (disabled || uploading) cancelDictation();
+  }, [disabled, uploading, cancelDictation]);
+  useEffect(() => cancelDictation, [editKey, cancelDictation]);
+
   const failureRef = useRef(failure);
   failureRef.current = failure;
   const keepAsDraft = useCallback(
@@ -300,6 +340,8 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
 
   /** `now`: Ctrl+Enter (⌘+Enter), "send now" (spec 2026-12-02-send-now); an idle session gets it as usual. */
   const submit = async (now = false) => {
+    // Sending while listening sends what the box shows now (interim words included) and turns the mic off.
+    if (listening) speech.cancel();
     const typed = text.trim();
     if (edit && onEditSend) {
       if ((!typed && !edit.allowEmpty) || disabled) return;
@@ -421,6 +463,17 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
     setTimeout(() => el?.setSelectionRange(ghost.length, ghost.length), 0);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // While listening the box is read-only: Enter sends what was said, Esc stops to edit, nothing else applies.
+    if (listening) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        stopDictation();
+      } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+        e.preventDefault();
+        void submit(e.ctrlKey || e.metaKey);
+      }
+      return;
+    }
     // Only with the field empty (no command list then): Tab or → takes the suggestion, Esc puts it away.
     if (ghost && !e.nativeEvent.isComposing && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (e.key === 'Tab' || e.key === 'ArrowRight') {
@@ -547,6 +600,21 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
           </button>
         </div>
       )}
+      {listening && (
+        <p data-testid="dictation-status" role="status" className="mb-2 flex items-center gap-2 text-sm font-semibold text-danger">
+          <span aria-hidden="true" className="relative flex h-2.5 w-2.5 shrink-0">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-danger opacity-60 motion-reduce:animate-none" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-danger" />
+          </span>
+          {t('ui.composer.voice.listening')}
+          <span className="font-normal text-muted">{t('ui.composer.voice.listeningHint')}</span>
+        </p>
+      )}
+      {speech.error && !listening && (
+        <p role="alert" className="mb-2 text-sm text-danger">
+          {t(`ui.composer.voice.error.${speech.error}`)}
+        </p>
+      )}
       {failure?.kind === 'disconnected' && (
         <p role="alert" className="mb-2 text-sm text-danger">
           {t('ui.composer.sendDisconnected')}
@@ -629,17 +697,20 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
           style={{ lineHeight: `${LINE_PX}px`, overflowY: 'hidden' }}
           value={text}
           disabled={disabled}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            if (speech.error) speech.clearError();
+            setText(e.target.value);
+          }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
-          readOnly={uploading}
+          readOnly={uploading || listening}
           aria-label={t('ui.composer.placeholder', { name })}
           aria-controls={menu.length > 0 ? menuId : undefined}
           aria-activedescendant={menu.length > 0 ? `${menuId}-${Math.min(pick, menu.length - 1)}` : undefined}
           aria-autocomplete={onCommand ? 'list' : undefined}
           aria-describedby={ghost ? ghostId : undefined}
-          placeholder={ghost ? '' : blockedByQuestion ? t('ui.composer.answerPlaceholder') : disabled ? t('ui.composer.disconnectedPlaceholder') : t('ui.composer.placeholder', { name })}
-          className="block min-h-[46px] w-full resize-none rounded-xl border border-field-border bg-surface px-3.5 py-3 text-[15px] text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/30 disabled:bg-field"
+          placeholder={ghost ? '' : listening ? t('ui.composer.voice.speakNow') : blockedByQuestion ? t('ui.composer.answerPlaceholder') : disabled ? t('ui.composer.disconnectedPlaceholder') : t('ui.composer.placeholder', { name })}
+          className={`block min-h-[46px] w-full resize-none rounded-xl border bg-surface px-3.5 py-3 text-[15px] text-ink outline-none disabled:bg-field ${listening ? 'border-danger ring-2 ring-danger/25' : 'border-field-border focus:border-accent focus:ring-2 focus:ring-accent/30'}`}
         />
         {ghost && (
           <>
@@ -661,6 +732,21 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
           </>
         )}
         </div>
+        {speech.supported && (
+          <button
+            type="button"
+            data-testid="dictate"
+            aria-label={t(listening ? 'ui.composer.voice.stop' : 'ui.composer.voice.start')}
+            title={t(listening ? 'ui.composer.voice.stop' : 'ui.composer.voice.start')}
+            aria-pressed={listening}
+            disabled={!listening && (disabled || uploading)}
+            onClick={listening ? stopDictation : startDictation}
+            className={`relative flex h-12 w-11 shrink-0 items-center justify-center rounded-xl disabled:opacity-40 ${listening ? 'bg-danger text-accent-contrast' : 'text-muted hover:bg-field'}`}
+          >
+            {listening && <span aria-hidden="true" className="absolute inset-0 animate-ping rounded-xl bg-danger opacity-30 motion-reduce:animate-none" />}
+            <MicIcon className="relative" />
+          </button>
+        )}
         {beforeSend}
         <button
           type="button"
@@ -676,7 +762,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
         <p className="mt-2 rounded-lg bg-field px-3 py-2 text-[12.5px] text-muted">{disabledHint ?? t('ui.composer.disconnectedHint')}</p>
       ) : (
         <div className="mt-2 flex min-w-0 items-center gap-2">
-          <QuickReplies disabled={disabled || uploading} onPick={pickQuickReply} />
+          <QuickReplies disabled={disabled || uploading || listening} onPick={pickQuickReply} />
           {ghost ? (
             <p data-testid="suggestion-hint" className="min-w-0 flex-1 truncate text-[11.5px] text-muted" title={t('ui.composer.suggestionHint')}>
               {t('ui.composer.suggestionHint')}

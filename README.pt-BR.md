@@ -17,7 +17,7 @@ Um plugin do Claude Code com um pequeno app web local, no estilo do WhatsApp. Fi
 - **Modo terminal:** a tela de verdade do Claude Code de uma sessão em segundo plano dentro do app (veja abaixo).
 - **Agendamentos:** tarefas que o Claude roda neste computador todo dia, em dias da semana escolhidos ou uma vez por mês, cada execução guardada como uma conversa (veja abaixo).
 - **Painel lateral:** os arquivos que o Claude cita, a pasta da sessão, os subagentes dela e a tela do terminal.
-- **Responda às perguntas de múltipla escolha** pelo app (opcional), anexe arquivos e imagens, use respostas rápidas.
+- **Responda às perguntas de múltipla escolha** pelo app (opcional), anexe arquivos e imagens, use respostas rápidas, dite uma mensagem pelo microfone (Chrome).
 - **Busque, exporte** (Markdown ou PDF), renomeie, fixe, agrupe por projeto, escolha um tema e dê um fundo a cada conversa (cor, degradê, imagem ou uma cena que muda conforme o contexto enche: um clima que vira tempestade, uma cidade que termina numa invasão alienígena, uma mesa que vira bagunça, um aquário cujos peixes mostram o que o Claude está fazendo, um escritório ou uma mina). As cenas também põem um trabalhador para cada subagente trabalhando, esvaziam um recurso com o seu uso de 5 horas e reagem à compactação, ao modelo, a uma pergunta esperando, ao cache frio e às mensagens na fila; **Configurações → Cenas** escolhe o que move cada cena, os limites dos estágios e as reações (guardado no navegador).
 - Em inglês e português do Brasil.
 
@@ -100,6 +100,7 @@ Tudo fica no seu computador: o hub só escuta em 127.0.0.1 e o plugin não lê c
 - **O link do app leva um token.** Ele muda a cada início do hub e sai da barra de endereço quando o app carrega. O Claude Code o grava na transcrição da sessão, então uma transcrição exportada o leva até o hub reiniciar.
 - **As mensagens são assinadas** com um segredo criado uma vez por instalação, e o waiter só entrega as válidas. Uma chave por conexão permite ao Claude distinguir uma mensagem real do app de um texto que só se parece com uma.
 - **Um agendamento roda código depois, sozinho.** Salvar um pede confirmação; os agendamentos são assinados com o segredo da instalação e guardados em `~/.ai-chat-center/schedules`, e um que foi alterado fora do app nunca roda. O registro no agendador do sistema só guarda o caminho de um pequeno script que acorda o app e o id do agendamento. "Configurar com o Claude" roda o Claude Code no modo de impressão sem ferramentas, então ele só consegue escrever o rascunho.
+- **O ditado usa o reconhecimento de fala do navegador.** No Chrome, o que você fala no microfone vai para os servidores do Google para virar texto; nada é gravado sem você tocar no microfone.
 - **O modo terminal é o teclado:** nele, o app consegue aprovar permissões e rodar tudo o que a sessão roda. Ele vem ligado; só `/ai-chat-center:cc terminal off` ou `on`, digitado num terminal, muda isso, nunca o app.
 - **Recomendado:** acrescente `"Read(~/.ai-chat-center/**)"` e `"Edit(~/.ai-chat-center/**)"` em `permissions.deny` no `~/.claude/settings.json`.
 
