@@ -44,7 +44,7 @@ npm run test:build  # slow build + bundle smoke tests
 ## Working in this repo
 
 - Several Claude sessions often work here at once, some in the background. Work in a git worktree under `.claude/worktrees/` (the main checkout may be blocked for editing), and before starting a backlog item check `git worktree list` and the other branches, so two sessions do not do the same work.
-- Merge into `main`, push and tag only when the author asks. The author runs the plugin straight from this repo's `plugin/` folder (a directory marketplace), so merging into `main` updates the plugin in every session after `/reload-plugins`. Pushing to GitHub uses the `marcelod` account.
+- Merge into `main`, push and tag only when the author asks. Pushing a new version to `main` publishes a public `vX.Y.Z` tag and GitHub Release when CI is green (the `release` job, `scripts/release.mjs`), so the manual checks of `docs/testing/release-checklist.md` come before the push. The author runs the plugin straight from this repo's `plugin/` folder (a directory marketplace), so merging into `main` updates the plugin in every session after `/reload-plugins`. Pushing to GitHub uses the `marcelod` account.
 - Keep `docs/backlog.md` current: move a finished item to "Feito" with its version, and add what still needs a live check to "A testar no uso".
 
 ## Live tests
