@@ -1,10 +1,10 @@
 # Release checklist
 
-> **Nota (pt-BR):** Rode este roteiro antes de cada release. A verificação 2 é manual e gasta tokens: ela confirma, numa sessão real com o modelo padrão atual, que o Claude ainda age sobre uma mensagem do app. Se o resultado for `REFUSED`, não publique.
+> **Nota (pt-BR):** Rode este roteiro antes de enviar (push) uma versão nova para a `main`: com o CI verde, a tag e a Release públicas saem sozinhas. A verificação 2 é manual e gasta tokens: ela confirma, numa sessão real com o modelo padrão atual, que o Claude ainda age sobre uma mensagem do app. Se o resultado for `REFUSED`, não faça o push.
 
 ## 1. Automated
 
-- CI green on the release commit: `test`, `dist` and `runtime-smoke` (runtime and flow smoke) on Ubuntu, Windows and macOS.
+- CI green: `test`, `dist` and `runtime-smoke` (runtime and flow smoke) on Ubuntu, Windows and macOS. It runs after the push and the Release waits for it (section 5), so do everything else here before the push.
 - `claude plugin validate plugin` and `claude plugin validate .` pass.
 
 ## 2. A keyed app message is acted on (manual, live)
@@ -47,7 +47,7 @@ For any release that changes `/cc window on|off`, the pairing code or the browse
 
 Run [windows-checklist.md](windows-checklist.md) once on a Windows machine for any release that changes the hooks, the hub start or the waiter.
 
-## 5. Tag
+## 5. Push: tag and Release
 
 Bump the version (see "Releasing" in the README) for every release that changes the hub API, such as the question endpoint: a running hub of an older version is replaced only when the version differs, and an older hub without the endpoint would answer the app's question POSTs with 404.
 
@@ -55,4 +55,8 @@ Add the version's `## X.Y.Z` entry at the top of `CHANGELOG.md` in the same comm
 
 The version bump and the regenerated `plugin/dist` go in that same commit too: a test takes the commit that set the latest version of `CHANGELOG.md` in `plugin.json` and fails when `plugin/dist` differs from it without a newer version (it needs the full git history and skips in a shallow clone).
 
-Tag the release commit `vX.Y.Z` and push the tag (see "Releasing" in the README).
+**Pushing a new version to `main` publishes it.** When every CI job is green, the `release` job creates the public tag `vX.Y.Z` on the commit that set the version and a GitHub Release with its `CHANGELOG.md` entry, plus the entries of the versions since the last tag. Finish the manual checks above before the push. A push without a new version publishes nothing.
+
+- See what it would do, without changing anything (needs `gh` signed in): `node scripts/release.mjs --dry-run`.
+- macOS jobs cancelled because GitHub had no runners: nothing is published. Open the run on GitHub, "Re-run jobs", then "Re-run failed jobs" (or "Re-run all jobs" if the first is not offered). The `release` job runs once they are green. A later push to `main` also does it.
+- The `release` job failed or was cancelled: re-run it; it finishes what is missing and never repeats a Release or moves a tag. If GitHub refused to create the tag (possible when `.github/workflows` changed after the version's commit), create it with the command shown in the job's log, then re-run the job.
