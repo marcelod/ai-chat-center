@@ -145,7 +145,7 @@ To try changes, add the clone as a marketplace (`/plugin marketplace add /path/t
 
 ## Releasing
 
-Bump the version in `package.json`, `ui/package.json`, `plugin/.claude-plugin/plugin.json` and `src/core/version.ts`, add its entry to [CHANGELOG.md](CHANGELOG.md), run `npm run build` and commit `plugin/dist`. Then follow [docs/testing/release-checklist.md](docs/testing/release-checklist.md) and tag `vX.Y.Z`. Installed copies update only when the version changes.
+Bump the version in `package.json`, `ui/package.json`, `plugin/.claude-plugin/plugin.json` and `src/core/version.ts`, add its entry to [CHANGELOG.md](CHANGELOG.md), run `npm run build` and commit `plugin/dist`. Follow [docs/testing/release-checklist.md](docs/testing/release-checklist.md) before you push: pushing a new version to `main` publishes a public `vX.Y.Z` tag and GitHub Release by itself when CI is green. Installed copies update only when the version changes.
 
 ## License
 

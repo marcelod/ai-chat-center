@@ -145,7 +145,7 @@ Para testar mudanças, adicione o clone como marketplace (`/plugin marketplace a
 
 ## Lançamento de versão
 
-Suba a versão em `package.json`, `ui/package.json`, `plugin/.claude-plugin/plugin.json` e `src/core/version.ts`, acrescente a entrada dela no [CHANGELOG.md](CHANGELOG.md), rode `npm run build` e faça o commit do `plugin/dist`. Depois siga o [docs/testing/release-checklist.md](docs/testing/release-checklist.md) e crie a tag `vX.Y.Z`. As cópias instaladas só atualizam quando a versão muda.
+Suba a versão em `package.json`, `ui/package.json`, `plugin/.claude-plugin/plugin.json` e `src/core/version.ts`, acrescente a entrada dela no [CHANGELOG.md](CHANGELOG.md), rode `npm run build` e faça o commit do `plugin/dist`. Siga o [docs/testing/release-checklist.md](docs/testing/release-checklist.md) antes do push: enviar uma versão nova para a `main` publica sozinho uma tag `vX.Y.Z` e uma Release públicas no GitHub quando o CI fica verde. As cópias instaladas só atualizam quando a versão muda.
 
 ## Licença
 
