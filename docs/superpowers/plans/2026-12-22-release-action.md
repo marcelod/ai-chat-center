@@ -1,6 +1,6 @@
 # Reliable CI and automatic GitHub Release (deploy improvement, step 1)
 
-Status: reviewing
+Status: ready
 Branch: `ci/release-action` (from `main` at 7a54ee2)
 
 ## Goal
@@ -64,3 +64,5 @@ Merging into the local `main` publishes nothing. **From the first push to GitHub
 - 2026-12-22 F1 done (36f27d3): the test asserted before the effect that saves the version; no app bug. F2 done (d90851b to 84d5679).
 - 2026-12-22 integrated in 7145a2f: src 1847, ui 1244, build 8 tests pass, type checks clean.
 - 2026-12-22 independent review: nothing blocks. Sent to F2: three weak tests (S2 to S4), text since the last Release (N1), a real run only in GitHub Actions (N4), a dry run warning (N5), withdrawing a version in the checklist (N3). Left as is: a wrong tag on a version that already has a Release is not reported (N2).
+- 2026-12-22 fixes done (c362afd, 3b7ec66): src 1855, ui 1244, build 8 tests pass, type checks clean. The first src run failed in `test/shared/redact.test.ts` ("stays fast on long runs", 340 ms against a limit of 300 ms on a busy machine; not part of this change); it passed alone and in a second full run. In the backlog.
+- 2026-12-22 second review: ready to merge. Open notes: after a manual first tag, re-run the job, or the text of that version can be lost; a hand-made draft Release for the same tag was not tried on GitHub.

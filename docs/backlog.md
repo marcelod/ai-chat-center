@@ -535,6 +535,14 @@ Itens 1 a 4 feitos na 0.6.19 (ver "Feito" e "A testar no uso"; specs `docs/super
 - Primeira busca entre conversas depois de o hub iniciar ainda lê todas as transcrições encerradas (~1 s); daria para aquecer o cache em segundo plano. O hub também não interrompe uma busca que o app cancelou.
 - Lentidão na primeira vez nos notebooks: medido em 2026-12-02 (0.7.0, máquina do autor: 16 núcleos, 31 GB, carga 3,4; só leitura, sem reiniciar o hub). As partes do plugin são rápidas: hook de prompt 0,04 s e 60 MB (rodado numa pasta isolada); `claude agents --json` 0,10–0,11 s e 140 MB; hub sobe em ~0,11 s (do "hub stopped" ao "hub listening" no `hub.log`); `/api/sessions` com o hub rodando <1 ms; hub parado em 1,2% de CPU e 120 MB. Suspeito principal, ainda não medido: o `/cc` abre o app com `--app` no **perfil padrão do Chrome** (`openWindow.ts`); com o Chrome fechado, isso abre o Chrome inteiro (extensões, abas restauradas), o que num notebook leva segundos e ocupa a CPU. Os outros suspeitos são o primeiro `claude agents` de uma instalação nova (cache frio) e a primeira leitura das transcrições encerradas. Próximo passo: num notebook, com o Chrome fechado, cronometrar o primeiro `/cc` e ver no monitor do sistema quem ocupa a CPU (Chrome, `claude` ou `node`). Se for o Chrome, a correção possível é um perfil próprio e leve para a janela do app (`--user-data-dir` em `~/.ai-chat-center`), a avaliar, porque o app deixaria de compartilhar login, extensões e notificações com o Chrome do dia a dia.
 
+### Melhorar o deploy para outras pessoas colaborarem (pedido em 2026-12-22)
+
+Etapa 1 (teste instável e action de Release) feita na branch `ci/release-action`; plano em `docs/superpowers/plans/2026-12-22-release-action.md`. Faltam:
+
+- **PR só com código-fonte:** o colaborador não mexe em versão, changelog nem `plugin/dist`; o autor gera tudo ao publicar. Muda o job `dist` do CI, `test/core/version.test.ts` e o `CLAUDE.md`.
+- **Abrir para colaboradores:** `CONTRIBUTING.md`, modelo de PR e proteção da `main` (PR e CI verde, com exceção para o autor; macOS fora dos obrigatórios).
+- **Outro teste que depende da velocidade da máquina:** `test/shared/redact.test.ts`, "stays fast on long runs" (limite de 300 ms; deu 340 ms com a máquina ocupada em 2026-12-22). Trocar o limite fixo por uma medida que não dependa da carga.
+
 ## Ideias
 
 Levantamento de 2026-11-24, feito a partir do app e das opções do Claude Code 2.1.332 (`claude --help`). ★ marca as mais úteis para o uso diário. Ainda não planejadas: viram item de "A fazer" quando o autor escolher. Quando o autor pedir as ideias de novo, devolver esta lista com as ★ e com os itens de "A fazer".
@@ -698,6 +706,10 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## A testar no uso
 
+- Action de Release (sem versão; job `release` do CI). No primeiro push da `main` com ela, e com o CI verde:
+  - A versão atual ganha a tag `vX.Y.Z` no commit `build: X.Y.Z` e uma Release com o texto do changelog desde a 0.11.14.
+  - Se o GitHub recusar a tag, o job falha e mostra o comando: criar a tag com ele e **rodar o job de novo** antes de enviar outra versão, senão o texto desta fica de fora.
+  - Um push seguinte sem versão nova termina com "Nothing to do".
 - 0.11.16 (comando que não existe). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho); recarregue a janela do app.
   - Numa sessão em segundo plano, envie `/effor low`: deve aparecer "Comando /effor não existe. Você quis dizer /effort?", sem o ✓, e a linha "Comando /effor low enviado." some.
   - Envie um nome sem nada parecido (`/zzzqqq`): deve aparecer só "Comando /zzzqqq não existe.". O texto do Claude Code sem sugestão ainda não foi visto numa transcrição real; se aparecer "✓ terminou", anotar o texto que ele gravou.
