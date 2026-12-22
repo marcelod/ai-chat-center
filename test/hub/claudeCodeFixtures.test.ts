@@ -194,8 +194,9 @@ describe('Claude Code fixtures', () => {
   });
 
   it('every sample file has its test', () => {
-    // The rendered screens of the permission mode switch are read in test/hub/permissionMode.test.ts.
-    const tested = new Set([...Object.keys(TRANSCRIPTS), '2.1.337/agents.json', '2.1.337/agents-all.json', '2.1.336/job-state-blocked.json', '2.1.336/job-state-active.json', '2.1.347/mode-screens']);
+    // The rendered screens of the permission mode switch are read in test/hub/permissionMode.test.ts, and the samples of
+    // a side question in test/hub/sideScreen.test.ts and sideQuestions.test.ts.
+    const tested = new Set([...Object.keys(TRANSCRIPTS), '2.1.337/agents.json', '2.1.337/agents-all.json', '2.1.336/job-state-blocked.json', '2.1.336/job-state-active.json', '2.1.347/mode-screens', '2.1.355/side-question']);
     const all = versions.flatMap((v) => fs.readdirSync(path.join(ROOT, v)).filter((f) => f !== 'README.md').map((f) => `${v}/${f}`));
     expect(all.filter((f) => !tested.has(f))).toEqual([]);
   });

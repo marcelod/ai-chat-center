@@ -1,5 +1,6 @@
 import { isPinned } from '../core/pins.js';
 import { getDisplayName } from '../core/names.js';
+import { sidePanelOpen, sideSummary } from '../core/sideQuestions.js';
 import { getSessionMeta, shortModel } from '../core/meta.js';
 import { compactLimit, contextWindowSize } from '../shared/context.js';
 import { coldCacheTokens } from '../shared/promptCache.js';
@@ -226,7 +227,7 @@ export class ClaudeCodeProvider implements Provider {
       const loc = located.get(reg.sessionId) ?? (await this.locator.locate(reg));
       reg = loc.reg;
       const sid = reg.sessionId;
-      const l = liveById.get(sid);
+      let l = liveById.get(sid);
       let disconnected = !isActive(reg);
       if (!disconnected) {
         if (l) this.exits.forget(sid);
@@ -270,6 +271,8 @@ export class ClaudeCodeProvider implements Provider {
 
       const waiting = disconnected ? null : await getWaiting(sid, this.files);
       const pendingQuestion = disconnected ? null : await getPending(sid, this.files);
+      // The app's own side question on screen is nothing Claude asks; a permission leaves its marker (Notification).
+      if (l?.status === 'waiting' && !waiting && sidePanelOpen(sid)) l = { ...l, status: busy === null ? 'idle' : 'busy' };
       const { state, waitingKind } = deriveState({ disconnected, liveOk: live.ok, l, busy, waiting, pendingQuestion });
       if (!disconnected && live.ok && l?.status === 'idle') await this.markers.dropStaleBusy(sid, busy);
       const cwd = l?.cwd ?? reg.cwd;
@@ -317,6 +320,8 @@ export class ClaudeCodeProvider implements Provider {
       if (meta.mode && !disconnected) view.mode = meta.mode; // a stale mode would mislead
       const background = await getBackground(sid, this.files);
       if (background) view.background = background;
+      const sides = await sideSummary(sid, this.files);
+      if (sides) view.sideQuestions = sides;
       if (!disconnected && reg.version) view.pluginVersion = reg.version;
       const claudeVersion = disconnected ? undefined : this.transcripts.reader(sid)?.claudeVersion();
       if (claudeVersion) view.claudeVersion = claudeVersion;

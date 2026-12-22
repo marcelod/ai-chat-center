@@ -1,0 +1,50 @@
+  cargo. Building on an exposed reef was one of the hardest engineering problems of the age. The Eddystone Rocks, off the coast of Plymouth in England, became a
+  famous testing ground. The first tower there, built by Henry Winstanley, was swept away in the great storm of 1703, taking Winstanley with it. A later wooden
+  tower burned down. In 1759 the engineer John Smeaton completed a stone lighthouse shaped like the trunk of an oak tree, wide at the base and tapering upward.
+  Its blocks were dovetailed together, and Smeaton's experiments with lime that would set under water helped lead to modern cement. His design became a model
+  for sea towers around the world.
+
+  Scotland produced another remarkable chapter. Members of the Stevenson family designed most of the country's lighthouses over several generations. Robert
+  Stevenson was a leading figure in the construction of the Bell Rock Lighthouse, completed in 1810 on a reef that is covered by the sea for much of each day.
+  Workers could labor on the rock only for short periods at low tide. The tower still stands. Robert's grandson, Robert Louis Stevenson, chose literature over
+  engineering and went on to write Treasure Island, though he remained proud of the family's work.
+
+  Building a strong tower was only half the challenge. The light also had to be seen from far away. Early lighthouses burned wood or coal, and later candles or
+  oil lamps, all of which produced weak and unreliable beams. Curved mirrors helped to direct more light toward the sea, but much of it was still lost. The
+  breakthrough came from the French physicist Augustin-Jean Fresnel. In the early 1820s he developed a lens made of concentric rings of glass prisms that bent
+  and gathered light into a powerful horizontal beam. A Fresnel lens was far thinner and lighter than a solid lens of the same strength, and it could make a
+  single lamp visible for more than thirty kilometers. These lenses, some taller than a person, are beautiful objects, and many are now preserved in museums.
+
+  As more lights appeared along busy coasts, sailors needed a way to tell them apart. A navigator who mistook one lighthouse for another could steer directly
+  into danger. The solution was to give each light its own character. Some shine steadily, while others flash in a particular pattern, such as two quick flashes
+  every ten seconds. Color can also carry information, with red or green sectors warning of hazards or marking safe channels. During the day, towers are
+  identified by their shape and paint, which is why some wear bold stripes, spirals, or checkerboards. In fog, when no light could penetrate far enough,
+  stations used bells, cannons, and later powerful foghorns.
+
+  Behind every light there was once a keeper. The work demanded discipline and patience. The keeper had to trim wicks, carry fuel up long flights of stairs,
+  wind the clockwork that turned the lens, polish the glass, and record the weather. A light that failed could cost lives, so someone had to be awake all night.
+  Some keepers lived with their families at coastal stations, while others spent weeks on isolated rocks with only one or two companions. Loneliness and storms
+  were constant features of the job. Many women served as keepers too. In the United States, Ida Lewis of Rhode Island became famous for rowing out to rescue
+  people from the water near her lighthouse.
+
+  During the twentieth century, electricity and automatic controls made resident keepers unnecessary. One by one, stations were automated, and the profession
+  almost disappeared. Radio beacons, radar, and finally satellite positioning gave ships far more precise information than any lamp could offer. Some
+  lighthouses were abandoned or demolished. Many others remain active, because a visible light is a valuable backup when electronic systems fail, and small
+  boats still rely on them.
+
+  Preservation has given many old stations a second life. Volunteers and historical societies restore towers and keepers' houses, and some have been turned into
+  museums, guesthouses, or cafés. Rising seas and coastal erosion now threaten a number of them. In 1999 the Cape Hatteras Lighthouse in North Carolina, a
+  tower of brick weighing several thousand tons, was moved nearly nine hundred meters inland to save it from the advancing ocean.
+
+  Perhaps the lasting appeal of lighthouses lies in what they represent. A lighthouse does not chase ships or force them to change course. It simply stays where
+  it is, shows where the danger lies, and lets sailors make their own decisions. It speaks of vigilance, of care for strangers, and of hope on a difficult
+  night. Virginia Woolf made one the center of a novel, and countless artists have painted them against stormy skies. Even in an age of screens and satellites,
+  the sight of a beam sweeping across dark water still reassures us that someone, at some time, wanted travelers to get home safely.
+
+✻ Cogitated for 18s · done 12:22
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── demo ─
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  status
+  ⏸ manual mode on · ← 2 agents

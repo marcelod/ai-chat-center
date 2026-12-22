@@ -1,0 +1,50 @@
+  museums, guesthouses, or cafés. Rising seas and coastal erosion now threaten a number of them. In 1999 the Cape Hatteras Lighthouse in North Carolina, a
+  tower of brick weighing several thousand tons, was moved nearly nine hundred meters inland to save it from the advancing ocean.
+
+  Perhaps the lasting appeal of lighthouses lies in what they represent. A lighthouse does not chase ships or force them to change course. It simply stays where
+  it is, shows where the danger lies, and lets sailors make their own decisions. It speaks of vigilance, of care for strangers, and of hope on a difficult
+  night. Virginia Woolf made one the center of a novel, and countless artists have painted them against stormy skies. Even in an age of screens and satellites,
+  the sight of a beam sweeping across dark water still reassures us that someone, at some time, wanted travelers to get home safely.
+
+✻ Cogitated for 18s · done 12:22
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  /btw A short answer sentence, then a table with 3 rows about lighthouses, a python code block of 12 lines and a list of 20 items.
+
+    Lighthouses guide ships with light, and here are a few facts, a small script and a list about them.
+
+    ┌───────────────────┬───────────────┬────────────────────────────────────────────────┐
+    │    Lighthouse     │    Country    │                      Note                      │
+    ├───────────────────┼───────────────┼────────────────────────────────────────────────┤
+    │ Tower of Hercules │ Spain         │ Roman-built, and still in use                  │
+    ├───────────────────┼───────────────┼────────────────────────────────────────────────┤
+    │ Eddystone         │ England       │ Rebuilt several times on an offshore reef      │
+    ├───────────────────┼───────────────┼────────────────────────────────────────────────┤
+    │ Cape Hatteras     │ United States │ Moved inland in 1999 to escape coastal erosion │
+    └───────────────────┴───────────────┴────────────────────────────────────────────────┘
+
+    lighthouses = {
+        "Tower of Hercules": "Spain",
+        "Eddystone": "England",
+        "Cape Hatteras": "United States",
+    }
+
+    def describe(name, country):
+        return f"{name} stands in {country}."
+
+    for name, country in lighthouses.items():
+        line = describe(name, country)
+        print(line)
+
+    1. Tower of Hercules, Spain
+    2. Eddystone Lighthouse, England
+    3. Bell Rock Lighthouse, Scotland
+    4. Skerryvore, Scotland
+    5. Fastnet Rock, Ireland
+    6. Hook Head, Ireland
+    7. Cordouan, France
+    8. La Jument, France
+    9. Lanterna of Genoa, Italy
+    10. Kõpu Lighthouse, Estonia
+    11. Lindesnes, Norway                                                                                                                                      ↓
+
+  ↑/↓ to scroll · c to copy · f to fork · esc to close · ← 2 agents

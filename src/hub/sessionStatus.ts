@@ -157,6 +157,7 @@ export function sessionsSignature({ connected, others, usage }: SessionsResponse
       s.coldCache?.tokens ?? null,
       s.scheduleId ?? null,
       s.rejectedCommand ?? null,
+      s.sideQuestions ?? null,
     ]),
   });
 }

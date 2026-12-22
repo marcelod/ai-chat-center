@@ -2,6 +2,7 @@
 // Copied verbatim from the implementation plan (Tasks 5 and 7); change only together with both sides.
 
 import type { ChatBackground } from './background.js';
+import type { SideSummary } from './sideQuestions.js';
 import type { FolderBlock } from './updateCheck.js';
 
 /** One line of a diff: unchanged, removed, added, or `~` (a gap between two edits of one file). */
@@ -124,6 +125,8 @@ export type SessionView = {
   /** The name Claude Code gives the session; present only when a custom display name replaces it. */
   originalName?: string;
   cwd: string;
+  /** The side questions (`/btw`) asked from the app; absent when there are none. Never part of the conversation. */
+  sideQuestions?: SideSummary;
   /** Git branch of the session folder (short hash when detached); absent outside a repository. */
   branch?: string;
   /**

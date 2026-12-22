@@ -30,6 +30,10 @@ export interface Paths {
   metaFile: (sid: string) => string;
   /** Claude Code's next-message suggestion, written by the plugin's hooks module (src/mod/suggestion.ts). */
   suggestionFile: (sid: string) => string;
+  /** The session's side questions, `/btw` (see sideQuestions.ts). */
+  sideQuestionsFile: (sid: string) => string;
+  /** Where the SubagentStop hook leaves the answer of a side question under way (see sideQuestions.ts). */
+  sideAnswersDir: (sid: string) => string;
   /** Per-session background settings and uploaded background images (see background.ts). */
   backgroundsDir: string;
   backgroundFile: (sid: string) => string;
@@ -88,6 +92,8 @@ function build(home: string): Paths {
     pinsFile: (sid) => (assertSessionId(sid), path.join(home, 'pins', `${sid}.json`)),
     metaFile: (sid) => (assertSessionId(sid), path.join(home, 'meta', `${sid}.json`)),
     suggestionFile: (sid) => (assertSessionId(sid), path.join(home, 'suggestions', `${sid}.json`)),
+    sideQuestionsFile: (sid) => (assertSessionId(sid), path.join(home, 'side-questions', `${sid}.json`)),
+    sideAnswersDir: (sid) => (assertSessionId(sid), path.join(home, 'side-answers', sid)),
     backgroundsDir: path.join(home, 'backgrounds'),
     backgroundFile: (sid) => (assertSessionId(sid), path.join(home, 'backgrounds', `${sid}.json`)),
     presenceFile: path.join(home, 'app-presence.json'),

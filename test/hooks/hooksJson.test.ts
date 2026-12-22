@@ -80,6 +80,11 @@ describe('hooks.json', () => {
     expect(cfg.hooks.Notification.map((g) => g.matcher)).toEqual(['permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input']);
   });
 
+  // It fires for every subagent, so it never holds the session; no matcher, as a `/btw` has the session's own agent type.
+  it('SubagentStop runs in the background, for every agent type', () => {
+    expect(cfg.hooks.SubagentStop).toEqual([{ hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/dist/hook.mjs', 'subagent-stop'], async: true, timeout: 15 }] }]);
+  });
+
   it('Notification runs the hook bundle', () => {
     expect(cfg.hooks.Notification.flatMap((g) => g.hooks).map((h) => h.args)).toEqual([['${CLAUDE_PLUGIN_ROOT}/dist/hook.mjs', 'notification']]);
   });
