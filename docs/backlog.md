@@ -426,6 +426,7 @@ Ideia antiga, ainda sem detalhes. Aguardando (2026-11-24).
 
 Combinado com o autor (2026-12-21): **dois botões separados.** (1) **Ditado:** a pessoa fala, o texto falado é enviado como mensagem e a resposta vem por texto, como sempre. (2) **Modo chamada:** conversa falada contínua, com a resposta lida em voz alta. Começar pelo ditado, desenvolvido a partir desta sessão (subagente de design, em worktree).
 Ditado feito na 0.11.13 (ver "Feito" e "A testar no uso"). Falta o modo chamada.
+Combinado com o autor (2026-12-22): ditado testado e aprovado; começar o modo chamada (subagente de design, em worktree).
 Combinado com o autor (2026-12-21): quando o ditado estiver pronto, atualizar o artefato "AI Chat Center — telas do app" com o botão de microfone como ficou no app, e desenhar ali o espaço do botão do modo chamada como próxima etapa.
 
 ### Modo terminal: pontos menores da revisão de 0.8.0
@@ -627,7 +628,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## A testar no uso
 
-- 0.11.13 (ditado por voz, passo 1 de "Entrada por voz"). Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho); recarregue a janela do app. Precisa ser o Google Chrome: no Chromium do Linux deve dar erro de rede, e no Firefox o botão não aparece.
+- ✅ 2026-12-22 (autor) 0.11.13 (ditado por voz, passo 1 de "Entrada por voz"): testado ao vivo, funcionou. Rode `/reload-plugins` e mande uma mensagem numa sessão conectada (o hub troca sozinho); recarregue a janela do app. Precisa ser o Google Chrome: no Chromium do Linux deve dar erro de rede, e no Firefox o botão não aparece.
   - Botão de microfone à esquerda do Enviar. Na primeira vez, o Chrome pede permissão do microfone para 127.0.0.1 (pergunta de novo se o hub mudar de porta).
   - Enquanto ouve: botão vermelho pulsando, borda vermelha na caixa, linha "Ouvindo…", e o texto falado aparece na caixa enquanto você fala.
   - Enviar ou Enter manda na hora e desliga o microfone; o microfone ou Esc param e deixam o texto para editar; silêncio nunca envia (uns 10 s calado mostram "Não ouvi nada…").
