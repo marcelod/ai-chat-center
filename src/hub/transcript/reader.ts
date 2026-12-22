@@ -107,9 +107,14 @@ export class TranscriptReader {
     return this.parser.turnEndedAt;
   }
 
-  /** Effort level of the latest `/effort`, when no prompt was typed after it (see TranscriptParser.effortCommand). */
+  /** Effort level of the latest `/effort`, while no reply came after it (see TranscriptParser.effortCommand). */
   effortCommand(): string | undefined {
     return this.parser.effortCommand;
+  }
+
+  /** Effort level the latest reply ran at, when it says so (see TranscriptParser.effort). */
+  effort(): string | undefined {
+    return this.parser.effort;
   }
 
   /** The name the person gave the conversation in Claude Code (`-n`, `/rename`), if any (see TranscriptParser). */

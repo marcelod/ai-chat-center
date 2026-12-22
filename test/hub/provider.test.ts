@@ -1013,6 +1013,31 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
       expect((await p.listSessions()).connected[0].effort).toBe('high');
     });
 
+    it('the effort of the last reply wins over the one the hook recorded; a newer /effort over both', async () => {
+      const line = (o: object) => fs.appendFileSync(transcript, JSON.stringify({ timestamp: '2026-01-01T00:00:00Z', ...o }) + '\n');
+      const reply = (uuid: string, effort: string, extra: object = {}) =>
+        line({ type: 'assistant', uuid, effort, perTurnEffort: effort, message: { role: 'assistant', model: 'claude-opus-5-6', content: [{ type: 'text', text: 'x' }] }, ...extra });
+      await reg();
+      await setEffort('s1', 'low');
+      const p = new ClaudeCodeProvider(async () => [live()]);
+      const effort = async () => {
+        await p.poll();
+        return (await p.listSessions()).connected[0].effort;
+      };
+      expect(await effort()).toBe('low');
+      reply('e1', 'medium');
+      expect(await effort()).toBe('medium');
+      reply('e2', 'high'); // after Shift+↑
+      reply('e3', 'max', { isSidechain: true });
+      expect(await effort()).toBe('high');
+      line({ type: 'user', uuid: 'e4', message: { role: 'user', content: '<local-command-stdout>Set effort level to max (this session only): x</local-command-stdout>' } });
+      expect(await effort()).toBe('max');
+      line({ type: 'user', uuid: 'e5', message: { role: 'user', content: 'go' } });
+      expect(await effort()).toBe('max');
+      reply('e6', 'xhigh');
+      expect(await effort()).toBe('xhigh');
+    });
+
     describe('context size', () => {
       const usageLine = (uuid: string, tokens: number, model = 'claude-opus-4-6') =>
         JSON.stringify({

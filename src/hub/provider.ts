@@ -240,7 +240,7 @@ export class ClaudeCodeProvider implements Provider {
 
       let lastEvent: ChatEvent | undefined;
       let rawModel: string | undefined;
-      let effortCommand: string | undefined;
+      let transcriptEffort: string | undefined;
       let turnEndedAt: string | undefined;
       let lastUserAt: number | undefined;
       let unrecognized: boolean;
@@ -256,7 +256,7 @@ export class ClaudeCodeProvider implements Provider {
         lastEvent = e.reader.all().at(-1);
         rawModel = e.reader.model();
         title = e.reader.customTitle();
-        effortCommand = e.reader.effortCommand();
+        transcriptEffort = e.reader.effortCommand() ?? e.reader.effort();
         turnEndedAt = e.reader.turnEndedAt();
         // Read from its end, the conversation's last user message may be in the unread part: then it is older
         // than that part, and a suggestion counts only when newer than its start (none shown rather than a stale one).
@@ -312,7 +312,7 @@ export class ClaudeCodeProvider implements Provider {
       Object.assign(view, await this.projectFields(cwd));
       if (rawModel) view.model = shortModel(rawModel);
       const meta = await getSessionMeta(sid, this.files);
-      const effort = effortCommand ?? meta.effort;
+      const effort = transcriptEffort ?? meta.effort;
       if (effort) view.effort = effort;
       if (meta.mode && !disconnected) view.mode = meta.mode; // a stale mode would mislead
       const background = await getBackground(sid, this.files);

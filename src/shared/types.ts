@@ -135,7 +135,7 @@ export type SessionView = {
   worktreeRoot?: string;
   /** Short model name of the last assistant reply ("Opus 5.5"); absent before the first reply. */
   model?: string;
-  /** Reasoning effort level recorded at the last prompt; absent when Claude Code does not send it. */
+  /** Reasoning effort level: the latest `/effort`, else the last reply's, else the one recorded at the last prompt; absent when none is known. */
   effort?: string;
   /** Claude Code permission mode sent with the last hook (default, acceptEdits, plan, auto, ...). */
   mode?: string;

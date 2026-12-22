@@ -481,6 +481,75 @@ describe('TranscriptParser /model and /effort output', () => {
   });
 });
 
+describe('TranscriptParser effort of the replies', () => {
+  const at = '2026-01-01T00:00:00Z';
+  const reply = (uuid: string, effort: unknown, extra: object = {}, model = 'claude-opus-5-6') => ({
+    type: 'assistant', uuid, timestamp: at, ...(effort === undefined ? {} : { effort, perTurnEffort: effort }), message: { role: 'assistant', model, content: [] }, ...extra,
+  });
+  const user = (uuid: string, content: string) => ({ type: 'user', uuid, timestamp: at, message: { role: 'user', content } });
+  const effortCmd = (uuid: string, level: string) => user(uuid, `<local-command-stdout>Set effort level to ${level} (this session only): x</local-command-stdout>`);
+  const ultrathink = (uuid: string) => ({ type: 'attachment', uuid, timestamp: at, attachment: { type: 'ultrathink_effort' } });
+  /** What the app shows from the transcript (provider.ts). */
+  const shown = (p: TranscriptParser) => p.effortCommand ?? p.effort;
+
+  it('follows the latest reply', () => {
+    const p = new TranscriptParser();
+    p.push(reply('a1', 'medium'));
+    expect(shown(p)).toBe('medium');
+    p.push(user('u1', 'go')); // after Shift+↑: nothing says so until the reply
+    expect(shown(p)).toBe('medium');
+    p.push(reply('a2', 'high'));
+    expect(shown(p)).toBe('high');
+  });
+  it('a newer /effort wins, also after the next prompt, until the next reply', () => {
+    const p = new TranscriptParser();
+    p.push(reply('a1', 'medium'));
+    p.push(effortCmd('u1', 'max'));
+    expect(shown(p)).toBe('max');
+    p.push(user('u2', 'go'));
+    expect(shown(p)).toBe('max');
+    p.push(reply('a2', 'xhigh'));
+    expect(shown(p)).toBe('xhigh');
+  });
+  it('subagent and synthetic replies do not set it', () => {
+    const p = new TranscriptParser();
+    p.push(reply('a1', 'medium'));
+    p.push(reply('s1', 'high', { isSidechain: true }));
+    p.push(reply('a2', undefined, { isApiErrorMessage: true, perTurnEffort: 'high' }, '<synthetic>'));
+    p.push(reply('a3', 'high', {}, '<synthetic>'));
+    expect(shown(p)).toBe('medium');
+    p.push(effortCmd('u1', 'low'));
+    p.push(reply('s2', 'high', { isSidechain: true }));
+    expect(shown(p)).toBe('low');
+  });
+  it('a reply with no level (or an unusable one) clears it: then /effort counts until the next prompt, as before', () => {
+    const p = new TranscriptParser();
+    for (const bad of [undefined, null, 3, 'HIGH', 'a b', '<b>', 'x'.repeat(17)]) {
+      p.push(reply('a1', 'high'));
+      p.push(reply('a2', bad));
+      expect(p.effort).toBeUndefined();
+    }
+    p.push(effortCmd('u1', 'low'));
+    expect(shown(p)).toBe('low');
+    p.push(user('u2', 'go'));
+    expect(shown(p)).toBeUndefined();
+  });
+  it('the replies of an `ultrathink` turn do not set it; the next turn does', () => {
+    for (const end of [{ type: 'system', subtype: 'turn_duration', uuid: 't1', timestamp: at }, user('u2', 'go'), user('u2', '[Request interrupted by user]')]) {
+      const p = new TranscriptParser();
+      p.push(reply('a1', 'medium'));
+      p.push(user('u1', 'ultrathink'));
+      p.push(ultrathink('x1'));
+      p.push(reply('a2', 'xhigh'));
+      p.push(reply('a3', 'xhigh'));
+      expect(shown(p)).toBe('medium');
+      p.push(end);
+      p.push(reply('a4', 'high'));
+      expect(shown(p)).toBe('high');
+    }
+  });
+});
+
 describe('TranscriptParser turnEndedAt', () => {
   const u = (uuid: string, ts: string, content: unknown, extra: object = {}) => ({ type: 'user', uuid, timestamp: ts, message: { role: 'user', content }, ...extra });
   it('is set by an Esc (string or text block) and an API error, reset by a later reply, never by a subagent', () => {

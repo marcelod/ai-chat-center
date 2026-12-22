@@ -26,6 +26,8 @@ type TranscriptExpect = {
   events: ChatEvent[];
   model?: string;
   effortCommand?: string;
+  /** The level of the latest reply that counts for the session (not an `ultrathink` one). */
+  effort?: string;
   turnEndedAt?: string;
   context: { tokens?: number; lastCompactAt?: string };
   /** What the reply suggestions take from the same lines (src/hub/suggestions.ts). */
@@ -49,6 +51,7 @@ const TRANSCRIPTS: Record<string, TranscriptExpect> = {
       { kind: 'notice', id: id(56), ts: ts(10, 20), code: 'compacted' },
     ],
     model: 'claude-opus-5-5',
+    effort: 'medium',
     turnEndedAt: ts(10, 21), // "[Request interrupted by user for tool use]"
     context: { tokens: 36671, lastCompactAt: ts(10, 19) },
     userTexts: [
@@ -64,6 +67,23 @@ const TRANSCRIPTS: Record<string, TranscriptExpect> = {
     turnEndedAt: ts(11, 4), // isApiErrorMessage
     context: {},
     userTexts: [],
+  },
+  // On Opus 5.6: a prompt after Shift+↑ (which wrote no line of its own), one with `ultrathink`, then `/effort max`.
+  '2.1.355/transcript-effort.jsonl': {
+    events: [
+      { kind: 'user', id: id(3), ts: ts(12, 0), text: 'Reply with only: ok', origin: 'terminal' },
+      { kind: 'assistant', id: id(8), ts: ts(12, 1), text: 'ok' },
+      { kind: 'user', id: id(11), ts: ts(12, 2), text: 'ultrathink. Reply with only: ok', origin: 'terminal' },
+      { kind: 'assistant', id: id(15), ts: ts(12, 4), text: 'ok' },
+    ],
+    model: 'claude-opus-5-6',
+    effortCommand: 'max',
+    effort: 'high', // the `ultrathink` reply says xhigh, for its turn only
+    context: { tokens: 59_992 },
+    userTexts: [
+      { text: 'Reply with only: ok', ts: Date.parse(ts(12, 0)) },
+      { text: 'ultrathink. Reply with only: ok', ts: Date.parse(ts(12, 2)) },
+    ],
   },
 };
 
@@ -90,6 +110,7 @@ describe('Claude Code fixtures', () => {
         expect(r.all()).toEqual(want.events);
         expect(r.model()).toBe(want.model);
         expect(r.effortCommand()).toBe(want.effortCommand);
+        expect(r.effort()).toBe(want.effort);
         expect(r.turnEndedAt()).toBe(want.turnEndedAt);
         expect(r.claudeVersion()).toBe(version);
         expect(r.context()).toEqual(want.context);

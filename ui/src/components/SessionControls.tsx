@@ -33,8 +33,8 @@ export function SessionControls({ onCommand, working, unavailable = false, unava
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ model?: string; effort?: string }>({});
-  // Sent and accepted, but not seen yet: the model comes from the transcript's last reply, and the effort from
-  // the session's meta, so both change only after the next turn. Shown until the session reports a value
+  // Sent and accepted, but not seen yet: the model and the effort come from the transcript (the command's
+  // output, else the last reply), which the hub reads a moment later. Shown until the session reports a value
   // different from the one it had when the command was sent (then that one counts).
   const [applied, setApplied] = useState<{ model?: { value: string; was?: string }; effort?: { value: string; was?: string } }>({});
   const props = useRef({ model, effort });

@@ -30,6 +30,8 @@ function endsTurn(entry: Record<string, unknown>): boolean {
 
 const tag = (content: string, name: string): string | undefined =>
   new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(content)?.[1];
+/** An effort level: a short lowercase word (core/meta.ts takes the same). */
+const EFFORT_LEVEL = /^[a-z]{1,16}$/;
 const SUMMARY_MAX = 120;
 
 const truncate = (s: string, max: number) => (s.length > max ? s.slice(0, max) : s);
@@ -294,10 +296,19 @@ export class TranscriptParser {
   /** `message.model` of the latest main-thread assistant entry (synthetic ones ignored). */
   model: string | undefined;
   /**
-   * Effort level set by the latest `/effort` (its local-command output), until the next prompt typed in the
-   * terminal: from then on the prompt hook has recorded the level Claude Code reports (meta), which wins.
+   * Effort level set by the latest `/effort` (its local-command output), until a reply says which level it ran at
+   * (`effort` below). When the latest reply says none (an older Claude Code, a model without effort levels), until
+   * the next prompt typed in the terminal: from then on the level the prompt hook recorded (meta) wins, if any.
    */
   effortCommand: string | undefined;
+  /**
+   * The level the latest main-thread reply ran at (its top-level `effort`; synthetic replies ignored): the only
+   * trace of a change made with Shift+↑/↓, which writes nothing itself (seen on Claude Code 2.1.355). Undefined when
+   * that reply says none. `perTurnEffort` beside it had the same value in every reply seen that has both.
+   */
+  effort: string | undefined;
+  /** In a turn with `ultrathink`: its replies run at a level of their own, which is not the session's. */
+  private oneTurnEffort = false;
   /**
    * When the latest main-thread turn ended by Esc ("[Request interrupted by user…]") or an API error
    * reply. Neither fires the Stop hook, so the hub uses this to drop the turn's busy marker (review 0.6.11).
@@ -364,6 +375,7 @@ export class TranscriptParser {
       this.open = null;
       return [{ kind: 'recap', id: uuid, ts, text }];
     }
+    if (endsTurn(entry) || (entry.type === 'system' && entry.subtype === 'turn_duration')) this.oneTurnEffort = false;
     if (endsTurn(entry)) this.turnEndedAt = ts;
     else if (entry.type === 'assistant') this.turnEndedAt = undefined; // Claude went on (an error was retried, say)
     if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
@@ -384,6 +396,10 @@ export class TranscriptParser {
         }
         const ttl = cacheTtl(message.usage);
         if (ttl) this.cacheTtl = ttl;
+        if (!this.oneTurnEffort) {
+          this.effort = typeof entry.effort === 'string' && EFFORT_LEVEL.test(entry.effort) ? entry.effort : undefined;
+          if (this.effort) this.effortCommand = undefined;
+        }
       }
       return this.assistant(uuid, ts, message.content);
     }
@@ -416,6 +432,10 @@ export class TranscriptParser {
    * as a task-notification, with the same keyed blocks as the end-of-turn delivery.
    */
   private attachment(uuid: string, ts: string, a: unknown): ChatEvent[] {
+    if (isRecord(a) && a.type === 'ultrathink_effort') {
+      this.oneTurnEffort = true; // recorded right after the prompt, before the replies
+      return [];
+    }
     if (isRecord(a) && a.type === 'queued_command' && a.commandMode === 'task-notification' && typeof a.prompt === 'string') {
       return this.opts.sidechain ? [] : this.appMessages(uuid, ts, a.prompt);
     }
@@ -518,7 +538,7 @@ export class TranscriptParser {
       const images = parts.images;
       if ((text.trim() || images) && !text.startsWith(INTERRUPTED) && !this.takeQueued(text, ts)) {
         this.open = null;
-        this.effortCommand = undefined;
+        this.promptTyped();
         out.push({ kind: 'user', id: uuid, ts, ...body(text), origin: 'terminal', ...(images ? { images } : {}) });
       }
       return out;
@@ -568,8 +588,14 @@ export class TranscriptParser {
     if (!text.trim()) return [];
     if (this.takeQueued(text, ts)) return [];
     this.open = null;
-    this.effortCommand = undefined;
+    this.promptTyped();
     return [{ kind: 'user', id: uuid, ts, ...body(text), origin: 'terminal' }];
+  }
+
+  /** A new prompt: `ultrathink` was for the turn before, and a hook-fed effort takes over (see effortCommand). */
+  private promptTyped(): void {
+    this.oneTurnEffort = false;
+    if (!this.effort) this.effortCommand = undefined;
   }
 
   /**
