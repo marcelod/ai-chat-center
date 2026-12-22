@@ -374,6 +374,20 @@
       "commandBusy": "The session is busy. Send the command when it is done.",
       "commandWindows": "Commands from the app do not work on Windows yet.",
       "commandTerminalOpen": "This session is open in terminal mode: type the command there.",
+      "voice": {
+        "start": "Dictate a message",
+        "stop": "Stop dictating",
+        "listening": "Listening…",
+        "listeningHint": "Enter or Send sends it now · the microphone stops so you can edit",
+        "speakNow": "Speak now…",
+        "error": {
+          "denied": "The microphone is blocked. Allow it for this app in the browser's site settings and try again.",
+          "noSpeech": "Didn't hear anything. Tap the microphone and speak again.",
+          "noMic": "No microphone was found.",
+          "network": "Dictation couldn't reach the speech recognition service. Check the internet connection.",
+          "failed": "Dictation stopped with an error. Try again."
+        }
+      },
       "tooLong": "This message is too long to send: {n} of {max} characters.",
       "commandFailed": "Could not send the command.",
       "slashInteractive": "Claude Code commands only run from the app in background sessions. In this session, {cmd} would arrive as text.",

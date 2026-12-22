@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.13
+
+- Dictate a message: tap the microphone next to Send and speak; the words appear in the box as you talk. Send (or Enter) sends it right away, or tap the microphone again to stop and edit first. Works in Chrome, which sends the audio to Google to turn it into text
+
 ## 0.11.12
 
 - Scene backgrounds were reviewed: the drawings are redone and the signals are easier to read

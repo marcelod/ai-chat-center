@@ -91,6 +91,13 @@ export const SendIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" />
   </svg>
 );
+/** Dictation in the composer (backlog "Entrada por voz"). */
+export const MicIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+  </svg>
+);
 export const PencilIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base} {...p}>
     <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z" />

@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.12";
+var VERSION = "0.11.13";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1646,6 +1646,20 @@ var en_default = {
       commandBusy: "The session is busy. Send the command when it is done.",
       commandWindows: "Commands from the app do not work on Windows yet.",
       commandTerminalOpen: "This session is open in terminal mode: type the command there.",
+      voice: {
+        start: "Dictate a message",
+        stop: "Stop dictating",
+        listening: "Listening\u2026",
+        listeningHint: "Enter or Send sends it now \xB7 the microphone stops so you can edit",
+        speakNow: "Speak now\u2026",
+        error: {
+          denied: "The microphone is blocked. Allow it for this app in the browser's site settings and try again.",
+          noSpeech: "Didn't hear anything. Tap the microphone and speak again.",
+          noMic: "No microphone was found.",
+          network: "Dictation couldn't reach the speech recognition service. Check the internet connection.",
+          failed: "Dictation stopped with an error. Try again."
+        }
+      },
       tooLong: "This message is too long to send: {n} of {max} characters.",
       commandFailed: "Could not send the command.",
       slashInteractive: "Claude Code commands only run from the app in background sessions. In this session, {cmd} would arrive as text.",
@@ -2123,6 +2137,20 @@ var pt_BR_default = {
       commandBusy: "A sess\xE3o est\xE1 ocupada. Envie o comando quando ela terminar.",
       commandWindows: "Comandos pelo app ainda n\xE3o funcionam no Windows.",
       commandTerminalOpen: "Esta sess\xE3o est\xE1 aberta no modo terminal: digite o comando l\xE1.",
+      voice: {
+        start: "Ditar uma mensagem",
+        stop: "Parar de ditar",
+        listening: "Ouvindo\u2026",
+        listeningHint: "Enter ou Enviar manda agora \xB7 o microfone para e deixa editar",
+        speakNow: "Pode falar\u2026",
+        error: {
+          denied: "O microfone est\xE1 bloqueado. Libere para este app nas configura\xE7\xF5es do site no navegador e tente de novo.",
+          noSpeech: "N\xE3o ouvi nada. Toque no microfone e fale de novo.",
+          noMic: "Nenhum microfone encontrado.",
+          network: "O ditado n\xE3o alcan\xE7ou o servi\xE7o de reconhecimento de fala. Confira a conex\xE3o com a internet.",
+          failed: "O ditado parou com um erro. Tente de novo."
+        }
+      },
       tooLong: "Esta mensagem \xE9 longa demais para enviar: {n} de {max} caracteres.",
       commandFailed: "N\xE3o foi poss\xEDvel enviar o comando.",
       slashInteractive: "Comandos do Claude Code s\xF3 rodam pelo app em sess\xF5es em segundo plano. Nesta sess\xE3o, {cmd} chegaria como texto.",
