@@ -7261,9 +7261,30 @@ var MIN_CONTEXT_WINDOW = 1e3;
 var MAX_CONTEXT_WINDOW = 1e8;
 var isContextWindow = (n) => typeof n === "number" && Number.isInteger(n) && n >= MIN_CONTEXT_WINDOW && n <= MAX_CONTEXT_WINDOW;
 var ONE_MILLION = /\[1m\]|(?:^|[-_])1m$/i;
+var NATIVE_1M_MODELS = /* @__PURE__ */ new Set([
+  "fable-5",
+  "fable-5-1",
+  "fable-5-2",
+  "opus-4-7",
+  "opus-4-8",
+  "opus-5",
+  "opus-5-5",
+  "opus-5-6",
+  "sonnet-5",
+  "sonnet-5-5",
+  "sonnet-5-6",
+  "haiku-5-5"
+]);
+var MODEL_ID = /^(?:.*[./])?claude-([a-z]+-\d+(?:-\d{1,2})?)(?:[-@]\d{8})?(?:-v\d+(?::\d+)?)?$/i;
+var MODEL_NAME = /^([a-z]+) (\d+)(?:\.(\d{1,2}))?(?: \(.*\))?$/i;
+function hasNative1M(model) {
+  const name = MODEL_NAME.exec(model);
+  const key = MODEL_ID.exec(model)?.[1] ?? (name && [name[1], name[2], name[3]].filter(Boolean).join("-"));
+  return !!key && NATIVE_1M_MODELS.has(key.toLowerCase());
+}
 function contextWindowSize(model, used, reported) {
   if (isContextWindow(reported) && reported >= used) return { size: reported, exact: true };
-  if (model && ONE_MILLION.test(model) || used > DEFAULT_CONTEXT_WINDOW) return { size: LARGE_CONTEXT_WINDOW, exact: false };
+  if (model && (ONE_MILLION.test(model) || hasNative1M(model)) || used > DEFAULT_CONTEXT_WINDOW) return { size: LARGE_CONTEXT_WINDOW, exact: false };
   return { size: DEFAULT_CONTEXT_WINDOW, exact: false };
 }
 var AUTO_COMPACT_1M = 4e5;
@@ -8063,7 +8084,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.11.14";
+var VERSION = "0.11.15";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -8431,6 +8452,7 @@ function endsTurn(entry) {
   return text.startsWith(INTERRUPTED);
 }
 var tag = (content, name) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(content)?.[1];
+var EFFORT_LEVEL = /^[a-z]{1,16}$/;
 var SUMMARY_MAX = 120;
 var truncate = (s, max) => s.length > max ? s.slice(0, max) : s;
 function actionResult(full, isError, secrets = []) {
@@ -8616,10 +8638,19 @@ var TranscriptParser = class {
   /** `message.model` of the latest main-thread assistant entry (synthetic ones ignored). */
   model;
   /**
-   * Effort level set by the latest `/effort` (its local-command output), until the next prompt typed in the
-   * terminal: from then on the prompt hook has recorded the level Claude Code reports (meta), which wins.
+   * Effort level set by the latest `/effort` (its local-command output), until a reply says which level it ran at
+   * (`effort` below). When the latest reply says none (an older Claude Code, a model without effort levels), until
+   * the next prompt typed in the terminal: from then on the level the prompt hook recorded (meta) wins, if any.
    */
   effortCommand;
+  /**
+   * The level the latest main-thread reply ran at (its top-level `effort`; synthetic replies ignored): the only
+   * trace of a change made with Shift+↑/↓, which writes nothing itself (seen on Claude Code 2.1.355). Undefined when
+   * that reply says none. `perTurnEffort` beside it had the same value in every reply seen that has both.
+   */
+  effort;
+  /** In a turn with `ultrathink`: its replies run at a level of their own, which is not the session's. */
+  oneTurnEffort = false;
   /**
    * When the latest main-thread turn ended by Esc ("[Request interrupted by user…]") or an API error
    * reply. Neither fires the Stop hook, so the hub uses this to drop the turn's busy marker (review 0.6.11).
@@ -8678,6 +8709,7 @@ var TranscriptParser = class {
       this.open = null;
       return [{ kind: "recap", id: uuid, ts, text }];
     }
+    if (endsTurn(entry) || entry.type === "system" && entry.subtype === "turn_duration") this.oneTurnEffort = false;
     if (endsTurn(entry)) this.turnEndedAt = ts;
     else if (entry.type === "assistant") this.turnEndedAt = void 0;
     if (entry.type === "system" && entry.subtype === "compact_boundary") {
@@ -8698,6 +8730,10 @@ var TranscriptParser = class {
         }
         const ttl = cacheTtl(message.usage);
         if (ttl) this.cacheTtl = ttl;
+        if (!this.oneTurnEffort) {
+          this.effort = typeof entry.effort === "string" && EFFORT_LEVEL.test(entry.effort) ? entry.effort : void 0;
+          if (this.effort) this.effortCommand = void 0;
+        }
       }
       return this.assistant(uuid, ts, message.content);
     }
@@ -8727,6 +8763,10 @@ var TranscriptParser = class {
    * as a task-notification, with the same keyed blocks as the end-of-turn delivery.
    */
   attachment(uuid, ts, a) {
+    if (isRecord(a) && a.type === "ultrathink_effort") {
+      this.oneTurnEffort = true;
+      return [];
+    }
     if (isRecord(a) && a.type === "queued_command" && a.commandMode === "task-notification" && typeof a.prompt === "string") {
       return this.opts.sidechain ? [] : this.appMessages(uuid, ts, a.prompt);
     }
@@ -8828,7 +8868,7 @@ var TranscriptParser = class {
       const images = parts.images;
       if ((text2.trim() || images) && !text2.startsWith(INTERRUPTED) && !this.takeQueued(text2, ts)) {
         this.open = null;
-        this.effortCommand = void 0;
+        this.promptTyped();
         out.push({ kind: "user", id: uuid, ts, ...body(text2), origin: "terminal", ...images ? { images } : {} });
       }
       return out;
@@ -8868,8 +8908,13 @@ var TranscriptParser = class {
     if (!text.trim()) return [];
     if (this.takeQueued(text, ts)) return [];
     this.open = null;
-    this.effortCommand = void 0;
+    this.promptTyped();
     return [{ kind: "user", id: uuid, ts, ...body(text), origin: "terminal" }];
+  }
+  /** A new prompt: `ultrathink` was for the turn before, and a hook-fed effort takes over (see effortCommand). */
+  promptTyped() {
+    this.oneTurnEffort = false;
+    if (!this.effort) this.effortCommand = void 0;
   }
   /**
    * The output of `/model` and `/effort` (typed in the terminal, in the app or sent by the chip), so the
@@ -9169,9 +9214,13 @@ var TranscriptReader = class _TranscriptReader {
   turnEndedAt() {
     return this.parser.turnEndedAt;
   }
-  /** Effort level of the latest `/effort`, when no prompt was typed after it (see TranscriptParser.effortCommand). */
+  /** Effort level of the latest `/effort`, while no reply came after it (see TranscriptParser.effortCommand). */
   effortCommand() {
     return this.parser.effortCommand;
+  }
+  /** Effort level the latest reply ran at, when it says so (see TranscriptParser.effort). */
+  effort() {
+    return this.parser.effort;
   }
   /** The name the person gave the conversation in Claude Code (`-n`, `/rename`), if any (see TranscriptParser). */
   customTitle() {
@@ -11437,7 +11486,7 @@ var ClaudeCodeProvider = class {
       if (!disconnected) activeIds.add(sid);
       let lastEvent;
       let rawModel;
-      let effortCommand;
+      let transcriptEffort;
       let turnEndedAt;
       let lastUserAt;
       let unrecognized;
@@ -11453,7 +11502,7 @@ var ClaudeCodeProvider = class {
         lastEvent = e.reader.all().at(-1);
         rawModel = e.reader.model();
         title = e.reader.customTitle();
-        effortCommand = e.reader.effortCommand();
+        transcriptEffort = e.reader.effortCommand() ?? e.reader.effort();
         turnEndedAt = e.reader.turnEndedAt();
         lastUserAt = lastUserTime(e.reader.all()) ?? e.reader.unreadBefore();
         unrecognized = e.reader.unrecognized();
@@ -11498,7 +11547,7 @@ var ClaudeCodeProvider = class {
       Object.assign(view, await this.projectFields(cwd));
       if (rawModel) view.model = shortModel(rawModel);
       const meta = await getSessionMeta(sid, this.files);
-      const effort = effortCommand ?? meta.effort;
+      const effort = transcriptEffort ?? meta.effort;
       if (effort) view.effort = effort;
       if (meta.mode && !disconnected) view.mode = meta.mode;
       const background = await getBackground(sid, this.files);

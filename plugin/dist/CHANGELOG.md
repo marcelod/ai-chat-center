@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.15
+
+- The context percentage is right on Opus 5.6, Sonnet 5.6 and the other models with a 1M context, also with the usage display (`/cc usage on`) off: it used to show double until the conversation passed 200k tokens
+- The effort next to the model follows what Claude really used in its last reply, so a change made with Shift+↑/↓ in the terminal shows after the next reply
+
 ## 0.11.14
 
 - Voice call: tap the sound-wave button next to the microphone to talk to a session out loud. Speak, and a short pause sends what you said; Claude's reply is read aloud (without code blocks and tables, which stay on screen) and the app listens again. Interrupt the reading with a tap, mute the microphone, or end the call with End or Esc. Questions are read with their options and you answer by saying the number or the name. Works in Chrome
