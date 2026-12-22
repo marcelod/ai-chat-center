@@ -436,6 +436,24 @@ Seis pontos feitos na 0.9.0. Sobrou:
 
 O autor usa o modo terminal no dia a dia e sente, de vez em quando, pequenas quebras no desenho da tela (linhas fora do lugar). Talvez rever os posicionamentos (tamanho do terminal, redesenho depois de mudar de tamanho, troca entre chat e terminal). Pedir ao autor um print ou o momento em que acontece antes de mandar para o dev. Melhoria, sem pressa.
 
+### Melhorar o detalhe do contexto (visto em 2026-12-21)
+
+O autor comparou o detalhe do contexto do app desktop do Claude com o do app (prints de 2026-12-21). Pedido: não copiar o desktop, e sim **melhorar** o que ele mostra. Melhoria, sem pressa; vem depois da entrada por voz.
+
+- **No desktop:** painel "Contexto" com "11% usado · 88 mil / 800 mil" e uma barra dividida em cores. Tem um seletor "Compactar automaticamente em 800 mil", com a nota de que um valor menor gasta menos do limite. Depois vem a divisão por tipo, em tokens e %: mensagens, ferramentas MCP, ferramentas do sistema, instruções ao sistema, skills, instruções dos servidores MCP e arquivos de memória. Em seguida, o buffer de compactação, o espaço livre e as ferramentas de carregamento adiado. Por fim, listas que abrem, com a contagem de ferramentas MCP, arquivos de memória e skills.
+- **No app hoje:** uma dica de texto ao passar o mouse: "Contexto · 22% usado", "178k / 1M tokens", o modelo, "faltam 78% até compactar (631k tokens)", uma explicação da janela de compactação e a última compactação. Não tem barra nem divisão por tipo, e é só texto.
+- **Onde dá para melhorar sobre o desktop:**
+  - mostrar a divisão de forma visual (barra empilhada);
+  - destacar o que mais pesa e o que dá para cortar, por exemplo "113 skills carregadas" ou um MCP que quase não é usado;
+  - mostrar a evolução na conversa: quanto cada turno somou e quando houve compactação;
+  - prever em quantos turnos chega a compactar, no ritmo atual;
+  - juntar o cache frio e o uso de 5 horas, que o app já calcula;
+  - talvez trocar o limite de compactação pelo app.
+- **Causa provável da diferença:** o app só tem o total, que vem da transcrição ou da status line (`src/core/meta.ts`). A divisão por tipo sai do `/context` do Claude Code, que o app já consegue rodar e mostrar na tela da sessão desde a 0.6.8. A investigar:
+  - se dá para ler o `/context` de forma estruturada, sem raspar a tela e sem expor o token;
+  - qual configuração o seletor "Compactar automaticamente em" grava.
+- **Próximo passo:** maquete com o subagente de design antes de implementar.
+
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
 Itens 1 a 4 feitos na 0.6.19 (ver "Feito" e "A testar no uso"; specs `docs/superpowers/specs/2026-12-01-perf-{search,long-chat,hub}-design.md`). Sobrou:
