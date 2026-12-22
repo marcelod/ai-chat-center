@@ -1,6 +1,6 @@
 # Reliable CI and automatic GitHub Release (deploy improvement, step 1)
 
-Status: developing
+Status: reviewing
 Branch: `ci/release-action` (from `main` at 7a54ee2)
 
 ## Goal
@@ -19,7 +19,7 @@ Out of scope: pull requests without `plugin/dist`, `CONTRIBUTING.md`, branch pro
 | A2 | With the fix, the test passes under that same forced condition and in repeated runs, and still fails if the app stops saving the version | F1: forced condition, repeated runs, mutation |
 | A3 | After a push to `main` with every CI job green, a version without a Release gets the tag `vX.Y.Z` on its `build:` commit and a Release with its changelog text | Unit tests, dry run on this repo's history, then live after the first push |
 | A4 | Commits after the `build:` commit (docs) do not move the tag; a push without a new version, or a second run, changes nothing | Unit tests, dry run |
-| A5 | Several versions in one push: one Release, for the current version, whose text also has the entries of the versions since the last tag | Unit tests, dry run |
+| A5 | Several versions in one push: one Release, for the current version, whose text also has the entries of the versions since the last Release (since the last tag while there is no Release at all) | Unit tests, dry run |
 | A6 | A red or cancelled job, a pull request or another branch never releases | Workflow conditions, review |
 | A7 | A tag that already exists is never moved; if it points at another commit the job fails with a clear message. A tag on the right commit without a Release gets its Release | Unit tests |
 | A8 | The docs say that pushing a new version to `main` publishes a public tag and Release, and what to do when macOS jobs are cancelled for lack of runners | Review |
@@ -56,8 +56,11 @@ The risk is a wrong or repeated publication, so the decision (what to tag, where
 
 ## Delivery
 
-Merging into the local `main` publishes nothing. **From the first push to GitHub with this job, a push with a new version creates a public tag and Release when CI is green.** Verify on the first push: the `release` job, the tag's commit and the Release text. Go back: revert the job's commit; delete the Release and the tag by hand.
+Merging into the local `main` publishes nothing. **From the first push to GitHub with this job, a push with a new version creates a public tag and Release when CI is green.** Verify on the first push: the `release` job, the tag's commit and the Release text. GitHub may refuse the first tag: its docs do not let the job token publish on a commit whose workflow files differ from `main`, and the `build:` commit of the first version is older than this change to `ci.yml`. The job then fails without publishing: run the command it prints and re-run the job. Go back: revert the job's commit; delete the Release and the tag by hand.
 
 ## Log
 
 - 2026-12-22 plan written; F1 and F2 launched.
+- 2026-12-22 F1 done (36f27d3): the test asserted before the effect that saves the version; no app bug. F2 done (d90851b to 84d5679).
+- 2026-12-22 integrated in 7145a2f: src 1847, ui 1244, build 8 tests pass, type checks clean.
+- 2026-12-22 independent review: nothing blocks. Sent to F2: three weak tests (S2 to S4), text since the last Release (N1), a real run only in GitHub Actions (N4), a dry run warning (N5), withdrawing a version in the checklist (N3). Left as is: a wrong tag on a version that already has a Release is not reported (N2).
