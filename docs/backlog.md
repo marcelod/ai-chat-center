@@ -424,6 +424,8 @@ Ideia antiga, ainda sem detalhes. Aguardando (2026-11-24).
 
 **Modo chamada (2026-12-21):** o autor usou o modo de chamada de voz do app Claude numa sessão do Claude Code e gostou bastante do estilo. Quer que a entrada por voz do app evolua nessa direção, se der: além de ditar uma mensagem, uma conversa falada contínua com a sessão — a pessoa fala, o texto vai para a sessão, e a resposta volta lida em voz alta, sem precisar tocar na tela a cada vez. Pontos a investigar antes de planejar: reconhecimento de fala no navegador (Web Speech API: suporte no Chrome e no celular, se manda o áudio para servidores do Google, o que afeta a nota de privacidade dos READMEs) ou alternativa local; leitura da resposta (`speechSynthesis`, vozes em pt-BR); o que ler das respostas (só o texto final, pular blocos de código e tabelas, resumir respostas longas?); quando a resposta termina (o app já sabe quando a sessão fica livre); como interromper e encerrar a chamada; perguntas do AskUserQuestion respondidas por voz. Sugestão: começar pelo ditado com um botão de microfone na caixa de mensagem e deixar o modo chamada como segundo passo.
 
+Combinado com o autor (2026-12-21): **dois botões separados.** (1) **Ditado:** a pessoa fala, o texto falado é enviado como mensagem e a resposta vem por texto, como sempre. (2) **Modo chamada:** conversa falada contínua, com a resposta lida em voz alta. Começar pelo ditado, desenvolvido a partir desta sessão (subagente de design, em worktree).
+
 ### Modo terminal: pontos menores da revisão de 0.8.0
 Seis pontos feitos na 0.9.0. Sobrou:
 - A primeira tela da visão de agentes pode piscar no app antes do rodapé aparecer (conferir no teste ao vivo; o autor quer entender melhor o caso, explicado na sessão de 2026-12-04).
