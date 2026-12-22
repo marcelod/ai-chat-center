@@ -1588,10 +1588,16 @@ describe('command endpoint (background sessions)', () => {
     await register({ sessionId: 's1', transcriptPath: '/t.jsonl', cwd: '/x', pid: 42 });
   });
   it('200 types the command into the background session', async () => {
-    const type = vi.fn(async () => {});
+    let startedAt = 0;
+    const type = vi.fn(async () => {
+      startedAt = Date.now();
+      await new Promise((r) => setTimeout(r, 30));
+    });
     const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], type, platform: 'linux' } });
     const r = await post(u, { text: '/compact' });
     expect(r.status).toBe(200);
+    // From before the typing: Claude Code may reject the command before the answer goes out.
+    expect(Date.parse(JSON.parse(r.body).typedAt)).toBeLessThanOrEqual(startedAt);
     expect(type).toHaveBeenCalledWith('5e1b5e9b', '/compact');
   });
   it('400 for anything but a one-line slash command', async () => {

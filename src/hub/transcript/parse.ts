@@ -1,7 +1,7 @@
 import { unwrapMessages } from '../../core/protocol.js';
 import { isCcCommand } from '../../core/ccCommand.js';
 import { parseQuestions } from '../../core/questions.js';
-import type { ChatEvent, ToolAction } from '../../shared/types.js';
+import type { ChatEvent, RejectedCommand, ToolAction } from '../../shared/types.js';
 import { attachmentPaths, splitAttachments } from '../../shared/attachments.js';
 import { toolDiff } from '../../shared/diff.js';
 import { redactAppSecrets, stripAppBlocks } from '../../shared/redact.js';
@@ -267,6 +267,9 @@ function withIndex<T extends { id: string }>(events: T[], uuid: string): T[] {
   return events;
 }
 
+/** "Unknown command: /effor. Did you mean /effort?" (seen on Claude Code 2.1.355); the suggestion is optional. */
+const UNKNOWN_COMMAND = /^Unknown command: (\/\S+?)(?:\. Did you mean (\/\S+?)\?)?\.?$/;
+
 /**
  * Turns transcript entries into chat events. Shapes handled besides plain messages and tools:
  * prompts typed while Claude was busy (`queued_command` attachments), prompts with images, the
@@ -332,6 +335,8 @@ export class TranscriptParser {
   cacheTtl: CacheTtl | undefined;
   /** The latest compaction (`compact_boundary`): when, and whether `/compact` or automatic. */
   lastCompact: { at: string; trigger?: 'manual' | 'auto' } | undefined;
+  /** The latest command Claude Code rejected as unknown (a `system` entry; see UNKNOWN_COMMAND). */
+  rejectedCommand: RejectedCommand | undefined;
   /**
    * User and assistant entries dropped for their shape (no uuid or timestamp, no message, content neither text
    * nor blocks): a sign that Claude Code changed its transcript format. Other entry types are not counted: Claude
@@ -380,6 +385,11 @@ export class TranscriptParser {
     else if (entry.type === 'assistant') this.turnEndedAt = undefined; // Claude went on (an error was retried, say)
     if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
       this.compacted(ts, entry.compactMetadata);
+      return [];
+    }
+    if (entry.type === 'system' && entry.subtype === 'informational' && typeof entry.content === 'string') {
+      const m = UNKNOWN_COMMAND.exec(entry.content.trim());
+      if (m) this.rejectedCommand = { cmd: m[1], ...(m[2] ? { suggestion: m[2] } : {}), at: ts };
       return [];
     }
     if (entry.type === 'attachment') return this.attachment(uuid, ts, entry.attachment);

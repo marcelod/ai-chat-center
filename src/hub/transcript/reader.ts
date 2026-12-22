@@ -1,6 +1,6 @@
 import { open, stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
-import type { ChatEvent } from '../../shared/types.js';
+import type { ChatEvent, RejectedCommand } from '../../shared/types.js';
 import { cacheOf, TranscriptParser, type ParserOptions } from './parse.js';
 import { findTailStart } from './tail.js';
 import type { TranscriptCache } from '../../shared/promptCache.js';
@@ -115,6 +115,11 @@ export class TranscriptReader {
   /** Effort level the latest reply ran at, when it says so (see TranscriptParser.effort). */
   effort(): string | undefined {
     return this.parser.effort;
+  }
+
+  /** The latest command Claude Code rejected as unknown, if any. */
+  rejectedCommand(): RejectedCommand | undefined {
+    return this.parser.rejectedCommand;
   }
 
   /** The name the person gave the conversation in Claude Code (`-n`, `/rename`), if any (see TranscriptParser). */

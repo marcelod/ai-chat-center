@@ -492,6 +492,8 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       if (blocked === 'terminal-open') throw new HttpError(409, 'a terminal is open', 'terminal-open');
       if (blocked) throw new HttpError(409, 'session is busy');
       typing.add(sid);
+      // This computer's clock, as in the transcript: the app tells this command's rejection from an older one's.
+      const typedAt = new Date().toISOString();
       try {
         await type(l.bgId, text);
       } catch (e) {
@@ -502,7 +504,7 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       } finally {
         typing.delete(sid);
       }
-      return sendJson(res, 200, { ok: true });
+      return sendJson(res, 200, { ok: true, typedAt });
     }
     if (m[2] === 'permission-mode' && method === 'POST') {
       // Switches the permission mode from chat mode (spec 2026-12-15-permission-mode): Shift+Tab pressed through

@@ -81,7 +81,8 @@ type Props = {
   /** The name the list shows for a session (undefined: not in the list), for those continuation notices. */
   nameOf?: (sid: string) => string | undefined;
   /** Types a slash command into a background session; rejects with ApiError (409 busy, 501 Windows). */
-  onCommand?: (text: string) => Promise<void>;
+  /** Resolves to when the hub started typing the command, if it said (see useCommandProgress). */
+  onCommand?: (text: string) => Promise<string | void>;
   /** Opens the system terminal on a background session (`claude attach`); rejects with ApiError. */
   onOpenTerminal?: () => Promise<void>;
   /**
@@ -910,8 +911,8 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
   const find = useFindInChat(scroller, query, shown, { hits, first, end, reveal });
   const runCommand = onCommand
     ? async (text: string) => {
-        await onCommand(text);
-        progress.started(text);
+        const typedAt = await onCommand(text);
+        progress.started(text, typedAt ?? undefined);
       }
     : undefined;
 
@@ -982,7 +983,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
     const el = scroller.current;
     // An old part shown (by the search) is not the bottom of the conversation: new events do not move it.
     if (el && stick.current && following) el.scrollTop = el.scrollHeight;
-  }, [events, queued.length, state, loading, progress.run, terminal, respawned, following]);
+  }, [events, queued.length, state, loading, progress.run, progress.rejected, terminal, respawned, following]);
   // Back from terminal mode the message list is mounted again, scrolled to the top: show the newest messages.
   const wasTerminal = useRef(inTerminal);
   useLayoutEffect(() => {
@@ -1318,7 +1319,11 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
         )}
         {progress.run && (
           <p data-testid="command-progress" role="status" className="self-center rounded-full bg-field px-3 py-1 text-xs text-muted">
-            {progress.run.doneAt
+            {progress.rejected
+              ? progress.rejected.suggestion
+                ? t('ui.chat.commandUnknownSuggestion', { cmd: progress.rejected.cmd, suggestion: progress.rejected.suggestion })
+                : t('ui.chat.commandUnknown', { cmd: progress.rejected.cmd })
+              : progress.run.doneAt
               ? `✓ ${t('ui.chat.commandDone', { cmd: progress.run.cmd, time: formatTime(new Date(progress.run.doneAt).toISOString(), lang, t) })}`
               : `⏳ ${t('ui.chat.commandRunning', { cmd: progress.run.cmd })}`}
           </p>
@@ -1471,7 +1476,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
       <Composer key={session.sessionId} sessionId={session.sessionId} name={session.name} disabled={state === 'disconnected'}
         disabledHint={continuedTo ? t('ui.composer.continuedHint', { name: continuedTo.name }) : undefined}
         blockedByQuestion={Boolean(session.pendingQuestion)} onSend={send} onUpload={onUpload}
-        onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} attachId={session.bgId}
+        onCommand={session.bgId && state !== 'disconnected' ? runCommand : undefined} commandRejected={Boolean(progress.rejected)} attachId={session.bgId}
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={state === 'disconnected' ? false : !session.bgId ? true : runCommand ? false : 'ui.composer.commandWindows'}
         controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} onUpdatePlugin={onUpdatePlugin} onSwitchMode={onSwitchMode ? (m) => onSwitchMode(m) : undefined} onSwitching={onSwitching} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}

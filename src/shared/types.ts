@@ -225,6 +225,8 @@ export type SessionView = {
   continuedAs?: string;
   /** This session is such a copy: the session id of the conversation it continues, while the app lists that one. */
   continuedFrom?: string;
+  /** The latest command Claude Code rejected as unknown, so the app does not say that a typed one finished. */
+  rejectedCommand?: RejectedCommand;
   /**
    * An ended or idle session whose prompt cache has gone cold: the next request (Resume, or a reply) writes about
    * this many tokens of context to the cache again. Only above 100k tokens (see shared/promptCache.ts).
@@ -235,6 +237,14 @@ export type SessionView = {
    * Schedules, never in the conversation list.
    */
   scheduleId?: string;
+};
+
+/** A slash command that does not exist, as Claude Code reported it in the transcript. */
+export type RejectedCommand = {
+  cmd: string;
+  /** The command Claude Code suggests instead ("Did you mean /effort?"). */
+  suggestion?: string;
+  at: string;
 };
 
 /** A session's context use (spec 2026-11-26-context-quick-replies). */

@@ -11,7 +11,7 @@ import { userTexts } from '../../src/hub/suggestions.js';
 import { knownItem, queryLiveSessions, queryStoppedBackground } from '../../src/hub/status.js';
 import { jobSuggestion } from '../../src/hub/nextSuggestion.js';
 import { plainReader } from '../../src/core/fsAtomic.js';
-import type { ChatEvent } from '../../src/shared/types.js';
+import type { ChatEvent, RejectedCommand } from '../../src/shared/types.js';
 import { tmpDir } from '../helpers/tmp.js';
 
 // fileURLToPath, not URL.pathname: on Windows the pathname is /D:/… and path.join turns it into D:\D:\….
@@ -26,6 +26,7 @@ type TranscriptExpect = {
   events: ChatEvent[];
   model?: string;
   effortCommand?: string;
+  rejectedCommand?: RejectedCommand;
   /** The level of the latest reply that counts for the session (not an `ultrathink` one). */
   effort?: string;
   turnEndedAt?: string;
@@ -85,6 +86,13 @@ const TRANSCRIPTS: Record<string, TranscriptExpect> = {
       { text: 'ultrathink. Reply with only: ok', ts: Date.parse(ts(12, 2)) },
     ],
   },
+  // `/effor low` typed from the app: rejected, with nothing in the conversation.
+  '2.1.355/transcript-unknown-command.jsonl': {
+    events: [],
+    rejectedCommand: { cmd: '/effor', suggestion: '/effort', at: ts(12, 0) },
+    context: {},
+    userTexts: [],
+  },
 };
 
 const versions = fs.readdirSync(ROOT).filter((d) => /^\d+\.\d+\.\d+$/.test(d)).sort();
@@ -110,6 +118,7 @@ describe('Claude Code fixtures', () => {
         expect(r.all()).toEqual(want.events);
         expect(r.model()).toBe(want.model);
         expect(r.effortCommand()).toBe(want.effortCommand);
+        expect(r.rejectedCommand()).toEqual(want.rejectedCommand);
         expect(r.effort()).toBe(want.effort);
         expect(r.turnEndedAt()).toBe(want.turnEndedAt);
         expect(r.claudeVersion()).toBe(version);

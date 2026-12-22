@@ -320,6 +320,8 @@ export class ClaudeCodeProvider implements Provider {
       if (!disconnected && reg.version) view.pluginVersion = reg.version;
       const claudeVersion = disconnected ? undefined : this.transcripts.reader(sid)?.claudeVersion();
       if (claudeVersion) view.claudeVersion = claudeVersion;
+      const rejected = disconnected ? undefined : this.transcripts.reader(sid)?.rejectedCommand();
+      if (rejected) view.rejectedCommand = rejected;
       if (!disconnected && l?.bgId) view.bgId = l.bgId;
       const ctx = disconnected ? undefined : this.transcripts.reader(sid)?.context();
       if (ctx?.tokens !== undefined) {

@@ -468,15 +468,17 @@ export async function connectBackground(bgId: string): Promise<void> {
 /**
  * Types a slash command into a background session. Rejects with ApiError: 409 busy, 501 Windows, 404 not a
  * background session. Like sendMessage, never POSTs to a server that cannot prove it is the hub.
+ * Resolves to when the hub started typing it (hub clock).
  */
-export async function sendCommand(sid: string, text: string): Promise<void> {
+export async function sendCommand(sid: string, text: string): Promise<string | undefined> {
   const check = await verifyHub();
   if (check === 'mismatch') {
     dropToken();
     throw new ApiError(401);
   }
   if (check === 'unreachable') throw new ApiError(0);
-  await request<unknown>(`/api/sessions/${encodeURIComponent(sid)}/command`, { method: 'POST', body: JSON.stringify({ text }) });
+  const r = await request<{ typedAt?: string }>(`/api/sessions/${encodeURIComponent(sid)}/command`, { method: 'POST', body: JSON.stringify({ text }) });
+  return r.typedAt;
 }
 /**
  * Switches the permission mode of a background session from chat mode (spec 2026-12-15-permission-mode) and

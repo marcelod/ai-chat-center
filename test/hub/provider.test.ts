@@ -1104,6 +1104,16 @@ describe('provider: queued messages with their text (audit R3-F5)', () => {
         expect((await p.poll()).map((c) => c.type)).toContain('sessions');
         expect((await p.listSessions()).connected[0].context).toEqual({ used: 20_000, size: 200_000, lastCompactAt: '2026-01-01T01:00:00Z' });
       });
+      it('a command Claude Code rejected: on the session, and poll reports the change', async () => {
+        await reg();
+        const p = new ClaudeCodeProvider(async () => [live({ status: 'idle' })]);
+        await p.poll();
+        expect((await p.poll()).map((c) => c.type)).toEqual([]);
+        const at = '2026-01-01T01:00:00.000Z';
+        fs.appendFileSync(transcript, JSON.stringify({ type: 'system', subtype: 'informational', uuid: 'x1', timestamp: at, content: 'Unknown command: /effor. Did you mean /effort?' }) + '\n');
+        expect((await p.poll()).map((c) => c.type)).toContain('sessions');
+        expect((await p.listSessions()).connected[0].rejectedCommand).toEqual({ cmd: '/effor', suggestion: '/effort', at });
+      });
       it('not for a disconnected session', async () => {
         await reg();
         fs.appendFileSync(transcript, usageLine('a1', 124_000));

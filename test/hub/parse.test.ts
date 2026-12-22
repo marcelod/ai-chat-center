@@ -569,6 +569,29 @@ describe('TranscriptParser turnEndedAt', () => {
   });
 });
 
+describe('TranscriptParser rejectedCommand', () => {
+  const at = (n: number) => `2026-01-15T12:0${n}:00.000Z`;
+  const info = (n: number, content: unknown, subtype = 'informational') => ({ type: 'system', subtype, uuid: `r${n}`, timestamp: at(n), content });
+  it('keeps the latest unknown command, with the suggestion when there is one', () => {
+    const p = new TranscriptParser();
+    expect(p.push(info(1, 'Unknown command: /effor. Did you mean /effort?'))).toEqual([]);
+    expect(p.rejectedCommand).toEqual({ cmd: '/effor', suggestion: '/effort', at: at(1) });
+    p.push(info(1, 'Args from unknown skill: low'));
+    expect(p.rejectedCommand?.cmd).toBe('/effor');
+    p.push(info(2, 'Unknown command: /my-plugin:zzz'));
+    expect(p.rejectedCommand).toEqual({ cmd: '/my-plugin:zzz', at: at(2) });
+    p.push(info(3, 'Unknown command: /zzz.'));
+    expect(p.rejectedCommand).toEqual({ cmd: '/zzz', at: at(3) });
+  });
+  it('ignores any other text or entry', () => {
+    const p = new TranscriptParser();
+    for (const c of ['No such command: /effor', 'Note. Unknown command: /effor', 'Unknown command: /effor (maybe /effort)', 7]) p.push(info(1, c));
+    p.push(info(1, 'Unknown command: /effor', 'away_summary'));
+    p.push({ type: 'user', uuid: 'u', timestamp: at(1), message: { role: 'user', content: 'Unknown command: /effor' } });
+    expect(p.rejectedCommand).toBeUndefined();
+  });
+});
+
 describe('TranscriptParser claudeVersion', () => {
   const e = (uuid: string, extra: object) => ({
     type: 'assistant', uuid, timestamp: '2026-01-01T00:00:00Z', ...extra,

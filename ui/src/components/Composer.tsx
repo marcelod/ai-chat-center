@@ -28,6 +28,8 @@ type Props = {
    * a background session: there, a one-line message starting with `/` goes here instead of onSend.
    */
   onCommand?: (text: string) => Promise<void>;
+  /** Claude Code rejected the last command as unknown: the conversation says so, and "sent" goes away. */
+  commandRejected?: boolean;
   /** Short id of the background session, for "use claude attach <id>" when a command needs the terminal. */
   attachId?: string;
   /**
@@ -115,7 +117,7 @@ export const PAD_PX = 12;
 export const MAX_LINES = 8;
 export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
-export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion, notice, voice }: Props) {
+export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, commandRejected = false, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion, notice, voice }: Props) {
   const t = useT();
   const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
@@ -585,7 +587,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
         </p>
       )}
       <PendingAttachments files={files} onRemove={removeFile} disabled={uploading} />
-      {command && (
+      {command && !(commandRejected && (command.kind === 'sent' || command.kind === 'sentScreen')) && (
         <p role={command.kind === 'sent' || command.kind === 'sentScreen' ? 'status' : 'alert'} className={`mb-2 text-sm ${command.kind === 'sent' || command.kind === 'sentScreen' ? 'text-muted' : 'text-danger'}`}>
           {command.kind === 'sent'
             ? t('ui.composer.commandSent', { cmd: command.cmd })

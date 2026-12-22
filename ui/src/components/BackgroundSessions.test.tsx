@@ -18,7 +18,7 @@ const session = (over: Partial<SessionView> = {}): SessionView => ({
 });
 const err = (status: number) => Object.assign(new Error(String(status)), { status });
 
-function chat(s: SessionView, props: { onResume?: () => Promise<void>; onCommand?: (t: string) => Promise<void>; onSend?: (t: string) => Promise<void> } = {}) {
+function chat(s: SessionView, props: { onResume?: () => Promise<void>; onCommand?: (t: string) => Promise<string | void>; onSend?: (t: string) => Promise<void> } = {}) {
   const onSend = props.onSend ?? vi.fn(async () => {});
   render(
     <LangProvider lang="en">
@@ -292,6 +292,34 @@ describe('slash commands in the composer', () => {
     expect((await screen.findByText(/Command \/compact sent/)).textContent).toContain('/compact');
     // ...and the conversation follows it until it ends (useCommandProgress).
     expect(screen.getByTestId('command-progress').textContent).toContain('/compact is running');
+  });
+
+  describe('a command Claude Code rejects as unknown', () => {
+    const typedAt = '2026-12-22T14:34:40.000Z';
+    const run = async (line: string, rejectedCommand: SessionView['rejectedCommand']) => {
+      chat(session({ bgId: '5e1b5e9b', rejectedCommand }), { onCommand: async () => typedAt });
+      await userEvent.setup().type(screen.getByRole('textbox'), `${line}{Enter}`);
+      return (await screen.findByTestId('command-progress')).textContent;
+    };
+
+    it('says it does not exist, with the suggestion, and drops the "sent" line', async () => {
+      const said = await run('/effor low', { cmd: '/effor', suggestion: '/effort', at: '2026-12-22T14:34:42.822Z' });
+      expect(said).toBe('The command /effor does not exist. Did you mean /effort?');
+      expect(screen.queryByText(/Command \/effor low sent/)).toBeNull();
+    });
+
+    it('without a suggestion', async () => {
+      expect(await run('/zzz', { cmd: '/zzz', at: '2026-12-22T14:34:42.822Z' })).toBe('The command /zzz does not exist.');
+    });
+
+    it('a valid command after an older rejection is followed as usual', async () => {
+      expect(await run('/effort low', { cmd: '/effor', suggestion: '/effort', at: '2026-12-22T14:34:30.000Z' })).toContain('/effort is running');
+      expect(screen.getByText(/Command \/effort low sent/)).toBeTruthy();
+    });
+
+    it('nor does an older rejection of the same command count (it exists now)', async () => {
+      expect(await run('/my-skill', { cmd: '/my-skill', at: '2026-12-22T14:34:30.000Z' })).toContain('/my-skill is running');
+    });
   });
 
   it('background session: plain text and paths still go to onSend', async () => {
