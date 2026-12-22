@@ -509,6 +509,18 @@ O autor comparou o detalhe do contexto do app desktop do Claude com o do app (pr
 - **O `/context` no terminal (rodado pelo autor em 2026-12-21):** mostra os mesmos dados do painel do desktop, como Markdown (modelo, total e tabelas). Tem mais detalhe que o desktop: os tokens de cada ferramenta MCP, de cada skill e de cada arquivo de memória. Nessa sessão, as ferramentas MCP de carregamento adiado somavam 112,8 mil tokens (14,1%), e havia 113 skills. Como é Markdown com tabelas, o app pode ler essa saída de forma estruturada. Ainda falta ver como pegá-la sem raspar a tela.
 - **Próximo passo:** maquete com o subagente de design antes de implementar.
 
+### Hub pode cair ao gravar um agendamento (visto em 2026-12-19, na demonstração do site)
+
+Se o `systemctl` ou o `crontab` termina antes de ler a entrada, a escrita dá `EPIPE` e o hub cai: em `realRun` (`src/hub/scheduler/osScheduler.ts`), o `child.stdin` não tem tratamento de `error`. Aconteceu com um `systemctl` falso que saía na hora; com o de verdade, nunca foi visto. Conserto provável: ouvir o `error` do `stdin` (o resultado já vem do `close`), com um teste que roda um comando que sai sem ler uma entrada grande.
+
+### Site: manter junto com o app (desde 2026-12-19)
+
+Site em https://marcelod.github.io/ai-chat-center-site/, no repositório `marcelod/ai-chat-center-site`. As capturas e os vídeos saem de `scripts/demo/` deste repositório.
+
+- Atualizar da 0.11.10 para a versão atual: número, tabela de situação, recursos novos e capturas.
+- Textos pessoais do autor ("Por que eu fiz isto" e a frase do topo), hoje em rascunho.
+- Ampliar as capturas ao clicar.
+
 ### Rodada de desempenho (levantamento de 2026-12-01)
 
 Itens 1 a 4 feitos na 0.6.19 (ver "Feito" e "A testar no uso"; specs `docs/superpowers/specs/2026-12-01-perf-{search,long-chat,hub}-design.md`). Sobrou:
