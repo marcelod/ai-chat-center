@@ -427,6 +427,7 @@ Ideia antiga, ainda sem detalhes. Aguardando (2026-11-24).
 Combinado com o autor (2026-12-21): **dois botões separados.** (1) **Ditado:** a pessoa fala, o texto falado é enviado como mensagem e a resposta vem por texto, como sempre. (2) **Modo chamada:** conversa falada contínua, com a resposta lida em voz alta. Começar pelo ditado, desenvolvido a partir desta sessão (subagente de design, em worktree).
 Ditado feito na 0.11.13 (ver "Feito" e "A testar no uso"). Falta o modo chamada.
 Combinado com o autor (2026-12-22): ditado testado e aprovado; começar o modo chamada (subagente de design, em worktree).
+Combinado com o autor (2026-12-22): aprovou no artefato de telas o P7 (ditado, como ficou no app) e a proposta P8 do modo chamada (A: rodapé com os dois botões; B: em chamada, ouvindo; C: em chamada, Claude falando). Modo chamada feito no branch `worktree-agent-adaf25a733d75a8f2` (0.11.14), aguardando o autor para juntar à main.
 Combinado com o autor (2026-12-21): quando o ditado estiver pronto, atualizar o artefato "AI Chat Center — telas do app" com o botão de microfone como ficou no app, e desenhar ali o espaço do botão do modo chamada como próxima etapa.
 
 ### Modo terminal: pontos menores da revisão de 0.8.0
