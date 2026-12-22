@@ -1,7 +1,7 @@
 {
   "name": "ai-chat-center",
   "version": "0.11.17",
-  "description": "Follow and reply to terminal AI coding sessions from a WhatsApp-style web UI",
+  "description": "Follow and reply to terminal AI coding sessions from a chat-style web UI",
   "type": "module",
   "license": "MIT",
   "engines": {

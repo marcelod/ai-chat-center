@@ -5,7 +5,7 @@
 <p align="center">Follow and reply to your Claude Code sessions from one chat window.<br>
 <a href="README.pt-BR.md">Português</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
-A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep an eye on long tasks, answer when Claude is done, and start or resume sessions without opening a terminal. Everything runs on your computer.
+A Claude Code plugin with a small local web app that works like a chat app. Keep an eye on long tasks, answer when Claude is done, and start or resume sessions without opening a terminal. Everything runs on your computer.
 
 ## Features
 

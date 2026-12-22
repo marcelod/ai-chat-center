@@ -1,6 +1,6 @@
 # AI Chat Center
 
-A Claude Code plugin plus a local web app (WhatsApp-style) to follow and reply to Claude Code sessions. See [README.md](README.md) for what it does and how it works. The open work is in [docs/backlog.md](docs/backlog.md).
+A Claude Code plugin plus a local web app (chat-style) to follow and reply to Claude Code sessions. See [README.md](README.md) for what it does and how it works. The open work is in [docs/backlog.md](docs/backlog.md).
 
 ## Language
 
