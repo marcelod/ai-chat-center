@@ -19,6 +19,9 @@ export function loadDraft(sessionId: string): string {
   }
 }
 
+/** Two texts kept in one box, the older first, a blank line between them. */
+export const joinText = (a: string, b: string) => (!a ? b : !b ? a : `${a}\n\n${b}`);
+
 export function saveDraft(sessionId: string, text: string): void {
   if (text) memory.set(sessionId, text);
   else memory.delete(sessionId);

@@ -8,7 +8,7 @@ import { ActionsGroup } from './ActionsGroup';
 import { QuestionCard } from './QuestionCard';
 import { Composer } from './Composer';
 import { CopyCommand } from './CopyCommand';
-import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CloseIcon, SearchIcon, TerminalModeIcon, WarningIcon } from './icons';
+import { BackIcon, BranchIcon, ChatModeIcon, ChevronIcon, CloseIcon, SearchIcon, SideQuestionIcon, TerminalModeIcon, WarningIcon } from './icons';
 import { ModeMenu, type ModeBlock } from './ModeMenu';
 import type { PermissionTarget } from '@shared/permissionModes';
 import { lastReplyAsksForTerminal } from '../terminalAsk';
@@ -34,6 +34,9 @@ import { SidePanel, type PanelApi, type PanelItem } from './SidePanel';
 import { EMPTY_TREE, FileTree, type TreeState } from './FileTree';
 import { lastUserMessageAt, SubagentList, SubagentTranscript } from './SubagentsPanel';
 import { ScreenView } from './ScreenPanel';
+import { SideQuestionCard, SideQuestionList } from './SideQuestions';
+import { useSideQuestions, type SideApi } from '../useSideQuestions';
+import { joinText, loadDraft, saveDraft } from '../drafts';
 import { FileLinksProvider, useExistingFiles, type FileLinks } from '../fileLinks';
 import { useQueueEdit, type QueueActions } from '../useQueueEdit';
 import { AgentBubble, RecapCard, AssistantBubble, ToAgentBubble, FailedBubble, QueuedBubble, UserBubble } from './MessageBubble';
@@ -104,6 +107,8 @@ type Props = {
   onExport?: (format: 'md' | 'pdf', name: string) => Promise<void>;
   /** The side panel's loaders for this session (spec 2026-11-26-side-panel); absent: no panel, no file links. */
   panel?: PanelApi;
+  /** The session's side questions (`/btw`); absent: `/btw` is a command like any other. */
+  sides?: SideApi;
   /** For tests: the clock of the subagent times. */
   now?: () => number;
   onBack: () => void;
@@ -713,7 +718,7 @@ export const EventRow = memo(function EventRow({ event: e, pendingQuestion, answ
   }
 });
 
-export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, onOpenTerminal, onSwitchMode, onUpdatePlugin, onStop, onRespawn, onRmBackground, onExport, panel, now = Date.now, focusRequest, terminalAvailable = false, active = true, onCloseSide, ...bg }: Props) {
+export function ChatView({ hubVersion, initialSearch, session, usage, events, pending, loading, loadFailed = false, onReload, onSend, onUpload, onRetry, onQueue, onBack, answersFromApp = false, onAnswer, onRelease, onRename, onRemove, onPin, onDisconnect, onResume, onOpenSession, nameOf, onCommand, onOpenTerminal, onSwitchMode, onUpdatePlugin, onStop, onRespawn, onRmBackground, onExport, panel, sides, now = Date.now, focusRequest, terminalAvailable = false, active = true, onCloseSide, ...bg }: Props) {
   const t = useT();
   const lang = useLang();
   const scroller = useRef<HTMLDivElement>(null);
@@ -809,6 +814,9 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
   // belongs to one session: an answer that comes back after the session changed is dropped.
   const [fileTree, setFileTree] = useState<{ sid: string; tree: TreeState }>({ sid: session.sessionId, tree: EMPTY_TREE });
   const treeOf = (sid: string) => (f: (t: TreeState) => TreeState) => setFileTree((b) => (b.sid === sid ? { sid, tree: f(b.tree) } : b));
+  const side = useSideQuestions(session.sessionId, session.sideQuestions, sides);
+  const openSides = panel ? () => setPanelStack([{ kind: 'sideQuestions' }]) : undefined;
+  const [insert, setInsert] = useState<string | null>(null);
   const openFiles = () => {
     // Every time from the menu: a fresh listing (files change while Claude works).
     setFileTree({ sid: session.sessionId, tree: EMPTY_TREE });
@@ -1023,6 +1031,23 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
     );
   };
 
+  const askSide = async (question: string) => {
+    if (!question) return openSides?.();
+    await side.ask(question);
+  };
+  /** Puts a side question and its answer in the message field, after what is there; the person sends it. */
+  const takeSide =
+    state === 'disconnected'
+      ? undefined
+      : (q: { question: string; answer?: string }) => {
+          const text = t('ui.side.takeText', { question: q.question, answer: q.answer ?? '' });
+          // Terminal mode has no field: the text waits in the draft for the chat mode.
+          if (inTerminal) saveDraft(session.sessionId, joinText(loadDraft(session.sessionId), text));
+          else setInsert(text);
+          // On a phone the panel covers the field.
+          if (window.matchMedia?.('(max-width: 767.98px)').matches) closePanel();
+        };
+
   const view = (
     <section ref={root} tabIndex={-1} className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col outline-none" aria-label={shownName}>
       <header className="flex items-center gap-2 border-b border-line bg-surface px-3 py-3 sm:gap-3 md:px-5">
@@ -1110,6 +1135,19 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
           >
             <SearchIcon width={18} height={18} />
           </button>
+          {session.sideQuestions && openSides && (
+            <button
+              type="button"
+              data-testid="side-open"
+              aria-label={t('ui.side.open', { n: session.sideQuestions.n })}
+              title={t('ui.side.open', { n: session.sideQuestions.n })}
+              onClick={openSides}
+              className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-xl px-1.5 text-muted hover:bg-field"
+            >
+              <SideQuestionIcon width={18} height={18} />
+              <span aria-hidden="true" className="text-xs font-semibold">{session.sideQuestions.n}</span>
+            </button>
+          )}
           {canTerminal && (
             <>
               <span aria-hidden="true" className="h-6 w-px bg-line" />
@@ -1473,6 +1511,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
       </div>
       </div>
 
+      {side.card && <SideQuestionCard q={side.card} onTake={takeSide} onAll={openSides} onClose={side.closeCard} />}
       <Composer key={session.sessionId} sessionId={session.sessionId} name={session.name} disabled={state === 'disconnected'}
         disabledHint={continuedTo ? t('ui.composer.continuedHint', { name: continuedTo.name }) : undefined}
         blockedByQuestion={Boolean(session.pendingQuestion)} onSend={send} onUpload={onUpload}
@@ -1480,6 +1519,7 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
         onScreenCommand={panel?.screen && session.bgId && state !== 'disconnected' ? (cmd) => setPanelStack([{ kind: 'screen', cmd, at: Date.now() }]) : undefined} terminalHint={state === 'disconnected' ? false : !session.bgId ? true : runCommand ? false : 'ui.composer.commandWindows'}
         controls={<SessionBar session={session} hubVersion={hubVersion} runCommand={runCommand} onUpdatePlugin={onUpdatePlugin} onSwitchMode={onSwitchMode ? (m) => onSwitchMode(m) : undefined} onSwitching={onSwitching} />}
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
+        onSide={sides ? askSide : undefined} insert={insert} onInserted={() => setInsert(null)}
         onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history}
         suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined}
         notice={state === 'idle' && session.coldCache ? { text: t('ui.coldCache.reply', { tokens: formatTokens(session.coldCache.tokens, lang) }), title: t('ui.coldCache.replyTitle') } : undefined}
@@ -1519,6 +1559,17 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
               if (item.kind === 'subagent' && panel.subagentEvents) {
                 const load = panel.subagentEvents;
                 return <SubagentTranscript key={item.id} title={item.title} finished={item.finished} load={() => load(item.id)} />;
+              }
+              if (item.kind === 'sideQuestions' || item.kind === 'sideQuestion') {
+                return (
+                  <SideQuestionList
+                    side={side}
+                    id={item.kind === 'sideQuestion' ? item.id : undefined}
+                    onOpen={(q) => openPanel({ kind: 'sideQuestion', id: q.id })}
+                    onGone={() => setPanelStack((st) => (st.length > 1 ? st.slice(0, -1) : [{ kind: 'sideQuestions' }]))}
+                    onTake={takeSide}
+                  />
+                );
               }
               if (item.kind === 'files' && panel.listFolder) {
                 return (

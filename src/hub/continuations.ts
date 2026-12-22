@@ -10,6 +10,7 @@
 import { getDisplayName, setDisplayName } from '../core/names.js';
 import { isPinned, setPinned } from '../core/pins.js';
 import { copyBackground, getBackground } from '../core/background.js';
+import { copySides } from '../core/sideQuestions.js';
 import { getRegistration, isActive, isRemoved, updateRegistration, type Registration } from '../core/registry.js';
 import { endResume } from './resumeState.js';
 
@@ -22,13 +23,15 @@ export function findCopy(regs: readonly Registration[], from: Registration, shor
 }
 
 /**
- * The name and background the user gave `from` in the app also go to `to` (unless it has its own); the pin
+ * The name and background the user gave `from` in the app also go to `to` (unless it has its own), and so does a
+ * copy of the side questions; the pin
  * moves to `to`, so the list keeps one pinned entry for the conversation.
  */
 export async function carryOver(from: string, to: string): Promise<void> {
   const name = await getDisplayName(from);
   if (name && !(await getDisplayName(to))) await setDisplayName(to, name);
   if (!(await getBackground(to))) await copyBackground(from, to);
+  await copySides(from, to);
   if (await isPinned(from)) {
     await setPinned(to, true);
     await setPinned(from, false);

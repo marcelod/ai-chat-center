@@ -1,0 +1,50 @@
+  became a testing ground. The first tower there, built by Henry Winstanley, was completed in 1698 and destroyed in the great storm of 1703, taking its creator
+  with it. A second, largely wooden tower lasted until it burned down in 1755. The engineer John Smeaton then designed a stone tower shaped somewhat like the
+  trunk of an oak, broad at the base and tapering upward. He cut the granite and Portland stone blocks so that they locked together, and he experimented with
+  lime mortar that would set under water. His work, finished in 1759, shaped lighthouse design for generations and contributed to the development of modern
+  cement.
+
+  In Scotland, the Stevenson family became almost synonymous with the craft. Robert Stevenson played a leading part in building the Bell Rock Lighthouse,
+  completed in 1810 on a reef that was submerged for much of each day. Workers could labour only during low tide in the calmer months. His sons and grandsons
+  designed scores of lights around the Scottish coast. One grandson, Robert Louis Stevenson, chose literature instead and went on to write "Treasure Island",
+  though he remained deeply proud of his family's work.
+
+  A tall tower is of little use if its light is weak. For centuries, keepers burned wood, coal, candles or oil, producing a glow that was soon lost in haze.
+  Improved oil lamps and curved metal reflectors helped, but the real breakthrough came from the French physicist Augustin-Jean Fresnel in the early 1820s.
+  Fresnel realised that a thick, heavy lens could be replaced by a series of concentric rings of glass, each angled to bend light in the required direction.
+  Combined with prisms that captured stray rays above and below, his design gathered most of the lamp's light into a powerful horizontal beam that could be seen
+  many miles away. The first Fresnel lighthouse lens was installed at the Cordouan tower, off the mouth of the Gironde estuary, in 1823. Large Fresnel lenses
+  are beautiful objects, sometimes taller than a person and made of hundreds of polished pieces. The same principle is still used in car headlights, stage lamps
+  and many other devices.
+
+  Brightness alone is not enough, because a sailor must also know which light is in view. Each lighthouse is therefore given its own character. Some show a
+  steady beam, while others flash in groups, pause in set patterns or change colour. Rotating lenses, often floating on a bath of mercury to reduce friction,
+  produced the familiar sweeping effect. By checking the timing against a printed list of lights, a navigator could identify the exact tower. During the day,
+  the towers are distinguished by their shapes and by painted stripes, bands or spirals. In thick fog, when no lamp could be seen, bells, horns and sirens took
+  over.
+
+  Behind every light there once stood a keeper. The work demanded patience and strict routine. Keepers trimmed wicks, carried fuel up winding stairs, wound the
+  clockwork that turned the lens, polished glass and brass, and recorded the weather. On remote stations they might wait weeks for relief when storms prevented
+  boats from landing. Many lived with their families, and some became heroes. Ida Lewis, who tended Lime Rock Light in Rhode Island, was celebrated for rowing
+  out to rescue people from drowning. In 1838, Grace Darling, the daughter of a keeper in northern England, rowed with her father through a violent sea to save
+  survivors of the wrecked steamship Forfarshire, and she became famous throughout Britain.
+
+  The twentieth century changed this way of life. Electricity replaced oil, and automatic switches, sensors and remote monitoring made a resident keeper
+  unnecessary. One station after another was automated, and in the British Isles the last manned lighthouse, North Foreland, lost its keepers in 1998. Radio
+  beacons, radar and finally satellite positioning gave sailors far more precise ways to fix their location. Some lights have been switched off, and others
+  stand threatened by coastal erosion and rising seas. A few have been moved to safety, including the Cape Hatteras Lighthouse in North Carolina, which was
+  shifted inland in 1999.
+
+  Yet lighthouses have not become useless. Electronic systems can fail or be disrupted, and a visible light remains a reassuring check, especially for small
+  craft. Around the world, volunteers and trusts have restored old towers as museums, guesthouses and places to visit. Artists and writers return to them again
+  and again, from countless paintings to Virginia Woolf's novel "To the Lighthouse". They suggest solitude and endurance, but also care, since each one was
+  built to protect strangers who might never set foot nearby. That idea may explain their lasting appeal. A lighthouse asks nothing of those who pass. It simply
+  marks the danger, shows the way and keeps shining through the night.
+
+✻ Churned for 18s · done 12:22
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── demo ─
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  status
+  ⏸ manual mode on · ← 2 agents

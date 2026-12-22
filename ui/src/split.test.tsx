@@ -22,6 +22,7 @@ vi.mock('./api', () => ({
   pingWindow: vi.fn(async () => null),
   searchAll: vi.fn(async () => []),
   panelApi: vi.fn(() => undefined),
+  sideApi: vi.fn(() => undefined),
   getBackgroundImage: vi.fn(async () => null),
   listFolders: vi.fn(async () => []),
   WINDOW_FOCUS_EVENT: 'acc:window-focus',

@@ -1,0 +1,50 @@
+● Lighthouses                                                                           │                                                                     ✕
+                                                                                        │
+  Few buildings carry as much meaning as the lighthouse. It stands where land gives way │ ❯ A short answer sentence, then a table with 3 rows about
+  to water, often on a bare rock or a windswept headland, and it does one simple thing: │   lighthouses, a python code block of 12 lines and a list of 20
+  it shows a light so that people at sea can work out where they are and what to avoid. │   items.
+  Around that simple purpose has grown a long history of engineering, science, hardship │
+  and imagination. Although satellite navigation has taken over much of their practical │ ✢ Answering…
+  work, lighthouses remain among the most admired structures in the world.              │
+                                                                                        │
+  The need for them is as old as seafaring. Early sailors stayed close to shore and     │
+  steered by familiar hills, temples and trees. After dark these landmarks vanished, and│
+  coastal communities sometimes lit fires on high ground to guide boats home. The most  │
+  famous ancient example was the Pharos of Alexandria, built in Egypt in the third      │
+  century BC under the first two Ptolemaic rulers. Estimates of its height vary, but it │
+  was probably around 100 metres or more, which made it one of the tallest human        │
+  structures of its day. A fire burned at the top, and ancient and medieval writers     │
+  described it with wonder. It was counted among the Seven Wonders of the World.        │
+  Earthquakes damaged it repeatedly over the centuries, and by the fifteenth century it │
+  was in ruins. Its name survives in the words for lighthouse in several languages, such│
+  as "phare" in French and "faro" in Italian and Spanish.                               │
+                                                                                        │
+  The Romans built lighthouses across their empire, from the harbour of Ostia to the    │
+  cliffs of Dover, where the remains of one can still be seen. In northwestern Spain,   │
+  the Tower of Hercules at A Coruña was first raised by the Romans around the end of the│
+  first century. It was restored in the eighteenth century and still works today,       │
+  making it the oldest lighthouse in the world that remains in use. After the fall of   │
+  the Western Roman Empire, many coastal lights went dark. In the Middle Ages, monks and│
+  hermits sometimes tended beacons as an act of charity, and the growth of trade later  │
+  encouraged ports to build towers of their own. The Lanterna of Genoa, rebuilt in its  │
+  present form in 1543, is a proud survivor of that tradition.                          │
+                                                                                        │
+  The great age of lighthouse building came in the eighteenth and nineteenth centuries, │
+  when global commerce expanded and the cost of shipwrecks became impossible to ignore. │
+  The hardest challenge was building on isolated reefs battered by the open sea. The    │
+  Eddystone rocks, off the southwest coast of England, became a testing ground. The     │
+  first tower there, built by Henry Winstanley, was completed in 1698 and destroyed in  │
+  the great storm of 1703, taking its creator with it. A second, largely wooden tower   │
+  lasted until it burned down in 1755. The engineer John Smeaton then designed a stone  │
+  tower shaped somewhat like the trunk of an oak, broad at the base and tapering upward.│
+  He cut the granite and Portland stone blocks so that they locked together, and he     │
+  experimented with lime mortar that would set under water. His work, finished in 1759, │───────────────────────────────────────────────────────────────────────
+  shaped lighthouse design for generations and contributed to the development of modern │ ❯ Ask a side question ⏎
+  cement.                                                                               │───────────────────────────────────────────────────────────────────────
+                                                                                        │   esc to stop · ctrl+x x to close
+                                                                                        │
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── demo ─
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  status
+  ⏸ manual mode on · ← 2 agents

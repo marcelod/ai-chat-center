@@ -541,6 +541,7 @@ function Shell({ onLanguage }: { onLanguage: (l: Language) => void }) {
         exportConversation(format, { ...s, name }, all, lang);
       }}
       panel={panelOf(s.sessionId)}
+      sides={api.sideApi(s.sessionId)}
       focusRequest={focusRequest?.sid === s.sessionId ? focusRequest : undefined}
       active={active}
       onCloseSide={split ? () => closeSide(s.sessionId) : undefined}

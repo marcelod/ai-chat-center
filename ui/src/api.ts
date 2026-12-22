@@ -1,3 +1,5 @@
+import type { SideQuestion } from '@shared/sideQuestions';
+import type { SideApi } from './useSideQuestions';
 import type { ChatEvent, PluginOptions, PluginUpdateResponse, ProviderChange, SessionsResponse, StartTemplateKind, StartTemplatesResponse, StoppedBackground, SubagentInfo } from '@shared/types';
 import type { BackgroundPreset } from '@shared/background';
 import type { SearchHit } from '@shared/search';
@@ -479,6 +481,24 @@ export async function sendCommand(sid: string, text: string): Promise<string | u
   if (check === 'unreachable') throw new ApiError(0);
   const r = await request<{ typedAt?: string }>(`/api/sessions/${encodeURIComponent(sid)}/command`, { method: 'POST', body: JSON.stringify({ text }) });
   return r.typedAt;
+}
+/** The side questions (`/btw`) of a session. `ask` never POSTs to a server that cannot prove it is the hub. */
+export function sideApi(sid: string): SideApi {
+  const base = `/api/sessions/${encodeURIComponent(sid)}/side-questions`;
+  return {
+    list: async () => (await request<{ questions: SideQuestion[] }>(base)).questions,
+    ask: async (question) => {
+      const check = await verifyHub();
+      if (check === 'mismatch') {
+        dropToken();
+        throw new ApiError(401);
+      }
+      if (check === 'unreachable') throw new ApiError(0);
+      return (await request<{ question: SideQuestion }>(base, { method: 'POST', body: JSON.stringify({ question }) })).question;
+    },
+    remove: async (id) => void (await request<unknown>(`${base}/${encodeURIComponent(id)}`, { method: 'DELETE' })),
+    removeAll: async () => void (await request<unknown>(base, { method: 'DELETE' })),
+  };
 }
 /**
  * Switches the permission mode of a background session from chat mode (spec 2026-12-15-permission-mode) and

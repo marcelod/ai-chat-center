@@ -1,0 +1,50 @@
+  lighthouse, North Foreland, lost its keepers in 1998. Radio beacons, radar and finally│                                                                     ✕
+  satellite positioning gave sailors far more precise ways to fix their location. Some  │
+  lights have been switched off, and others stand threatened by coastal erosion and     │ ❯ say only OK
+  rising seas. A few have been moved to safety, including the Cape Hatteras Lighthouse  │
+  in North Carolina, which was shifted inland in 1999.                                  │ ● OK
+                                                                                        │
+  Yet lighthouses have not become useless. Electronic systems can fail or be disrupted, │
+  and a visible light remains a reassuring check, especially for small craft. Around the│
+  world, volunteers and trusts have restored old towers as museums, guesthouses and     │
+  places to visit. Artists and writers return to them again and again, from countless   │
+  paintings to Virginia Woolf's novel "To the Lighthouse". They suggest solitude and    │
+  endurance, but also care, since each one was built to protect strangers who might     │
+  never set foot nearby. That idea may explain their lasting appeal. A lighthouse asks  │
+  nothing of those who pass. It simply marks the danger, shows the way and keeps shining│
+  through the night.                                                                    │
+                                                                                        │
+✻ Churned for 18s · done 12:22                                                          │
+                                                                                        │
+❯ Run the Bash command: touch demo.txt                                                  │
+                                                                                        │
+  Did not run 1 call                                                                    │
+  ⎿  $ touch demo.txt                                                                   │
+  ⎿  Interrupted · What should Claude do instead?                                       │
+                                                                                        │
+❯ Run the Bash command: touch demo.txt                                                  │
+                                                                                        │
+● Running 1 shell command…                                                              │
+  ⎿  $ touch demo.txt                                                                   │
+                                                                                        │
+────────────────────────────────────────────────────────────────────────────────────────│
+ Bash command                                                                           │
+ Create empty demo.txt file                                                             │
+                                                                                        │
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│
+ touch demo.txt                                                                         │
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌│
+                                                                                        │
+ Do you want to proceed?                                                                │
+   1. Yes                                                                               │
+   2. Yes, and always allow access to /home/user/demo from this project                 │
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you            │───────────────────────────────────────────────────────────────────────
+   4. No                                                                                │ ❯ Ask a side question
+                                                                                        │───────────────────────────────────────────────────────────────────────
+  Send or clear your message to answer · ctrl+s to stash                                │   ctrl+x tab to type here · /btw to hide
+                                                                                        │
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── demo ─
+❯ /btw waiting
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  status
+  ⏸ manual mode on

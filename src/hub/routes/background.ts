@@ -3,6 +3,7 @@ import path from 'node:path';
 import { isCcCommand } from '../../core/ccCommand.js';
 import { VERSION } from '../../core/version.js';
 import { compareVersions } from '../../shared/version.js';
+import { sideQuestionOf } from '../../shared/sideQuestions.js';
 import { redactAppSecrets } from '../../shared/redact.js';
 import type { LiveSession, PluginUpdateResponse, PluginUpdateResult, StartTemplate, StartTemplatesResponse } from '../../shared/types.js';
 import { isTemplateKind, isTemplateName, listTemplates, typeWhenReady } from '../startTemplates.js';
@@ -480,6 +481,8 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       // answer confirmations. A bare /cc (reconnect) is fine.
       const cc = isCcCommand(text);
       if (cc !== null && cc !== 'on') throw new HttpError(403, '/cc settings change only in the terminal');
+      // It opens a panel that takes the keys: only the side question route, which closes it again, types it.
+      if (sideQuestionOf(text) !== null) throw new HttpError(409, 'ask it as a side question', 'side-question');
       const reg = await getRegistration(sid);
       if (!reg || !isActive(reg)) throw new HttpError(404, 'no such session');
       if (bgPlatform === 'win32') throw new HttpError(501, 'not available on Windows yet');

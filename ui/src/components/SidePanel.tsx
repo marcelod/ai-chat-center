@@ -19,6 +19,9 @@ export type PanelItem =
   | { kind: 'subagents' } | { kind: 'subagent'; id: string; title: string; finished?: boolean } | { kind: 'screen'; cmd?: string; at?: number }
   /** The file explorer: a tree of the session folder. */
   | { kind: 'files' }
+  /** The side questions (`/btw`), or one of them. */
+  | { kind: 'sideQuestions' }
+  | { kind: 'sideQuestion'; id: string }
   /** "What's new": the changelog after `from` (exclusive; null: all) up to `to`. */
   | { kind: 'changelog'; from: string | null; to: string };
 
@@ -256,6 +259,10 @@ export function panelTitle(item: PanelItem, t: ReturnType<typeof useT>): string 
       return t('ui.panel.screen');
     case 'changelog':
       return t('ui.whatsNew.title');
+    case 'sideQuestions':
+      return t('ui.side.title');
+    case 'sideQuestion':
+      return t('ui.side.cardTitle');
     case 'files':
       return t('ui.files.title');
   }

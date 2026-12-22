@@ -1,0 +1,23 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000aa",
+  "transcript_path": "/home/user/.claude/projects/-home-user-demo/00000000-0000-4000-8000-0000000000aa.jsonl",
+  "cwd": "/home/user/demo",
+  "scratchpad_dir": "/tmp/claude/scratchpad",
+  "prompt_id": "00000000-0000-4000-8000-000000000009",
+  "permission_mode": "default",
+  "agent_id": "a000000000000000e",
+  "agent_type": "zebra",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-sonnet-5-6",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "SubagentStop",
+  "stop_hook_active": false,
+  "agent_transcript_path": "/home/user/.claude/projects/-home-user-demo/00000000-0000-4000-8000-0000000000aa/subagents/agent-a000000000000000e.jsonl",
+  "last_assistant_message": "AG1",
+  "background_tasks": [],
+  "session_crons": []
+}

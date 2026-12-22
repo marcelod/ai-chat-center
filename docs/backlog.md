@@ -480,25 +480,6 @@ O autor testou a chamada ao vivo: funciona, mas "não ficou muito bom" e está "
 3. Perceber melhor o fim da fala. Hoje são 1,5 s fixos de pausa (`SEND_PAUSE_MS` em `ui/src/useVoiceCall.ts`), o que pode cortar quem para para pensar.
 4. Interromper falando por cima. Hoje só com um toque, porque o microfone ouviria o alto-falante; precisa investigar o cancelamento de eco.
 
-### Pergunta paralela (`/btw`) no modo chat (pedido em 2026-12-22)
-
-O autor quer chamar o `/btw` pelo modo chat e ver a resposta de um jeito bacana, sem sujar a sessão. Hoje o app não tem nada de `/btw`.
-
-**O que o `/btw` é** (documentação oficial, conferida em 2026-12-22): uma pergunta que usa o que já está na conversa e não entra no histórico dela. Não usa ferramentas, dá uma resposta só (sem continuação) e roda com o Claude trabalhando, sem interromper o turno. Custa pouco enquanto o cache da conversa está quente. No terminal, `f` leva a pergunta para um agente com ferramentas.
-
-**Não documentado:** se a troca é gravada na transcrição, e qualquer jeito de chamar o `/btw` fora da tela (`claude -p` não o lista).
-
-**Limite de hoje no app:** `typeCommand` (`src/hub/bgSessions.ts`) só digita em sessão de 2º plano, e `typeBlocked` (`src/hub/routes/background.ts`) recusa com o turno em andamento, justamente quando o `/btw` mais ajuda.
-
-**Caminhos a investigar para obter a resposta:**
-- (a) Digitar o `/btw` na sessão por um `claude attach` próprio e receber a resposta por um hook: a documentação diz que os agentes internos do `/btw` disparam `SubagentStop`. Ver se o evento traz o texto da resposta e como distinguir de um subagente comum.
-- (b) Igual, mas lendo a resposta da tela. Frágil: resposta longa rola, e o Markdown se perde.
-- (c) Uma cópia descartável da conversa: `claude -p --resume <id> --fork-session --no-session-persistence --tools ""`. Serviria também para sessão de terminal. Riscos: custo (se não aproveitar o cache, relê a conversa inteira), ferramentas MCP e os hooks do próprio app rodando na cópia.
-
-**Desenho proposto (Claude, 2026-12-22; o autor ainda não aprovou):** um cartão "Pergunta paralela" acima do campo de mensagem, fora da conversa, com a pergunta, a resposta em Markdown e os botões Copiar, Levar para a conversa (põe no campo, sem enviar) e Fechar. As últimas perguntas da sessão ficam à mão no cartão. Nada disso entra na conversa, na prévia da lista nem nas não lidas.
-
-**Decisão do autor (2026-12-22):** as perguntas ficam numa lista própria no painel lateral, "Perguntas paralelas", com pergunta, resposta e hora. A lista é salva no computador (sobrevive à troca de versão do hub), pode ser apagada, e a conversa continua limpa. O cartão acima do campo mostra a pergunta do momento.
-
 ### Modo terminal: pontos menores da revisão de 0.8.0
 Seis pontos feitos na 0.9.0. Sobrou:
 - A primeira tela da visão de agentes pode piscar no app antes do rodapé aparecer (conferir no teste ao vivo; o autor quer entender melhor o caso, explicado na sessão de 2026-12-04).
@@ -706,6 +687,14 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## A testar no uso
 
+- 0.11.17 (pergunta paralela, `/btw`). Rode `/reload-plugins` **em cada sessão em que for testar** (a resposta chega por um hook novo) e mande uma mensagem numa sessão conectada (o hub troca sozinho); recarregue a janela do app.
+  - `/btw` com o Claude parado e com ele trabalhando: a resposta aparece no cartão e o turno segue até o fim.
+  - Uma permissão que abre enquanto a pergunta paralela responde: a permissão continua esperando você e a resposta chega.
+  - Uma resposta longa, com código e tabela: chega inteira e em Markdown, com rolagem própria no cartão.
+  - A conversa não mudou depois da pergunta: nem a prévia da lista, nem as não lidas, nem o estado da sessão. "Levar para a conversa" só põe o texto no campo.
+  - A lista (balão com "?" no cabeçalho, ou `/btw` sozinho) continua lá depois que o hub troca de versão, também numa sessão encerrada; apagar uma e apagar todas funciona.
+  - Recusas, com a pergunta de volta no campo: sessão de terminal, permissão aberta, terminal do app aberto e texto não enviado no campo da própria sessão.
+  - Num celular de verdade e num "Retomar" que vira cópia (a lista vai junto): só testados por teste automático ou em janela de 390 px.
 - Action de Release (sem versão; job `release` do CI). No primeiro push da `main` com ela, e com o CI verde:
   - A versão atual ganha a tag `vX.Y.Z` no commit `build: X.Y.Z` e uma Release com o texto do changelog desde a 0.11.14.
   - Se o GitHub recusar a tag, o job falha e mostra o comando: criar a tag com ele e **rodar o job de novo** antes de enviar outra versão, senão o texto desta fica de fora.
@@ -1019,6 +1008,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 
 ## Feito
 
+- 0.11.17 (pergunta paralela, `/btw`, no modo chat, pedida em 2026-12-22). `/btw pergunta` no campo, ou pelo menu de comandos, abre um cartão acima do campo com a resposta em Markdown (Copiar, Levar para a conversa, Ver todas, Fechar); as 50 últimas de cada sessão ficam numa lista no painel lateral, gravada em `~/.ai-chat-center/side-questions` e apagável. **Caminho usado (a):** o hub digita o `/btw` por um `claude attach` próprio, conferindo a tela antes de cada tecla, e a resposta chega pelo hook `SubagentStop` (`last_assistant_message`, texto inteiro). O mesmo evento dispara para sugestões e recaps, sem nada que os diferencie: o hub só aceita o texto que o painel aberto mostra, ou a linha `state:kept` que o painel grava na transcrição. O painel é fechado com `ctrl+x x` (ou espaço, no painel antigo; `/btw` sozinho quando ele perdeu o foco), nunca com Esc. **Descartados:** (b) ler da tela corta tabelas e respostas longas; (c) a cópia descartável não aproveitou o cache e custou US$ 0,16 a US$ 0,61 por pergunta numa conversa de ~60 mil tokens. **Diferente da documentação:** o `/btw` da 2.1.355 pode ler arquivos, e o Claude Code grava a troca (na transcrição, ou a linha digitada em `~/.claude/history.jsonl`); apagar no app não apaga isso. Limites: só sessão em segundo plano, no Linux e no macOS; uma por vez; até 1.000 caracteres e 2 minutos; se uma permissão abrir enquanto a resposta chega, o painel lateral fica aberto na sessão (sem receber teclas) até a próxima pergunta paralela. Spec `2026-12-22-side-question-design.md`.
 - 0.11.16 (comando com erro de digitação aparecia como terminado, visto em 2026-12-22 com `/effor low` na 2.1.355). O aviso dava por terminado, após 4 s, qualquer comando que não deixasse a sessão ocupada (`ui/src/useCommandProgress.ts`), e a recusa gravada na transcrição (`system`/`informational`, "Unknown command: …") era ignorada. Agora o parser guarda a última recusa (`rejectedCommand` na sessão) e o app a compara com o comando enviado: mesmo nome e não anterior à hora em que o hub começou a digitar (`typedAt` na resposta do `/command`, no relógio do hub). Aparece "Comando /effor não existe. Você quis dizer /effort?", ou só a primeira frase sem sugestão, e a linha "enviado" some. Texto não reconhecido: tudo como antes. Só vale para sessões em segundo plano, as únicas em que o app digita comandos.
 - 0.11.15 (três primeiros pontos da 2.1.354 em "Do changelog do Claude Code"). **Contexto:** `contextWindowSize` (`src/shared/context.ts`) reconhece como 1M, sem a status line, os modelos que a documentação do Claude Code lista com essa janela por padrão (Fable 5, 5.1 e 5.2; Opus 4.7, 4.8, 5, 5.5 e 5.6; Sonnet 5, 5.5 e 5.6; Haiku 5.5), também com data, prefixo de provedor ou o nome que o `/model` imprime. Lista explícita: um modelo novo fica em 200 mil até entrar nela. Opus 4.6 e Sonnet 4.6 só têm 1M com `[1m]` e ficam em 200 mil. O valor da status line continua valendo primeiro. **Esforço:** o chip usa o `effort` da última resposta da conversa principal; um `/effort` mais novo vale até a próxima resposta; não contam as respostas sintéticas, as de subagentes e as de um turno com `ultrathink` (marcado na transcrição por `ultrathink_effort`, e que roda num nível só dele). Sem o campo, fica como antes. Amostra nova em `test/fixtures/claude-code/2.1.355/`. Limites: com `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` e sem a status line, o app supõe 1M; uma skill com esforço próprio aparece no chip até a resposta seguinte.
 - 0.11.14 (modo chamada, passo 2 de "Entrada por voz"; desenho P8 aprovado pelo autor em 2026-12-22). Botão de onda sonora ao lado do microfone; a caixa vira uma barra com tempo, estado (ouvindo, enviando, Claude trabalhando, Claude falando), texto ouvido, Silenciar, Encerrar e Interromper. Ciclo em `ui/src/useVoiceCall.ts`: ouve, envia após ~1,5 s de pausa, espera o turno terminar, lê a resposta com `speechSynthesis` (texto limpo em `ui/src/voiceText.ts`: sem Markdown, código e tabelas trocados por um aviso, no máximo ~5 parágrafos) e volta a ouvir. Perguntas de múltipla escolha lidas e respondidas por voz (número ou nome). Encerra sozinha ao desconectar, em pedido de permissão, erro de microfone ou dois silêncios seguidos. Sem interrupção por voz (o microfone ouviria o alto-falante). READMEs atualizados. Spec `docs/superpowers/specs/2026-12-22-voice-call-mode-design.md`. Ficou de fora: voz e velocidade em Configurações, atalho para entrar, resposta "Outra" por voz.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.17
+
+- Side questions: type `/btw` and a question in the message field to ask Claude something that stays out of the conversation, even while it works. The answer shows in a card above the field, where you can copy it or take it to the conversation
+- The side questions of a session stay in a list in the side panel (the bubble with a question mark in the header, or `/btw` alone), where you can read, copy and delete them
+- Side questions work in background sessions on Linux and macOS; in a terminal session, type `/btw` in its terminal
+
 ## 0.11.16
 
 - A mistyped command (`/effor`) no longer shows as finished: the app says the command does not exist and, when Claude Code suggests one, which command you may have meant

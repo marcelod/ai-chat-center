@@ -42,6 +42,7 @@ export { isCcCommand };
 import { resolveClaudePid } from './claudePid.js';
 import { parentClaudePid } from './parentClaude.js';
 import { findBrowser, findDefaultOpener, hasDisplay, launchAppWindow, type DefaultOpener } from './openWindow.js';
+import { sideAnswer, type SubagentStopInput } from './sideAnswer.js';
 import { installLauncher, removeLauncher } from './launcher.js';
 
 export type HookEvent = 'prompt-submit' | 'notification';
@@ -405,10 +406,14 @@ const wrapperSource = () => path.join(path.dirname(fileURLToPath(import.meta.url
 export async function main(): Promise<void> {
   let result: HookResult = { exitCode: 0 };
   try {
-    const event = process.argv[2] as HookEvent | 'hub-upgrade';
+    const event = process.argv[2] as HookEvent | 'hub-upgrade' | 'subagent-stop';
     if (event === 'hub-upgrade') {
       // The detached helper started by upgradeHub below: its output goes nowhere, its notes go to the log.
       await runHubUpgrade({ log: logError });
+      return;
+    }
+    if (event === 'subagent-stop') {
+      await sideAnswer(JSON.parse(await readStdin()) as SubagentStopInput);
       return;
     }
     if (event !== 'prompt-submit' && event !== 'notification') return;

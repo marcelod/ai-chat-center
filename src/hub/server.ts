@@ -16,6 +16,7 @@ import { createConfigRoutes } from './routes/config.js';
 import { createTerminalRoutes } from './routes/terminal.js';
 import { createBackgroundRoutes } from './routes/background.js';
 import { createSidePanelRoutes } from './routes/sidePanel.js';
+import { createSideQuestionRoutes } from './routes/sideQuestions.js';
 import { createMessageRoutes } from './routes/messages.js';
 import { createSessionRoutes } from './routes/sessions.js';
 import { redactAppSecrets } from '../shared/redact.js';
@@ -56,6 +57,7 @@ export async function createHub(
   const { route: windowRoutes, liveWindows } = createWindowRoutes(ctx, stream, pairing);
   const { route: terminalRoutes, terminals, stopWatch: stopTerminalWatch } = createTerminalRoutes(ctx);
   const backgroundRoutes = createBackgroundRoutes(ctx, terminals);
+  const sideQuestions = createSideQuestionRoutes(ctx, terminals);
   const messageRoutes = createMessageRoutes(ctx);
   // A new version found (or gone): the open pages fetch the list again, which carries `newVersion`.
   const stopUpdates = opts.updates?.onChange(() => stream.fanOut({ type: 'sessions' }));
@@ -69,6 +71,7 @@ export async function createHub(
     backgroundRoutes.route,
     terminalRoutes,
     createSidePanelRoutes(ctx),
+    sideQuestions.route,
     messageRoutes.route,
     createSessionRoutes(ctx, [messageRoutes.session, backgroundRoutes.session]),
   ];
@@ -173,7 +176,7 @@ export async function createHub(
         // The open pages learn that this hub is going away (stopped, or replaced by a newer version): the
         // window /cc opened closes itself, a tab says it can be closed (spec 2026-11-27-old-window-after-update).
         stream.sayBye();
-        writePresence(0).catch(() => {}).finally(() => {
+        void Promise.allSettled([writePresence(0), sideQuestions.stop()]).then(() => {
           server.close(() => resolve());
           closeAllConnections(server, sockets);
         });

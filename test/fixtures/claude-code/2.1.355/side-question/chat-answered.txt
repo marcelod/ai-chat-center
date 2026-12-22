@@ -1,0 +1,50 @@
+  lighthouse lens was installed at the Cordouan tower, off the mouth of the Gironde     │                                                                     ✕
+  estuary, in 1823. Large Fresnel lenses are beautiful objects, sometimes taller than a │ ❯ A short answer sentence, then a table with 3 rows about
+  person and made of hundreds of polished pieces. The same principle is still used in   │   lighthouses, a python code block of 12 lines and a list of 20
+  car headlights, stage lamps and many other devices.                                   │   items.
+                                                                                        │
+  Brightness alone is not enough, because a sailor must also know which light is in     │ ● Lighthouses are coastal towers that use light to warn sailors of
+  view. Each lighthouse is therefore given its own character. Some show a steady beam,  │   hazards and help them fix their position.
+  while others flash in groups, pause in set patterns or change colour. Rotating lenses,│
+  often floating on a bath of mercury to reduce friction, produced the familiar         │   ┌──────────────────────┬───────────────────────┬─────────────────
+  sweeping effect. By checking the timing against a printed list of lights, a navigator │   ───────────────────────────────────┐
+  could identify the exact tower. During the day, the towers are distinguished by their │   │      Lighthouse      │       Location        │
+  shapes and by painted stripes, bands or spirals. In thick fog, when no lamp could be  │     Notable for                     │
+  seen, bells, horns and sirens took over.                                              │   ├──────────────────────┼───────────────────────┼─────────────────
+                                                                                        │   ───────────────────────────────────┤
+  Behind every light there once stood a keeper. The work demanded patience and strict   │   │ Tower of Hercules    │ A Coruña, Spain       │ Roman-era
+  routine. Keepers trimmed wicks, carried fuel up winding stairs, wound the clockwork   │   lighthouse that is still in use          │
+  that turned the lens, polished glass and brass, and recorded the weather. On remote   │   ├──────────────────────┼───────────────────────┼─────────────────
+  stations they might wait weeks for relief when storms prevented boats from landing.   │   ───────────────────────────────────┤
+  Many lived with their families, and some became heroes. Ida Lewis, who tended Lime    │   │ Eddystone Lighthouse │ Off Cornwall, England │ Rebuilt several
+  Rock Light in Rhode Island, was celebrated for rowing out to rescue people from       │   times on an exposed reef           │
+  drowning. In 1838, Grace Darling, the daughter of a keeper in northern England, rowed │   ├──────────────────────┼───────────────────────┼─────────────────
+  with her father through a violent sea to save survivors of the wrecked steamship      │   ───────────────────────────────────┤
+  Forfarshire, and she became famous throughout Britain.                                │   │ Jeddah Light         │ Jeddah, Saudi Arabia  │ Often cited as
+                                                                                        │   the tallest lighthouse in the world │
+  The twentieth century changed this way of life. Electricity replaced oil, and         │   └──────────────────────┴───────────────────────┴─────────────────
+  automatic switches, sensors and remote monitoring made a resident keeper unnecessary. │   ───────────────────────────────────┘
+  One station after another was automated, and in the British Isles the last manned     │
+  lighthouse, North Foreland, lost its keepers in 1998. Radio beacons, radar and finally│   from dataclasses import dataclass
+  satellite positioning gave sailors far more precise ways to fix their location. Some  │
+  lights have been switched off, and others stand threatened by coastal erosion and     │   @dataclass
+  rising seas. A few have been moved to safety, including the Cape Hatteras Lighthouse  │   class Lighthouse:
+  in North Carolina, which was shifted inland in 1999.                                  │       name: str
+                                                                                        │       height_m: float
+  Yet lighthouses have not become useless. Electronic systems can fail or be disrupted, │
+  and a visible light remains a reassuring check, especially for small craft. Around the│       def horizon_km(self, eye_m: float = 5.0) -> float:
+  world, volunteers and trusts have restored old towers as museums, guesthouses and     │           return 3.57 * (self.height_m ** 0.5 + eye_m ** 0.5)
+  places to visit. Artists and writers return to them again and again, from countless   │
+  paintings to Virginia Woolf's novel "To the Lighthouse". They suggest solitude and    │   tower = Lighthouse("Example Point", 40.0)
+  endurance, but also care, since each one was built to protect strangers who might     │   print(f"{tower.name}: visible up to {tower.horizon_km():.1f} km")
+  never set foot nearby. That idea may explain their lasting appeal. A lighthouse asks  │ ↑ 1 more · ↓ 22 more
+  nothing of those who pass. It simply marks the danger, shows the way and keeps shining│───────────────────────────────────────────────────────────────────────
+  through the night.                                                                    │ ❯ Ask a side question ⏎
+                                                                                        │───────────────────────────────────────────────────────────────────────
+✻ Churned for 18s · done 12:22                                                          │   esc to go back · ctrl+x c/f/s to copy/fork/send · ctrl+x x to close
+                                                                                        │
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── demo ─
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  status
+  ⏸ manual mode on · ← 2 agents

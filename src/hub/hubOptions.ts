@@ -8,6 +8,7 @@ import type { TerminalManager } from './terminal.js';
 import type { HubUpdates } from './updateCheck/index.js';
 import type { OsScheduler } from './scheduler/osScheduler.js';
 import type { DraftModel } from './scheduler/draftChat.js';
+import type { SideTerm, SideTimings } from './sideQuestion.js';
 import type { ModeResult, ModeScreen } from './modeSwitch.js';
 import type { PermissionTarget } from '../shared/permissionModes.js';
 import type { PeerCheckOptions } from './peerUid.js';
@@ -98,6 +99,9 @@ export interface HubOptions {
     terminalWatchMs?: number;
     /** The screen of a background session for a permission mode switch from chat mode (default: openAttachScreen). */
     modeScreen?: (bgId: string) => Promise<{ screen: ModeScreen; close: () => void }>;
+    /** The screen and keys of a background session for a side question (default: openSideTerm), and its timings. */
+    sideTerm?: (bgId: string) => Promise<SideTerm>;
+    sideTimings?: SideTimings;
     /** The Shift+Tab loop of a permission mode switch (default: switchMode with its real timings). */
     switchMode?: (screen: ModeScreen, target: PermissionTarget) => Promise<ModeResult>;
   };

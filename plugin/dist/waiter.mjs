@@ -44,6 +44,8 @@ function build(home) {
     pinsFile: (sid) => (assertSessionId(sid), path.join(home, "pins", `${sid}.json`)),
     metaFile: (sid) => (assertSessionId(sid), path.join(home, "meta", `${sid}.json`)),
     suggestionFile: (sid) => (assertSessionId(sid), path.join(home, "suggestions", `${sid}.json`)),
+    sideQuestionsFile: (sid) => (assertSessionId(sid), path.join(home, "side-questions", `${sid}.json`)),
+    sideAnswersDir: (sid) => (assertSessionId(sid), path.join(home, "side-answers", sid)),
     backgroundsDir: path.join(home, "backgrounds"),
     backgroundFile: (sid) => (assertSessionId(sid), path.join(home, "backgrounds", `${sid}.json`)),
     presenceFile: path.join(home, "app-presence.json"),
@@ -58,7 +60,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.16";
+var VERSION = "0.11.17";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
