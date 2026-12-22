@@ -55,7 +55,7 @@ Add the version's `## X.Y.Z` entry at the top of `CHANGELOG.md` in the same comm
 
 The version bump and the regenerated `plugin/dist` go in that same commit too: a test takes the commit that set the latest version of `CHANGELOG.md` in `plugin.json` and fails when `plugin/dist` differs from it without a newer version (it needs the full git history and skips in a shallow clone).
 
-**Pushing a new version to `main` publishes it.** When every CI job is green, the `release` job creates the public tag `vX.Y.Z` on the commit that set the version and a GitHub Release with its `CHANGELOG.md` entry, plus the entries of the versions since the last tag. Finish the manual checks above before the push. A push without a new version publishes nothing.
+**Pushing a new version to `main` publishes it.** When every CI job is green, the `release` job creates the public tag `vX.Y.Z` on the commit that set the version and a GitHub Release with its `CHANGELOG.md` entry, plus the entries of the versions since the last tag. Finish the manual checks above before the push. A version that already has its Release is not published again.
 
 - See what it would do, without changing anything (needs `gh` signed in): `node scripts/release.mjs --dry-run`.
 - macOS jobs cancelled because GitHub had no runners: nothing is published. Open the run on GitHub, "Re-run jobs", then "Re-run failed jobs" (or "Re-run all jobs" if the first is not offered). The `release` job runs once they are green. A later push to `main` also does it.
