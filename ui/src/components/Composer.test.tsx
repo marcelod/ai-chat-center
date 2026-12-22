@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LangProvider } from '../i18n';
 import { Composer, LINE_PX, MAX_HEIGHT, MAX_LINES, PAD_PX } from './Composer';
-import { FakeRecognition, installSpeech } from '../speechMock';
+import { FakeRecognition, installSpeech, installSynth } from '../speechMock';
+import type { CallSession } from '../useVoiceCall';
 import { saveDraft } from '../drafts';
 
 let scroll = 46;
@@ -707,5 +708,119 @@ describe('Composer dictation', () => {
     );
     expect(r.aborted).toBe(true);
     expect(mic()).toBeDisabled();
+  });
+});
+
+describe('Composer call mode', () => {
+  let undo: (() => void) | undefined;
+  beforeEach(() => saveDraft('call', ''));
+  afterEach(() => {
+    undo?.();
+    undo = undefined;
+  });
+  const session: CallSession = { state: 'idle', queued: 0, events: [] };
+  const mount = (props: Partial<Parameters<typeof Composer>[0]> = {}) =>
+    render(
+      <LangProvider lang="en">
+        <Composer sessionId="call" name="x" disabled={false} onSend={async () => {}} voice={{ session }} {...props} />
+      </LangProvider>,
+    );
+
+  it('has a call button only with speech recognition, speech synthesis and the call data', () => {
+    undo = installSpeech();
+    mount();
+    expect(screen.queryByTestId('call-start')).toBeNull(); // no speechSynthesis
+    cleanup();
+    installSynth();
+    mount({ voice: undefined });
+    expect(screen.queryByTestId('call-start')).toBeNull();
+    cleanup();
+    mount();
+    expect(screen.getByTestId('call-start')).toHaveAccessibleName('Voice call: talk to Claude, replies read aloud');
+  });
+
+  it('the call bar takes the place of the box; End leaves the draft as it was', async () => {
+    undo = installSpeech();
+    const synth = installSynth();
+    mount();
+    const user = userEvent.setup();
+    await user.type(box(), 'draft');
+    await user.click(screen.getByTestId('call-start'));
+    const bar = screen.getByTestId('call-bar');
+    expect(bar).toBeVisible();
+    expect(screen.getByTestId('call-badge')).toHaveTextContent('In call · 00:00');
+    expect(screen.getByTestId('call-state')).toHaveTextContent('Claude speaking…');
+    expect(screen.getByTestId('call-end')).toHaveFocus();
+    expect(screen.getByTestId('call-hint')).toHaveTextContent('A pause sends what you said');
+    expect(synth.saying).toBe('Go ahead.');
+    act(() => synth.finish());
+    await act(async () => {});
+    expect(screen.getByTestId('call-state')).toHaveTextContent('Listening…');
+    act(() => FakeRecognition.last.say(['hello there', false]));
+    expect(screen.getByTestId('call-heard')).toHaveTextContent('“hello there”');
+    await user.click(screen.getByTestId('call-end'));
+    expect(screen.queryByTestId('call-bar')).toBeNull();
+    expect(box()).toBeVisible();
+    expect(box().value).toBe('draft');
+    expect(FakeRecognition.last.aborted).toBe(true);
+  });
+
+  it('Esc ends the call', async () => {
+    undo = installSpeech();
+    installSynth();
+    mount();
+    fireEvent.click(screen.getByTestId('call-start'));
+    expect(screen.getByTestId('call-bar')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByTestId('call-bar')).toBeNull();
+  });
+
+  it('a tap on the bar while Claude speaks interrupts and listens', async () => {
+    undo = installSpeech();
+    const synth = installSynth();
+    mount();
+    fireEvent.click(screen.getByTestId('call-start'));
+    fireEvent.click(screen.getByTestId('call-bar'));
+    expect(synth.queue).toEqual([]);
+    expect(screen.getByTestId('call-state')).toHaveTextContent('Listening…');
+    expect(FakeRecognition.last.started).toBe(true);
+  });
+
+  it('starting a call turns dictation off', async () => {
+    undo = installSpeech();
+    installSynth();
+    mount();
+    fireEvent.click(screen.getByTestId('dictate'));
+    const dictation = FakeRecognition.last;
+    expect(screen.getByTestId('dictation-status')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('call-start'));
+    expect(dictation.aborted).toBe(true);
+    expect(screen.queryByTestId('dictation-status')).toBeNull();
+  });
+
+  it('switching conversation (unmount) ends the call', async () => {
+    undo = installSpeech();
+    const synth = installSynth();
+    const view = mount();
+    fireEvent.click(screen.getByTestId('call-start'));
+    act(() => synth.finish());
+    await act(async () => {});
+    const rec = FakeRecognition.last;
+    view.unmount();
+    expect(rec.aborted).toBe(true);
+  });
+
+  it('says on screen why the call ended by itself, until the person types', async () => {
+    undo = installSpeech();
+    installSynth();
+    const view = mount();
+    fireEvent.click(screen.getByTestId('call-start'));
+    view.rerender(
+      <LangProvider lang="en">
+        <Composer sessionId="call" name="x" disabled onSend={async () => {}} voice={{ session: { ...session, state: 'disconnected' } }} />
+      </LangProvider>,
+    );
+    expect(screen.getByTestId('call-notice')).toHaveTextContent('The session disconnected. Call ended.');
+    expect(screen.queryByTestId('call-bar')).toBeNull();
   });
 });

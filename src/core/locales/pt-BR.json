@@ -396,6 +396,61 @@
       "sendAsText": "Enviar como texto",
       "cancel": "Cancelar"
     },
+    "call": {
+      "start": "Modo chamada: conversar por voz, respostas lidas em voz alta",
+      "badge": "Em chamada · {time}",
+      "listening": "Ouvindo…",
+      "listeningHint": "fale; uma pausa manda a mensagem",
+      "answerHint": "diga o número ou o nome da opção",
+      "muted": "Microfone silenciado",
+      "mutedHint": "toque no microfone para falar",
+      "sending": "Enviando…",
+      "working": "Claude está trabalhando…",
+      "workingHint": "a resposta será lida em voz alta",
+      "speaking": "Claude falando…",
+      "speakingHint": "toque em Interromper para falar agora",
+      "mute": "Silenciar o microfone",
+      "unmute": "Ligar o microfone",
+      "interrupt": "Interromper",
+      "interruptTitle": "Parar a leitura e ouvir agora",
+      "end": "Encerrar",
+      "endTitle": "Encerrar a chamada (Esc)",
+      "hint": "Uma pausa manda o que você falou · as respostas são lidas em voz alta · Esc ou Encerrar sai da chamada",
+      "say": {
+        "hello": "Pode falar.",
+        "silence": "Não ouvi nada. Pode falar.",
+        "noText": "O Claude terminou, sem texto para ler. Pode falar."
+      },
+      "read": {
+        "code": "Há um bloco de código, veja na tela",
+        "table": "Há uma tabela, veja na tela",
+        "image": "uma imagem",
+        "link": "um link",
+        "more": "O resto está na tela"
+      },
+      "question": {
+        "options": "{n} opções.",
+        "option": "Opção {n}: {label}",
+        "howTo": "Diga o número ou o nome da opção.",
+        "howToMulti": "Diga os números ou os nomes das opções que quiser.",
+        "noMatch": "Não entendi a opção. Diga o número ou o nome dela.",
+        "answered": "Respondido: {answer}."
+      },
+      "ended": {
+        "disconnected": "A sessão desconectou. Chamada encerrada.",
+        "screen": "O Claude precisa de algo na tela. Chamada encerrada.",
+        "silence": "Não ouvi nada, então a chamada foi encerrada.",
+        "sendFailed": "A mensagem não foi enviada e voltou para a caixa. Chamada encerrada.",
+        "questionScreen": "Responda a pergunta na tela. Chamada encerrada.",
+        "mic": {
+          "denied": "O microfone está bloqueado. Libere para este app nas configurações do site no navegador. Chamada encerrada.",
+          "noSpeech": "Não ouvi nada, então a chamada foi encerrada.",
+          "noMic": "Nenhum microfone encontrado. Chamada encerrada.",
+          "network": "O reconhecimento de fala não respondeu. Confira a conexão com a internet. Chamada encerrada.",
+          "failed": "O reconhecimento de fala parou com um erro. Chamada encerrada."
+        }
+      }
+    },
     "coldCache": {
       "resumeTitle": "Cache frio · retomar recarrega ~{tokens} tokens de contexto",
       "resumeBody": "Esta conversa ficou parada mais tempo do que dura o cache do prompt, então a primeira requisição processa todo o contexto de novo. Isso conta nos seus limites de uso.",

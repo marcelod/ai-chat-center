@@ -3,12 +3,14 @@ import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, withAttachments } from '@shared/
 import { MAX_MESSAGE_TEXT } from '@shared/limits';
 import { useLang, useT } from '../i18n';
 import { loadDraft, saveDraft } from '../drafts';
-import { InfoIcon, MicIcon, PaperclipIcon, SendIcon } from './icons';
+import { InfoIcon, MicIcon, PaperclipIcon, SendIcon, WaveIcon } from './icons';
 import { PendingAttachments, type PendingFile } from './Attachments';
 import { classify, suggestions } from '../commands';
 import { QuickReplies } from './QuickReplies';
 import { useMessageHistory } from '../useMessageHistory';
 import { speechLang, useSpeechRecognition } from '../useSpeechRecognition';
+import { useVoiceCall, type CallSession } from '../useVoiceCall';
+import { CallBar } from './CallBar';
 
 type Props = {
   sessionId: string;
@@ -60,6 +62,11 @@ type Props = {
   suggestion?: string;
   /** A line above the box that does not stop sending (ChatView: the cold prompt cache warning). `title`: its tooltip. */
   notice?: { text: string; title?: string };
+  /**
+   * What call mode needs (spec 2026-12-22-voice-call-mode): the session's state, queue and events, and how to answer
+   * its pending question by voice. Without it there is no call button.
+   */
+  voice?: { session: CallSession; onAnswer?: (toolUseId: string, answers: Record<string, string>) => Promise<void> };
 };
 /** A one-line message that names a slash command (`/compact`, `/rename x`): the hub's rule (bgSessions.isValidCommand). A path such as `/home/x` is text. */
 export const isSlashCommand = (text: string) => text.length <= 200 && /^\/[A-Za-z0-9][\w:.-]*( [^\n]*)?$/.test(text);
@@ -101,13 +108,14 @@ const withSpoken = (base: string, said: string) => (!base ? said : !said ? base 
 const joinText = (a: string, b: string) => (!a ? b : !b ? a : `${a}\n\n${b}`);
 
 const NO_HISTORY: readonly string[] = [];
+const NO_CALL: CallSession = { state: 'idle', queued: 0, events: [] };
 
 export const LINE_PX = 22;
 export const PAD_PX = 12;
 export const MAX_LINES = 8;
 export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
-export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion, notice }: Props) {
+export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion, notice, voice }: Props) {
   const t = useT();
   const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
@@ -158,11 +166,20 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
     },
   });
   const listening = speech.listening;
+  // Call mode (step 2): a spoken conversation; the call bar takes the place of the box while it lasts. Dictation
+  // and the call never run together.
+  const call = useVoiceCall({
+    session: voice?.session ?? NO_CALL,
+    onSend: (body) => onSend(body),
+    onAnswer: voice?.onAnswer,
+    onSendFailed: (body) => setText((cur) => joinText(cur, body)),
+  });
+  const inCall = call.active;
   // The suggestion as grey text in the empty field (spec 2026-12-02-next-message-suggestion). Esc puts it
   // away until Claude Code proposes another one.
   const [dismissed, setDismissed] = useState<string | null>(null);
   const ghost =
-    suggestion && suggestion !== dismissed && text === '' && !edit && !disabled && !uploading && !listening && files.length === 0 && asText === null ? suggestion : null;
+    suggestion && suggestion !== dismissed && text === '' && !edit && !disabled && !uploading && !listening && !inCall && files.length === 0 && asText === null ? suggestion : null;
   const ghostId = `${sessionId}-suggestion`;
   const picker = useRef<HTMLInputElement>(null);
   const filesRef = useRef(files);
@@ -264,6 +281,28 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
     if (disabled || uploading) cancelDictation();
   }, [disabled, uploading, cancelDictation]);
   useEffect(() => cancelDictation, [editKey, cancelDictation]);
+  const startCall = () => {
+    speech.cancel();
+    setAsText(null);
+    call.start();
+  };
+  // A queued message opened for editing takes the box back: the call ends.
+  const { end: endCall } = call;
+  useEffect(() => {
+    if (editKey !== null) endCall();
+  }, [editKey, endCall]);
+  // Esc ends the call from anywhere on the page (a dialog that handles its own Esc first is left alone).
+  useEffect(() => {
+    if (!inCall) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if ((e.target as Element | null)?.closest?.('[role="dialog"]')) return;
+      e.preventDefault();
+      endCall();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [inCall, endCall]);
 
   const failureRef = useRef(failure);
   failureRef.current = failure;
@@ -610,6 +649,11 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
           <span className="font-normal text-muted">{t('ui.composer.voice.listeningHint')}</span>
         </p>
       )}
+      {call.notice && !inCall && (
+        <p data-testid="call-notice" role="alert" className="mb-2 text-sm text-waiting-text">
+          {t(`ui.call.ended.${call.notice}`)}
+        </p>
+      )}
       {speech.error && !listening && (
         <p role="alert" className="mb-2 text-sm text-danger">
           {t(`ui.composer.voice.error.${speech.error}`)}
@@ -637,7 +681,12 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
           </button>
         </p>
       )}
-      <div className="flex items-end gap-2">
+      {inCall && (
+        <div className="flex items-end gap-2">
+          <CallBar call={call} />
+        </div>
+      )}
+      <div className="flex items-end gap-2" hidden={inCall}>
         {onUpload && (
           <>
             <input
@@ -699,6 +748,7 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
           disabled={disabled}
           onChange={(e) => {
             if (speech.error) speech.clearError();
+            if (call.notice) call.clearNotice();
             setText(e.target.value);
           }}
           onKeyDown={onKeyDown}
@@ -747,6 +797,19 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
             <MicIcon className="relative" />
           </button>
         )}
+        {voice && call.supported && (
+          <button
+            type="button"
+            data-testid="call-start"
+            aria-label={t('ui.call.start')}
+            title={t('ui.call.start')}
+            disabled={sessionOff || uploading || Boolean(edit)}
+            onClick={startCall}
+            className="flex h-12 w-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-field disabled:opacity-40"
+          >
+            <WaveIcon />
+          </button>
+        )}
         {beforeSend}
         <button
           type="button"
@@ -762,8 +825,12 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
         <p className="mt-2 rounded-lg bg-field px-3 py-2 text-[12.5px] text-muted">{disabledHint ?? t('ui.composer.disconnectedHint')}</p>
       ) : (
         <div className="mt-2 flex min-w-0 items-center gap-2">
-          <QuickReplies disabled={disabled || uploading || listening} onPick={pickQuickReply} />
-          {ghost ? (
+          <QuickReplies disabled={disabled || uploading || listening || inCall} onPick={pickQuickReply} />
+          {inCall ? (
+            <p data-testid="call-hint" className="min-w-0 flex-1 truncate text-[11.5px] text-muted" title={t('ui.call.hint')}>
+              {t('ui.call.hint')}
+            </p>
+          ) : ghost ? (
             <p data-testid="suggestion-hint" className="min-w-0 flex-1 truncate text-[11.5px] text-muted" title={t('ui.composer.suggestionHint')}>
               {t('ui.composer.suggestionHint')}
             </p>

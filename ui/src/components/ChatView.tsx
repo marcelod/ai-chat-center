@@ -1477,7 +1477,11 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
         edit={queue.editing && { key: queue.editing.id, text: queue.editing.text, note: queue.names.length > 0 ? t('ui.chat.queue.attachmentsKept', { names: queue.names.join(', ') }) : undefined, allowEmpty: queue.editing.paths.length > 0 }}
         onEditSend={queue.sendEdit} onEditCancel={queue.cancelEdit} history={history}
         suggestion={state === 'idle' && queued.length === 0 ? session.suggestion : undefined}
-        notice={state === 'idle' && session.coldCache ? { text: t('ui.coldCache.reply', { tokens: formatTokens(session.coldCache.tokens, lang) }), title: t('ui.coldCache.replyTitle') } : undefined} />
+        notice={state === 'idle' && session.coldCache ? { text: t('ui.coldCache.reply', { tokens: formatTokens(session.coldCache.tokens, lang) }), title: t('ui.coldCache.replyTitle') } : undefined}
+        voice={{
+          session: { state, waitingKind: session.waitingKind, pendingQuestion: answersFromApp ? session.pendingQuestion : undefined, queued: session.pendingAppMessageIds?.length ?? 0, events },
+          onAnswer: answersFromApp ? onAnswer : undefined,
+        }} />
       </>
       )}
     </section>

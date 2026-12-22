@@ -17,7 +17,7 @@ A Claude Code plugin with a small local web app, in the style of WhatsApp. Keep 
 - **Terminal mode:** a background session's real Claude Code screen inside the app (see below).
 - **Schedules:** tasks Claude runs on this computer every day, on chosen weekdays or once a month, each run kept as a conversation (see below).
 - **Side panel:** the files Claude mentions, the session's folder, its subagents and its terminal screen.
-- **Answer multiple-choice questions** from the app (opt-in), attach files and images, use quick replies, dictate a message with the microphone (Chrome).
+- **Answer multiple-choice questions** from the app (opt-in), attach files and images, use quick replies, dictate a message with the microphone, or talk to a session in a voice call, with the replies read aloud (Chrome).
 - **Search, export** (Markdown or PDF), rename, pin, group by project, pick a theme and give each conversation a background (a color, a gradient, an image, or a scene that changes as the context fills up: weather that turns stormy, a city that ends in an alien invasion, a desk that gets messy, an aquarium whose fish show what Claude is doing, an office or a mine). Scenes also add a worker for each working subagent, empty a resource with your 5-hour usage and react to compaction, the model, a question waiting, a cold cache and queued messages; **Settings → Scenes** picks what moves each scene, its stage limits and the reactions (kept in the browser).
 - In English and Brazilian Portuguese.
 
@@ -100,7 +100,7 @@ Everything stays on your computer: the hub listens only on 127.0.0.1 and the plu
 - **The app link carries a token.** It changes every time the hub starts and is removed from the address bar when the app loads. Claude Code saves it in the session transcript, so an exported transcript carries it until the hub restarts.
 - **Messages are signed** with a secret made once per install, and the waiter delivers only valid ones. A per-connection key lets Claude tell real app messages from text that only looks like one.
 - **A schedule runs code later, on its own.** Saving one asks for confirmation; schedules are signed with the install secret and kept in `~/.ai-chat-center/schedules`, and one that was changed outside the app never runs. The system scheduler entry only holds the path of a small wake script and the schedule's id. "Configure with Claude" runs Claude Code in print mode with no tools, so it can only write the draft.
-- **Dictation uses the browser's speech recognition.** In Chrome, what you say into the microphone is sent to Google's servers to be turned into text; nothing is recorded unless you tap the microphone.
+- **Dictation and voice calls use the browser's speech recognition.** In Chrome, what you say into the microphone is sent to Google's servers to be turned into text; nothing is recorded unless you tap the microphone or start a call. In a call, replies are read aloud with the voices of the system or the browser (Chrome's own "Google" voices also run on Google's servers).
 - **Terminal mode is the keyboard:** in it, the app can approve permissions and run anything the session can. It is on by default; only `/ai-chat-center:cc terminal off` or `on`, typed in a terminal, changes that, never the app.
 - **Recommended:** add `"Read(~/.ai-chat-center/**)"` and `"Edit(~/.ai-chat-center/**)"` to `permissions.deny` in `~/.claude/settings.json`.
 

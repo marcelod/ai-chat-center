@@ -58,7 +58,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.13";
+var VERSION = "0.11.14";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -1668,6 +1668,61 @@ var en_default = {
       sendAsText: "Send as text",
       cancel: "Cancel"
     },
+    call: {
+      start: "Voice call: talk to Claude, replies read aloud",
+      badge: "In call \xB7 {time}",
+      listening: "Listening\u2026",
+      listeningHint: "speak; a pause sends it",
+      answerHint: "say the option's number or name",
+      muted: "Microphone muted",
+      mutedHint: "tap the microphone to speak",
+      sending: "Sending\u2026",
+      working: "Claude is working\u2026",
+      workingHint: "the reply will be read aloud",
+      speaking: "Claude speaking\u2026",
+      speakingHint: "tap Interrupt to speak now",
+      mute: "Mute the microphone",
+      unmute: "Turn the microphone on",
+      interrupt: "Interrupt",
+      interruptTitle: "Stop reading and listen now",
+      end: "End",
+      endTitle: "End the call (Esc)",
+      hint: "A pause sends what you said \xB7 replies are read aloud \xB7 Esc or End leaves the call",
+      say: {
+        hello: "Go ahead.",
+        silence: "I didn't hear anything. Go ahead.",
+        noText: "Claude is done, with no text to read. Go ahead."
+      },
+      read: {
+        code: "There is a code block, see the screen",
+        table: "There is a table, see the screen",
+        image: "an image",
+        link: "a link",
+        more: "The rest is on screen"
+      },
+      question: {
+        options: "{n} options.",
+        option: "Option {n}: {label}",
+        howTo: "Say the number or the name of the option.",
+        howToMulti: "Say the numbers or the names of the options you want.",
+        noMatch: "I didn't catch the option. Say its number or its name.",
+        answered: "Answered: {answer}."
+      },
+      ended: {
+        disconnected: "The session disconnected. Call ended.",
+        screen: "Claude needs something on the screen. Call ended.",
+        silence: "I didn't hear anything, so the call ended.",
+        sendFailed: "The message could not be sent and is back in the box. Call ended.",
+        questionScreen: "Answer the question on the screen. Call ended.",
+        mic: {
+          denied: "The microphone is blocked. Allow it for this app in the browser's site settings. Call ended.",
+          noSpeech: "I didn't hear anything, so the call ended.",
+          noMic: "No microphone was found. Call ended.",
+          network: "Speech recognition could not be reached. Check the internet connection. Call ended.",
+          failed: "Speech recognition stopped with an error. Call ended."
+        }
+      }
+    },
     coldCache: {
       resumeTitle: "Cold cache \xB7 resuming reloads ~{tokens} tokens of context",
       resumeBody: "This conversation has been idle longer than its prompt cache lasts, so the first request processes the whole context again. That counts toward your usage limits.",
@@ -2158,6 +2213,61 @@ var pt_BR_default = {
       commandTerminal: "{cmd} abre um menu ou precisa do terminal, ent\xE3o n\xE3o roda pelo app. Use no terminal: {attach}",
       sendAsText: "Enviar como texto",
       cancel: "Cancelar"
+    },
+    call: {
+      start: "Modo chamada: conversar por voz, respostas lidas em voz alta",
+      badge: "Em chamada \xB7 {time}",
+      listening: "Ouvindo\u2026",
+      listeningHint: "fale; uma pausa manda a mensagem",
+      answerHint: "diga o n\xFAmero ou o nome da op\xE7\xE3o",
+      muted: "Microfone silenciado",
+      mutedHint: "toque no microfone para falar",
+      sending: "Enviando\u2026",
+      working: "Claude est\xE1 trabalhando\u2026",
+      workingHint: "a resposta ser\xE1 lida em voz alta",
+      speaking: "Claude falando\u2026",
+      speakingHint: "toque em Interromper para falar agora",
+      mute: "Silenciar o microfone",
+      unmute: "Ligar o microfone",
+      interrupt: "Interromper",
+      interruptTitle: "Parar a leitura e ouvir agora",
+      end: "Encerrar",
+      endTitle: "Encerrar a chamada (Esc)",
+      hint: "Uma pausa manda o que voc\xEA falou \xB7 as respostas s\xE3o lidas em voz alta \xB7 Esc ou Encerrar sai da chamada",
+      say: {
+        hello: "Pode falar.",
+        silence: "N\xE3o ouvi nada. Pode falar.",
+        noText: "O Claude terminou, sem texto para ler. Pode falar."
+      },
+      read: {
+        code: "H\xE1 um bloco de c\xF3digo, veja na tela",
+        table: "H\xE1 uma tabela, veja na tela",
+        image: "uma imagem",
+        link: "um link",
+        more: "O resto est\xE1 na tela"
+      },
+      question: {
+        options: "{n} op\xE7\xF5es.",
+        option: "Op\xE7\xE3o {n}: {label}",
+        howTo: "Diga o n\xFAmero ou o nome da op\xE7\xE3o.",
+        howToMulti: "Diga os n\xFAmeros ou os nomes das op\xE7\xF5es que quiser.",
+        noMatch: "N\xE3o entendi a op\xE7\xE3o. Diga o n\xFAmero ou o nome dela.",
+        answered: "Respondido: {answer}."
+      },
+      ended: {
+        disconnected: "A sess\xE3o desconectou. Chamada encerrada.",
+        screen: "O Claude precisa de algo na tela. Chamada encerrada.",
+        silence: "N\xE3o ouvi nada, ent\xE3o a chamada foi encerrada.",
+        sendFailed: "A mensagem n\xE3o foi enviada e voltou para a caixa. Chamada encerrada.",
+        questionScreen: "Responda a pergunta na tela. Chamada encerrada.",
+        mic: {
+          denied: "O microfone est\xE1 bloqueado. Libere para este app nas configura\xE7\xF5es do site no navegador. Chamada encerrada.",
+          noSpeech: "N\xE3o ouvi nada, ent\xE3o a chamada foi encerrada.",
+          noMic: "Nenhum microfone encontrado. Chamada encerrada.",
+          network: "O reconhecimento de fala n\xE3o respondeu. Confira a conex\xE3o com a internet. Chamada encerrada.",
+          failed: "O reconhecimento de fala parou com um erro. Chamada encerrada."
+        }
+      }
     },
     coldCache: {
       resumeTitle: "Cache frio \xB7 retomar recarrega ~{tokens} tokens de contexto",

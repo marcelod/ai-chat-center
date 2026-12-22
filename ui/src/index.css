@@ -541,3 +541,31 @@ body {
 .terminal-view .xterm { height: 100%; padding: 6px; display: flex; align-items: center; justify-content: center; background-color: #14161c; }
 .terminal-view .xterm .xterm-viewport { background-color: #14161c; overflow-y: hidden; }
 .terminal-view .xterm .xterm-scrollable-element { flex: none; }
+
+/* Call mode (spec 2026-12-22-voice-call-mode): the small bars beside "Listening…" and "Claude speaking…". */
+@keyframes call-wave {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+.call-wave > span {
+  animation: call-wave 0.8s ease-in-out infinite alternate;
+  transform-origin: center;
+}
+.call-wave > span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.call-wave > span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.call-wave > span:nth-child(4) {
+  animation-delay: 0.45s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .call-wave > span {
+    animation: none;
+  }
+}
