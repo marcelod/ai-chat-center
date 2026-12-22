@@ -497,6 +497,8 @@ O autor quer chamar o `/btw` pelo modo chat e ver a resposta de um jeito bacana,
 
 **Desenho proposto (Claude, 2026-12-22; o autor ainda não aprovou):** um cartão "Pergunta paralela" acima do campo de mensagem, fora da conversa, com a pergunta, a resposta em Markdown e os botões Copiar, Levar para a conversa (põe no campo, sem enviar) e Fechar. As últimas perguntas da sessão ficam à mão no cartão. Nada disso entra na conversa, na prévia da lista nem nas não lidas.
 
+**Decisão do autor (2026-12-22):** as perguntas ficam numa lista própria no painel lateral, "Perguntas paralelas", com pergunta, resposta e hora. A lista é salva no computador (sobrevive à troca de versão do hub), pode ser apagada, e a conversa continua limpa. O cartão acima do campo mostra a pergunta do momento.
+
 ### Modo terminal: pontos menores da revisão de 0.8.0
 Seis pontos feitos na 0.9.0. Sobrou:
 - A primeira tela da visão de agentes pode piscar no app antes do rodapé aparecer (conferir no teste ao vivo; o autor quer entender melhor o caso, explicado na sessão de 2026-12-04).
