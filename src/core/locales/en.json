@@ -396,6 +396,61 @@
       "sendAsText": "Send as text",
       "cancel": "Cancel"
     },
+    "call": {
+      "start": "Voice call: talk to Claude, replies read aloud",
+      "badge": "In call · {time}",
+      "listening": "Listening…",
+      "listeningHint": "speak; a pause sends it",
+      "answerHint": "say the option's number or name",
+      "muted": "Microphone muted",
+      "mutedHint": "tap the microphone to speak",
+      "sending": "Sending…",
+      "working": "Claude is working…",
+      "workingHint": "the reply will be read aloud",
+      "speaking": "Claude speaking…",
+      "speakingHint": "tap Interrupt to speak now",
+      "mute": "Mute the microphone",
+      "unmute": "Turn the microphone on",
+      "interrupt": "Interrupt",
+      "interruptTitle": "Stop reading and listen now",
+      "end": "End",
+      "endTitle": "End the call (Esc)",
+      "hint": "A pause sends what you said · replies are read aloud · Esc or End leaves the call",
+      "say": {
+        "hello": "Go ahead.",
+        "silence": "I didn't hear anything. Go ahead.",
+        "noText": "Claude is done, with no text to read. Go ahead."
+      },
+      "read": {
+        "code": "There is a code block, see the screen",
+        "table": "There is a table, see the screen",
+        "image": "an image",
+        "link": "a link",
+        "more": "The rest is on screen"
+      },
+      "question": {
+        "options": "{n} options.",
+        "option": "Option {n}: {label}",
+        "howTo": "Say the number or the name of the option.",
+        "howToMulti": "Say the numbers or the names of the options you want.",
+        "noMatch": "I didn't catch the option. Say its number or its name.",
+        "answered": "Answered: {answer}."
+      },
+      "ended": {
+        "disconnected": "The session disconnected. Call ended.",
+        "screen": "Claude needs something on the screen. Call ended.",
+        "silence": "I didn't hear anything, so the call ended.",
+        "sendFailed": "The message could not be sent and is back in the box. Call ended.",
+        "questionScreen": "Answer the question on the screen. Call ended.",
+        "mic": {
+          "denied": "The microphone is blocked. Allow it for this app in the browser's site settings. Call ended.",
+          "noSpeech": "I didn't hear anything, so the call ended.",
+          "noMic": "No microphone was found. Call ended.",
+          "network": "Speech recognition could not be reached. Check the internet connection. Call ended.",
+          "failed": "Speech recognition stopped with an error. Call ended."
+        }
+      }
+    },
     "coldCache": {
       "resumeTitle": "Cold cache · resuming reloads ~{tokens} tokens of context",
       "resumeBody": "This conversation has been idle longer than its prompt cache lasts, so the first request processes the whole context again. That counts toward your usage limits.",

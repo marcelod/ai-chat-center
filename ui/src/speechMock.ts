@@ -52,3 +52,53 @@ export function installSpeech({ secure = true }: { secure?: boolean } = {}) {
   vi.stubGlobal('isSecureContext', secure);
   return () => vi.unstubAllGlobals();
 }
+
+/** A stand-in for SpeechSynthesisUtterance. */
+export class FakeUtterance {
+  text: string;
+  lang = '';
+  rate = 1;
+  voice: unknown = null;
+  onend: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(text: string) {
+    this.text = text;
+  }
+}
+
+/** A stand-in for window.speechSynthesis: `finish` reads everything queued to the end. */
+export class FakeSynth {
+  queue: FakeUtterance[] = [];
+  /** Every text ever given to speak, in order. */
+  spoken: string[] = [];
+  cancels = 0;
+  voices: { name: string; lang: string; default: boolean; localService: boolean }[] = [];
+  getVoices() {
+    return this.voices;
+  }
+  speak(u: FakeUtterance) {
+    this.queue.push(u);
+    this.spoken.push(u.text);
+  }
+  cancel() {
+    this.cancels++;
+    this.queue = [];
+  }
+  /** What the current speech says (every queued piece joined). */
+  get saying(): string {
+    return this.queue.map((u) => u.text).join(' ');
+  }
+  finish() {
+    const q = this.queue;
+    this.queue = [];
+    q.forEach((u) => u.onend?.());
+  }
+}
+
+/** Installs FakeSynth as `speechSynthesis` (with FakeUtterance); returns it. Undone by vi.unstubAllGlobals. */
+export function installSynth(): FakeSynth {
+  const synth = new FakeSynth();
+  vi.stubGlobal('speechSynthesis', synth);
+  vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
+  return synth;
+}

@@ -72,15 +72,22 @@ type Options = {
    * Called again after `stop` while the last words come in, never after `cancel`.
    */
   onTranscript: (text: string, final: boolean) => void;
+  /**
+   * Recognition ended by itself or after `stop` (never after `cancel`): `error` is what went wrong, null when it
+   * just ended (call mode listens again or sends what it heard).
+   */
+  onEnd?: (error: SpeechError | null) => void;
 };
 
-export function useSpeechRecognition({ lang, onTranscript }: Options) {
+export function useSpeechRecognition({ lang, onTranscript, onEnd }: Options) {
   const [supported] = useState(speechSupported);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<SpeechError | null>(null);
   const rec = useRef<Recognition | null>(null);
   const callback = useRef(onTranscript);
   callback.current = onTranscript;
+  const ended = useRef(onEnd);
+  ended.current = onEnd;
 
   /** Stops at once and drops whatever was still being recognised. */
   const cancel = useCallback(() => {
@@ -122,6 +129,7 @@ export function useSpeechRecognition({ lang, onTranscript }: Options) {
     r.continuous = true; // keeps listening through pauses: the person stops it, never the silence
     r.interimResults = true; // words show up while they are spoken
     r.maxAlternatives = 1;
+    let failure: SpeechError | null = null;
     r.onresult = (e) => {
       if (rec.current !== r) return;
       const parts: string[] = [];
@@ -137,13 +145,17 @@ export function useSpeechRecognition({ lang, onTranscript }: Options) {
     r.onerror = (e) => {
       if (rec.current !== r) return;
       const kind = errorKind(e.error);
-      if (kind) setError(kind);
+      if (kind) {
+        failure = kind;
+        setError(kind);
+      }
     };
     r.onend = () => {
       if (rec.current !== r) return;
       rec.current = null;
       detach(r);
       setListening(false);
+      ended.current?.(failure);
     };
     setError(null);
     rec.current = r;

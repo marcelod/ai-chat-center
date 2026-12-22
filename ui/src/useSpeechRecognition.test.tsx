@@ -117,4 +117,20 @@ describe('useSpeechRecognition', () => {
     unmount();
     expect(FakeRecognition.last.aborted).toBe(true);
   });
+  it('onEnd says how recognition ended, never after cancel', () => {
+    undo = installSpeech();
+    const onEnd = vi.fn();
+    const { result } = renderHook(() => useSpeechRecognition({ lang: 'en-US', onTranscript: () => {}, onEnd }));
+    act(() => result.current.start());
+    act(() => FakeRecognition.last.end());
+    expect(onEnd).toHaveBeenLastCalledWith(null);
+    act(() => result.current.start());
+    act(() => FakeRecognition.last.fail('network'));
+    expect(onEnd).toHaveBeenLastCalledWith('network');
+    act(() => result.current.start());
+    const r = FakeRecognition.last;
+    act(() => result.current.cancel());
+    act(() => r.end());
+    expect(onEnd).toHaveBeenCalledTimes(2);
+  });
 });
