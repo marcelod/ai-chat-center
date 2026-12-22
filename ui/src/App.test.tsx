@@ -368,8 +368,9 @@ describe("What's new (backlog idea 23)", () => {
     const user = userEvent.setup();
     render(<App />);
     await screen.findByText('billing-api');
+    // The list shows before the effect that decides about the card has run; the stored version tells that it has.
+    await waitFor(() => expect(localStorage.getItem('acc.lastSeenVersion')).toBe('0.8.10'));
     expect(screen.queryByTestId('whats-new-card')).toBeNull();
-    expect(localStorage.getItem('acc.lastSeenVersion')).toBe('0.8.10');
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     await user.click(screen.getByRole('button', { name: "What's new" }));
     const panel = await screen.findByTestId('side-panel');
@@ -385,6 +386,7 @@ describe("What's new (backlog idea 23)", () => {
     vi.mocked(api.getSessions).mockResolvedValue({ ...sessions, hubVersion: '0.8.9' });
     render(<App />);
     await screen.findByText('billing-api');
+    await waitFor(() => expect(localStorage.getItem('acc.lastSeenVersion')).toBe('0.8.9'));
     expect(screen.queryByTestId('whats-new-card')).toBeNull();
     vi.mocked(api.getSessions).mockResolvedValue({ ...sessions, hubVersion: '0.8.10' });
     await act(async () => push({ type: 'sessions' }));
