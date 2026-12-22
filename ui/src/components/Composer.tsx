@@ -2,7 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Clipboa
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, withAttachments } from '@shared/attachments';
 import { MAX_MESSAGE_TEXT } from '@shared/limits';
 import { useLang, useT } from '../i18n';
-import { loadDraft, saveDraft } from '../drafts';
+import { joinText, loadDraft, saveDraft } from '../drafts';
+import { sideQuestionOf } from '@shared/sideQuestions';
+import { sideRefusalKey } from '../useSideQuestions';
 import { InfoIcon, MicIcon, PaperclipIcon, SendIcon, WaveIcon } from './icons';
 import { PendingAttachments, type PendingFile } from './Attachments';
 import { classify, suggestions } from '../commands';
@@ -28,6 +30,14 @@ type Props = {
    * a background session: there, a one-line message starting with `/` goes here instead of onSend.
    */
   onCommand?: (text: string) => Promise<void>;
+  /**
+   * Asks a side question: a typed `/btw …` goes here in every kind of session, also while Claude works. Rejects
+   * with the reason, and the text comes back to the box. `''`: `/btw` alone, which opens the list.
+   */
+  onSide?: (question: string) => Promise<void>;
+  /** Text to add to the box, after what is there and never sent; `onInserted` once it is there. */
+  insert?: string | null;
+  onInserted?: () => void;
   /** Claude Code rejected the last command as unknown: the conversation says so, and "sent" goes away. */
   commandRejected?: boolean;
   /** Short id of the background session, for "use claude attach <id>" when a command needs the terminal. */
@@ -106,9 +116,6 @@ const codeOf = (e: unknown): unknown => (e as { code?: unknown } | null)?.code;
 /** What was typed before dictation started, then what is being said, one space between them. */
 const withSpoken = (base: string, said: string) => (!base ? said : !said ? base : `${base} ${said}`);
 
-/** Two texts kept in one box, the older first, a blank line between them. */
-const joinText = (a: string, b: string) => (!a ? b : !b ? a : `${a}\n\n${b}`);
-
 const NO_HISTORY: readonly string[] = [];
 const NO_CALL: CallSession = { state: 'idle', queued: 0, events: [] };
 
@@ -117,7 +124,7 @@ export const PAD_PX = 12;
 export const MAX_LINES = 8;
 export const MAX_HEIGHT = MAX_LINES * LINE_PX + 2 * PAD_PX;
 
-export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, commandRejected = false, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion, notice, voice }: Props) {
+export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, blockedByQuestion = false, onSend, onUpload, onCommand, onSide, insert = null, onInserted, commandRejected = false, onScreenCommand, attachId, terminalHint = false, controls, beforeSend, edit = null, onEditSend, onEditCancel, history = NO_HISTORY, suggestion, notice, voice }: Props) {
   const t = useT();
   const lang = useLang();
   const disabled = sessionOff || blockedByQuestion;
@@ -130,6 +137,8 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [command, setCommand] = useState<CommandNote | null>(null);
+  /** Why the last side question was not asked (an i18n key). */
+  const [sideError, setSideError] = useState<string | null>(null);
   /** A slash command typed in an interactive session: held until the user says to send it as text. */
   const [asText, setAsText] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -265,6 +274,15 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
     }
     // Only a new edit (or its end) resets the box, not every render.
   }, [editKey]);
+  useEffect(() => {
+    if (!insert) return;
+    // While a queued message is in edit, what was typed before it is kept aside: the text joins that.
+    if (stash.current !== null) stash.current = joinText(stash.current, insert);
+    else setText((cur) => joinText(cur.trimEnd(), insert));
+    ref.current?.focus();
+    onInserted?.();
+    // Only a new text is added, not every render.
+  }, [insert]);
   const startDictation = () => {
     speechBase.current = textRef.current.replace(/\s+$/, '');
     spoken.current = null;
@@ -379,6 +397,16 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
     }
   };
 
+  const runSide = async (typed: string, question: string) => {
+    try {
+      await onSide?.(question);
+    } catch (e) {
+      if (!mounted.current) return keepAsDraft(typed);
+      setText((cur) => (cur === typed ? cur : joinText(typed, cur)));
+      setSideError(sideRefusalKey(e));
+    }
+  };
+
   /** `now`: Ctrl+Enter (⌘+Enter), "send now" (spec 2026-12-02-send-now); an idle session gets it as usual. */
   const submit = async (now = false) => {
     // Sending while listening sends what the box shows now (interim words included) and turns the mic off.
@@ -396,6 +424,17 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
     // The hub refuses longer texts: say so here and keep the text in the box.
     if (typed.length > MAX_MESSAGE_TEXT) return setTooLong(true);
     setCommand(null);
+    setSideError(null);
+    const side = onSide ? sideQuestionOf(typed) : null;
+    if (side !== null) {
+      // Never a message, whatever is wrong with it: it would enter the conversation.
+      if (side && batch.length > 0) return setSideError('ui.side.refused.files');
+      clearFailure(true);
+      setAsText(null);
+      setText('');
+      void runSide(typed, side);
+      return;
+    }
     if (batch.length === 0 && isSlashCommand(typed)) {
       if (onCommand) {
         const kind = classify(typed);
@@ -604,6 +643,11 @@ export function Composer({ sessionId, name, disabled: sessionOff, disabledHint, 
               : command.kind === 'windows'
                 ? t('ui.composer.commandWindows')
                 : t('ui.composer.commandFailed')}
+        </p>
+      )}
+      {sideError && (
+        <p data-testid="side-refused" role="alert" className="mb-2 text-sm text-danger">
+          {t(sideError)}
         </p>
       )}
       {tooLong && text.trim().length > MAX_MESSAGE_TEXT && (

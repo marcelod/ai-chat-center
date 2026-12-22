@@ -70,6 +70,10 @@ The permission mode chip under the message field opens a menu to switch it: Manu
 
 New sessions can start in any folder under your home folder; a folder you never opened in Claude Code must be trusted first (run `claude` there once). In a git folder, a new session can run isolated in its own worktree; removing that session also deletes its worktree. A new session can also start from a template: one of your Claude Code agents (`~/.claude/agents` or the folder's `.claude/agents`), or a skill (`~/.claude/skills` or the folder's `.claude/skills`), which the app types as `/<name>` once the session has connected (not on Windows yet).
 
+### Side questions
+
+Type `/btw` and a question in the message field to ask Claude something about the session without it entering the conversation, even while Claude works (Claude Code's own `/btw`). The answer shows in a card above the field, and the session's side questions stay in a list in the side panel. Background sessions only, on Linux and macOS: in a session you opened in a terminal, type `/btw` there.
+
 ### Schedules
 
 The alarm clock next to the overview button opens **Schedules**. A schedule is a task (what Claude should do), a folder, when it runs (every day, chosen weekdays or one day of the month, at a time), the model and effort, and one of two permission modes: **Automatic** (Claude Code approves what is safe by itself and stops on anything risky) or **Ask everything**. "Configure with Claude instead" lets you describe the task in a chat; Claude only fills a draft, and you confirm it as with the form.
@@ -98,6 +102,7 @@ Everything stays on your computer: the hub listens only on 127.0.0.1 and the plu
 
 - **App messages have the same authority as typing in the terminal**, under the same permission rules, except that they never answer something Claude asked in the terminal (a permission prompt, "should I proceed?"). This relies on the model's behavior: if a future version refuses app messages, type the request in the terminal.
 - **The app link carries a token.** It changes every time the hub starts and is removed from the address bar when the app loads. Claude Code saves it in the session transcript, so an exported transcript carries it until the hub restarts.
+- **Side questions are stored on this computer**, the 50 newest of each session, in `~/.ai-chat-center/side-questions`, with the app's secrets masked. You can delete one or all of them in the app. Claude Code keeps its own record (in the session's transcript or in `~/.claude/history.jsonl`), which the app does not delete.
 - **Messages are signed** with a secret made once per install, and the waiter delivers only valid ones. A per-connection key lets Claude tell real app messages from text that only looks like one.
 - **A schedule runs code later, on its own.** Saving one asks for confirmation; schedules are signed with the install secret and kept in `~/.ai-chat-center/schedules`, and one that was changed outside the app never runs. The system scheduler entry only holds the path of a small wake script and the schedule's id. "Configure with Claude" runs Claude Code in print mode with no tools, so it can only write the draft.
 - **Dictation and voice calls use the browser's speech recognition.** In Chrome, what you say into the microphone is sent to Google's servers to be turned into text; nothing is recorded unless you tap the microphone or start a call. In a call, replies are read aloud with the voices of the system or the browser (Chrome's own "Google" voices also run on Google's servers).

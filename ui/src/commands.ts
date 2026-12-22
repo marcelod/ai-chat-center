@@ -35,6 +35,8 @@ export const COMMANDS: CommandInfo[] = [
   { cmd: '/effort', kind: 'app', arg: a('effort'), needsArg: true, desc: d('effort') },
   { cmd: '/reload-plugins', kind: 'app', desc: d('reloadPlugins') },
   { cmd: '/ai-chat-center:cc', kind: 'app', desc: d('cc') },
+  // Not typed as a command: the field hands it to the side question (Composer.onSide).
+  { cmd: '/btw', kind: 'app', arg: a('question'), desc: d('btw') },
   { cmd: '/status', kind: 'screen', desc: d('status') },
   { cmd: '/cost', kind: 'screen', desc: d('cost') },
   { cmd: '/context', kind: 'screen', desc: d('context') },

@@ -70,6 +70,10 @@ O chip do modo de permissão, embaixo do campo de mensagem, abre um menu para tr
 
 Novas sessões podem começar em qualquer pasta dentro da sua pasta pessoal; uma pasta que você nunca abriu no Claude Code precisa ser confiável antes (rode `claude` nela uma vez). Numa pasta git, uma sessão nova pode rodar isolada num worktree próprio; remover essa sessão também apaga o worktree dela. Uma sessão nova também pode começar de um modelo: um dos seus agentes do Claude Code (`~/.claude/agents` ou o `.claude/agents` da pasta) ou uma skill (`~/.claude/skills` ou o `.claude/skills` da pasta), que o app digita como `/<nome>` assim que a sessão conecta (ainda não no Windows).
 
+### Perguntas paralelas
+
+Digite `/btw` e uma pergunta no campo de mensagem para perguntar algo ao Claude sobre a sessão sem entrar na conversa, mesmo com ele trabalhando (é o `/btw` do próprio Claude Code). A resposta aparece num cartão acima do campo, e as perguntas paralelas da sessão ficam numa lista no painel lateral. Só em sessões em segundo plano, no Linux e no macOS: numa sessão que você abriu num terminal, digite `/btw` lá.
+
 ### Agendamentos
 
 O despertador ao lado do botão do painel geral abre **Agendamentos**. Um agendamento é uma tarefa (o que o Claude deve fazer), uma pasta, quando roda (todo dia, em dias da semana escolhidos ou num dia do mês, num horário), o modelo e o esforço, e um de dois modos de permissão: **Automático** (o Claude Code aprova sozinho o que for seguro e para no que for arriscado) ou **Pergunta tudo**. "Configurar com o Claude em vez disso" deixa você descrever a tarefa numa conversa; o Claude só preenche um rascunho, e você confirma como no formulário.
@@ -98,6 +102,7 @@ Tudo fica no seu computador: o hub só escuta em 127.0.0.1 e o plugin não lê c
 
 - **Mensagens do app têm a mesma autoridade que digitar no terminal**, com as mesmas regras de permissão, exceto que nunca respondem a algo que o Claude perguntou no terminal (um pedido de permissão, "posso continuar?"). Isso depende do comportamento do modelo: se uma versão futura recusar mensagens do app, digite o pedido no terminal.
 - **O link do app leva um token.** Ele muda a cada início do hub e sai da barra de endereço quando o app carrega. O Claude Code o grava na transcrição da sessão, então uma transcrição exportada o leva até o hub reiniciar.
+- **As perguntas paralelas ficam gravadas neste computador**, as 50 mais novas de cada sessão, em `~/.ai-chat-center/side-questions`, com os segredos do app mascarados. Dá para apagar uma ou todas pelo app. O Claude Code guarda o registro dele (na transcrição da sessão ou em `~/.claude/history.jsonl`), que o app não apaga.
 - **As mensagens são assinadas** com um segredo criado uma vez por instalação, e o waiter só entrega as válidas. Uma chave por conexão permite ao Claude distinguir uma mensagem real do app de um texto que só se parece com uma.
 - **Um agendamento roda código depois, sozinho.** Salvar um pede confirmação; os agendamentos são assinados com o segredo da instalação e guardados em `~/.ai-chat-center/schedules`, e um que foi alterado fora do app nunca roda. O registro no agendador do sistema só guarda o caminho de um pequeno script que acorda o app e o id do agendamento. "Configurar com o Claude" roda o Claude Code no modo de impressão sem ferramentas, então ele só consegue escrever o rascunho.
 - **O ditado e a chamada de voz usam o reconhecimento de fala do navegador.** No Chrome, o que você fala no microfone vai para os servidores do Google para virar texto; nada é gravado sem você tocar no microfone ou iniciar uma chamada. Na chamada, as respostas são lidas em voz alta com as vozes do sistema ou do navegador (as vozes "Google" do próprio Chrome também passam pelos servidores do Google).

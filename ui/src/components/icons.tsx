@@ -17,6 +17,13 @@ export const ChatIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />
   </svg>
 );
+/** A speech bubble with a question mark: side questions. */
+export const SideQuestionIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />
+    <path d="M10.6 10a2.4 2.4 0 1 1 3.5 2.1c-.7.4-1.1.8-1.1 1.5M13 16.2h.01" />
+  </svg>
+);
 export const SearchIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base} {...p}>
     <circle cx="11" cy="11" r="7" />

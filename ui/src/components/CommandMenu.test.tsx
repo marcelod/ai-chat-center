@@ -20,7 +20,7 @@ function composer(onCommand = vi.fn(async () => {}), onSend = vi.fn(async () => 
 
 describe('commands catalog', () => {
   it('suggests only what runs from the app, by the start of the name', () => {
-    expect(suggestions('/').map((c) => c.cmd)).toEqual(['/compact', '/rename', '/model', '/effort', '/reload-plugins', '/ai-chat-center:cc']);
+    expect(suggestions('/').map((c) => c.cmd)).toEqual(['/compact', '/rename', '/model', '/effort', '/reload-plugins', '/ai-chat-center:cc', '/btw']);
     expect(suggestions('/re').map((c) => c.cmd)).toEqual(['/rename', '/reload-plugins']);
     expect(suggestions('/compact now')).toEqual([]);
     expect(suggestions('hello')).toEqual([]);
@@ -50,7 +50,7 @@ describe('command list in the composer', () => {
     const { onCommand } = composer();
     const user = userEvent.setup();
     await user.type(screen.getByRole('textbox'), '/');
-    expect(screen.getAllByRole('option').length).toBe(6);
+    expect(screen.getAllByRole('option').length).toBe(7);
     await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}'); // /reload-plugins
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('/reload-plugins');
     expect(screen.queryByRole('listbox')).toBeNull();
