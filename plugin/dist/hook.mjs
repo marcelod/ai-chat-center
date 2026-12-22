@@ -44,6 +44,8 @@ function build(home) {
     pinsFile: (sid) => (assertSessionId(sid), path.join(home, "pins", `${sid}.json`)),
     metaFile: (sid) => (assertSessionId(sid), path.join(home, "meta", `${sid}.json`)),
     suggestionFile: (sid) => (assertSessionId(sid), path.join(home, "suggestions", `${sid}.json`)),
+    sideQuestionsFile: (sid) => (assertSessionId(sid), path.join(home, "side-questions", `${sid}.json`)),
+    sideAnswersDir: (sid) => (assertSessionId(sid), path.join(home, "side-answers", sid)),
     backgroundsDir: path.join(home, "backgrounds"),
     backgroundFile: (sid) => (assertSessionId(sid), path.join(home, "backgrounds", `${sid}.json`)),
     presenceFile: path.join(home, "app-presence.json"),
@@ -58,7 +60,7 @@ function build(home) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.16";
+var VERSION = "0.11.17";
 var PROTOCOL = 2;
 
 // src/hooks/delegate.ts
@@ -144,10 +146,10 @@ async function delegateToNewer(entry, moduleUrl) {
 }
 
 // src/hooks/hook.ts
-import fs19 from "node:fs";
+import fs20 from "node:fs";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
-import path18 from "node:path";
-import crypto7 from "node:crypto";
+import path19 from "node:path";
+import crypto8 from "node:crypto";
 
 // src/core/logFile.ts
 import fs3 from "node:fs";
@@ -264,6 +266,11 @@ function redactSecretShapes(text) {
   const [link, ...keys] = SECRET_SHAPES;
   s = s.replace(link, `$1${LINK_VALUE_MASK}`);
   for (const re of keys) s = s.replace(re, "$1[redacted]");
+  return s;
+}
+function redactAppSecrets(text, secrets = []) {
+  let s = redactSecretShapes(text);
+  for (const secret of secrets) if (secret && secret.length >= 8) s = s.split(secret).join("[redacted]");
   return s;
 }
 
@@ -609,6 +616,7 @@ function claudeConfigDir() {
 }
 var codeStamp = () => ({ version: VERSION, protocol: PROTOCOL });
 var stampedByThisCode = (r) => r.version === VERSION && r.protocol === PROTOCOL;
+var trustedKeys = (r) => [...r.previousKeys ?? [], ...r.key ? [r.key] : []];
 async function register(r) {
   return locked(r.sessionId, async () => {
     const prev = await getRegistration(r.sessionId);
@@ -1303,6 +1311,7 @@ var en_default = {
     terminal: { mode: "Conversation mode", modeChat: "Chat mode", modeTerminal: "Terminal mode", labelChat: "Chat", labelTerminal: "Terminal", hint: "Keys go straight to Claude Code. Esc interrupts \xB7 Tab takes the suggestion \xB7 the mouse wheel scrolls.", masked: "Only the app token and keys show masked (\u2022\u2022\u2022\u2022).", agentView: "The agents view is not available in the app. Back to this session.", tooFast: "Keys are going too fast: they are sent again in a moment.", tooBig: "The paste is over 64 KB, so it was not sent.", closed: { exited: "The session stopped or left the terminal (Ctrl+Z).", detached: "The terminal was closed.", error: "The connection to the terminal failed.", "hub-stopped": "The app's server stopped.", disabled: "Terminal mode was turned off (/cc terminal off).", "reopen-limit": "The agents view kept coming back, so the terminal was closed. Reconnect to try again.", "command-typing": "A command from the app is being typed into this session. Reconnect in a moment." }, reconnect: "Reconnect", backToChat: "Back to chat", opening: "Opening the terminal\u2026", tooMany: "Two terminals are already open: close one first.", needsBackground: "Terminal mode works with background sessions only.", windowSession: "This session runs in a terminal window, and terminal mode works with background sessions only. Close that window (or type /exit in it); then Resume here reopens the conversation in the background, already in terminal mode.", queued: "Messages from the app in the queue: {n}. They are delivered at the end of the turn, in terminal mode too.", openAnyway: "Open terminal", stayChat: "Stay in chat", openFromBanner: "Open in terminal mode", inList: "in terminal mode" },
     files: { title: "Files", tree: "Files of the session folder", empty: "Empty folder", truncated: "Showing the first {count} items of this folder.", notAllowed: "This folder can't be shown here.", notFound: "Folder not found.", folderGone: "The session was in {folder}, which no longer exists.", sessionGone: "This session no longer exists.", cannotOpen: "This file type can't be shown here." },
     unsupportedBrowser: "AI Chat Center needs a newer browser: Safari 16.4 or later, or a current Chrome, Edge or Firefox.",
+    side: { title: "Side questions", cardTitle: "Side question", open: "Side questions ({n})", thinking: "Thinking\u2026", copy: "Copy", copied: "Copied", copyFailed: "Couldn't copy", take: "Take to the conversation", takeText: "Side question: {question}\n\nAnswer:\n\n{answer}", all: "See all", close: "Close the side question", delete: "Delete", deleteAll: "Delete all", deleteAllTitle: "Delete all side questions?", deleteAllBody: "They are removed from the app and from this computer's app folder. What Claude Code itself recorded stays.", deleteFailed: "Couldn't delete. Try again.", gone: "This side question was deleted.", kept: "The 50 newest are kept.", emptyWhat: "A side question asks Claude something about this session without entering the conversation, even while it works.", emptyHow: "To ask one, type /btw and your question in the message field.", failed: { timeout: "Not answered: it took too long.", interrupted: "Not answered: it was interrupted.", "no-answer": "Not answered: Claude Code gave no answer.", "no-panel": "Not answered: Claude Code did not open the side question. It may be too old for /btw.", "not-received": "Claude Code answered, but the answer did not reach the app. Run /reload-plugins in this session and ask again." }, refused: { windows: "Side questions are not available on Windows yet.", "not-background": "Side questions work only in background sessions. In this one, type /btw in its terminal.", "terminal-open": "This session is open in the app's terminal: go back to chat and ask again.", waiting: "Claude is waiting for your answer (a permission or a question): answer it, then ask again.", "side-running": "Another side question is still being answered.", busy: "The app is typing a command in this session: try again in a moment.", "input-not-empty": "There is unsent text in the session's own input (seen with claude attach): send it or clear it there first.", "not-at-prompt": "The session is not at its prompt (a menu or a dialog is open there).", "panel-open": "A side question is already open in the session's terminal: close it there first.", "not-typed": "The question could not be typed into the session. Try again.", "too-long": "A side question can have up to 1,000 characters.", "invalid-question": "Type a question after /btw.", "session-disconnected": "This session has ended.", files: "A side question can't carry attachments: remove them first.", failed: "The side question could not be asked. Try again." } },
     panel: {
       label: "Side panel",
       close: "Close panel",
@@ -1412,9 +1421,10 @@ var en_default = {
     settings: "Settings",
     commands: {
       label: "Commands that run from the app",
-      arg: { instructions: "[instructions]", name: "<name>", model: "<opus | sonnet | haiku | fable>", effort: "<low | medium | high | xhigh | max>" },
+      arg: { question: "[question]", instructions: "[instructions]", name: "<name>", model: "<opus | sonnet | haiku | fable>", effort: "<low | medium | high | xhigh | max>" },
       desc: {
         compact: "Summarizes the conversation to free up context",
+        btw: "Side question: does not enter the conversation",
         rename: "Renames the session",
         model: "Switches the model (also the default for new sessions)",
         effort: "Switches the reasoning effort (also the default for new sessions)",
@@ -1851,6 +1861,7 @@ var pt_BR_default = {
     terminal: { mode: "Modo da conversa", modeChat: "Modo chat", modeTerminal: "Modo terminal", labelChat: "Chat", labelTerminal: "Terminal", hint: "As teclas v\xE3o direto para o Claude Code. Esc interrompe \xB7 Tab aceita a sugest\xE3o \xB7 a roda do mouse rola.", masked: "S\xF3 o token do app e as chaves aparecem mascarados (\u2022\u2022\u2022\u2022).", agentView: "A vis\xE3o de agentes n\xE3o est\xE1 dispon\xEDvel no app. Voltamos para esta sess\xE3o.", tooFast: "As teclas est\xE3o indo r\xE1pido demais: elas s\xE3o reenviadas em instantes.", tooBig: "O texto colado passa de 64 KB, ent\xE3o n\xE3o foi enviado.", closed: { exited: "A sess\xE3o parou ou saiu do terminal (Ctrl+Z).", detached: "O terminal foi fechado.", error: "A conex\xE3o com o terminal falhou.", "hub-stopped": "O servidor do app parou.", disabled: "O modo terminal foi desligado (/cc terminal off).", "reopen-limit": "A vis\xE3o de agentes voltou v\xE1rias vezes seguidas, ent\xE3o o terminal foi fechado. Use Reconectar para tentar de novo.", "command-typing": "Um comando do app est\xE1 sendo digitado nesta sess\xE3o. Reconecte em instantes." }, reconnect: "Reconectar", backToChat: "Voltar ao chat", opening: "Abrindo o terminal\u2026", tooMany: "J\xE1 h\xE1 dois terminais abertos: feche um antes.", needsBackground: "O modo terminal s\xF3 funciona com sess\xF5es em segundo plano.", windowSession: "Esta sess\xE3o roda numa janela de terminal, e o modo terminal s\xF3 funciona com sess\xF5es em segundo plano. Feche essa janela (ou digite /exit nela); depois o Retomar daqui reabre a conversa em segundo plano, j\xE1 no modo terminal.", queued: "Mensagens do app na fila: {n}. Elas s\xE3o entregues no fim do turno, mesmo no modo terminal.", openAnyway: "Abrir terminal", stayChat: "Ficar no chat", openFromBanner: "Abrir no modo terminal", inList: "no modo terminal" },
     files: { title: "Arquivos", tree: "Arquivos da pasta da sess\xE3o", empty: "Pasta vazia", truncated: "Mostrando os primeiros {count} itens desta pasta.", notAllowed: "Esta pasta n\xE3o pode ser mostrada aqui.", notFound: "Pasta n\xE3o encontrada.", folderGone: "A sess\xE3o estava em {folder}, que n\xE3o existe mais.", sessionGone: "Esta sess\xE3o n\xE3o existe mais.", cannotOpen: "Este tipo de arquivo n\xE3o pode ser mostrado aqui." },
     unsupportedBrowser: "O AI Chat Center precisa de um navegador mais novo: Safari 16.4 ou mais recente, ou um Chrome, Edge ou Firefox atual.",
+    side: { title: "Perguntas paralelas", cardTitle: "Pergunta paralela", open: "Perguntas paralelas ({n})", thinking: "Pensando\u2026", copy: "Copiar", copied: "Copiado", copyFailed: "N\xE3o deu para copiar", take: "Levar para a conversa", takeText: "Pergunta paralela: {question}\n\nResposta:\n\n{answer}", all: "Ver todas", close: "Fechar a pergunta paralela", delete: "Apagar", deleteAll: "Apagar todas", deleteAllTitle: "Apagar todas as perguntas paralelas?", deleteAllBody: "Elas saem do app e da pasta dele neste computador. O que o pr\xF3prio Claude Code registrou continua l\xE1.", deleteFailed: "N\xE3o foi poss\xEDvel apagar. Tente de novo.", gone: "Esta pergunta paralela foi apagada.", kept: "Ficam as 50 mais novas.", emptyWhat: "Uma pergunta paralela pergunta algo ao Claude sobre esta sess\xE3o sem entrar na conversa, mesmo com ele trabalhando.", emptyHow: "Para fazer uma, digite /btw e a pergunta no campo de mensagem.", failed: { timeout: "N\xE3o respondida: demorou demais.", interrupted: "N\xE3o respondida: foi interrompida.", "no-answer": "N\xE3o respondida: o Claude Code n\xE3o deu resposta.", "no-panel": "N\xE3o respondida: o Claude Code n\xE3o abriu a pergunta paralela. A vers\xE3o dele pode ser antiga demais para o /btw.", "not-received": "O Claude Code respondeu, mas a resposta n\xE3o chegou ao app. Rode /reload-plugins nesta sess\xE3o e pergunte de novo." }, refused: { windows: "As perguntas paralelas ainda n\xE3o funcionam no Windows.", "not-background": "As perguntas paralelas s\xF3 funcionam em sess\xF5es em segundo plano. Nesta, digite /btw no terminal dela.", "terminal-open": "Esta sess\xE3o est\xE1 aberta no terminal do app: volte ao chat e pergunte de novo.", waiting: "O Claude est\xE1 esperando sua resposta (uma permiss\xE3o ou uma pergunta): responda e pergunte de novo.", "side-running": "Outra pergunta paralela ainda est\xE1 sendo respondida.", busy: "O app est\xE1 digitando um comando nesta sess\xE3o: tente de novo daqui a pouco.", "input-not-empty": "H\xE1 texto n\xE3o enviado no campo da pr\xF3pria sess\xE3o (vis\xEDvel com claude attach): envie ou apague l\xE1 primeiro.", "not-at-prompt": "A sess\xE3o n\xE3o est\xE1 no prompt dela (h\xE1 um menu ou uma janela aberta l\xE1).", "panel-open": "J\xE1 h\xE1 uma pergunta paralela aberta no terminal da sess\xE3o: feche-a l\xE1 primeiro.", "not-typed": "N\xE3o foi poss\xEDvel digitar a pergunta na sess\xE3o. Tente de novo.", "too-long": "Uma pergunta paralela pode ter at\xE9 1.000 caracteres.", "invalid-question": "Digite uma pergunta depois de /btw.", "session-disconnected": "Esta sess\xE3o terminou.", files: "Uma pergunta paralela n\xE3o leva anexos: retire-os primeiro.", failed: "N\xE3o foi poss\xEDvel fazer a pergunta paralela. Tente de novo." } },
     panel: {
       label: "Painel lateral",
       close: "Fechar painel",
@@ -1960,9 +1971,10 @@ var pt_BR_default = {
     settings: "Configura\xE7\xF5es",
     commands: {
       label: "Comandos que rodam pelo app",
-      arg: { instructions: "[instru\xE7\xF5es]", name: "<nome>", model: "<opus | sonnet | haiku | fable>", effort: "<low | medium | high | xhigh | max>" },
+      arg: { question: "[pergunta]", instructions: "[instru\xE7\xF5es]", name: "<nome>", model: "<opus | sonnet | haiku | fable>", effort: "<low | medium | high | xhigh | max>" },
       desc: {
         compact: "Resume a conversa para liberar contexto",
+        btw: "Pergunta paralela: n\xE3o entra na conversa",
         rename: "Renomeia a sess\xE3o",
         model: "Troca o modelo (tamb\xE9m vira o padr\xE3o das novas sess\xF5es)",
         effort: "Troca o esfor\xE7o de racioc\xEDnio (tamb\xE9m vira o padr\xE3o das novas sess\xF5es)",
@@ -2720,29 +2732,72 @@ function readProcessArgv(pid, platform) {
   }
 }
 
+// src/hooks/sideAnswer.ts
+import fs15 from "node:fs";
+
+// src/core/sideQuestions.ts
+import crypto7 from "node:crypto";
+import path14 from "node:path";
+
+// src/shared/sideQuestions.ts
+var INVISIBLE = new RegExp("(?!\\u200d)\\p{Cf}", "gu");
+
+// src/core/sideQuestions.ts
+var MAX_SIDE_ANSWER = 2e5;
+var askFile = (sid) => path14.join(paths().sideAnswersDir(sid), "ask.json");
+async function askOpen(sid, now = Date.now()) {
+  const a = await readJson(askFile(sid));
+  return typeof a?.until === "number" && a.until > now;
+}
+async function putCandidate(sid, text) {
+  const dir = paths().sideAnswersDir(sid);
+  await ensureDir(dir);
+  await writeJsonAtomic(path14.join(dir, `${crypto7.randomUUID()}.json`), { text });
+}
+
+// src/hooks/sideAnswer.ts
+async function sideAnswer(input) {
+  const sid = input?.session_id;
+  const text = input?.last_assistant_message;
+  if (typeof sid !== "string" || typeof text !== "string" || !text.trim()) return;
+  try {
+    assertSessionId(sid);
+  } catch {
+    return;
+  }
+  if (!await askOpen(sid)) return;
+  if (typeof input.agent_transcript_path === "string" && fs15.existsSync(input.agent_transcript_path)) return;
+  const reg = await getRegistration(sid);
+  if (!reg || !isActive(reg)) return;
+  const secret = await loadSecret({ tries: 1 });
+  const token = await fs15.promises.readFile(paths().token, "utf8").then((t2) => t2.trim(), () => "");
+  const secrets = [...token ? [token] : [], ...trustedKeys(reg), ...secret.ok ? [secret.secret] : []];
+  await putCandidate(sid, redactAppSecrets(text.slice(0, MAX_SIDE_ANSWER), secrets));
+}
+
 // src/hooks/launcher.ts
-import fs18 from "node:fs";
+import fs19 from "node:fs";
 import os6 from "node:os";
-import path17 from "node:path";
+import path18 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/hooks/launcherFiles.ts
-import fs15 from "node:fs";
-import path14 from "node:path";
+import fs16 from "node:fs";
+import path15 from "node:path";
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 function writeIfChanged(file, data, mode = 420) {
   try {
-    if (fs15.readFileSync(file).equals(data)) {
-      if (process.platform !== "win32" && (fs15.statSync(file).mode & 511) !== mode) fs15.chmodSync(file, mode);
+    if (fs16.readFileSync(file).equals(data)) {
+      if (process.platform !== "win32" && (fs16.statSync(file).mode & 511) !== mode) fs16.chmodSync(file, mode);
       return;
     }
   } catch {
   }
-  fs15.mkdirSync(path14.dirname(file), { recursive: true });
+  fs16.mkdirSync(path15.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs15.writeFileSync(tmp, data, { mode });
-  if (process.platform !== "win32") fs15.chmodSync(tmp, mode);
-  fs15.renameSync(tmp, file);
+  fs16.writeFileSync(tmp, data, { mode });
+  if (process.platform !== "win32") fs16.chmodSync(tmp, mode);
+  fs16.renameSync(tmp, file);
 }
 function pngSize(png) {
   if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE) || png.toString("latin1", 12, 16) !== "IHDR") {
@@ -2779,17 +2834,17 @@ function pngToIcns(png) {
 }
 
 // src/hooks/launcherMac.ts
-import fs16 from "node:fs";
-import path15 from "node:path";
+import fs17 from "node:fs";
+import path16 from "node:path";
 var BUNDLE_ID = "com.ai-chat-center.launcher";
 var EXECUTABLE = "ai-chat-center";
 function macLauncherPaths(home) {
-  const app = path15.join(home, "Applications", "AI Chat Center.app");
+  const app = path16.join(home, "Applications", "AI Chat Center.app");
   return {
     app,
-    plist: path15.join(app, "Contents", "Info.plist"),
-    exec: path15.join(app, "Contents", "MacOS", EXECUTABLE),
-    icon: path15.join(app, "Contents", "Resources", "icon.icns")
+    plist: path16.join(app, "Contents", "Info.plist"),
+    exec: path16.join(app, "Contents", "MacOS", EXECUTABLE),
+    icon: path16.join(app, "Contents", "Resources", "icon.icns")
   };
 }
 var shQuote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
@@ -2820,20 +2875,20 @@ function infoPlist() {
     ""
   ].join("\n");
 }
-var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path15.join("Contents", "MacOS"), path15.join("Contents", "Resources")]);
-var OUR_EXEC = path15.join("Contents", "MacOS", EXECUTABLE);
-var OUR_ICON = path15.join("Contents", "Resources", "icon.icns");
+var OUR_DIRS = /* @__PURE__ */ new Set(["Contents", path16.join("Contents", "MacOS"), path16.join("Contents", "Resources")]);
+var OUR_EXEC = path16.join("Contents", "MacOS", EXECUTABLE);
+var OUR_ICON = path16.join("Contents", "Resources", "icon.icns");
 function onlyOurFiles(app) {
   const walk = (rel) => {
-    for (const e of fs16.readdirSync(path15.join(app, rel), { withFileTypes: true })) {
-      const r = rel ? path15.join(rel, e.name) : e.name;
+    for (const e of fs17.readdirSync(path16.join(app, rel), { withFileTypes: true })) {
+      const r = rel ? path16.join(rel, e.name) : e.name;
       if (e.isDirectory()) {
         if (!OUR_DIRS.has(r) || !walk(r)) return false;
       } else if (!e.isFile()) {
         return false;
       } else if (r === OUR_EXEC) {
-        const st = fs16.statSync(path15.join(app, r));
-        if (st.size > 64 * 1024 || !fs16.readFileSync(path15.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
+        const st = fs17.statSync(path16.join(app, r));
+        if (st.size > 64 * 1024 || !fs17.readFileSync(path16.join(app, r), "utf8").startsWith("#!/bin/sh\nexec ")) return false;
       } else if (r !== OUR_ICON) {
         return false;
       }
@@ -2841,16 +2896,16 @@ function onlyOurFiles(app) {
     return true;
   };
   try {
-    return fs16.lstatSync(app).isDirectory() && walk("");
+    return fs17.lstatSync(app).isDirectory() && walk("");
   } catch {
     return false;
   }
 }
 function ownership(p) {
-  if (!fs16.existsSync(p.app)) return "none";
+  if (!fs17.existsSync(p.app)) return "none";
   let plist;
   try {
-    plist = fs16.readFileSync(p.plist, "utf8");
+    plist = fs17.readFileSync(p.plist, "utf8");
   } catch (e) {
     const missing = e.code === "ENOENT" && !lexists(p.plist);
     return missing && onlyOurFiles(p.app) ? "partial" : "foreign";
@@ -2859,7 +2914,7 @@ function ownership(p) {
 }
 function lexists(f) {
   try {
-    fs16.lstatSync(f);
+    fs17.lstatSync(f);
     return true;
   } catch {
     return false;
@@ -2869,30 +2924,30 @@ function installMacLauncher(o) {
   const p = macLauncherPaths(o.home);
   if (ownership(p) === "foreign") throw new Error(`launcher: ${p.app} exists and is not ours; left alone`);
   writeIfChanged(p.plist, Buffer.from(infoPlist(), "utf8"));
-  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path15.join(o.distDir, "open.mjs")), "utf8"), 493);
-  writeIfChanged(p.icon, pngToIcns(fs16.readFileSync(path15.join(o.distDir, "ui", "icons", "icon-512.png"))));
+  writeIfChanged(p.exec, Buffer.from(launchScript(o.node, path16.join(o.distDir, "open.mjs")), "utf8"), 493);
+  writeIfChanged(p.icon, pngToIcns(fs17.readFileSync(path16.join(o.distDir, "ui", "icons", "icon-512.png"))));
   return true;
 }
 function removeMacLauncher(home) {
   const p = macLauncherPaths(home);
   const owner = ownership(p);
-  if (owner === "ours" || owner === "partial") fs16.rmSync(p.app, { recursive: true, force: true });
+  if (owner === "ours" || owner === "partial") fs17.rmSync(p.app, { recursive: true, force: true });
 }
 
 // src/hooks/launcherWin.ts
 import { spawnSync } from "node:child_process";
-import fs17 from "node:fs";
-import path16 from "node:path";
+import fs18 from "node:fs";
+import path17 from "node:path";
 function winLauncherPaths(env, home) {
-  const roaming = env.APPDATA && path16.isAbsolute(env.APPDATA) ? env.APPDATA : path16.join(home, "AppData", "Roaming");
-  const local = env.LOCALAPPDATA && path16.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path16.join(home, "AppData", "Local");
-  const dir = path16.join(local, "ai-chat-center");
+  const roaming = env.APPDATA && path17.isAbsolute(env.APPDATA) ? env.APPDATA : path17.join(home, "AppData", "Roaming");
+  const local = env.LOCALAPPDATA && path17.isAbsolute(env.LOCALAPPDATA) ? env.LOCALAPPDATA : path17.join(home, "AppData", "Local");
+  const dir = path17.join(local, "ai-chat-center");
   return {
-    shortcut: path16.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
+    shortcut: path17.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "AI Chat Center.lnk"),
     dir,
-    icon: path16.join(dir, "ai-chat-center.ico"),
-    stamp: path16.join(dir, "launcher.json"),
-    failStamp: path16.join(dir, "launcher-failed.json")
+    icon: path17.join(dir, "ai-chat-center.ico"),
+    stamp: path17.join(dir, "launcher.json"),
+    failStamp: path17.join(dir, "launcher-failed.json")
   };
 }
 var SHORTCUT_SCRIPT = [
@@ -2909,7 +2964,7 @@ var SHORTCUT_SCRIPT = [
 var RETRY_AFTER_FAILURE_MS = 24 * 36e5;
 function lastFailure(file, stamp) {
   try {
-    const f = JSON.parse(fs17.readFileSync(file, "utf8"));
+    const f = JSON.parse(fs18.readFileSync(file, "utf8"));
     return f.stamp === stamp && typeof f.at === "number" ? f.at : null;
   } catch {
     return null;
@@ -2918,16 +2973,16 @@ function lastFailure(file, stamp) {
 var defaultSpawn = (cmd, args, opts) => spawnSync(cmd, args, opts);
 function powershell(env) {
   const root = env.SystemRoot ?? env.SYSTEMROOT;
-  return root ? path16.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
+  return root ? path17.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe";
 }
 function installWinLauncher(o) {
   const p = winLauncherPaths(o.env, o.home);
-  writeIfChanged(p.icon, pngToIco(fs17.readFileSync(path16.join(o.distDir, "ui", "icons", "icon-256.png"))));
-  const openScript = path16.join(o.distDir, "open.mjs");
+  writeIfChanged(p.icon, pngToIco(fs18.readFileSync(path17.join(o.distDir, "ui", "icons", "icon-256.png"))));
+  const openScript = path17.join(o.distDir, "open.mjs");
   const stamp = JSON.stringify({ node: o.node, openScript, icon: p.icon, comment: o.comment });
   let same = false;
   try {
-    same = fs17.existsSync(p.shortcut) && fs17.readFileSync(p.stamp, "utf8") === stamp;
+    same = fs18.existsSync(p.shortcut) && fs18.readFileSync(p.stamp, "utf8") === stamp;
   } catch {
   }
   if (same) return true;
@@ -2936,7 +2991,7 @@ function installWinLauncher(o) {
   if (failedAt !== null && now - failedAt >= 0 && now - failedAt < RETRY_AFTER_FAILURE_MS) {
     throw new Error(`launcher: Start menu shortcut skipped: PowerShell failed at ${new Date(failedAt).toISOString()}; next try 24 h later or when the plugin or Node path changes`);
   }
-  fs17.mkdirSync(path16.dirname(p.shortcut), { recursive: true });
+  fs18.mkdirSync(path17.dirname(p.shortcut), { recursive: true });
   const r = (o.spawn ?? defaultSpawn)(
     powershell(o.env),
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_SCRIPT],
@@ -2961,14 +3016,14 @@ function installWinLauncher(o) {
     throw new Error(`launcher: PowerShell could not create the Start menu shortcut (${r.error?.message ?? `exit ${r.status}`})`);
   }
   writeIfChanged(p.stamp, Buffer.from(stamp, "utf8"));
-  fs17.rmSync(p.failStamp, { force: true });
+  fs18.rmSync(p.failStamp, { force: true });
   return true;
 }
 function removeWinLauncher(env, home) {
   const p = winLauncherPaths(env, home);
-  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs17.rmSync(f, { force: true });
+  for (const f of [p.shortcut, p.icon, p.stamp, p.failStamp]) fs18.rmSync(f, { force: true });
   try {
-    fs17.rmdirSync(p.dir);
+    fs18.rmdirSync(p.dir);
   } catch {
   }
 }
@@ -2977,10 +3032,10 @@ function removeWinLauncher(env, home) {
 var DESKTOP_ID = "ai-chat-center";
 var APP_WM_CLASS = "chrome-127.0.0.1__-Default";
 function launcherPaths(env = process.env, home = os6.homedir()) {
-  const data = env.XDG_DATA_HOME && path17.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path17.join(home, ".local", "share");
+  const data = env.XDG_DATA_HOME && path18.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path18.join(home, ".local", "share");
   return {
-    desktopFile: path17.join(data, "applications", `${DESKTOP_ID}.desktop`),
-    iconFile: path17.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
+    desktopFile: path18.join(data, "applications", `${DESKTOP_ID}.desktop`),
+    iconFile: path18.join(data, "icons", "hicolor", "512x512", "apps", `${DESKTOP_ID}.png`)
   };
 }
 function quoteExecArg(a) {
@@ -3003,7 +3058,7 @@ function desktopEntry(o) {
     ""
   ].join("\n");
 }
-var defaultDist = () => path17.dirname(fileURLToPath4(import.meta.url));
+var defaultDist = () => path18.dirname(fileURLToPath4(import.meta.url));
 var DEFAULT_COMMENT = "Follow and answer your Claude Code sessions";
 function installLauncher(o = {}) {
   const platform = o.platform ?? process.platform;
@@ -3016,8 +3071,8 @@ function installLauncher(o = {}) {
   if (platform === "darwin") return installMacLauncher({ home, node, distDir });
   if (platform !== "linux") return false;
   const p = launcherPaths(env, home);
-  writeIfChanged(p.iconFile, fs18.readFileSync(path17.join(distDir, "ui", "icons", "icon-512.png")));
-  const entry = desktopEntry({ node, openScript: path17.join(distDir, "open.mjs"), icon: p.iconFile, comment });
+  writeIfChanged(p.iconFile, fs19.readFileSync(path18.join(distDir, "ui", "icons", "icon-512.png")));
+  const entry = desktopEntry({ node, openScript: path18.join(distDir, "open.mjs"), icon: p.iconFile, comment });
   writeIfChanged(p.desktopFile, Buffer.from(entry, "utf8"));
   return true;
 }
@@ -3029,7 +3084,7 @@ function removeLauncher(o = {}) {
   if (platform === "darwin") return removeMacLauncher(home);
   if (platform !== "linux") return;
   const p = launcherPaths(env, home);
-  for (const f of [p.desktopFile, p.iconFile]) fs18.rmSync(f, { force: true });
+  for (const f of [p.desktopFile, p.iconFile]) fs19.rmSync(f, { force: true });
 }
 
 // src/hooks/hook.ts
@@ -3064,7 +3119,7 @@ var output = (context, systemMessage) => ({
 async function tightenHome() {
   try {
     await ensureDir(paths().home);
-    await fs19.promises.chmod(paths().home, DIR_MODE);
+    await fs20.promises.chmod(paths().home, DIR_MODE);
   } catch {
   }
 }
@@ -3083,7 +3138,7 @@ async function connect(input, resolve, ctx) {
     configDir: claudeConfigDir(),
     ...codeStamp(),
     // The key stays while the connection is active; a reactivation gets a new one.
-    key: keep && prev.key ? prev.key : crypto7.randomBytes(16).toString("hex"),
+    key: keep && prev.key ? prev.key : crypto8.randomBytes(16).toString("hex"),
     ...previousKeys.length ? { previousKeys } : {},
     // Re-running /cc on an active session keeps its original connectedAt.
     ...keep ? { connectedAt: prev.connectedAt } : {}
@@ -3091,7 +3146,7 @@ async function connect(input, resolve, ctx) {
   await setBusy(sid);
   await clearWaiting(sid);
   await clearTurnOrigin(sid);
-  await fs19.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
+  await fs20.promises.rm(paths().questionsDir(sid), { recursive: true, force: true });
   const { language, openWindow } = await loadConfig();
   const statuslineUnsigned = await refreshStatusline(ctx);
   let status;
@@ -3115,7 +3170,7 @@ ${t(language, "hook.noDisplay")}`;
     }
   } catch (e) {
     logError(e);
-    const log = path18.join(paths().logDir, "hook.log");
+    const log = path19.join(paths().logDir, "hook.log");
     status = `AI Chat Center: the hub failed to start. See ${log}`;
     shown = t(language, "hook.hubFailed", { log });
   }
@@ -3145,7 +3200,7 @@ async function usageCommand(on, ctx) {
     return output(USAGE_OFF, t(language, r === "changed-since" ? "hook.usageOffChanged" : "hook.usageOff"));
   } catch (e) {
     logError(e);
-    const log = path18.join(paths().logDir, "hook.log");
+    const log = path19.join(paths().logDir, "hook.log");
     return output(`${USAGE_FAILED}. See ${log}`, t(language, "hook.usageFailed", { log }));
   }
 }
@@ -3293,13 +3348,17 @@ async function readStdin() {
 function logError(e) {
   logLine("hook.log", errorText(e));
 }
-var wrapperSource = () => path18.join(path18.dirname(fileURLToPath5(import.meta.url)), "statusline.mjs");
+var wrapperSource = () => path19.join(path19.dirname(fileURLToPath5(import.meta.url)), "statusline.mjs");
 async function main() {
   let result = { exitCode: 0 };
   try {
     const event = process.argv[2];
     if (event === "hub-upgrade") {
       await runHubUpgrade({ log: logError });
+      return;
+    }
+    if (event === "subagent-stop") {
+      await sideAnswer(JSON.parse(await readStdin()));
       return;
     }
     if (event !== "prompt-submit" && event !== "notification") return;
