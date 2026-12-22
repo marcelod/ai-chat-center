@@ -480,6 +480,23 @@ O autor testou a chamada ao vivo: funciona, mas "não ficou muito bom" e está "
 3. Perceber melhor o fim da fala. Hoje são 1,5 s fixos de pausa (`SEND_PAUSE_MS` em `ui/src/useVoiceCall.ts`), o que pode cortar quem para para pensar.
 4. Interromper falando por cima. Hoje só com um toque, porque o microfone ouviria o alto-falante; precisa investigar o cancelamento de eco.
 
+### Pergunta paralela (`/btw`) no modo chat (pedido em 2026-12-22)
+
+O autor quer chamar o `/btw` pelo modo chat e ver a resposta de um jeito bacana, sem sujar a sessão. Hoje o app não tem nada de `/btw`.
+
+**O que o `/btw` é** (documentação oficial, conferida em 2026-12-22): uma pergunta que usa o que já está na conversa e não entra no histórico dela. Não usa ferramentas, dá uma resposta só (sem continuação) e roda com o Claude trabalhando, sem interromper o turno. Custa pouco enquanto o cache da conversa está quente. No terminal, `f` leva a pergunta para um agente com ferramentas.
+
+**Não documentado:** se a troca é gravada na transcrição, e qualquer jeito de chamar o `/btw` fora da tela (`claude -p` não o lista).
+
+**Limite de hoje no app:** `typeCommand` (`src/hub/bgSessions.ts`) só digita em sessão de 2º plano, e `typeBlocked` (`src/hub/routes/background.ts`) recusa com o turno em andamento, justamente quando o `/btw` mais ajuda.
+
+**Caminhos a investigar para obter a resposta:**
+- (a) Digitar o `/btw` na sessão por um `claude attach` próprio e receber a resposta por um hook: a documentação diz que os agentes internos do `/btw` disparam `SubagentStop`. Ver se o evento traz o texto da resposta e como distinguir de um subagente comum.
+- (b) Igual, mas lendo a resposta da tela. Frágil: resposta longa rola, e o Markdown se perde.
+- (c) Uma cópia descartável da conversa: `claude -p --resume <id> --fork-session --no-session-persistence --tools ""`. Serviria também para sessão de terminal. Riscos: custo (se não aproveitar o cache, relê a conversa inteira), ferramentas MCP e os hooks do próprio app rodando na cópia.
+
+**Desenho proposto (Claude, 2026-12-22; o autor ainda não aprovou):** um cartão "Pergunta paralela" acima do campo de mensagem, fora da conversa, com a pergunta, a resposta em Markdown e os botões Copiar, Levar para a conversa (põe no campo, sem enviar) e Fechar. As últimas perguntas da sessão ficam à mão no cartão. Nada disso entra na conversa, na prévia da lista nem nas não lidas.
+
 ### Modo terminal: pontos menores da revisão de 0.8.0
 Seis pontos feitos na 0.9.0. Sobrou:
 - A primeira tela da visão de agentes pode piscar no app antes do rodapé aparecer (conferir no teste ao vivo; o autor quer entender melhor o caso, explicado na sessão de 2026-12-04).
