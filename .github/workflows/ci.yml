@@ -97,3 +97,25 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}
         run: node acc/scripts/smoke-flow.mjs acc
+
+  # Tags the current version and publishes its GitHub Release, once (scripts/release.mjs). `needs` must list every
+  # other job, and `if` must stay without always() or another status function: a red or cancelled job stops it.
+  release:
+    needs: [test, dist, runtime-smoke]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history and the v* tags: the script looks for the commit that set the version.
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Tag and Release of a new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/release.mjs
