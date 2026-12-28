@@ -20,9 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         node: ['22', '24']
-    steps:
+    steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -71,9 +71,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         node: ['18', '20', '22', '24']
-    steps:
+    steps: &smoke-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -98,8 +98,27 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: node acc/scripts/smoke-flow.mjs acc
 
+  # macOS runs apart, one job each, and the release does not wait for it: GitHub often has no Mac runner to give and
+  # cancels these jobs. A failure here still turns the run red, so look at it.
+  macos-test:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        node: ['24']
+    steps: *test-steps
+
+  macos-smoke:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        node: ['24']
+    steps: *smoke-steps
+
   # Tags the current version and publishes its GitHub Release, once (scripts/release.mjs). `needs` must list every
-  # other job, and `if` must stay without always() or another status function: a red or cancelled job stops it.
+  # other job except the macOS ones, and `if` must stay without always() or another status function: a red or
+  # cancelled job in `needs` stops it.
   release:
     needs: [test, dist, runtime-smoke]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

@@ -158,7 +158,19 @@ try {
     /* checked below */
   }
   const ctx3 = out3.hookSpecificOutput?.additionalContext ?? '';
-  const hub3 = JSON.parse(fs.readFileSync(path.join(state, 'hub.json'), 'utf8'));
+  // The new hub may bind the same port and answer /cc just before it writes hub.json: give the file a moment.
+  const readHub3 = () => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(state, 'hub.json'), 'utf8'));
+    } catch {
+      return {}; // being replaced
+    }
+  };
+  let hub3 = readHub3();
+  for (let i = 0; i < 50 && (!hub3.pid || hub3.pid === hubPid); i++) {
+    await sleep(100);
+    hub3 = readHub3();
+  }
   check(ctx3.startsWith('AI Chat Center: connected') && ms3 < 4000, `/cc after the kill: ${JSON.stringify(ctx3.split('\n')[0])} in ${ms3} ms`);
   check(hub3.pid !== hubPid && isAlive(hub3.pid), `hub.json names the new hub: pid ${hub3.pid}, port ${hub3.port}`);
   hubPid = hub3.pid;

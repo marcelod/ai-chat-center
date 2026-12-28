@@ -4,7 +4,7 @@
 
 ## 1. Automated
 
-- CI green: `test`, `dist` and `runtime-smoke` (runtime and flow smoke) on Ubuntu, Windows and macOS. It runs after the push and the Release waits for it (section 5), so do everything else here before the push.
+- CI green: `test`, `dist` and `runtime-smoke` (runtime and flow smoke) on Ubuntu and Windows. It runs after the push and the Release waits for it (section 5), so do everything else here before the push. `macos-test` and `macos-smoke` run too, but the Release does not wait for them.
 - `claude plugin validate plugin` and `claude plugin validate .` pass.
 
 ## 2. A keyed app message is acted on (manual, live)
@@ -55,9 +55,9 @@ Add the version's `## X.Y.Z` entry at the top of `CHANGELOG.md` in the same comm
 
 The version bump and the regenerated `plugin/dist` go in that same commit too: a test takes the commit that set the latest version of `CHANGELOG.md` in `plugin.json` and fails when `plugin/dist` differs from it without a newer version (it needs the full git history and skips in a shallow clone).
 
-**Pushing a new version to `main` publishes it.** When every CI job is green, the `release` job creates the public tag `vX.Y.Z` on the commit that set the version and a GitHub Release with its `CHANGELOG.md` entry, plus the entries of the versions since the last Release (since the last tag while there is no Release at all). Finish the manual checks above before the push. A version that already has its Release is not published again.
+**Pushing a new version to `main` publishes it.** When every CI job except the macOS ones is green, the `release` job creates the public tag `vX.Y.Z` on the commit that set the version and a GitHub Release with its `CHANGELOG.md` entry, plus the entries of the versions since the last Release (since the last tag while there is no Release at all). Finish the manual checks above before the push. A version that already has its Release is not published again.
 
 - See what it would do, without changing anything (needs `gh` signed in): `node scripts/release.mjs --dry-run`.
-- macOS jobs cancelled because GitHub had no runners: nothing is published. Open the run on GitHub, "Re-run jobs", then "Re-run failed jobs" (or "Re-run all jobs" if the first is not offered). The `release` job runs once they are green. A later push to `main` also does it.
+- macOS jobs cancelled because GitHub had no runners: the Release is published anyway, and the run shows as failed. Re-run them later with "Re-run failed jobs". If one really failed, the version is already public: fix it in a newer one.
 - The `release` job failed or was cancelled: re-run it; it finishes what is missing and never repeats a Release or moves a tag. If GitHub refused to create the tag (possible when `.github/workflows` changed after the version's commit), create it with the command shown in the job's log, then re-run the job.
 - Withdrawing a version: push a newer one. Deleting the Release and the tag is not enough: while that version is the current one, the next push to `main` publishes it again.

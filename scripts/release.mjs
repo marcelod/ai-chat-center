@@ -1,5 +1,5 @@
 // Publishes the version of plugin.json as a git tag and a GitHub Release, once. The `release` job of
-// .github/workflows/ci.yml runs it after every other job is green on main. It needs only Node, git (full
+// .github/workflows/ci.yml runs it after every other job (macOS apart) is green on main. It needs only Node, git (full
 // history) and gh (GH_TOKEN with contents: write).
 //   node scripts/release.mjs [--dry-run]     --dry-run only reads and prints what it would do
 // Only GitHub Actions can publish: anywhere else it stops, except with --dry-run.

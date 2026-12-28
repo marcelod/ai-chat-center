@@ -707,7 +707,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
   - A lista (balão com "?" no cabeçalho, ou `/btw` sozinho) continua lá depois que o hub troca de versão, também numa sessão encerrada; apagar uma e apagar todas funciona.
   - Recusas, com a pergunta de volta no campo: sessão de terminal, permissão aberta, terminal do app aberto e texto não enviado no campo da própria sessão.
   - Num celular de verdade e num "Retomar" que vira cópia (a lista vai junto): só testados por teste automático ou em janela de 390 px.
-- Action de Release (sem versão; job `release` do CI). No primeiro push da `main` com ela, e com o CI verde:
+- Action de Release (sem versão; job `release` do CI). No primeiro push da `main` com ela, e com o CI verde no Linux e no Windows (o macOS roda à parte desde 2026-12-28 e não segura a Release):
   - A versão atual ganha a tag `vX.Y.Z` no commit `build: X.Y.Z` e uma Release com o texto do changelog desde a 0.11.14.
   - Se o GitHub recusar a tag, o job falha e mostra o comando: criar a tag com ele e **rodar o job de novo** antes de enviar outra versão, senão o texto desta fica de fora.
   - Um push seguinte sem versão nova termina com "Nothing to do".
