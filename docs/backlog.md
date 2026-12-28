@@ -412,6 +412,7 @@ O autor quer mais meios de aviso e poder escolher um alerta sonoro, e qual. Poss
 - **Na janela:** contador de não lidas no título e no ícone (favicon), e a aba piscar quando algo espera.
 - **Fora do app:** a notificação do Claude Code (o hook `Notification`, já usado, e o `terminalSequence`, desde a 2.1.141) e, com a ideia 22, o push do celular.
 - **Horário de silêncio** e não avisar a conversa que já está aberta na frente.
+- **Nome certo na notificação (visto em 2026-12-28, 0.11.17, Linux com GNOME):** uma notificação do app chegou com o nome e o ícone do "Microsoft Teams (PWA)". O conteúdo estava certo (nome da sessão, `127.0.0.1:7777`, "Terminou o turno"). Causa provável, não testada: as janelas do app e dos PWAs rodam no mesmo processo do Chrome (conferido: um só processo principal, aberto pelo próprio app), e o GNOME escolhe o aplicativo pelo processo. Para confirmar: fechar o Teams e ver o nome da próxima. Sugestão: no Linux, o hub enviar a notificação direto ao sistema, com o nome e o ícone do AI Chat Center. A conferir antes: se o GNOME respeita esse nome, se o clique ainda abre a conversa, e como não avisar em dobro (navegador e hub). Descartado por enquanto: abrir o app num perfil separado do Chrome (perde as preferências salvas na janela e gasta mais memória).
 
 ### Rodada combinada com o autor em 2026-12-04
 
