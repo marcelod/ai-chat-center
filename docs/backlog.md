@@ -514,6 +514,12 @@ O autor comparou o detalhe do contexto do app desktop do Claude com o do app (pr
 
 Se o `systemctl` ou o `crontab` termina antes de ler a entrada, a escrita dá `EPIPE` e o hub cai: em `realRun` (`src/hub/scheduler/osScheduler.ts`), o `child.stdin` não tem tratamento de `error`. Aconteceu com um `systemctl` falso que saía na hora; com o de verdade, nunca foi visto. Conserto provável: ouvir o `error` do `stdin` (o resultado já vem do `close`), com um teste que roda um comando que sai sem ler uma entrada grande.
 
+### Lista de sessões some por um instante se a pasta não puder ser lida (visto no código em 2026-12-29)
+
+- Nunca visto no uso. Em `src/hub/fileCache.ts`, `listing()` trata qualquer erro ao ler uma pasta (por exemplo `EPERM` ou `EBUSY` no Windows) como pasta que não existe. Na pasta de sessões, a lista ficaria vazia até a atualização seguinte, e a contagem de não lidas poderia se perder. Não foi achado caminho que apague sessões ou mensagens.
+- **Correção sugerida:** o `dir()` repassar os erros diferentes de `ENOENT`, como faz a leitura sem cache, com teste. Conferir antes o que a tela faz quando a lista falha.
+- Se o teste "a file its folder does not list is missing without a stat" (`test/hub/fileCache.test.ts`) falhar de novo no Windows, suspeitar de uma falha de leitura assim: a data da pasta, causa provável da falha de 2026-12-29, não influencia mais o teste.
+
 ### Site: manter junto com o app (desde 2026-12-19)
 
 Site em https://marcelod.github.io/ai-chat-center-site/, no repositório `marcelod/ai-chat-center-site`. As capturas e os vídeos saem de `scripts/demo/` deste repositório.
