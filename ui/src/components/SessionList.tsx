@@ -7,6 +7,7 @@ import { useLang, useT, type T } from '../i18n';
 import { Logo } from './Logo';
 import { avatarStyle } from './backgrounds';
 import { AlarmIcon, ChevronIcon, GearIcon, GridIcon, MoreIcon, PanelIcon, PinIcon, SearchIcon, WarningIcon } from './icons';
+import { RoleTag } from './RoleTag';
 import { UsageMeter } from './UsageMeter';
 import { groupActivity, groupByProject, placeLabel, type SessionGroup } from '../groups';
 import { toggleClosedGroup, useClosedGroups, useGroupByProject, useTerminalModeIds } from '../prefs';
@@ -473,10 +474,13 @@ export function SessionList({ connected, others: allOthers, usage, unread, selec
                   <span className="flex items-center gap-2">
                     {s.state === 'waiting' && <WarningIcon data-waiting-icon width={14} height={14} className="-mr-1 shrink-0 text-waiting-text" />}
                     <span
-                      className={`flex-1 truncate text-sm ${s.state === 'waiting' ? 'text-waiting-text' : 'text-muted'}`}
+                      // What waits for you is read before the tag, which keeps little more than its icon beside it.
+                      className={`truncate text-sm ${s.state !== 'waiting' ? 'flex-1 text-muted' : `text-waiting-text ${s.role ? `shrink-0 grow ${n > 0 ? 'max-w-[calc(100%-6.5rem)]' : 'max-w-[calc(100%-4.5rem)]'}` : 'flex-1'}`}`}
                     >
                       {terminalAvailable && s.bgId && s.state !== 'disconnected' && terminalIds.includes(s.sessionId) ? t('ui.terminal.inList') : previewText(s, t)}
                     </span>
+                    {/* On this line, not beside the name: the name, the time and the unread count keep their room. */}
+                    <RoleTag role={s.role} className="max-w-[40%] shrink" />
                     {n > 0 && (
                       <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-accent-contrast">
                         <span aria-hidden="true">{n}</span>

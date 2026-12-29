@@ -18,6 +18,7 @@ import {
 import { saveOverviewFlat, useOverviewFlat } from '../prefs';
 import { BackIcon, ChevronIcon, CloseIcon, PinIcon } from './icons';
 import { contextPct, LEVEL_CLS, levelOf, Pie } from './ContextMeter';
+import { RoleTag, roleTip } from './RoleTag';
 import { AttachCommand } from './ChatView';
 
 // The overview panel (spec 2026-12-02-overview-panel): every session at a glance, like `claude agents`, in place of
@@ -96,6 +97,8 @@ function Chips({ r, t }: { r: OverviewRow; t: T }) {
   }
   return (
     <>
+      {/* The only one that shrinks: the others keep their room. */}
+      {r.type === 'session' && <RoleTag role={r.s.role} className="!h-[22px] max-w-[9rem] shrink" />}
       {chips.map((c) => (
         <span key={c.key} data-chip={c.key} className={`inline-flex h-[22px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-field px-2 text-[11.5px] font-medium ${c.cls ?? 'text-muted'}`}>
           {c.node}
@@ -240,7 +243,8 @@ function Row({ r, place, unread, now, open, onToggle, onOpen, onReply, onConnect
   const ago = r.ts ? formatAgo(r.ts, t, now) : '';
   const waiting = r.state === 'waiting';
   const reply = waiting && r.type === 'session';
-  const label = [name, place, p.text, summary, ago, unread > 0 ? t('ui.unread', { n: unread }) : ''].filter(Boolean).join(', ');
+  const role = r.type === 'session' && r.s.role ? roleTip(r.s.role, t) : '';
+  const label = [name, place, p.text, summary, role, ago, unread > 0 ? t('ui.unread', { n: unread }) : ''].filter(Boolean).join(', ');
   const cells = (
     <>
       <span aria-hidden="true" className="flex min-w-0 items-center gap-2.5 text-sm font-semibold">
@@ -270,7 +274,7 @@ function Row({ r, place, unread, now, open, onToggle, onOpen, onReply, onConnect
         onClick={() => (r.type === 'session' ? onOpen(r.s.sessionId) : onToggle())}
         className="absolute inset-0 h-full w-full rounded-none text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
       />
-      <div className="pointer-events-none px-4 py-2.5 @3xl:grid @3xl:min-h-[52px] @3xl:grid-cols-[minmax(180px,240px)_128px_minmax(0,1fr)_auto_52px] @3xl:items-center @3xl:gap-4 @3xl:py-1.5">
+      <div className="pointer-events-none px-4 py-2.5 @3xl:grid @3xl:min-h-[52px] @3xl:grid-cols-[minmax(180px,240px)_128px_minmax(0,1fr)_minmax(0,auto)_52px] @3xl:items-center @3xl:gap-4 @3xl:py-1.5">
         {/* Narrow: two lines (the phone mockup). */}
         <div aria-hidden="true" className="flex flex-col gap-1 @3xl:hidden">
           <span className="flex items-center gap-2">
@@ -281,13 +285,14 @@ function Row({ r, place, unread, now, open, onToggle, onOpen, onReply, onConnect
           <span className="flex min-w-0 items-center gap-1 pl-[19px] text-[13px]">
             <span className={`shrink-0 font-semibold ${waiting ? 'text-waiting-text' : r.state === 'working' ? 'text-busy-text' : 'text-muted'}`}>{p.text} ·</span>
             <span className="truncate text-muted">{summary}</span>
+            {r.type === 'session' && <RoleTag role={r.s.role} className="ml-auto max-w-[35%] shrink-0" />}
           </span>
         </div>
         {/* Wide: the desktop grid. */}
         <span aria-hidden="true" className="hidden min-w-0 @3xl:block">{cells}</span>
         <span aria-hidden="true" className={`hidden h-6 items-center justify-self-start whitespace-nowrap rounded-full px-2.5 text-xs font-semibold @3xl:inline-flex ${p.cls}`}>{p.text}</span>
         <span aria-hidden="true" className="hidden truncate text-[13px] text-muted @3xl:block">{summary}</span>
-        <span className="hidden items-center justify-end gap-1.5 @3xl:flex">
+        <span className="hidden min-w-0 items-center justify-end gap-1.5 @3xl:flex">
           {canResume && (
             <button
               type="button"
@@ -295,7 +300,7 @@ function Row({ r, place, unread, now, open, onToggle, onOpen, onReply, onConnect
               aria-label={t('ui.overview.resume.aria', { name })}
               disabled={resume === 'sending' || resume === 'sent'}
               onClick={() => void runResume()}
-              className="pointer-events-auto relative z-10 inline-flex h-7 items-center rounded-lg bg-accent px-3 text-xs font-semibold text-accent-contrast hover:opacity-90 disabled:opacity-60"
+              className="pointer-events-auto relative z-10 inline-flex h-7 shrink-0 items-center rounded-lg bg-accent px-3 text-xs font-semibold text-accent-contrast hover:opacity-90 disabled:opacity-60"
             >
               {resume === 'sending' ? t('ui.overview.resume.sending') : t('ui.overview.resume.button')}
             </button>
@@ -306,12 +311,12 @@ function Row({ r, place, unread, now, open, onToggle, onOpen, onReply, onConnect
               data-reply={r.s.sessionId}
               aria-label={t('ui.overview.replyAria', { name })}
               onClick={() => onReply(r.s.sessionId)}
-              className="pointer-events-auto relative z-10 inline-flex h-7 items-center rounded-lg bg-accent px-3 text-xs font-semibold text-accent-contrast hover:opacity-90"
+              className="pointer-events-auto relative z-10 inline-flex h-7 shrink-0 items-center rounded-lg bg-accent px-3 text-xs font-semibold text-accent-contrast hover:opacity-90"
             >
               {t('ui.overview.reply')}
             </button>
           )}
-          <span aria-hidden="true" className="flex gap-1.5">
+          <span aria-hidden="true" className="flex min-w-0 gap-1.5">
             <Chips r={r} t={t} />
           </span>
         </span>

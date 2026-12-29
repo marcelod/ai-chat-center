@@ -230,3 +230,17 @@ export const ShieldIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6l-7-3Z" />
   </svg>
 );
+/** A skill loaded in the conversation: an open book. */
+export const SkillIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5Z" />
+    <path d="M12 6.5V20" />
+  </svg>
+);
+/** The agent a session was started with: a head with an antenna. */
+export const AgentIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <rect x="4" y="8" width="16" height="12" rx="3" />
+    <path d="M12 8V4M9 13.5v1.5M15 13.5v1.5" />
+  </svg>
+);

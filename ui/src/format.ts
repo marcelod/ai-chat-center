@@ -20,6 +20,13 @@ export function formatTime(iso: string, lang: Language, t: T, now = new Date()):
   return d.toLocaleDateString(lang, { day: 'numeric', month: 'short' });
 }
 
+/** An exact time, for details: "14:32" today, "2 Dec, 14:32" before. */
+export function formatWhen(iso: string, lang: Language): string {
+  const d = new Date(iso);
+  const time = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(lang, time) : d.toLocaleString(lang, { day: 'numeric', month: 'short', ...time });
+}
+
 export function eventPreview(e: ChatEvent | undefined, t: T): string {
   if (!e) return t('ui.noMessages');
   switch (e.kind) {

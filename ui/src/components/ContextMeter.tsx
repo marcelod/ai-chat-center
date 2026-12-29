@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ContextUsage } from '@shared/types';
 import { CHIP } from './chip';
+import { formatWhen } from '../format';
 import { useLang, useT } from '../i18n';
 
 // How full the session's context is (spec 2026-11-26-context-quick-replies): a small pie with the percentage in
@@ -73,12 +74,6 @@ export function ContextMeter({ context, model }: { context: ContextUsage; model?
   const limit = context.limit ?? context.size;
   const leftTokens = Math.max(0, limit - context.used);
   const summary = t('ui.context.summary', { pct }) + (level === 'warn' ? `, ${t('ui.context.warn')}` : level === 'danger' ? `, ${t('ui.context.danger')}` : '');
-  const when = (iso: string) => {
-    const d = new Date(iso);
-    const today = d.toDateString() === new Date().toDateString();
-    const time = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
-    return today ? d.toLocaleTimeString(lang, time) : d.toLocaleString(lang, { day: 'numeric', month: 'short', ...time });
-  };
 
   // Not `relative`: the tooltip is placed against the bar (SessionBar), so it stays on screen on a phone.
   return (
@@ -122,7 +117,7 @@ export function ContextMeter({ context, model }: { context: ContextUsage; model?
           {model && <span>{t('ui.context.model', { model })}</span>}
           <span>{t('ui.context.left', { pct: 100 - pct, tokens: formatTokens(leftTokens, lang) })}</span>
           <span>{context.limit ? t('ui.context.compactAt', { tokens: formatTokens(context.limit, lang) }) : t('ui.context.autoCompact')}</span>
-          <span>{context.lastCompactAt ? t('ui.context.lastCompact', { time: when(context.lastCompactAt) }) : t('ui.context.noCompact')}</span>
+          <span>{context.lastCompactAt ? t('ui.context.lastCompact', { time: formatWhen(context.lastCompactAt, lang) }) : t('ui.context.noCompact')}</span>
           {(!context.exact || (context.limit !== undefined && !context.limitExact)) && <span className="italic">{t('ui.context.estimated')}</span>}
         </span>
       )}

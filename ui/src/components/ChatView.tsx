@@ -25,6 +25,7 @@ import { BackgroundPicker } from './BackgroundPicker';
 import { ChatBackground } from './ChatBackground';
 import { useCommandProgress } from '../useCommandProgress';
 import { sentHistory } from '../useMessageHistory';
+import { RoleInfo } from './RoleTag';
 import { SessionControls } from './SessionControls';
 import { ContextMeter, contextPct, formatTokens } from './ContextMeter';
 import { ColdCacheDialog } from './ColdCacheDialog';
@@ -1096,14 +1097,20 @@ export function ChatView({ hubVersion, initialSearch, session, usage, events, pe
               />
             }
           />
-          <div data-testid="session-info" className="flex min-w-0 flex-col overflow-hidden font-mono text-xs text-muted md:flex-row md:items-baseline md:gap-1.5">
-            <span className="min-w-0 truncate md:min-w-[6ch]">{session.cwd}</span>
-            {session.bgId && state !== 'disconnected' && <AttachCommand id={session.bgId} />}
-            {session.branch && (
-              <span className="flex min-w-0 md:shrink-0">
-                <InfoPart label={t('ui.chat.branch')} value={session.branch} icon={<BranchIcon width={13} height={13} className="shrink-0" />} cls="max-w-[14rem]" />
-              </span>
-            )}
+          {/* The role tag is outside the line that hides what does not fit: its list opens below. In a narrow column
+              (a phone, two conversations side by side) it has a line of its own: beside the folder both would be cut
+              to nothing. */}
+          <div className="flex min-w-0 flex-col items-start gap-0.5 @md:flex-row @md:items-center @md:gap-1.5">
+            <RoleInfo key={`role-${session.sessionId}`} session={session} />
+            <div data-testid="session-info" className="flex min-w-0 max-w-full flex-col overflow-hidden font-mono text-xs text-muted @md:flex-1 md:flex-row md:items-baseline md:gap-1.5">
+              <span className="min-w-0 truncate md:min-w-[6ch]">{session.cwd}</span>
+              {session.bgId && state !== 'disconnected' && <AttachCommand id={session.bgId} />}
+              {session.branch && (
+                <span className="flex min-w-0 md:shrink-0">
+                  <InfoPart label={t('ui.chat.branch')} value={session.branch} icon={<BranchIcon width={13} height={13} className="shrink-0" />} cls="max-w-[14rem]" />
+                </span>
+              )}
+            </div>
           </div>
         </div>
         {/* The tools, in one group on the right: search, then the Chat/Terminal toggle. Nothing in it depends on the
