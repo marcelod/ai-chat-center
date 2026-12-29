@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.20
+
+- "Start template", in the new session dialog, also lists the skills, commands and agents of the plugins enabled for the folder, with the plugin's name next to each (on Windows, only the agents)
+- "Favorites and hidden…", under that list, puts the ones you mark with a star at the top and takes out the ones you do not want to see. The hidden ones stay there, first in line, to show again
+
 ## 0.11.19
 
 - Conversations that Resume had already continued in a copy before 0.11.18 now get their tag too, with the skill you first called in the original
