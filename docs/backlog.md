@@ -1024,6 +1024,7 @@ Leitura única das 453 versões, filtrada pelo que toca o app (hooks, `claude ag
 - "Abrir no terminal" diz que abriu assim que o terminal é iniciado; se faltar `DISPLAY`/`WAYLAND_DISPLAY` no hub ou o terminal sair com erro, nada aparece. No macOS, um `.command` que o Terminal nunca rodou deixa a pasta temporária.
 - A busca entre conversas não traz os recaps (só a busca dentro da conversa).
 - Ciclo do hub: sem intervalo maior quando nada trabalha, porque atrasaria o primeiro sinal de um prompt do terminal ou de um `/cc`; o `claude agents` segue a cada 5 s/30 s (0,14 s e 160 MB por chamada, fora do hub). Aceito pelo autor em 2026-12-04.
+- Etiqueta de skill (0.11.18): uma skill enviada pelo app a uma sessão de terminal (`/coordinator` na mensagem) chega como texto. Se o Claude a carrega, ela conta como chamada pelo Claude e não vira a etiqueta principal. Nas sessões em segundo plano o app digita o comando, e ela conta como sua.
 
 ## Feito
 
