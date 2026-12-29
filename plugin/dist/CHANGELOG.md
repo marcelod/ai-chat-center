@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.18
+
+- A small tag shows what each connected session is for: the agent it was started with, or the first skill you called in the conversation. It is in the session list, the conversation header and the overview
+- In the conversation header, "+N" next to the tag opens the list of the conversation's skills: when each was first used, how many times, and whether you or Claude called it
+- The tag stays after `/compact` and in the copy made by Resume; `/clear` starts over
+
 ## 0.11.17
 
 - Side questions: type `/btw` and a question in the message field to ask Claude something that stays out of the conversation, even while it works. The answer shows in a card above the field, where you can copy it or take it to the conversation

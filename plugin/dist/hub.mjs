@@ -6975,6 +6975,7 @@ function build(home) {
     metaFile: (sid) => (assertSessionId(sid), path.join(home, "meta", `${sid}.json`)),
     suggestionFile: (sid) => (assertSessionId(sid), path.join(home, "suggestions", `${sid}.json`)),
     sideQuestionsFile: (sid) => (assertSessionId(sid), path.join(home, "side-questions", `${sid}.json`)),
+    skillsFile: (sid) => (assertSessionId(sid), path.join(home, "skills", `${sid}.json`)),
     sideAnswersDir: (sid) => (assertSessionId(sid), path.join(home, "side-answers", sid)),
     backgroundsDir: path.join(home, "backgrounds"),
     backgroundFile: (sid) => (assertSessionId(sid), path.join(home, "backgrounds", `${sid}.json`)),
@@ -7228,8 +7229,8 @@ function proofMatches(token, challenge, port, answer) {
 }
 
 // src/core/pins.ts
-async function isPinned(sid, read = plainReader) {
-  const d = await read.json(paths().pinsFile(sid));
+async function isPinned(sid, read2 = plainReader) {
+  const d = await read2.json(paths().pinsFile(sid));
   return d?.pinned === true;
 }
 async function setPinned(sid, pinned) {
@@ -7246,8 +7247,8 @@ function validDisplayName(v) {
   if (v !== v.trim() || v.length > MAX_DISPLAY_NAME) return null;
   return v;
 }
-async function getDisplayName(sid, read = plainReader) {
-  const d = await read.json(paths().namesFile(sid));
+async function getDisplayName(sid, read2 = plainReader) {
+  const d = await read2.json(paths().namesFile(sid));
   return d && typeof d.name === "string" && validDisplayName(d.name) ? d.name : null;
 }
 async function setDisplayName(sid, name) {
@@ -7280,19 +7281,19 @@ var MAX_SIDE_ANSWER = 2e5;
 var activeSides = /* @__PURE__ */ new Set();
 var PANEL_GRACE_MS = 5e3;
 var panels = /* @__PURE__ */ new Map();
-var markSidePanel = (sid, open3, now = Date.now()) => void panels.set(sid, open3 ? Infinity : now + PANEL_GRACE_MS);
+var markSidePanel = (sid, open4, now = Date.now()) => void panels.set(sid, open4 ? Infinity : now + PANEL_GRACE_MS);
 var sidePanelOpen = (sid, now = Date.now()) => (panels.get(sid) ?? 0) > now;
 var isEntry = (e) => {
   const q = e;
   return !!q && typeof q === "object" && typeof q.id === "string" && typeof q.at === "string" && typeof q.question === "string" && (q.status === "asking" || q.status === "answered" || q.status === "failed");
 };
-async function listSides(sid, read = plainReader) {
-  const d = await read.json(paths().sideQuestionsFile(sid));
+async function listSides(sid, read2 = plainReader) {
+  const d = await read2.json(paths().sideQuestionsFile(sid));
   if (!Array.isArray(d?.items)) return [];
   return d.items.filter(isEntry).map((q) => q.status === "asking" && !activeSides.has(q.id) ? { ...q, status: "failed", reason: "interrupted" } : q);
 }
-async function sideSummary(sid, read = plainReader) {
-  const list = await listSides(sid, read);
+async function sideSummary(sid, read2 = plainReader) {
+  const list = await listSides(sid, read2);
   const last = list[list.length - 1];
   return last ? { n: list.length, rev: `${last.id}:${last.status}` } : null;
 }
@@ -7338,6 +7339,98 @@ async function candidates(sid) {
   }
   return out;
 }
+
+// src/shared/skills.ts
+var shortSkillName = (name) => name.slice(name.lastIndexOf(":") + 1) || name;
+var isSkillName = (v) => typeof v === "string" && v.length <= 100 && /^[\p{L}\p{N}][\p{L}\p{N}_.:/-]*$/u.test(v);
+var isAgentName = (v) => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9_:-]{0,63}$/.test(v);
+var MAX_SKILLS = 30;
+
+// src/core/sessionSkills.ts
+var time = (iso) => iso ? Date.parse(iso) : NaN;
+function summarize(facts, base) {
+  const uses = new Map((base?.uses ?? []).map((u) => [u.name, { ...u }]));
+  let main2 = base?.main;
+  let until2 = base?.until;
+  const incomplete = base ? base.incomplete === true : facts.incomplete;
+  const after = time(base?.until);
+  for (const l of facts.loads) {
+    if (time(l.at) <= after) continue;
+    let u = uses.get(l.name);
+    if (!u) {
+      if (uses.size >= MAX_SKILLS) {
+        if (l.by === "claude" || main2) continue;
+        uses.delete([...uses.keys()].at(-1));
+      }
+      u = { name: l.name, ...l.origin ? { origin: l.origin } : {}, firstAt: l.at, you: 0, claude: 0 };
+      uses.set(l.name, u);
+    }
+    u[l.by]++;
+    if (l.by === "you") main2 ??= l.name;
+    if (!(time(l.at) <= time(until2))) until2 = l.at;
+  }
+  const agent = facts.agent ?? base?.agent;
+  return { ...agent ? { agent } : {}, ...main2 ? { main: main2 } : {}, uses: [...uses.values()], ...until2 ? { until: until2 } : {}, ...incomplete ? { incomplete: true } : {} };
+}
+function roleOf(s) {
+  if (s.agent) return { kind: "agent", name: s.agent };
+  if (!s.main || s.incomplete) return void 0;
+  const origin = s.uses.find((u) => u.name === s.main)?.origin;
+  return { kind: "skill", name: s.main, ...origin ? { origin } : {} };
+}
+var ORIGINS = ["user", "project", "plugin", "builtin"];
+var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isTime = (v) => typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v));
+var isCount = (v) => Number.isSafeInteger(v) && v >= 0;
+function checked(v) {
+  if (!isRecord(v) || !Array.isArray(v.uses)) return null;
+  const uses = /* @__PURE__ */ new Map();
+  for (const u of v.uses) {
+    if (uses.size >= MAX_SKILLS) break;
+    if (!isRecord(u) || !isSkillName(u.name) || !isTime(u.firstAt) || !isCount(u.you) || !isCount(u.claude)) continue;
+    uses.set(u.name, { name: u.name, ...ORIGINS.includes(u.origin) ? { origin: u.origin } : {}, firstAt: u.firstAt, you: u.you, claude: u.claude });
+  }
+  return {
+    ...isAgentName(v.agent) ? { agent: v.agent } : {},
+    ...isSkillName(v.main) && uses.has(v.main) ? { main: v.main } : {},
+    uses: [...uses.values()],
+    ...isTime(v.until) ? { until: v.until } : {},
+    ...v.incomplete === true ? { incomplete: true } : {}
+  };
+}
+async function read(sid, reader) {
+  const d = await reader.json(paths().skillsFile(sid));
+  const summary = isRecord(d) ? checked(d.summary) : null;
+  if (!summary) return null;
+  const base = checked(d.base);
+  return { summary, ...base ? { base } : {} };
+}
+var storedSkills = async (sid, reader = plainReader) => (await read(sid, reader))?.summary ?? null;
+var chains2 = /* @__PURE__ */ new Map();
+function change2(sid, fn) {
+  const run2 = (chains2.get(sid) ?? Promise.resolve()).then(async () => {
+    const next = fn(await read(sid, plainReader));
+    if (next) await writeJsonAtomic(paths().skillsFile(sid), next);
+  });
+  const tail = run2.catch(() => {
+  }).finally(() => {
+    if (chains2.get(sid) === tail) chains2.delete(sid);
+  });
+  chains2.set(sid, tail);
+  return run2;
+}
+async function currentSkills(sid, facts, reader = plainReader) {
+  const kept = await read(sid, reader);
+  if (!facts) return kept?.summary ?? null;
+  const summary = summarize(facts, kept?.base);
+  const same2 = (a) => JSON.stringify(a) === JSON.stringify(summary);
+  if (kept ? !same2(kept.summary) : summary.agent || summary.uses.length > 0) {
+    await change2(sid, (cur) => ({ ...cur?.base ? { base: cur.base } : {}, summary: summarize(facts, cur?.base) })).catch(() => {
+    });
+  }
+  return summary;
+}
+var carrySkills = (to, from) => change2(to, () => ({ base: from, summary: from }));
 
 // src/shared/context.ts
 var DEFAULT_CONTEXT_WINDOW = 2e5;
@@ -7404,8 +7497,8 @@ var worthWarning = (tokens) => tokens !== void 0 && tokens > COLD_CACHE_MIN_TOKE
 // src/core/meta.ts
 var EFFORT_RE = /^[a-z]{1,16}$/;
 var MODE_RE = /^[a-zA-Z]{1,24}$/;
-async function readMeta(sid, read = plainReader) {
-  const d = await read.json(paths().metaFile(sid));
+async function readMeta(sid, read2 = plainReader) {
+  const d = await read2.json(paths().metaFile(sid));
   return d && typeof d === "object" && !Array.isArray(d) ? d : {};
 }
 async function setField(sid, key, value, re) {
@@ -7418,8 +7511,8 @@ async function writeField(sid, key, value) {
   if (meta[key] === value) return;
   await writeJsonAtomic(file, { ...meta, [key]: value });
 }
-async function getSessionMeta(sid, read) {
-  const { effort, mode, contextWindow, compactWindow, promptCache } = await readMeta(sid, read);
+async function getSessionMeta(sid, read2) {
+  const { effort, mode, contextWindow, compactWindow, promptCache } = await readMeta(sid, read2);
   return {
     effort: typeof effort === "string" && EFFORT_RE.test(effort) ? effort : null,
     mode: typeof mode === "string" && MODE_RE.test(mode) ? mode : null,
@@ -7431,13 +7524,13 @@ async function getSessionMeta(sid, read) {
 async function setMode(sid, mode) {
   await setField(sid, "mode", mode, MODE_RE);
 }
-var isTime = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+var isTime2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
 var isTokens = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1e8;
 function validPromptCache(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const r = v;
-  if (typeof r.warm !== "boolean" || typeof r.observed !== "boolean" || !isTime(r.at)) return null;
-  if (r.expiresAt !== null && !isTime(r.expiresAt)) return null;
+  if (typeof r.warm !== "boolean" || typeof r.observed !== "boolean" || !isTime2(r.at)) return null;
+  if (r.expiresAt !== null && !isTime2(r.expiresAt)) return null;
   if (r.recacheTokens !== null && !isTokens(r.recacheTokens)) return null;
   if (r.ttl !== null && !isCacheTtl(r.ttl)) return null;
   return { warm: r.warm, observed: r.observed, ttl: r.ttl, expiresAt: r.expiresAt, recacheTokens: r.recacheTokens, at: r.at };
@@ -7453,12 +7546,12 @@ function shortModel(id) {
 function isWrapperStatusLine(sl) {
   return !!sl && typeof sl === "object" && typeof sl.command === "string" && sl.command.includes(paths().statuslineScript.replace(/\\/g, "/"));
 }
-async function statuslineDetached(settingsFile, read = plainReader) {
-  const s = await read.json(settingsFile);
+async function statuslineDetached(settingsFile, read2 = plainReader) {
+  const s = await read2.json(settingsFile);
   return !!s && typeof s === "object" && !isWrapperStatusLine(s.statusLine);
 }
-async function readUsage(read = plainReader) {
-  const d = await read.json(paths().usageFile);
+async function readUsage(read2 = plainReader) {
+  const d = await read2.json(paths().usageFile);
   if (!d || typeof d !== "object" || typeof d.updatedAt !== "string" || Number.isNaN(Date.parse(d.updatedAt))) return null;
   const valid = (w) => {
     if (!w || typeof w !== "object") return void 0;
@@ -7487,14 +7580,14 @@ var BACKGROUND_IMAGE_MAX = 5 * 1024 * 1024;
 // src/core/background.ts
 var MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
 var imageRe = (sid) => new RegExp(`^${sid}-[0-9a-f]{16}\\.(png|jpg|webp|gif)$`);
-var chains2 = /* @__PURE__ */ new Map();
+var chains3 = /* @__PURE__ */ new Map();
 function serial(sid, fn) {
-  const run2 = (chains2.get(sid) ?? Promise.resolve()).then(fn, fn);
+  const run2 = (chains3.get(sid) ?? Promise.resolve()).then(fn, fn);
   const tail = run2.catch(() => {
   });
-  chains2.set(sid, tail);
+  chains3.set(sid, tail);
   void tail.then(() => {
-    if (chains2.get(sid) === tail) chains2.delete(sid);
+    if (chains3.get(sid) === tail) chains3.delete(sid);
   });
   return run2;
 }
@@ -7514,8 +7607,8 @@ function sniffImage(b) {
   if (b.length >= 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") return "webp";
   return null;
 }
-async function getBackground(sid, read = plainReader) {
-  const d = await read.json(paths().backgroundFile(sid));
+async function getBackground(sid, read2 = plainReader) {
+  const d = await read2.json(paths().backgroundFile(sid));
   if (isPlainObject(d) && d.kind === "image") {
     return typeof d.file === "string" && imageRe(sid).test(d.file) && Object.keys(d).length === 2 ? { kind: "image", file: d.file } : null;
   }
@@ -7987,11 +8080,11 @@ async function resendEdited(sid, id, text, opts = {}) {
     });
   }
 }
-async function inboxState(sid, read) {
+async function inboxState(sid, read2) {
   const dir = paths().inboxDir(sid);
   let names;
   try {
-    names = (await read.dir(dir)).sort();
+    names = (await read2.dir(dir)).sort();
   } catch {
     return { queued: [], editing: [], unsigned: 0 };
   }
@@ -8000,7 +8093,7 @@ async function inboxState(sid, read) {
     const out = [];
     for (const n of names) {
       if (!n.endsWith(suffix)) continue;
-      const m = await read.json(path6.join(dir, n));
+      const m = await read2.json(path6.join(dir, n));
       if (m) out.push(suffix === ".msg" && marked.has(n) ? { ...m, now: true } : m);
     }
     return out;
@@ -8041,8 +8134,8 @@ async function busySince(sid) {
 async function clearWaiting(sid) {
   await removeFile(paths().waitingFile(sid));
 }
-async function getWaiting(sid, read = plainReader) {
-  return read.json(paths().waitingFile(sid));
+async function getWaiting(sid, read2 = plainReader) {
+  return read2.json(paths().waitingFile(sid));
 }
 
 // src/core/delivered.ts
@@ -8169,7 +8262,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.11.17";
+var VERSION = "0.11.18";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -8205,10 +8298,10 @@ async function updateRegistration(sid, patch, opts = {}) {
 async function getRegistration(sid) {
   return readJson(regFile(sid));
 }
-async function listRegistrations(read = plainReader) {
+async function listRegistrations(read2 = plainReader) {
   let names;
   try {
-    names = await read.dir(paths().sessionsDir);
+    names = await read2.dir(paths().sessionsDir);
   } catch (e) {
     if (e.code === "ENOENT") return [];
     throw e;
@@ -8216,7 +8309,7 @@ async function listRegistrations(read = plainReader) {
   const out = [];
   for (const n of names) {
     if (!n.endsWith(".json")) continue;
-    const r = await read.json(path8.join(paths().sessionsDir, n));
+    const r = await read2.json(path8.join(paths().sessionsDir, n));
     if (r) out.push(r);
   }
   return out;
@@ -8276,7 +8369,7 @@ async function pruneRegistrations(maxAgeMs, now = Date.now()) {
     });
     await clearBackground(sid).catch(() => {
     });
-    for (const f of [paths().metaFile(sid), paths().turnFile(sid), paths().namesFile(sid), paths().suggestionFile(sid), paths().sideQuestionsFile(sid)]) await removeFile(f).catch(() => {
+    for (const f of [paths().metaFile(sid), paths().turnFile(sid), paths().namesFile(sid), paths().suggestionFile(sid), paths().sideQuestionsFile(sid), paths().skillsFile(sid)]) await removeFile(f).catch(() => {
     });
     await fs10.rm(paths().questionsDir(sid), { recursive: true, force: true }).catch(() => {
     });
@@ -8324,10 +8417,10 @@ function parseQuestions(input) {
 }
 var pendingFile = (sid, id) => (assertToolUseId(id), path9.join(paths().questionsDir(sid), `${id}.json`));
 var answerFile = (sid, id) => (assertToolUseId(id), path9.join(paths().questionsDir(sid), `${id}.answer.json`));
-async function getPending(sid, read = plainReader) {
+async function getPending(sid, read2 = plainReader) {
   let names;
   try {
-    names = await read.dir(paths().questionsDir(sid));
+    names = await read2.dir(paths().questionsDir(sid));
   } catch {
     return null;
   }
@@ -8335,7 +8428,7 @@ async function getPending(sid, read = plainReader) {
   let removedStale = false;
   for (const n of names) {
     if (!n.endsWith(".json") || n.endsWith(".answer.json")) continue;
-    const p = await read.json(path9.join(paths().questionsDir(sid), n));
+    const p = await read2.json(path9.join(paths().questionsDir(sid), n));
     if (p && typeof p.pid === "number" && !isAlive(p.pid)) {
       if (typeof p.toolUseId === "string" && `${p.toolUseId}.json` === n) await removePending(sid, p.toolUseId);
       else await removeFile(path9.join(paths().questionsDir(sid), n));
@@ -8344,7 +8437,7 @@ async function getPending(sid, read = plainReader) {
     }
     if (p && typeof p.createdAt === "string" && (!best || p.createdAt > best.createdAt)) best = p;
   }
-  if (removedStale && !best && (await getWaiting(sid, read))?.kind === "question") await clearWaiting(sid);
+  if (removedStale && !best && (await getWaiting(sid, read2))?.kind === "question") await clearWaiting(sid);
   return best;
 }
 async function removePending(sid, toolUseId) {
@@ -8385,7 +8478,7 @@ function validAnswers(questions, answers) {
 }
 
 // src/hub/transcript/reader.ts
-import { open as open2, stat } from "node:fs/promises";
+import { open as open3, stat } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 
 // src/core/protocol.ts
@@ -8527,15 +8620,220 @@ function toolDiff(edits) {
   return { lines: kept, added, removed, ...truncated ? { truncated: true } : {} };
 }
 
+// src/hub/transcript/skills.ts
+import { open } from "node:fs/promises";
+var MAX_LOADS = 500;
+var isRecord2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function originOf(p) {
+  if (typeof p !== "string") return void 0;
+  if (p.startsWith("userSettings:")) return "user";
+  if (p.startsWith("projectSettings:") || p.startsWith("localSettings:")) return "project";
+  if (p.startsWith("plugin:")) return "plugin";
+  if (p.startsWith("bundled:")) return "builtin";
+  return void 0;
+}
+var COMMAND = /^\s*(?:<command-message>[^<]*<\/command-message>\s*)?<command-name>\s*\/([^<\s]+)\s*<\/command-name>/;
+var isCc = (name) => isCcCommand(`/${name}`) !== null;
+function textOf(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content) || content.some((b) => isRecord2(b) && b.type === "tool_result")) return null;
+  return content.map((b) => isRecord2(b) && typeof b.text === "string" ? b.text : "").join("");
+}
+function skillSignal(entry) {
+  if (!isRecord2(entry) || entry.isSidechain === true) return null;
+  if (entry.type === "agent-setting") return isAgentName(entry.agentSetting) ? { t: "agent", name: entry.agentSetting } : null;
+  const { uuid, timestamp: at } = entry;
+  if (typeof uuid !== "string" || typeof at !== "string" || Number.isNaN(Date.parse(at))) return null;
+  if (entry.type === "system") return entry.subtype === "compact_boundary" ? { t: "compact" } : null;
+  if (entry.type === "attachment") {
+    const a = entry.attachment;
+    if (!isRecord2(a) || a.type !== "invoked_skills" || !Array.isArray(a.skills)) return null;
+    return a.skills.some((s) => isRecord2(s) && typeof s.name === "string" && !isCc(s.name)) ? { t: "restored" } : null;
+  }
+  if (!isRecord2(entry.message)) return null;
+  if (entry.type === "assistant") {
+    const c = entry.message.content;
+    if (Array.isArray(c) && c.some((b) => isRecord2(b) && b.type === "tool_use" && b.name === "Skill")) return { t: "talk" };
+    return isSkillName(entry.attributionSkill) ? { t: "reply", name: entry.attributionSkill, plugin: typeof entry.attributionPlugin === "string" } : { t: "talk" };
+  }
+  if (entry.type !== "user") return null;
+  if (isRecord2(entry.invokedSkill)) {
+    const { name: name2, path: path45 } = entry.invokedSkill;
+    if (!isSkillName(name2)) return null;
+    const origin = originOf(path45);
+    return {
+      t: "loaded",
+      id: uuid,
+      name: name2,
+      at,
+      tool: typeof entry.sourceToolUseID === "string",
+      ...typeof entry.parentUuid === "string" ? { parent: entry.parentUuid } : {},
+      ...origin ? { origin } : {}
+    };
+  }
+  if (entry.isMeta === true || entry.isCompactSummary === true) return null;
+  const text = textOf(entry.message.content);
+  if (text === null) return null;
+  const name = COMMAND.exec(text)?.[1];
+  if (name === void 0) return text.trimStart().startsWith("<local-command-") ? null : { t: "talk" };
+  if (name === "clear") return { t: "clear" };
+  if (!isRecord2(entry.origin) || entry.origin.kind !== "human" || !isSkillName(name)) return { t: "talk" };
+  return { t: "command", id: uuid, name, at };
+}
+function sameSkill(a, b) {
+  return a === b || shortSkillName(a) === shortSkillName(b) && (!a.includes(":") || !b.includes(":"));
+}
+var SkillTracker = class {
+  loads = [];
+  agent;
+  incomplete = false;
+  /** The command the person typed last, until a row says which skill it loaded, or that it loaded none. */
+  typed = null;
+  /** Rows already counted: a repeated one counts once. */
+  seen = /* @__PURE__ */ new Set();
+  /** Nothing of the conversation was seen yet / it began with a compaction (a copy). */
+  began = "no";
+  /** While true every entry matters; otherwise only those that may hold a skill (see readSkills). */
+  get needsAll() {
+    return this.typed !== null || this.began === "no";
+  }
+  state() {
+    return { loads: this.loads, ...this.agent ? { agent: this.agent } : {}, incomplete: this.incomplete };
+  }
+  push(s) {
+    if (s.t === "agent") {
+      this.agent = s.name === "claude" ? void 0 : s.name;
+      return;
+    }
+    if (s.t === "clear") {
+      this.loads = [];
+      this.typed = null;
+      this.incomplete = false;
+      this.began = "yes";
+      return;
+    }
+    if (s.t === "restored") {
+      if (this.began === "compact") this.incomplete = true;
+      return;
+    }
+    if (s.t === "compact") {
+      this.began = this.began === "no" ? "compact" : "yes";
+      this.typed = null;
+      return;
+    }
+    if (this.began === "no" || s.t === "command" || s.t === "loaded") this.began = "yes";
+    const typed2 = this.typed;
+    if (s.t === "command") {
+      this.typed = s;
+      return;
+    }
+    if (s.t === "loaded") {
+      if (s.tool) this.add(s.id, { name: s.name, by: "claude", at: s.at, ...s.origin ? { origin: s.origin } : {} });
+      else if (typed2 && s.parent === typed2.id && sameSkill(typed2.name, s.name)) {
+        this.add(s.id, { name: s.name, by: "you", at: s.at, ...s.origin ? { origin: s.origin } : {} });
+      }
+      this.typed = null;
+      return;
+    }
+    if (s.t === "reply" && typed2 && sameSkill(typed2.name, s.name)) {
+      const name = s.name.includes(":") ? s.name : typed2.name;
+      this.add(typed2.id, { name, by: "you", at: typed2.at, ...s.plugin ? { origin: "plugin" } : {} });
+    }
+    this.typed = null;
+  }
+  add(id, load) {
+    if (isCc(load.name) || this.seen.has(id) || this.loads.length >= MAX_LOADS) return;
+    this.seen.add(id);
+    this.loads = [...this.loads, load];
+  }
+};
+var SkillLog = class {
+  tracker = new SkillTracker();
+  held = null;
+  /** The beginning of the transcript was not read. */
+  hold() {
+    this.held = [];
+  }
+  push(entry) {
+    const s = skillSignal(entry);
+    if (!s) return;
+    if (!this.held) return this.tracker.push(s);
+    const last = this.held[this.held.length - 1];
+    if (last && (s.t === "talk" && last.t === "talk" || s.t === "reply" && last.t === "reply" && s.name === last.name)) return;
+    this.held.push(s);
+  }
+  /** `head`: the tracker fed with everything before this parser's first entry. */
+  join(head) {
+    for (const s of this.held ?? []) head.push(s);
+    this.held = null;
+    this.tracker = head;
+  }
+  /** Undefined while the beginning is not read. */
+  state() {
+    return this.held ? void 0 : this.tracker.state();
+  }
+};
+var MARKERS = ['"invokedSkill"', "<command-name>", '"attributionSkill"', '"agent-setting"', '"compact_boundary"', '"invoked_skills"'].map((s) => Buffer.from(s));
+var CHUNK = 1024 * 1024;
+async function readSkills(file, end = Infinity) {
+  const tracker = new SkillTracker();
+  const fh = await open(file, "r");
+  try {
+    const size = Math.min(end, (await fh.stat()).size);
+    let offset = 0;
+    let rest = [];
+    while (offset < size) {
+      const chunk = Buffer.allocUnsafe(Math.min(CHUNK, size - offset));
+      const { bytesRead } = await fh.read(chunk, 0, chunk.length, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+      const got = chunk.subarray(0, bytesRead);
+      const cut2 = got.lastIndexOf(10) + 1;
+      if (cut2 === 0) {
+        rest.push(got);
+        continue;
+      }
+      scanLines(Buffer.concat([...rest, got.subarray(0, cut2)]), tracker);
+      rest = cut2 < got.length ? [got.subarray(cut2)] : [];
+    }
+  } finally {
+    await fh.close();
+  }
+  return tracker;
+}
+function scanLines(buf, tracker) {
+  const next = MARKERS.map((m) => buf.indexOf(m));
+  let pos = 0;
+  while (pos < buf.length) {
+    if (!tracker.needsAll) {
+      let at = -1;
+      MARKERS.forEach((m, i) => {
+        if (next[i] !== -1 && next[i] < pos) next[i] = buf.indexOf(m, pos);
+        if (next[i] !== -1 && (at === -1 || next[i] < at)) at = next[i];
+      });
+      if (at === -1) return;
+      pos = Math.max(pos, buf.lastIndexOf(10, at) + 1);
+    }
+    const nl = buf.indexOf(10, pos);
+    const lineEnd = nl === -1 ? buf.length : nl;
+    try {
+      const s = skillSignal(JSON.parse(buf.toString("utf8", pos, lineEnd)));
+      if (s) tracker.push(s);
+    } catch {
+    }
+    pos = lineEnd + 1;
+  }
+}
+
 // src/hub/transcript/parse.ts
 var RESULT_MAX = 2e3;
 var QUEUED_DEDUP_MS = 30 * 6e4;
 var INTERRUPTED = "[Request interrupted by user";
 function endsTurn(entry) {
   if (entry.type === "assistant") return entry.isApiErrorMessage === true;
-  if (entry.type !== "user" || !isRecord(entry.message)) return false;
+  if (entry.type !== "user" || !isRecord3(entry.message)) return false;
   const c = entry.message.content;
-  const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b) => isRecord(b) && b.type === "text" && typeof b.text === "string" ? b.text : "").join("") : "";
+  const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b) => isRecord3(b) && b.type === "text" && typeof b.text === "string" ? b.text : "").join("") : "";
   return text.startsWith(INTERRUPTED);
 }
 var tag = (content, name) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(content)?.[1];
@@ -8592,7 +8890,7 @@ function agentMessages(content, names = /* @__PURE__ */ new Map()) {
   return out;
 }
 function toAgentMessage(name, input) {
-  if (!isRecord(input)) return null;
+  if (!isRecord3(input)) return null;
   const str3 = (v) => typeof v === "string" ? v.trim() : "";
   if (name === "Agent" || name === "Task") {
     const text = str3(input.prompt);
@@ -8613,33 +8911,33 @@ function blockedReason(full) {
   const clean2 = line.replace(PATH_RE, "\u2026");
   return clean2.length > BLOCKED_REASON_MAX ? `${clean2.slice(0, BLOCKED_REASON_MAX - 1).trimEnd()}\u2026` : clean2;
 }
-function isRecord(v) {
+function isRecord3(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 function unknownShape(entry) {
   if (entry.type !== "user" && entry.type !== "assistant") return false;
-  if (typeof entry.uuid !== "string" || typeof entry.timestamp !== "string" || !isRecord(entry.message)) return true;
+  if (typeof entry.uuid !== "string" || typeof entry.timestamp !== "string" || !isRecord3(entry.message)) return true;
   const c = entry.message.content;
   return typeof c !== "string" && !Array.isArray(c);
 }
 var isTokenCount = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0;
 function contextTokens(usage) {
-  if (!isRecord(usage)) return void 0;
+  if (!isRecord3(usage)) return void 0;
   const parts = [usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens];
   if (parts.some((v) => v !== void 0 && v !== null && !isTokenCount(v))) return void 0;
   const sum = parts.reduce((a, v) => a + (isTokenCount(v) ? v : 0), 0);
   return sum > 0 ? sum : void 0;
 }
 function cacheTtl(usage) {
-  const c = isRecord(usage) && isRecord(usage.cache_creation) ? usage.cache_creation : void 0;
+  const c = isRecord3(usage) && isRecord3(usage.cache_creation) ? usage.cache_creation : void 0;
   if (!c) return void 0;
   const positive = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
   if (positive(c.ephemeral_1h_input_tokens)) return "1h";
   if (positive(c.ephemeral_5m_input_tokens)) return "5m";
   return void 0;
 }
-function summarize(name, input) {
-  if (!isRecord(input)) return "";
+function summarize2(name, input) {
+  if (!isRecord3(input)) return "";
   let value;
   if (name === "Bash") value = input.command;
   else if (name === "Read" || name === "Edit" || name === "MultiEdit" || name === "Write") value = input.file_path;
@@ -8647,7 +8945,7 @@ function summarize(name, input) {
   return typeof value === "string" ? truncate(value, SUMMARY_MAX) : "";
 }
 function actionDiff(name, input) {
-  if (!isRecord(input)) return void 0;
+  if (!isRecord3(input)) return void 0;
   const str3 = (v) => typeof v === "string" ? v : void 0;
   const edits = [];
   if (name === "Edit") {
@@ -8656,7 +8954,7 @@ function actionDiff(name, input) {
     if (o !== void 0 && n !== void 0) edits.push({ oldText: o, newText: n });
   } else if (name === "MultiEdit" && Array.isArray(input.edits)) {
     for (const e of input.edits) {
-      if (!isRecord(e)) continue;
+      if (!isRecord3(e)) continue;
       const o = str3(e.old_string);
       const n = str3(e.new_string);
       if (o !== void 0 && n !== void 0) edits.push({ oldText: o, newText: n });
@@ -8673,7 +8971,7 @@ function cleanRecap(content) {
 function resultText(content) {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
-    return content.map((b) => isRecord(b) && typeof b.text === "string" ? b.text : "").filter(Boolean).join("\n");
+    return content.map((b) => isRecord3(b) && typeof b.text === "string" ? b.text : "").filter(Boolean).join("\n");
   }
   return "";
 }
@@ -8683,7 +8981,7 @@ function promptParts(prompt) {
   const texts = [];
   let images = 0;
   for (const b of prompt) {
-    if (!isRecord(b)) continue;
+    if (!isRecord3(b)) continue;
     if (b.type === "text" && typeof b.text === "string") texts.push(b.text);
     else if (b.type === "image") images++;
   }
@@ -8764,6 +9062,8 @@ var TranscriptParser = class {
   lastCompact;
   /** The latest command Claude Code rejected as unknown (a `system` entry; see UNKNOWN_COMMAND). */
   rejectedCommand;
+  /** The skills loaded in the conversation and its agent (see skills.ts). */
+  skills = new SkillLog();
   /**
    * User and assistant entries dropped for their shape (no uuid or timestamp, no message, content neither text
    * nor blocks): a sign that Claude Code changed its transcript format. Other entry types are not counted: Claude
@@ -8781,7 +9081,8 @@ var TranscriptParser = class {
   }
   /** Returns new or updated events (same id = replace). */
   push(entry) {
-    if (!isRecord(entry)) return [];
+    if (!isRecord3(entry)) return [];
+    if (!this.opts.sidechain) this.skills.push(entry);
     if (entry.type === "custom-title") {
       const title = typeof entry.customTitle === "string" ? entry.customTitle.trim() : "";
       if (title) this.customTitle = title;
@@ -8812,7 +9113,7 @@ var TranscriptParser = class {
       return [];
     }
     if (entry.type === "attachment") return this.attachment(uuid, ts, entry.attachment);
-    const message = isRecord(entry.message) ? entry.message : void 0;
+    const message = isRecord3(entry.message) ? entry.message : void 0;
     if (!message) return [];
     if (entry.type === "assistant") {
       const model = message.model;
@@ -8846,7 +9147,7 @@ var TranscriptParser = class {
   }
   /** A compaction: the context now holds what it left (`postTokens`), until the next reply says otherwise. */
   compacted(ts, meta) {
-    const m = isRecord(meta) ? meta : {};
+    const m = isRecord3(meta) ? meta : {};
     const trigger = m.trigger === "manual" || m.trigger === "auto" ? m.trigger : void 0;
     this.lastCompact = { at: ts, ...trigger ? { trigger } : {} };
     this.contextTokens = isTokenCount(m.postTokens) ? m.postTokens : void 0;
@@ -8858,14 +9159,14 @@ var TranscriptParser = class {
    * as a task-notification, with the same keyed blocks as the end-of-turn delivery.
    */
   attachment(uuid, ts, a) {
-    if (isRecord(a) && a.type === "ultrathink_effort") {
+    if (isRecord3(a) && a.type === "ultrathink_effort") {
       this.oneTurnEffort = true;
       return [];
     }
-    if (isRecord(a) && a.type === "queued_command" && a.commandMode === "task-notification" && typeof a.prompt === "string") {
+    if (isRecord3(a) && a.type === "queued_command" && a.commandMode === "task-notification" && typeof a.prompt === "string") {
       return this.opts.sidechain ? [] : this.appMessages(uuid, ts, a.prompt);
     }
-    if (!isRecord(a) || a.type !== "queued_command" || a.commandMode !== "prompt") return [];
+    if (!isRecord3(a) || a.type !== "queued_command" || a.commandMode !== "prompt") return [];
     if (a.isMeta === true || a.humanTurn !== true) return [];
     const parts = promptParts(a.prompt);
     const text = unwrapPrompt(parts.text);
@@ -8910,7 +9211,7 @@ var TranscriptParser = class {
     const updated = [];
     let assistantEv;
     for (const block of content) {
-      if (!isRecord(block)) continue;
+      if (!isRecord3(block)) continue;
       if (block.type === "text" && typeof block.text === "string") {
         if (!block.text.trim()) continue;
         this.open = null;
@@ -8938,7 +9239,7 @@ var TranscriptParser = class {
           if (name !== "SendMessage") this.agentCalls.set(block.id, toAgent.to);
           continue;
         }
-        const action = { toolUseId: block.id, name, summary: summarize(name, block.input) };
+        const action = { toolUseId: block.id, name, summary: summarize2(name, block.input) };
         const diff = this.opts.diffs === false ? void 0 : actionDiff(name, block.input);
         if (diff) action.diff = diff;
         if (!this.open) {
@@ -9031,7 +9332,7 @@ var TranscriptParser = class {
    */
   peer(uuid, ts, origin, content) {
     const text = typeof content === "string" ? content : promptParts(content).text;
-    const isPeer = isRecord(origin) && origin.kind === "peer";
+    const isPeer = isRecord3(origin) && origin.kind === "peer";
     if (!isPeer && !text.trimStart().startsWith(AGENT_MESSAGE_PREFIX)) return null;
     let msgs = agentMessages(text, this.agentNames);
     if (isPeer) {
@@ -9053,10 +9354,10 @@ var TranscriptParser = class {
   toolResults(blocks, toolUseResult) {
     const out = /* @__PURE__ */ new Map();
     for (const block of blocks) {
-      if (!isRecord(block) || block.type !== "tool_result" || typeof block.tool_use_id !== "string") continue;
+      if (!isRecord3(block) || block.type !== "tool_result" || typeof block.tool_use_id !== "string") continue;
       const q = this.questions.get(block.tool_use_id);
       if (q) {
-        const a = isRecord(toolUseResult) && isRecord(toolUseResult.answers) ? toolUseResult.answers : void 0;
+        const a = isRecord3(toolUseResult) && isRecord3(toolUseResult.answers) ? toolUseResult.answers : void 0;
         const values = a ? Object.values(a) : [];
         if (block.is_error === true) {
           q.error = true;
@@ -9110,7 +9411,7 @@ function cacheOf(p) {
 }
 
 // src/hub/transcript/tail.ts
-import { open } from "node:fs/promises";
+import { open as open2 } from "node:fs/promises";
 var TAIL_BYTES = 64 * 1024;
 function syncs(ev) {
   if (ev.kind === "user") return ev.origin === "app" || ev.shell === true;
@@ -9120,7 +9421,7 @@ var MAX_TAIL_BYTES = 4 * 1024 * 1024;
 async function scanTail(file, keys, first, max = Infinity, everyEvent = false, secrets) {
   let fh;
   try {
-    fh = await open(file, "r");
+    fh = await open2(file, "r");
   } catch (err) {
     if (err.code === "ENOENT") return null;
     throw err;
@@ -9149,7 +9450,7 @@ async function readTranscriptTail(file, keys, first = TAIL_BYTES, secrets) {
   if (!found) return { bytes: 0 };
   const { r, bytes } = found;
   const cache2 = r.cache && Object.keys(r.cache).length > 0 ? { cache: r.cache } : {};
-  return { ...r.last ? { last: r.last } : {}, ...r.model ? { model: r.model } : {}, ...r.title ? { title: r.title } : {}, ...cache2, bytes, ...r.unrecognized ? { unrecognized: true } : {} };
+  return { ...r.last ? { last: r.last } : {}, ...r.model ? { model: r.model } : {}, ...r.title ? { title: r.title } : {}, ...cache2, ...r.skills ? { skills: r.skills } : {}, bytes, ...r.unrecognized ? { unrecognized: true } : {} };
 }
 async function findTailStart(file, keys, first = TAIL_BYTES, max = MAX_TAIL_BYTES) {
   const found = await scanTail(file, keys, first, max, true);
@@ -9206,7 +9507,7 @@ function parseTail(buf, whole, keys, everyEvent = false, secrets) {
   const hidden = new Set([...createdAt].filter(([, at]) => sync === -1 || at < sync).map(([id]) => id));
   const base = { from, hidden, firstTs };
   const no = { ...base, settled: false };
-  if (whole) return { ...base, last, model, title, cache: cache2, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
+  if (whole) return { ...base, last, model, title, cache: cache2, skills: parser.skills.state(), settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
   if (!last || model === void 0 || sync === -1 || createdAt.get(last.id) <= sync) return no;
   if (last.kind === "agent" || parser.agentNameMisses > missesAtSync) return no;
   for (const ev of events.values()) {
@@ -9218,7 +9519,7 @@ function parseTail(buf, whole, keys, everyEvent = false, secrets) {
 }
 
 // src/hub/transcript/reader.ts
-var CHUNK = 64 * 1024;
+var CHUNK2 = 64 * 1024;
 var TranscriptReader = class _TranscriptReader {
   /**
    * @param opts.tail when the transcript is larger than this many bytes, the first read parses only its end (from
@@ -9341,6 +9642,17 @@ var TranscriptReader = class _TranscriptReader {
   cache() {
     return cacheOf(this.parser);
   }
+  /** The skills loaded and the agent; undefined while the beginning is not read (see readSkills). */
+  skills() {
+    return this.parser.skills.state();
+  }
+  /** Reads only the skills of the part left out by a tail start (one light pass, see transcript/skills.ts). */
+  async readHeadSkills() {
+    if (this.skills()) return;
+    const { parser, headEnd } = this;
+    const head = await readSkills(this.path, headEnd);
+    if (this.parser === parser && !parser.skills.state()) parser.skills.join(head);
+  }
   /** Tokens in the context now, and the last compaction (see TranscriptParser). */
   context() {
     const { contextTokens: tokens, lastCompact } = this.parser;
@@ -9371,6 +9683,7 @@ var TranscriptReader = class _TranscriptReader {
     if (!t || t.start === 0) return;
     this.offset = t.start;
     this.headEnd = t.start;
+    this.parser.skills.hold();
     this.hidden = t.hidden;
     this.tailFirstTs = t.firstTs;
   }
@@ -9387,7 +9700,7 @@ var TranscriptReader = class _TranscriptReader {
     }
     let handle;
     try {
-      handle = await open2(this.path, "r");
+      handle = await open3(this.path, "r");
     } catch (err) {
       if (err.code === "ENOENT") return [];
       throw err;
@@ -9397,9 +9710,9 @@ var TranscriptReader = class _TranscriptReader {
       const { size: fileSize } = await handle.stat();
       if (fileSize < this.offset) this.reset();
       const size = until2 === void 0 ? fileSize : Math.min(until2, fileSize);
-      const buf = Buffer.allocUnsafe(CHUNK);
+      const buf = Buffer.allocUnsafe(CHUNK2);
       while (this.offset < size) {
-        const { bytesRead } = await handle.read(buf, 0, Math.min(CHUNK, size - this.offset), this.offset);
+        const { bytesRead } = await handle.read(buf, 0, Math.min(CHUNK2, size - this.offset), this.offset);
         if (bytesRead === 0) break;
         this.offset += bytesRead;
         this.read += bytesRead;
@@ -9486,7 +9799,7 @@ var FileCache = class {
     return p.startsWith(this.home() + path10.sep);
   }
   /** `trustStat` false: read on every lookup, whatever the stat says (a folder on Windows). */
-  async cached(k, file, read, missing, trustStat = true) {
+  async cached(k, file, read2, missing, trustStat = true) {
     let st;
     try {
       st = await fs12.stat(file);
@@ -9504,7 +9817,7 @@ var FileCache = class {
     const readAt = this.now();
     let value;
     try {
-      value = await read();
+      value = await read2();
     } catch {
       this.entries.delete(k);
       return missing;
@@ -10028,7 +10341,6 @@ var MAX_NAME = 60;
 var isSessionName = (v) => typeof v === "string" && v.length <= MAX_NAME && /^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(v) && v.trim() === v;
 var MAX_WORKTREE = 64;
 var isWorktreeName = (v) => typeof v === "string" && v.length <= MAX_WORKTREE && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v) && !v.includes("..") && !v.endsWith(".") && !v.endsWith(".lock");
-var isAgentName = (v) => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9_:-]{0,63}$/.test(v);
 var PERMISSION_MODES = ["manual", "auto"];
 var isPermissionMode = (v) => typeof v === "string" && PERMISSION_MODES.includes(v);
 function bgIdFromOutput(out) {
@@ -10447,7 +10759,7 @@ function parseHead(head) {
   if (ref) return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) || null : ref;
   return HASH_RE.test(text) ? text.slice(0, 7) : null;
 }
-async function findDotGit(cwd, read = plainReader) {
+async function findDotGit(cwd, read2 = plainReader) {
   try {
     if (typeof cwd !== "string" || !path15.isAbsolute(cwd)) return null;
     let dir = path15.resolve(cwd);
@@ -10461,7 +10773,7 @@ async function findDotGit(cwd, read = plainReader) {
       }
       if (st) {
         if (!st.isFile()) return { top: dir, gitDir: dotGit, linked: false };
-        const target = /^gitdir:\s*(.+?)\s*$/m.exec(await read.text(dotGit) ?? "")?.[1];
+        const target = /^gitdir:\s*(.+?)\s*$/m.exec(await read2.text(dotGit) ?? "")?.[1];
         if (!target) return null;
         return { top: dir, gitDir: path15.resolve(dir, target), linked: true };
       }
@@ -10473,8 +10785,8 @@ async function findDotGit(cwd, read = plainReader) {
     return null;
   }
 }
-async function gitHeadFile(cwd, read = plainReader) {
-  const found = await findDotGit(cwd, read);
+async function gitHeadFile(cwd, read2 = plainReader) {
+  const found = await findDotGit(cwd, read2);
   return found === null ? null : path15.join(found.gitDir, "HEAD");
 }
 function normalizeFolder(dir, p = path15) {
@@ -10493,12 +10805,12 @@ function projectOf(found, p = path15) {
   }
   return { root: top };
 }
-async function readProjectRoot(cwd, read = plainReader) {
-  const found = await findDotGit(cwd, read);
+async function readProjectRoot(cwd, read2 = plainReader) {
+  const found = await findDotGit(cwd, read2);
   return found === null ? null : projectOf(found);
 }
-async function branchOfHead(headFile, read = plainReader) {
-  const head = await read.text(headFile);
+async function branchOfHead(headFile, read2 = plainReader) {
+  const head = await read2.text(headFile);
   return head === null ? null : parseHead(head);
 }
 
@@ -10696,6 +11008,12 @@ var TranscriptState = class {
   // disconnected sessions
   lastCaches = /* @__PURE__ */ new Map();
   // disconnected sessions
+  lastSkills = /* @__PURE__ */ new Map();
+  // disconnected sessions
+  /** Light passes over the beginning of transcripts read from their end, one at a time (see skills). */
+  skillScans = Promise.resolve();
+  toScan = [];
+  scanned = /* @__PURE__ */ new WeakSet();
   /** Disconnected sessions whose transcript gave nothing and has lines the hub cannot read. */
   unrecognizedEnded = /* @__PURE__ */ new Map();
   /** Cached reader of an active session; replaced when its transcript (resume) or keys change. */
@@ -10736,11 +11054,12 @@ var TranscriptState = class {
       await this.refresh(sid, existing);
       return existing.reader.all().at(-1);
     }
-    const { last, model, title, cache: cache2, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg), void 0, this.secrets);
+    const { last, model, title, cache: cache2, skills, unrecognized } = await readTranscriptTail(reg.transcriptPath, trustedKeys(reg), void 0, this.secrets);
     this.lastEvents.set(sid, last);
     this.lastModels.set(sid, model);
     this.lastTitles.set(sid, title);
     this.lastCaches.set(sid, cache2);
+    this.lastSkills.set(sid, skills);
     this.unrecognizedEnded.set(sid, unrecognized === true);
     return last;
   }
@@ -10759,6 +11078,28 @@ var TranscriptState = class {
   /** The prompt cache facts of an ended session's transcript (see shared/promptCache.ts). */
   endedCache(sid) {
     return this.lastCaches.get(sid) ?? this.readers.get(sid)?.reader.cache();
+  }
+  /**
+   * The skills and the agent of a session's transcript; undefined when they are not known without reading more. For
+   * an active session read from its end, that reading is asked for here, once, and done by scanSkills: the answer
+   * comes with a later list. An ended one is never read for this.
+   */
+  skills(sid, ended) {
+    const reader = this.readers.get(sid)?.reader;
+    if (ended) return this.lastSkills.get(sid) ?? reader?.skills();
+    const known = reader?.skills();
+    if (reader && !known && !this.scanned.has(reader)) {
+      this.scanned.add(reader);
+      this.toScan.push({ sid, reader });
+    }
+    return known;
+  }
+  /** Starts the readings skills() asked for, in the background: called once a list is built, so none delays it. */
+  scanSkills() {
+    for (const { sid, reader } of this.toScan.splice(0)) {
+      this.skillScans = this.skillScans.then(() => this.readers.get(sid)?.reader === reader ? reader.readHeadSkills() : void 0).catch(() => {
+      });
+    }
   }
   /** Whether an ended session's transcript has lines the hub cannot read. */
   endedUnrecognized(sid) {
@@ -10779,6 +11120,7 @@ var TranscriptState = class {
     this.lastModels.set(sid, e.reader.model());
     this.lastTitles.set(sid, e.reader.customTitle());
     this.lastCaches.set(sid, e.reader.cache());
+    this.lastSkills.set(sid, e.reader.skills());
     this.unrecognizedEnded.set(sid, e.reader.unrecognized());
     this.readers.delete(sid);
   }
@@ -10790,7 +11132,7 @@ var TranscriptState = class {
   }
   /** Forgets the sessions no longer registered. */
   prune(known) {
-    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.lastTitles, this.lastCaches, this.unrecognizedEnded]) {
+    for (const m of [this.readers, this.pending, this.lastEvents, this.lastModels, this.lastTitles, this.lastCaches, this.lastSkills, this.unrecognizedEnded]) {
       for (const sid of [...m.keys()]) if (!known.has(sid)) m.delete(sid);
     }
   }
@@ -10923,7 +11265,9 @@ function sessionsSignature({ connected, others, usage }) {
       s.coldCache?.tokens ?? null,
       s.scheduleId ?? null,
       s.rejectedCommand ?? null,
-      s.sideQuestions ?? null
+      s.sideQuestions ?? null,
+      s.role ?? null,
+      s.skills ?? null
     ])
   });
 }
@@ -11350,6 +11694,13 @@ async function carryOver(from, to) {
     await setPinned(from, false);
   }
 }
+async function carrySkillsOver(from, to) {
+  const kept = await storedSkills(from.sessionId);
+  const own = await readSkills(from.transcriptPath).then((r) => r.state(), () => null);
+  const read2 = own && !(kept && own.incomplete) ? summarize(own) : null;
+  const skills = read2 ?? kept;
+  if (skills && (skills.agent || skills.uses.length > 0)) await carrySkills(to, skills);
+}
 var chain = Promise.resolve();
 function linkContinuations(regs, log) {
   if (!regs.some((r) => isPendingCopy(r.continuedAs))) return Promise.resolve(regs);
@@ -11373,6 +11724,8 @@ async function link(regs, log) {
         continue;
       }
       await carryOver(old.sessionId, copy.sessionId);
+      await carrySkillsOver(cur, copy.sessionId).catch(() => {
+      });
       const next = await updateRegistration(old.sessionId, { continuedAs: copy.sessionId });
       if (!next) continue;
       endResume(old.sessionId);
@@ -11407,9 +11760,9 @@ function parseSuggestionFile(d, sid) {
 }
 
 // src/hub/nextSuggestion.ts
-async function jobSuggestion(q, read) {
+async function jobSuggestion(q, read2) {
   if (!isBgId(q.bgId)) return null;
-  const d = await read.json(path20.join(q.configDir, "jobs", q.bgId, "state.json"));
+  const d = await read2.json(path20.join(q.configDir, "jobs", q.bgId, "state.json"));
   if (!d || typeof d !== "object" || Array.isArray(d)) return null;
   if (d.sessionId !== void 0 && d.sessionId !== q.sessionId) return null;
   if (d.tempo === "active") return null;
@@ -11417,10 +11770,10 @@ async function jobSuggestion(q, read) {
   const at = typeof d.updatedAt === "string" ? Date.parse(d.updatedAt) : NaN;
   return text !== null && Number.isFinite(at) ? { text, at } : null;
 }
-async function currentSuggestion(q, read) {
+async function currentSuggestion(q, read2) {
   const fresh = (s) => s !== null && (q.lastUserAt === void 0 || s.at > q.lastUserAt);
-  const mine = parseSuggestionFile(await read.json(paths().suggestionFile(q.sessionId)), q.sessionId);
-  const job = await jobSuggestion(q, read);
+  const mine = parseSuggestionFile(await read2.json(paths().suggestionFile(q.sessionId)), q.sessionId);
+  const job = await jobSuggestion(q, read2);
   const best = [mine, job].filter(fresh).sort((a, b) => b.at - a.at)[0];
   return best?.text;
 }
@@ -11554,6 +11907,7 @@ var ClaudeCodeProvider = class {
       return await this.build(regs, located, gen);
     } finally {
       this.files.sweep();
+      this.transcripts.scanSkills();
     }
   }
   async build(regs, located, gen) {
@@ -11657,6 +12011,10 @@ var ClaudeCodeProvider = class {
       if (background) view.background = background;
       const sides = await sideSummary(sid, this.files);
       if (sides) view.sideQuestions = sides;
+      const skills = await currentSkills(sid, this.transcripts.skills(sid, disconnected), this.files);
+      const role = skills && roleOf(skills);
+      if (role) view.role = role;
+      if (skills?.uses.length) view.skills = skills.uses;
       if (!disconnected && reg.version) view.pluginVersion = reg.version;
       const claudeVersion = disconnected ? void 0 : this.transcripts.reader(sid)?.claudeVersion();
       if (claudeVersion) view.claudeVersion = claudeVersion;
@@ -11951,7 +12309,7 @@ function matchingUids(text, local, remote, littleEndian = hostLittleEndian) {
   }
   return uids;
 }
-async function lookupPeerUid(conn, read = (f) => fsp.readFile(f, "utf8"), littleEndian = hostLittleEndian) {
+async function lookupPeerUid(conn, read2 = (f) => fsp.readFile(f, "utf8"), littleEndian = hostLittleEndian) {
   const { remoteAddress, remotePort, localAddress, localPort } = conn;
   const clientKey = remoteAddress ? addressKey(remoteAddress) : null;
   const hubKey = localAddress ? addressKey(localAddress) : null;
@@ -11960,7 +12318,7 @@ async function lookupPeerUid(conn, read = (f) => fsp.readFile(f, "utf8"), little
   for (const file of PROC_FILES) {
     let text;
     try {
-      text = await read(file);
+      text = await read2(file);
     } catch {
       continue;
     }
@@ -12645,13 +13003,13 @@ var APP_CLOSE = "[/AI Chat Center message]";
 var AGENT_MESSAGE_PREFIX2 = "Another Claude session sent a message:";
 var INTERRUPTED2 = "[Request interrupted by user";
 var SYSTEM_TEXT = /<\/?(?:command-|local-command-|system-reminder|task-notification|bash-|pasted_content|teammate-message|agent-message)/;
-var isRecord2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isRecord4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function promptText(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content) || content.length === 0) return null;
   const texts = [];
   for (const b of content) {
-    if (!isRecord2(b) || b.type !== "text" || typeof b.text !== "string") return null;
+    if (!isRecord4(b) || b.type !== "text" || typeof b.text !== "string") return null;
     texts.push(b.text);
   }
   return texts.join("\n");
@@ -12669,22 +13027,22 @@ function userTexts(line, keys) {
   } catch {
     return [];
   }
-  if (!isRecord2(entry) || entry.isSidechain === true || entry.isMeta === true) return [];
+  if (!isRecord4(entry) || entry.isSidechain === true || entry.isMeta === true) return [];
   const ts = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
   if (!Number.isFinite(ts)) return [];
   if (entry.type === "attachment") {
     const a = entry.attachment;
-    if (isRecord2(a) && a.type === "queued_command" && a.commandMode === "task-notification" && typeof a.prompt === "string" && a.prompt.includes(APP_MARK)) {
+    if (isRecord4(a) && a.type === "queued_command" && a.commandMode === "task-notification" && typeof a.prompt === "string" && a.prompt.includes(APP_MARK)) {
       return unwrapMessages(a.prompt, keys).map((m) => typed(m.text)).filter((t3) => t3 !== null).map((text) => ({ text, ts, queued: true }));
     }
-    if (!isRecord2(a) || a.type !== "queued_command" || a.commandMode !== "prompt" || a.humanTurn !== true || a.isMeta === true) return [];
+    if (!isRecord4(a) || a.type !== "queued_command" || a.commandMode !== "prompt" || a.humanTurn !== true || a.isMeta === true) return [];
     const raw2 = promptText(a.prompt);
     const t2 = raw2 === null ? null : typed(raw2);
     return t2 ? [{ text: t2, ts, queued: true }] : [];
   }
   if (entry.type !== "user" || entry.isCompactSummary === true) return [];
-  if (isRecord2(entry.origin) && entry.origin.kind === "peer") return [];
-  const message = isRecord2(entry.message) ? entry.message : void 0;
+  if (isRecord4(entry.origin) && entry.origin.kind === "peer") return [];
+  const message = isRecord4(entry.message) ? entry.message : void 0;
   const raw = message ? promptText(message.content) : null;
   if (raw === null) return [];
   if (raw.includes(APP_MARK)) {
@@ -14128,8 +14486,8 @@ var TerminalManager = class {
   }
   async guardProcess(t) {
     if (t.closed || t.reopening || t.attachPid === null) return;
-    const read = this.deps.cmdline ?? ((pid) => readCmdline(pid, this.platform));
-    const cmd = await read(t.attachPid).catch(() => null);
+    const read2 = this.deps.cmdline ?? ((pid) => readCmdline(pid, this.platform));
+    const cmd = await read2(t.attachPid).catch(() => null);
     if (cmd !== null && !t.closed && !t.reopening && !cmd.includes(`attach ${t.bgId}`)) this.reopen(t);
   }
   /** The agents view showed: never let it reach the app; start a fresh attach on the same session. */
@@ -14261,10 +14619,10 @@ function createTerminalRoutes(ctx) {
     if (watching) return;
     watching = true;
     try {
-      const open3 = terminals.openSessions();
-      if (open3.length === 0) return stopTerminalWatch();
+      const open4 = terminals.openSessions();
+      if (open4.length === 0) return stopTerminalWatch();
       if (!(await loadConfig()).terminalMode) {
-        for (const sid of open3) terminals.close(sid, "disabled");
+        for (const sid of open4) terminals.close(sid, "disabled");
         return stopTerminalWatch();
       }
       await refreshTerminalSecrets();
@@ -16272,7 +16630,7 @@ var ROUTE = /^\/api\/sessions\/([^/]+)\/side-questions(?:\/([^/]+))?$/;
 var ID = /^[0-9a-f-]{36}$/;
 function createSideQuestionRoutes(ctx, terminals) {
   const { opts, provider, token, log, now, bgPlatform, listLive, liveFailed, requireClaude, fanOut, typing } = ctx;
-  const open3 = opts.bg?.sideTerm ?? ((id) => openSideTerm(id));
+  const open4 = opts.bg?.sideTerm ?? ((id) => openSideTerm(id));
   const timings = opts.bg?.sideTimings ?? {};
   const running = /* @__PURE__ */ new Map();
   let stopping = false;
@@ -16320,7 +16678,7 @@ function createSideQuestionRoutes(ctx, terminals) {
       const since = now();
       const limit = timings.limitMs ?? 12e4;
       await openAsk(sid, Date.now() + limit + 6e4);
-      term = await open3(bgId);
+      term = await open4(bgId);
       markSidePanel(sid, true);
       const refused = await askSide(term, question, ours, timings);
       if (refused) throw new HttpError(409, `side question not asked: ${refused}`, refused);
@@ -16954,8 +17312,8 @@ import fs41 from "node:fs/promises";
 import os19 from "node:os";
 import path39 from "node:path";
 var WAKE_LEAD_MIN = 2;
-function wakeRule(frequency, time) {
-  const [h, m] = time.split(":").map(Number);
+function wakeRule(frequency, time2) {
+  const [h, m] = time2.split(":").map(Number);
   const at = Math.max(0, h * 60 + m - WAKE_LEAD_MIN);
   return { frequency, hour: Math.floor(at / 60), minute: at % 60 };
 }
@@ -17074,7 +17432,7 @@ function cronWithout(tab, id) {
   return out.join("\n");
 }
 function cronScheduler(o) {
-  const read = async () => {
+  const read2 = async () => {
     const r = await o.run("crontab", ["-l"]);
     if (r.code === 0) return r.stdout;
     if (/no crontab/i.test(r.stderr + r.stdout)) return "";
@@ -17089,7 +17447,7 @@ function cronScheduler(o) {
     kind: "cron",
     async install(id, rule) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
-      const tab = cronWithout(await read(), id).replace(/\n*$/, "");
+      const tab = cronWithout(await read2(), id).replace(/\n*$/, "");
       await write(`${tab ? `${tab}
 ` : ""}${CRON_MARK}${id}
 ${cronLine(id, o.script, rule)}
@@ -17097,12 +17455,12 @@ ${cronLine(id, o.script, rule)}
     },
     async remove(id) {
       if (!isScheduleId(id)) throw new Error("invalid schedule id");
-      const tab = await read();
+      const tab = await read2();
       if (!tab.split("\n").includes(`${CRON_MARK}${id}`)) return;
       await write(cronWithout(tab, id));
     },
     async list() {
-      const lines2 = (await read()).split("\n");
+      const lines2 = (await read2()).split("\n");
       const mine = cronQuote(o.script);
       return lines2.map((l, i) => l.startsWith(CRON_MARK) && lines2[i + 1]?.includes(mine) ? l.slice(CRON_MARK.length) : "").filter((x) => isScheduleId(x));
     }
