@@ -387,7 +387,13 @@ export type PluginUpdateResponse = PluginUpdateResult & { reloaded: string[]; ma
 
 /** What a new session can start as (backlog idea 32): a Claude Code skill, typed after /cc, or an agent (`--agent`). */
 export type StartTemplateKind = 'skill' | 'agent';
-/** A start template: only its name and description ever reach the app, never the file. */
-export type StartTemplate = { kind: StartTemplateKind; name: string; description?: string; scope: 'user' | 'project' };
-/** `skillsUnavailable`: the hub runs on Windows, where it cannot type a skill into a session yet. */
-export type StartTemplatesResponse = { templates: StartTemplate[]; skillsUnavailable?: boolean };
+/**
+ * A start template: only its name, description, scope and plugin ever reach the app, never the file. A plugin's is
+ * named as Claude Code takes it, `plugin:name`.
+ */
+export type StartTemplate = { kind: StartTemplateKind; name: string; description?: string; scope: 'user' | 'project' | 'plugin'; plugin?: string };
+/**
+ * `skillsUnavailable`: the hub runs on Windows, where it cannot type a skill into a session yet. `pluginsFailed`: the
+ * enabled plugins could not be told, so only the user's and the folder's templates are listed.
+ */
+export type StartTemplatesResponse = { templates: StartTemplate[]; skillsUnavailable?: boolean; pluginsFailed?: boolean };

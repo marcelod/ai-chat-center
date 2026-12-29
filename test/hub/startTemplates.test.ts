@@ -28,9 +28,9 @@ describe('parseFrontmatter', () => {
 });
 
 describe('template names', () => {
-  it('letters, digits and - _ : only, starting with a letter or digit, at most 64', () => {
-    for (const ok of ['coordinator', 'code-reviewer', 'team:lead_1', 'A'.repeat(64)]) expect(isTemplateName(ok)).toBe(true);
-    for (const bad of ['', '-x', '_x', 'a b', 'a/b', 'a.b', 'ação', 'a"&calc', '$(x)', 'A'.repeat(65), 3, null]) expect(isTemplateName(bad)).toBe(false);
+  it('letters, digits and - _ : only, starting with a letter or digit, at most 129', () => {
+    for (const ok of ['coordinator', 'code-reviewer', 'team:lead_1', 'A'.repeat(129)]) expect(isTemplateName(ok)).toBe(true);
+    for (const bad of ['', '-x', '_x', 'a b', 'a/b', 'a.b', 'ação', 'a"&calc', '$(x)', 'A'.repeat(130), 3, null]) expect(isTemplateName(bad)).toBe(false);
   });
 });
 

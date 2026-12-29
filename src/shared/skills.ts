@@ -27,8 +27,8 @@ export const shortSkillName = (name: string): string => name.slice(name.lastInde
 /** A skill's name, as read from a file. */
 export const isSkillName = (v: unknown): v is string => typeof v === 'string' && v.length <= 100 && /^[\p{L}\p{N}][\p{L}\p{N}_.:/-]*$/u.test(v);
 
-/** An agent name for `claude --agent` (the start template rule, startTemplates.isTemplateName). */
-export const isAgentName = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_:-]{0,63}$/.test(v);
+/** An agent name for `claude --agent` (the start template rule, startTemplates.isTemplateName); 129: `plugin:name`, 64 each. */
+export const isAgentName = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_:-]{0,128}$/.test(v);
 
 /** At most this many different skills are kept and sent per session. */
 export const MAX_SKILLS = 30;

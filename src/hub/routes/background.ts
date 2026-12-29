@@ -7,6 +7,7 @@ import { sideQuestionOf } from '../../shared/sideQuestions.js';
 import { redactAppSecrets } from '../../shared/redact.js';
 import type { LiveSession, PluginUpdateResponse, PluginUpdateResult, StartTemplate, StartTemplatesResponse } from '../../shared/types.js';
 import { isTemplateKind, isTemplateName, listTemplates, typeWhenReady } from '../startTemplates.js';
+import { createPluginLookup, listPluginTemplates } from '../pluginTemplates.js';
 import { updatePlugin } from '../pluginUpdate.js';
 import { forLog, isPlainVersion } from '../updateCheck/index.js';
 import { FOLDER_BLOCKS, type FolderInstall, type FolderUpdateResult } from '../../shared/updateCheck.js';
@@ -244,10 +245,29 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       throw e;
     }
   };
-  /** The start templates for a new session in `dir`: the user's (in the folder's Claude config dir) and the folder's. */
-  const templatesFor = async (dir: string): Promise<StartTemplate[]> => {
+  const listPlugins = opts.bg?.listPlugins ?? createPluginLookup({ home, platform: bgPlatform, log, ...(opts.bg?.claude ? { claude: opts.bg.claude } : {}) });
+  /**
+   * The start templates for a new session in `dir`: the user's (in the folder's Claude config dir) and the folder's
+   * (`own`), then those of the enabled plugins, or null when these cannot be told. A plugin's never replaces an own
+   * one of the same name.
+   */
+  const templatesFor = async (dir: string): Promise<{ own: StartTemplate[]; plugins: () => Promise<StartTemplate[] | null> }> => {
     const configDir = configDirOf(await listRegistrations(), dir, bgPlatform);
-    return listTemplates({ userDir: configDir ?? path.join(home, '.claude'), cwd: dir, skills: bgPlatform !== 'win32' });
+    const userDir = configDir ?? path.join(home, '.claude');
+    const skills = bgPlatform !== 'win32';
+    const own = await listTemplates({ userDir, cwd: dir, skills });
+    const plugins = async () => {
+      try {
+        const enabled = await listPlugins(dir, configDir);
+        if (!enabled) return null;
+        const list = await listPluginTemplates({ plugins: enabled, userDir, skills });
+        return list.filter((t) => !own.some((o) => o.kind === t.kind && o.name === t.name));
+      } catch (e) {
+        log(`plugin start templates failed: ${(e as Error).message}`);
+        return null;
+      }
+    };
+    return { own, plugins };
   };
 
   const route: Route = async (req, res, url) => {
@@ -256,7 +276,9 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
     if (p === '/api/templates' && method === 'GET') {
       // The start templates the "+" dialog offers for a folder (backlog idea 32): names and descriptions only.
       const dir = await startFolder(url.searchParams.get('cwd'));
-      const body: StartTemplatesResponse = { templates: await templatesFor(dir), ...(bgPlatform === 'win32' ? { skillsUnavailable: true } : {}) };
+      const { own, plugins } = await templatesFor(dir);
+      const fromPlugins = await plugins();
+      const body: StartTemplatesResponse = { templates: [...own, ...(fromPlugins ?? [])], ...(fromPlugins ? {} : { pluginsFailed: true }), ...(bgPlatform === 'win32' ? { skillsUnavailable: true } : {}) };
       return sendJson(res, 200, body);
     }
     if (p === '/api/sessions' && method === 'POST') {
@@ -283,8 +305,11 @@ export function createBackgroundRoutes(ctx: HubContext, terminals: TerminalManag
       if (chosen?.kind === 'skill' && bgPlatform === 'win32') throw new HttpError(400, 'skills are not available on Windows yet', 'template-unavailable');
       const dir = await startFolder(cwd);
       // Only a template the listing offers for this folder: never a name taken from the request alone.
-      if (chosen && !(await templatesFor(dir)).some((t) => t.kind === chosen.kind && t.name === chosen.name)) {
-        throw new HttpError(400, 'unknown template', 'unknown-template');
+      // The plugins are asked only when it is not one of the user's or the folder's.
+      if (chosen) {
+        const same = (t: StartTemplate) => t.kind === chosen.kind && t.name === chosen.name;
+        const { own, plugins } = await templatesFor(dir);
+        if (!own.some(same) && !(await plugins())?.some(same)) throw new HttpError(400, 'unknown template', 'unknown-template');
       }
       // An isolated session (idea 8): `claude --worktree` needs a git repository.
       if (!opt(worktree) && !(await isGit(dir).catch(() => false))) throw new HttpError(400, 'not a git folder', 'not-git');

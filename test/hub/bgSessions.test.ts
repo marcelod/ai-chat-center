@@ -406,7 +406,7 @@ describe('startInBackground', () => {
     await startInBackground({ cwd: 'C:\\p', agent: 'team:lead_1' }, { ...okWin, spawn: w.spawn, platform: 'win32', env: WENV });
     expect(w.calls[0].cmd).toBe(`"${WCMD}" --bg --agent team:lead_1 ${RESUME_PROMPT}`);
     const bad = recorder();
-    for (const agent of ['-x', 'a b', 'a"&calc', '', 'x'.repeat(65)]) {
+    for (const agent of ['-x', 'a b', 'a"&calc', '', 'x'.repeat(130)]) {
       await expect(startInBackground({ cwd: '/p', agent }, { ...ok, spawn: bad.spawn, platform: 'linux', env: {} })).rejects.toThrow('invalid agent');
     }
     expect(bad.calls).toHaveLength(0);

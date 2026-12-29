@@ -45,6 +45,10 @@ if (cmd === 'agents') {
   process.stdout.write(`${cmd}: ${rest[0]}\n`);
 } else if (cmd === 'logs') {
   process.stdout.write('Working on it…\n');
+} else if (cmd === 'plugin' && rest[0] === 'list') {
+  // The enabled plugins, for the start templates of the "+" dialog: none unless the world has some.
+  const file = path.join(world, 'plugins.json');
+  process.stdout.write(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '[]\n');
 } else if (cmd === 'plugin') {
   process.stdout.write('{}\n');
 } else if (cmd === '--version' || cmd === '-v') {

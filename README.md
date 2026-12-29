@@ -68,7 +68,7 @@ Sessions started with the app's **+** button, or resumed from the app, run as Cl
 
 The permission mode chip under the message field opens a menu to switch it: Manual, Accept edits, Plan, Automatic or Bypass permissions, each explained in one line. The app presses Shift+Tab in the session for you, so only the modes that session offers can be chosen, and only between turns. Bypass permissions is switched only in terminal mode, and only in a session started with it allowed. A new session can start in any of the other four (**Initial mode**).
 
-New sessions can start in any folder under your home folder; a folder you never opened in Claude Code must be trusted first (run `claude` there once). In a git folder, a new session can run isolated in its own worktree; removing that session also deletes its worktree. A new session can also start from a template: one of your Claude Code agents (`~/.claude/agents` or the folder's `.claude/agents`), or a skill (`~/.claude/skills` or the folder's `.claude/skills`), which the app types as `/<name>` once the session has connected (not on Windows yet).
+New sessions can start in any folder under your home folder; a folder you never opened in Claude Code must be trusted first (run `claude` there once). In a git folder, a new session can run isolated in its own worktree; removing that session also deletes its worktree. A new session can also start from a template: one of your Claude Code agents (`~/.claude/agents`, the folder's `.claude/agents` or an enabled plugin), or a skill (`~/.claude/skills`, the folder's `.claude/skills` or an enabled plugin), which the app types as `/<name>` once the session has connected (not on Windows yet).
 
 ### Side questions
 

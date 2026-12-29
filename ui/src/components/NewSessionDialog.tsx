@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import type { StartTemplate, StartTemplatesResponse } from '@shared/types';
+import type { StartTemplatesResponse } from '@shared/types';
 import type { Folder, NewSessionInput } from '../api';
 import { useT } from '../i18n';
 import { readLastTemplate, saveLastTemplate } from '../prefs';
 import { FolderBrowser, folderErrorKey, type Browse } from './FolderBrowser';
+import { StartTemplateField, templateKey } from './StartTemplateField';
 import { Dialog, btnPrimary, btnSecondary } from './Dialog';
 import { MODE_ROWS, modeName } from './ModeMenu';
 import { NEW_SESSION_MODES } from '@shared/permissionModes';
@@ -13,7 +14,7 @@ const START_MODES = MODE_ROWS.filter((m) => (NEW_SESSION_MODES as readonly strin
 
 // A new background session from the app (spec 2026-11-25-app-batch): a recent folder or any folder inside the
 // home folder picked in the browser (spec 2026-11-25-any-folder), an optional name, model, effort and start template
-// (a skill or agent of the user, backlog idea 32). The hub runs `claude --bg … "/ai-chat-center:cc"`.
+// (a skill or agent of the user or a plugin, backlog idea 32). The hub runs `claude --bg … "/ai-chat-center:cc"`.
 
 /** Model aliases offered; '' keeps the default of Claude Code. */
 export const MODELS = ['', 'opus', 'sonnet', 'haiku', 'fable'] as const;
@@ -32,9 +33,6 @@ type Props = {
   /** The start templates the hub offers for a folder; without it the field is not shown. */
   loadTemplates?: (cwd: string) => Promise<StartTemplatesResponse>;
 };
-
-/** A template as a select value: `<kind>:<name>` ('' is None). */
-const templateKey = (t: Pick<StartTemplate, 'kind' | 'name'>) => `${t.kind}:${t.name}`;
 
 const field = 'min-h-10 w-full rounded-[10px] border border-field-border bg-surface px-3 text-sm font-normal text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/30';
 
@@ -55,6 +53,8 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
   const [templatesFailed, setTemplatesFailed] = useState(false);
   /** The chosen template ('' is None), starting from the last one chosen; kept only while the folder lists it. */
   const [template, setTemplate] = useState(readLastTemplate);
+  /** The person chose in the field, None included. */
+  const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const first = useRef<HTMLSelectElement>(null);
@@ -110,13 +110,13 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
   const wt = worktree.trim();
   const worktreeOk = !useWorktree || validWorktree(wt);
   const chosen = templates?.templates.find((x) => templateKey(x) === template);
-  const skills = templates?.templates.filter((x) => x.kind === 'skill') ?? [];
-  const agents = templates?.templates.filter((x) => x.kind === 'agent') ?? [];
-  const label = (x: StartTemplate) => (x.scope === 'project' ? t('ui.newSession.templateFolder', { name: x.name }) : x.name);
+  // Asking Claude Code for the plugins takes about half a second: a Start meanwhile would silently drop the
+  // remembered template. With None there is nothing to wait for.
+  const waiting = !!loadTemplates && !!cwd && template !== '' && !templates && !templatesFailed;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const n = name.trim();
-    if (!cwd || busy || !validName(n) || !worktreeOk) return;
+    if (!cwd || busy || waiting || !validName(n) || !worktreeOk) return;
     setBusy(true);
     setError(null);
     try {
@@ -129,8 +129,9 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
         ...(mode ? { permissionMode: mode } : {}),
         ...(chosen ? { template: { kind: chosen.kind, name: chosen.name } } : {}),
       });
-      // Remembered only when the list was there to choose from: a start before it loaded keeps the last choice.
-      if (templates) saveLastTemplate(chosen ? templateKey(chosen) : '');
+      // Remembered only when the list was there to choose from: a start before it loaded, or with the plugins
+      // missing from it and nothing chosen, keeps the last choice.
+      if (templates && (chosen || touched || !templates.pluginsFailed)) saveLastTemplate(chosen ? templateKey(chosen) : '');
       onClose();
     } catch (err) {
       const { detail, code } = (err ?? {}) as { detail?: unknown; code?: unknown };
@@ -159,7 +160,7 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
           <button type="button" onClick={onClose} disabled={busy} className={btnSecondary}>
             {t('ui.newSession.cancel')}
           </button>
-          <button type="submit" disabled={!cwd || busy || !nameOk || !worktreeOk} className={btnPrimary}>
+          <button type="submit" disabled={!cwd || busy || waiting || !nameOk || !worktreeOk} className={btnPrimary}>
             {busy ? t('ui.newSession.starting') : t('ui.newSession.start')}
           </button>
         </>
@@ -290,51 +291,17 @@ export function NewSessionDialog({ loadFolders, browse, onStart, onClose, loadTe
         </p>
       </div>
       {loadTemplates && (
-        <div>
-          <label className="block text-[13px] font-semibold text-ink">
-            {t('ui.newSession.template')}
-            <select
-              value={chosen ? template : ''}
-              onChange={(e) => setTemplate(e.target.value)}
-              disabled={busy || !templates}
-              aria-describedby={`${titleId}-tpl`}
-              className={`${field} mt-1`}
-            >
-              <option value="">{t('ui.newSession.templateNone')}</option>
-              {skills.length > 0 && (
-                <optgroup label={t('ui.newSession.templateSkills')}>
-                  {skills.map((x) => (
-                    <option key={templateKey(x)} value={templateKey(x)} title={x.description}>
-                      {label(x)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {agents.length > 0 && (
-                <optgroup label={t('ui.newSession.templateAgents')}>
-                  {agents.map((x) => (
-                    <option key={templateKey(x)} value={templateKey(x)} title={x.description}>
-                      {label(x)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
-          <div id={`${titleId}-tpl`} className="mt-1 space-y-1 text-xs text-muted">
-            {templatesFailed ? (
-              <p className="text-danger">{t('ui.newSession.templatesFailed')}</p>
-            ) : chosen ? (
-              <>
-                {chosen.description && <p className="line-clamp-3 break-words">{chosen.description}</p>}
-                <p>{chosen.kind === 'skill' ? t('ui.newSession.templateSkillHint', { name: chosen.name }) : t('ui.newSession.templateAgentHint', { name: chosen.name })}</p>
-              </>
-            ) : (
-              <p>{t('ui.newSession.templateHint')}</p>
-            )}
-            {templates?.skillsUnavailable && <p>{t('ui.newSession.templateNoSkillsWindows')}</p>}
-          </div>
-        </div>
+        <StartTemplateField
+          listing={templates}
+          failed={templatesFailed}
+          value={template}
+          onChange={(key) => {
+            setTemplate(key);
+            setTouched(true);
+          }}
+          disabled={busy}
+          fieldClass={field}
+        />
       )}
       {error && (
         <p role="alert" className="break-words text-sm text-danger">

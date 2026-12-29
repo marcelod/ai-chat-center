@@ -187,3 +187,59 @@ export function saveLastTemplate(value: string): void {
     lastTemplateMemory = value; // storage unavailable: the choice lasts until the page reloads
   }
 }
+
+// Favorite and hidden start templates of the "+" dialog (backlog idea 34), as `<kind>:<name>` like the last one
+// chosen. Ones not offered now are kept: they may belong to another folder, or to a plugin turned off for a while.
+// At most MAX_MARKED of each, the newest win.
+const TEMPLATE_MARKS_KEY = 'acc.templateMarks';
+const MAX_MARKED = 500;
+export type TemplateMark = 'favorite' | 'hidden';
+export type TemplateMarks = { favorite: string[]; hidden: string[] };
+let marksMemory: string | null = null; // set only when storage failed to save
+let marksCache: { raw: string; marks: TemplateMarks } | null = null;
+const marksListeners = new Set<() => void>();
+function readTemplateMarks(): TemplateMarks {
+  let raw = marksMemory ?? '';
+  if (marksMemory === null) {
+    try {
+      raw = localStorage.getItem(TEMPLATE_MARKS_KEY) ?? '';
+    } catch {
+      /* storage unavailable: none marked */
+    }
+  }
+  // The same object while the stored text is unchanged, as useSyncExternalStore requires.
+  if (marksCache && marksCache.raw === raw) return marksCache.marks;
+  let v: { favorite?: unknown; hidden?: unknown } | null | undefined;
+  try {
+    v = raw ? (JSON.parse(raw) as { favorite?: unknown; hidden?: unknown } | null) : null;
+  } catch {
+    /* corrupt entry: none marked */
+  }
+  const list = (x: unknown) => (Array.isArray(x) ? x.filter((k): k is string => typeof k === 'string') : []);
+  const marks = { favorite: list(v?.favorite), hidden: list(v?.hidden) };
+  marksCache = { raw, marks };
+  return marks;
+}
+/** Marks a template or, when it already has that mark, unmarks it. One mark at a time: a favorite is not hidden. */
+export function toggleTemplateMark(key: string, mark: TemplateMark): void {
+  const now = readTemplateMarks();
+  const on = !now[mark].includes(key);
+  const next = { favorite: now.favorite.filter((k) => k !== key), hidden: now.hidden.filter((k) => k !== key) };
+  if (on) next[mark] = [...next[mark], key].slice(-MAX_MARKED);
+  const raw = JSON.stringify(next);
+  try {
+    localStorage.setItem(TEMPLATE_MARKS_KEY, raw);
+    marksMemory = null;
+  } catch {
+    marksMemory = raw; // storage unavailable: the choice lasts until the page reloads
+  }
+  marksListeners.forEach((l) => l());
+}
+const subscribeMarks = (l: () => void) => {
+  marksListeners.add(l);
+  return () => void marksListeners.delete(l);
+};
+/** The marked templates; re-renders when they change. */
+export function useTemplateMarks(): TemplateMarks {
+  return useSyncExternalStore(subscribeMarks, readTemplateMarks);
+}

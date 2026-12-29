@@ -12,6 +12,7 @@ import type { SideTerm, SideTimings } from './sideQuestion.js';
 import type { ModeResult, ModeScreen } from './modeSwitch.js';
 import type { PermissionTarget } from '../shared/permissionModes.js';
 import type { PeerCheckOptions } from './peerUid.js';
+import type { PluginLookup } from './pluginTemplates.js';
 
 export interface HubOptions {
   provider: Provider;
@@ -86,6 +87,8 @@ export interface HubOptions {
      * to wait (defaults 2 s and 3 min), and the pause between looks.
      */
     templateWatch?: { intervalMs?: number; timeoutMs?: number; sleep?: (ms: number) => Promise<void> };
+    /** The plugins enabled for a folder, for the start templates (default: `claude plugin list --json`, createPluginLookup). */
+    listPlugins?: PluginLookup;
     /** The home folder the folder browser and a new session are limited to (default: os.homedir()). */
     home?: string;
     /** The raw screen of a background session, `claude logs <bgId>` (default: readScreen). */

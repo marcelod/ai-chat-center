@@ -74,6 +74,8 @@ export interface BgDeps {
   claude?: ClaudeResolver;
   /** Whether a folder exists (default: stat). */
   isDir?: (p: string) => boolean;
+  /** How much of stdout is kept, in characters (default 64 KB). */
+  maxStdout?: number;
 }
 
 /** Why a run did not start, when the hub knows: `claude` is nowhere, or the folder it should run in is gone. */
@@ -141,7 +143,7 @@ export type ClaudeRun = { code: number | null; out: string; stdout: string } | {
 
 /**
  * Runs `claude <argv>` in `cwd` and gives its exit code and output, or `error` when it could not run or did not end
- * in time (then it is killed). `out` keeps the first 2000 characters, `stdout` the first 64 KB. `claude` goes by its
+ * in time (then it is killed). `out` keeps the first 2000 characters, `stdout` the first 64 KB (or `maxStdout`). `claude` goes by its
  * full path (resolveClaude): when it is nowhere nothing runs. Windows: a `claude.cmd` needs cmd.exe; the line is
  * built from validated values only (see claudeCommand).
  */
@@ -188,7 +190,7 @@ export function runClaudeProcess(argv: string[], cwd: string, configDir: string 
       if (out.length < 4 * MAX_ERROR) out += String(d);
     };
     child.stdout?.on('data', (d: Buffer | string) => {
-      if (stdout.length < MAX_STDOUT) stdout += String(d);
+      if (stdout.length < (deps.maxStdout ?? MAX_STDOUT)) stdout += String(d);
       collect(d);
     });
     child.stderr?.on('data', collect);

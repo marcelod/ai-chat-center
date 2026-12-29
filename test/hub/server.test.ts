@@ -61,7 +61,8 @@ async function start(provider: Provider, extra: { staticDir?: string; pollMs?: n
   // Settings → Plugin never reads the real ~/.claude/settings.json nor the test runner's environment.
   const pluginOptions = { settingsFile: path.join(home, 'claude', 'settings.json'), env: {}, ...extra.pluginOptions };
   // claude is "found" unless a test says otherwise: the routes check it before running it (never the real lookup).
-  const bg: HubOptions['bg'] = { claude: () => '/usr/bin/claude', ...extra.bg };
+  // The plugins of the machine running the tests never show in the start templates.
+  const bg: HubOptions['bg'] = { claude: () => '/usr/bin/claude', listPlugins: async () => [], ...extra.bg };
   hub = await createHub({ provider, token: TOKEN, port: 0, staticDir: extra.staticDir ?? path.join(home, 'nope'), pollMs: extra.pollMs ?? 20, pollTimeoutMs: extra.pollTimeoutMs, now: extra.now, bg, changelogFile: extra.changelogFile, log: extra.log, updates: extra.updates, pluginOptions, pairPeer: extra.pairPeer });
   return new URL(hub.url);
 }
@@ -2200,6 +2201,77 @@ describe('start templates (backlog idea 32)', () => {
     expect(r.status).toBe(201);
     expect(JSON.parse(r.body)).toEqual({ ok: true, template: 'not-typed' });
     expect(type).not.toHaveBeenCalled();
+  });
+
+  describe('from plugins', () => {
+    const enabled = () => {
+      const root = path.join(me, 'plugins', 'coordinator');
+      write(path.join(root, '.claude-plugin', 'plugin.json'), '{"name":"coordinator"}');
+      write(path.join(root, 'skills', 'coordinator', 'SKILL.md'), '---\nname: coordinator\ndescription: From the plugin\n---\nTHE BODY\n');
+      write(path.join(root, 'agents', 'dev.md'), '---\nname: dev\n---\nTHE PROMPT\n');
+      return [{ id: 'coordinator@market', root, installPath: root }];
+    };
+
+    it("lists the enabled plugins' items after the user's and the folder's, with the plugin and no path", async () => {
+      const listPlugins = vi.fn(async () => enabled());
+      const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me, platform: SKILLS, listPlugins } });
+      const r = await list(u, proj);
+      expect(JSON.parse(r.body).templates.slice(3)).toEqual([
+        { kind: 'skill', name: 'coordinator:coordinator', scope: 'plugin', plugin: 'coordinator', description: 'From the plugin' },
+        { kind: 'agent', name: 'coordinator:dev', scope: 'plugin', plugin: 'coordinator' },
+      ]);
+      expect(JSON.parse(r.body).templates[0]).toMatchObject({ name: 'coordinator', scope: 'user' });
+      expect(r.body).not.toContain(me);
+      expect(r.body).not.toMatch(/THE BODY|THE PROMPT|market/);
+      expect(listPlugins).toHaveBeenCalledWith(proj, undefined);
+    });
+
+    it('Windows: only the agents of the plugins', async () => {
+      const u = await start(fakeProvider(), { bg: { listLive: async () => [], home: me, platform: 'win32', listPlugins: async () => enabled() } });
+      expect(JSON.parse((await list(u, proj)).body).templates.map((t: { name: string }) => t.name)).toEqual(['code-reviewer', 'coordinator:dev']);
+    });
+
+    it('plugins that cannot be told: the rest is listed and says so, and a plugin template is refused', async () => {
+      const startFn = vi.fn(async () => ({ ok: true as const, bgId: BG }));
+      for (const listPlugins of [async () => null, async () => Promise.reject(new Error('boom'))]) {
+        const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, home: me, platform: SKILLS, listPlugins } });
+        const body = JSON.parse((await list(u, proj)).body);
+        expect(body.pluginsFailed).toBe(true);
+        expect(body.templates).toHaveLength(3);
+        const r = await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator:coordinator' } });
+        expect([r.status, JSON.parse(r.body).code]).toEqual([400, 'unknown-template']);
+        await hub!.close();
+        hub = undefined;
+      }
+      expect(startFn).not.toHaveBeenCalled();
+    });
+
+    it('a plugin agent starts with its full name; one not listed, or of a plugin not enabled, starts nothing', async () => {
+      const startFn = vi.fn(async () => ({ ok: true as const, bgId: BG }));
+      let on = enabled();
+      const listPlugins = vi.fn(async () => on);
+      const u = await start(fakeProvider(), { bg: { listLive: async () => [], start: startFn, home: me, listPlugins } });
+      expect((await post(u, { cwd: proj, template: { kind: 'agent', name: 'coordinator:other' } })).status).toBe(400);
+      expect(startFn).not.toHaveBeenCalled();
+      expect((await post(u, { cwd: proj, template: { kind: 'agent', name: 'coordinator:dev' } })).status).toBe(201);
+      expect(startFn).toHaveBeenCalledWith(expect.objectContaining({ agent: 'coordinator:dev' }));
+      on = [];
+      expect((await post(u, { cwd: proj, template: { kind: 'agent', name: 'coordinator:dev' } })).status).toBe(400);
+      expect(startFn).toHaveBeenCalledTimes(1);
+      // The user's own agent never waits for the plugins.
+      listPlugins.mockClear();
+      expect((await post(u, { cwd: proj, template: { kind: 'agent', name: 'code-reviewer' } })).status).toBe(201);
+      expect(listPlugins).not.toHaveBeenCalled();
+    });
+
+    it('a plugin skill is typed by its full name', async () => {
+      let typed: (v: string) => void = () => {};
+      const done = new Promise<string>((r) => (typed = r));
+      await register({ sessionId: SID, transcriptPath: '/t.jsonl', cwd: proj, pid: 7 });
+      const u = await start(fakeProvider(), { bg: { listLive: async () => [bgLive()], start: async () => ({ ok: true as const, bgId: BG }), type: async (_id, text) => typed(text), home: me, platform: SKILLS, listPlugins: async () => enabled(), templateWatch: { intervalMs: 1, sleep: () => new Promise((res) => setTimeout(res, 1)) } } });
+      expect((await post(u, { cwd: proj, template: { kind: 'skill', name: 'coordinator:coordinator' } })).status).toBe(201);
+      expect(await done).toBe('/coordinator:coordinator');
+    });
   });
 
   it('Windows: a skill template is refused before anything starts', async () => {

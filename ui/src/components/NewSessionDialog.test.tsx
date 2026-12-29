@@ -382,4 +382,171 @@ describe('NewSessionDialog start template (backlog idea 32)', () => {
     const f = await screen.findByRole('combobox', { name: 'Modelo de início' });
     await waitFor(() => expect(within(f).getAllByRole('option').map((o) => o.textContent)).toEqual(['Nenhum', 'coordinator', 'release (desta pasta)', 'code-reviewer']));
   });
+
+  describe('plugins, favorites and hidden (backlog idea 34)', () => {
+    const plugin = (name: string, kind: 'skill' | 'agent' = 'skill') => ({ kind, name, scope: 'plugin' as const, plugin: name.split(':')[0], description: `About ${name}` });
+    const full: StartTemplatesResponse = { templates: [...listing.templates, plugin('coordinator:coordinator'), plugin('tools:docs'), plugin('tools:tester', 'agent')] };
+    const options = () => within(field()).getAllByRole('option').map((o) => o.textContent);
+    const group = (name: string) => within(within(field()).getByRole('group', { name })).getAllByRole('option').map((o) => o.textContent);
+    const ready = () => waitFor(() => expect(field()).not.toBeDisabled());
+    const organize = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: /^Favorites and hidden/ }));
+    const start = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: 'Start' }));
+
+    it("a plugin's item shows its plugin, apart from the user's of the same name, and is sent and remembered by its full name", async () => {
+      const onStart = openWith(async () => full);
+      const user = userEvent.setup();
+      await ready();
+      expect(options()).toEqual(['None', 'coordinator', 'release (this folder)', 'coordinator (coordinator plugin)', 'docs (tools plugin)', 'code-reviewer', 'tester (tools plugin)']);
+      await user.selectOptions(field(), 'skill:coordinator:coordinator');
+      expect(screen.getByText(/^Typed as \/coordinator:coordinator once/)).toBeTruthy();
+      await start(user);
+      expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/billing', template: { kind: 'skill', name: 'coordinator:coordinator' } });
+      cleanup();
+      openWith(async () => full);
+      await waitFor(() => expect(field().value).toBe('skill:coordinator:coordinator'));
+    });
+
+    it('favorites come first and hidden ones leave the list, also the next time; showing one again puts it back', async () => {
+      openWith(async () => full);
+      const user = userEvent.setup();
+      await ready();
+      await organize(user);
+      await user.click(screen.getByRole('button', { name: 'Favorite: docs (tools plugin)' }));
+      await user.click(screen.getByRole('button', { name: 'Hide: release (this folder)' }));
+      expect(group('Favorites')).toEqual(['docs (tools plugin)']);
+      expect(group('Skills')).toEqual(['coordinator', 'coordinator (coordinator plugin)']);
+      cleanup();
+      openWith(async () => full);
+      await ready();
+      expect(options()[1]).toBe('docs (tools plugin)');
+      expect(options()).not.toContain('release (this folder)');
+      await user.click(screen.getByRole('button', { name: 'Favorites and hidden (1 hidden)…' }));
+      const back = within(screen.getByRole('list', { name: 'Hidden' })).getByRole('button', { name: 'Hide: release (this folder)' });
+      expect(back.getAttribute('aria-pressed')).toBe('true');
+      await user.click(back);
+      expect(options()).toContain('release (this folder)');
+      // The row stays where it was, so the mark can be undone in place.
+      expect(document.activeElement).toBe(back);
+    });
+
+    it('one mark at a time: hiding a favorite takes the star off, and a star shows a hidden one again', async () => {
+      openWith(async () => full);
+      const user = userEvent.setup();
+      await ready();
+      await organize(user);
+      const star = screen.getByRole('button', { name: 'Favorite: coordinator' });
+      const hide = screen.getByRole('button', { name: 'Hide: coordinator' });
+      await user.click(star);
+      await user.click(hide);
+      expect([star, hide].map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+      await user.click(star);
+      expect([star, hide].map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+    });
+
+    it('marks of templates that no longer exist, or a damaged record, break nothing and are kept', async () => {
+      const raw = JSON.stringify({ favorite: ['skill:gone:gone', 'skill:release'], hidden: ['agent:gone', 7] });
+      localStorage.setItem('acc.templateMarks', raw);
+      openWith(async () => full);
+      const user = userEvent.setup();
+      await ready();
+      expect(group('Favorites')).toEqual(['release (this folder)']);
+      // Nothing listed here is hidden, so the button counts none.
+      await user.click(screen.getByRole('button', { name: 'Favorites and hidden…' }));
+      await user.click(screen.getByRole('button', { name: 'Hide: docs (tools plugin)' }));
+      expect(JSON.parse(localStorage.getItem('acc.templateMarks')!)).toEqual({ favorite: ['skill:gone:gone', 'skill:release'], hidden: ['agent:gone', 'skill:tools:docs'] });
+      cleanup();
+      for (const bad of ['{', 'null', '[]', '{"favorite":3}']) {
+        localStorage.setItem('acc.templateMarks', bad);
+        openWith(async () => full);
+        await ready();
+        expect(options()).toHaveLength(7);
+        cleanup();
+      }
+    });
+
+    it('the remembered choice stays chosen when it is hidden', async () => {
+      localStorage.setItem('acc.lastTemplate', 'skill:tools:docs');
+      localStorage.setItem('acc.templateMarks', JSON.stringify({ favorite: [], hidden: ['skill:tools:docs'] }));
+      openWith(async () => full);
+      await waitFor(() => expect(field().value).toBe('skill:tools:docs'));
+    });
+
+    it('search narrows the rows by name, plugin or description; Enter there never starts the session', async () => {
+      const onStart = openWith(async () => full);
+      const user = userEvent.setup();
+      await ready();
+      await organize(user);
+      await user.type(screen.getByRole('searchbox', { name: 'Search skills and agents' }), 'TOOLS{Enter}');
+      expect(onStart).not.toHaveBeenCalled();
+      expect(screen.getAllByRole('button', { name: /^Favorite: / }).map((b) => b.getAttribute('aria-label'))).toEqual(['Favorite: docs (tools plugin)', 'Favorite: tester (tools plugin)']);
+      expect(screen.getByRole('status').textContent).toBe('2 found');
+      await user.type(screen.getByRole('searchbox', { name: 'Search skills and agents' }), 'zzz');
+      expect(screen.getByRole('status').textContent).toBe('Nothing matches.');
+    });
+
+    it('the rows are one Tab stop; arrows, Home and End move inside them', async () => {
+      openWith(async () => full);
+      const user = userEvent.setup();
+      await ready();
+      await organize(user);
+      const at = () => document.activeElement?.getAttribute('aria-label');
+      await user.click(screen.getByRole('searchbox', { name: 'Search skills and agents' }));
+      await user.tab();
+      expect(at()).toBe('Favorite: coordinator');
+      await user.keyboard('{ArrowDown}');
+      expect(at()).toBe('Favorite: release (this folder)');
+      await user.keyboard('{ArrowRight}{ArrowRight}');
+      expect(at()).toBe('Hide: release (this folder)');
+      await user.keyboard('{End}');
+      expect(at()).toBe('Hide: tester (tools plugin)');
+      await user.keyboard('{ArrowDown}{Home}{ArrowLeft}{ArrowUp}');
+      expect(at()).toBe('Favorite: coordinator');
+      await user.keyboard(' ');
+      expect(group('Favorites')).toEqual(['coordinator']);
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBe(document.activeElement);
+    });
+
+    it('plugins that cannot be told: the rest is offered, with a line saying so, and the remembered plugin choice is kept', async () => {
+      localStorage.setItem('acc.lastTemplate', 'skill:coordinator:coordinator');
+      const onStart = openWith(async () => ({ ...listing, pluginsFailed: true }));
+      const user = userEvent.setup();
+      expect(await screen.findByText(/^Couldn't check your plugins/)).toBeTruthy();
+      expect(field().value).toBe('');
+      await start(user);
+      expect(onStart).toHaveBeenCalledWith({ cwd: '/home/me/billing' });
+      expect(localStorage.getItem('acc.lastTemplate')).toBe('skill:coordinator:coordinator');
+      cleanup();
+      // Choosing None by hand is a choice.
+      openWith(async () => ({ ...listing, pluginsFailed: true }));
+      await ready();
+      await user.selectOptions(field(), 'skill:coordinator');
+      await user.selectOptions(field(), '');
+      await start(user);
+      expect(localStorage.getItem('acc.lastTemplate')).toBe('');
+    });
+
+    it('Start waits for the list only when there is a remembered template to look for', async () => {
+      const never = () => new Promise<StartTemplatesResponse>(() => {});
+      openWith(never);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).not.toBeDisabled());
+      expect(options()).toEqual(['Loading…']);
+      cleanup();
+      localStorage.setItem('acc.lastTemplate', 'skill:coordinator:coordinator');
+      let answer: (r: StartTemplatesResponse) => void = () => {};
+      openWith(() => new Promise((r) => (answer = r)));
+      await screen.findByRole('option', { name: '/home/me/billing' });
+      expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+      answer(full);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).not.toBeDisabled());
+      expect(field().value).toBe('skill:coordinator:coordinator');
+    });
+
+    it('pt-BR labels', async () => {
+      openWith(async () => full, undefined, 'pt-BR');
+      expect(await screen.findByRole('option', { name: 'coordinator (plugin coordinator)' })).toBeTruthy();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Favoritos e ocultos…' }));
+      expect(screen.getByRole('button', { name: 'Ocultar: docs (plugin tools)' })).toBeTruthy();
+    });
+  });
 });

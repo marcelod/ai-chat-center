@@ -11,11 +11,11 @@ import { isCcCommand } from '../core/ccCommand.js';
 import { isAgentName } from '../shared/skills.js';
 import { isValidCommand } from './bgSessions.js';
 
-/** A template name: ASCII letters, digits and - _ : only, starting with a letter or digit, at most 64. */
+/** A template name: ASCII letters, digits and - _ : only, starting with a letter or digit, at most 129. */
 export const isTemplateName = isAgentName;
 export const isTemplateKind = (v: unknown): v is StartTemplateKind => v === 'skill' || v === 'agent';
 
-/** At most this many templates are listed (skills and agents together). */
+/** At most this many of the user's and the folder's templates are listed; plugins have their own limits. */
 export const MAX_TEMPLATES = 100;
 /** At most this many entries of one skills or agents folder are looked at. */
 const MAX_ENTRIES = 200;
@@ -76,7 +76,7 @@ export function parseFrontmatter(text: string): Frontmatter | null {
   return out;
 }
 
-async function readHead(file: string): Promise<string | null> {
+export async function readHead(file: string): Promise<string | null> {
   let h: fs.FileHandle | undefined;
   try {
     const st = await fs.stat(file);
@@ -92,7 +92,7 @@ async function readHead(file: string): Promise<string | null> {
   }
 }
 
-async function entries(dir: string): Promise<string[]> {
+export async function entries(dir: string): Promise<string[]> {
   try {
     return (await fs.readdir(dir)).filter((n) => !n.startsWith('.')).sort().slice(0, MAX_ENTRIES);
   } catch {
@@ -100,7 +100,7 @@ async function entries(dir: string): Promise<string[]> {
   }
 }
 
-const brief = (d: string | undefined) => {
+export const brief = (d: string | undefined) => {
   if (!d) return undefined;
   return d.length > MAX_DESCRIPTION ? `${d.slice(0, MAX_DESCRIPTION - 1)}…` : d;
 };
