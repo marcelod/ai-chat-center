@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.19
+
+- Conversations that Resume had already continued in a copy before 0.11.18 now get their tag too, with the skill you first called in the original
+- A conversation whose beginning the app does not know no longer shows a later skill as the first one: it has no skill tag, and its list of skills still shows
+
 ## 0.11.18
 
 - A small tag shows what each connected session is for: the agent it was started with, or the first skill you called in the conversation. It is in the session list, the conversation header and the overview

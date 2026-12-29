@@ -7347,6 +7347,7 @@ var isAgentName = (v) => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9_:-]{0,
 var MAX_SKILLS = 30;
 
 // src/core/sessionSkills.ts
+var RULES = 2;
 var time = (iso) => iso ? Date.parse(iso) : NaN;
 function summarize(facts, base) {
   const uses = new Map((base?.uses ?? []).map((u) => [u.name, { ...u }]));
@@ -7403,14 +7404,16 @@ async function read(sid, reader) {
   const summary = isRecord(d) ? checked(d.summary) : null;
   if (!summary) return null;
   const base = checked(d.base);
-  return { summary, ...base ? { base } : {} };
+  return { summary, ...base ? { base } : {}, current: d.rules === RULES };
 }
-var storedSkills = async (sid, reader = plainReader) => (await read(sid, reader))?.summary ?? null;
+var keptSkills = (sid) => read(sid, plainReader);
 var chains2 = /* @__PURE__ */ new Map();
 function change2(sid, fn) {
   const run2 = (chains2.get(sid) ?? Promise.resolve()).then(async () => {
     const next = fn(await read(sid, plainReader));
-    if (next) await writeJsonAtomic(paths().skillsFile(sid), next);
+    if (!next) return;
+    const { current, ...kept } = next;
+    await writeJsonAtomic(paths().skillsFile(sid), { ...current ? { rules: RULES } : {}, ...kept });
   });
   const tail = run2.catch(() => {
   }).finally(() => {
@@ -7419,18 +7422,24 @@ function change2(sid, fn) {
   chains2.set(sid, tail);
   return run2;
 }
+var rebuilt = (facts, cur) => ({
+  ...cur?.base ? { base: cur.base } : {},
+  summary: summarize(facts, cur?.base),
+  current: !cur?.base || cur.current
+});
+var rebuildSkills = (sid, facts) => change2(sid, (cur) => rebuilt(facts, cur));
 async function currentSkills(sid, facts, reader = plainReader) {
   const kept = await read(sid, reader);
   if (!facts) return kept?.summary ?? null;
   const summary = summarize(facts, kept?.base);
   const same2 = (a) => JSON.stringify(a) === JSON.stringify(summary);
   if (kept ? !same2(kept.summary) : summary.agent || summary.uses.length > 0) {
-    await change2(sid, (cur) => ({ ...cur?.base ? { base: cur.base } : {}, summary: summarize(facts, cur?.base) })).catch(() => {
+    await change2(sid, (cur) => rebuilt(facts, cur)).catch(() => {
     });
   }
   return summary;
 }
-var carrySkills = (to, from) => change2(to, () => ({ base: from, summary: from }));
+var carrySkills = (to, from, own) => change2(to, () => ({ base: from, summary: own ? summarize(own, from) : from, current: true }));
 
 // src/shared/context.ts
 var DEFAULT_CONTEXT_WINDOW = 2e5;
@@ -8262,7 +8271,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.11.18";
+var VERSION = "0.11.19";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
@@ -8645,11 +8654,6 @@ function skillSignal(entry) {
   const { uuid, timestamp: at } = entry;
   if (typeof uuid !== "string" || typeof at !== "string" || Number.isNaN(Date.parse(at))) return null;
   if (entry.type === "system") return entry.subtype === "compact_boundary" ? { t: "compact" } : null;
-  if (entry.type === "attachment") {
-    const a = entry.attachment;
-    if (!isRecord2(a) || a.type !== "invoked_skills" || !Array.isArray(a.skills)) return null;
-    return a.skills.some((s) => isRecord2(s) && typeof s.name === "string" && !isCc(s.name)) ? { t: "restored" } : null;
-  }
   if (!isRecord2(entry.message)) return null;
   if (entry.type === "assistant") {
     const c = entry.message.content;
@@ -8691,11 +8695,11 @@ var SkillTracker = class {
   typed = null;
   /** Rows already counted: a repeated one counts once. */
   seen = /* @__PURE__ */ new Set();
-  /** Nothing of the conversation was seen yet / it began with a compaction (a copy). */
-  began = "no";
+  /** Something of the conversation was seen. */
+  began = false;
   /** While true every entry matters; otherwise only those that may hold a skill (see readSkills). */
   get needsAll() {
-    return this.typed !== null || this.began === "no";
+    return this.typed !== null || !this.began;
   }
   state() {
     return { loads: this.loads, ...this.agent ? { agent: this.agent } : {}, incomplete: this.incomplete };
@@ -8709,19 +8713,16 @@ var SkillTracker = class {
       this.loads = [];
       this.typed = null;
       this.incomplete = false;
-      this.began = "yes";
-      return;
-    }
-    if (s.t === "restored") {
-      if (this.began === "compact") this.incomplete = true;
+      this.began = true;
       return;
     }
     if (s.t === "compact") {
-      this.began = this.began === "no" ? "compact" : "yes";
+      if (!this.began) this.incomplete = true;
+      this.began = true;
       this.typed = null;
       return;
     }
-    if (this.began === "no" || s.t === "command" || s.t === "loaded") this.began = "yes";
+    this.began = true;
     const typed2 = this.typed;
     if (s.t === "command") {
       this.typed = s;
@@ -8773,7 +8774,7 @@ var SkillLog = class {
     return this.held ? void 0 : this.tracker.state();
   }
 };
-var MARKERS = ['"invokedSkill"', "<command-name>", '"attributionSkill"', '"agent-setting"', '"compact_boundary"', '"invoked_skills"'].map((s) => Buffer.from(s));
+var MARKERS = ['"invokedSkill"', "<command-name>", '"attributionSkill"', '"agent-setting"', '"compact_boundary"'].map((s) => Buffer.from(s));
 var CHUNK = 1024 * 1024;
 async function readSkills(file, end = Infinity) {
   const tracker = new SkillTracker();
@@ -11094,12 +11095,17 @@ var TranscriptState = class {
     }
     return known;
   }
-  /** Starts the readings skills() asked for, in the background: called once a list is built, so none delays it. */
-  scanSkills() {
+  /**
+   * Starts the readings skills() asked for, in the background: called once a list is built, so none delays it. `then`
+   * runs after them, in the same queue (see SkillRecovery).
+   */
+  scanSkills(then) {
     for (const { sid, reader } of this.toScan.splice(0)) {
       this.skillScans = this.skillScans.then(() => this.readers.get(sid)?.reader === reader ? reader.readHeadSkills() : void 0).catch(() => {
       });
     }
+    if (then) this.skillScans = this.skillScans.then(then).catch(() => {
+    });
   }
   /** Whether an ended session's transcript has lines the hub cannot read. */
   endedUnrecognized(sid) {
@@ -11679,6 +11685,70 @@ function resumeView(sid, connectedAt, now = Date.now()) {
   return { resuming: true };
 }
 
+// src/hub/skillRecovery.ts
+var readFacts = async (reg) => {
+  const now = await getRegistration(reg.sessionId) ?? reg;
+  return readSkills(now.transcriptPath).then((t) => t.state(), () => null);
+};
+async function inheritedSkills(from, read2 = readFacts, copy) {
+  const kept = await keptSkills(from.sessionId);
+  const facts = await read2(from);
+  if (!facts) return kept?.summary ?? null;
+  const id = (l) => `${l.at} ${l.name}`;
+  const known = new Set(facts.loads.map(id));
+  const own = (await copy?.())?.loads.find((l) => !known.has(id(l)));
+  const loads = own ? facts.loads.filter((l) => Date.parse(l.at) < Date.parse(own.at)) : facts.loads;
+  return summarize({ ...facts, loads }, kept?.base);
+}
+var SkillRecovery = class {
+  tried = /* @__PURE__ */ new Set();
+  /** Undefined when there is no session not looked at yet. `known`: facts the hub already has, not read again. */
+  next(regs, known) {
+    const todo = regs.filter((r) => !isRemoved(r) && !this.tried.has(r.sessionId));
+    if (todo.length === 0) return void 0;
+    for (const r of todo) this.tried.add(r.sessionId);
+    return async () => {
+      const originals = new Map(regs.flatMap((r) => r.continuedAs ? [[r.continuedAs, r]] : []));
+      const facts = /* @__PURE__ */ new Map();
+      const read2 = (reg) => {
+        const sid = reg.sessionId;
+        if (!facts.has(sid)) facts.set(sid, Promise.resolve(known(sid) ?? readFacts(reg)));
+        return facts.get(sid);
+      };
+      const settled = /* @__PURE__ */ new Map();
+      const settle = (reg) => {
+        const sid = reg.sessionId;
+        const seen = settled.get(sid);
+        if (seen) return seen;
+        settled.set(sid, Promise.resolve(false));
+        const run2 = this.settle(reg, originals.get(sid), read2, settle).catch(() => false);
+        settled.set(sid, run2);
+        return run2;
+      };
+      for (const r of todo) await settle(r);
+    };
+  }
+  async settle(reg, from, read2, settle) {
+    const sid = reg.sessionId;
+    const above = from ? await settle(from) : false;
+    const kept = await keptSkills(sid);
+    if (from && (above || !kept?.base || !kept.current)) {
+      const base = await inheritedSkills(from, read2, () => read2(reg));
+      if (base) {
+        const own2 = await read2(reg);
+        if (!own2 && kept) return false;
+        await carrySkills(sid, base, own2 ?? void 0);
+        return true;
+      }
+    }
+    if (!kept || kept.current) return false;
+    const own = await read2(reg);
+    if (!own) return false;
+    await rebuildSkills(sid, own);
+    return true;
+  }
+};
+
 // src/hub/continuations.ts
 var isPendingCopy = (continuedAs) => !!continuedAs && /^[0-9a-f]{8}$/.test(continuedAs);
 function findCopy(regs, from, short) {
@@ -11693,13 +11763,6 @@ async function carryOver(from, to) {
     await setPinned(to, true);
     await setPinned(from, false);
   }
-}
-async function carrySkillsOver(from, to) {
-  const kept = await storedSkills(from.sessionId);
-  const own = await readSkills(from.transcriptPath).then((r) => r.state(), () => null);
-  const read2 = own && !(kept && own.incomplete) ? summarize(own) : null;
-  const skills = read2 ?? kept;
-  if (skills && (skills.agent || skills.uses.length > 0)) await carrySkills(to, skills);
 }
 var chain = Promise.resolve();
 function linkContinuations(regs, log) {
@@ -11724,7 +11787,7 @@ async function link(regs, log) {
         continue;
       }
       await carryOver(old.sessionId, copy.sessionId);
-      await carrySkillsOver(cur, copy.sessionId).catch(() => {
+      await inheritedSkills(cur).then((s) => s ? carrySkills(copy.sessionId, s) : void 0).catch(() => {
       });
       const next = await updateRegistration(old.sessionId, { continuedAs: copy.sessionId });
       if (!next) continue;
@@ -11806,6 +11869,7 @@ var ClaudeCodeProvider = class {
   snapshot = null;
   /** Bumped by invalidateSessions: a list whose build started before is not kept as the snapshot. */
   snapshotGen = 0;
+  skillRecovery = new SkillRecovery();
   now;
   alive;
   log;
@@ -11907,7 +11971,7 @@ var ClaudeCodeProvider = class {
       return await this.build(regs, located, gen);
     } finally {
       this.files.sweep();
-      this.transcripts.scanSkills();
+      this.transcripts.scanSkills(this.skillRecovery.next(regs, (sid) => this.transcripts.reader(sid)?.skills()));
     }
   }
   async build(regs, located, gen) {
