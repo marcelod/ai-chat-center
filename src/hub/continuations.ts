@@ -11,10 +11,10 @@ import { getDisplayName, setDisplayName } from '../core/names.js';
 import { isPinned, setPinned } from '../core/pins.js';
 import { copyBackground, getBackground } from '../core/background.js';
 import { copySides } from '../core/sideQuestions.js';
-import { carrySkills, storedSkills, summarize } from '../core/sessionSkills.js';
+import { carrySkills } from '../core/sessionSkills.js';
 import { getRegistration, isActive, isRemoved, updateRegistration, type Registration } from '../core/registry.js';
-import { readSkills } from './transcript/skills.js';
 import { endResume } from './resumeState.js';
+import { inheritedSkills } from './skillRecovery.js';
 
 /** A copy not registered yet: `continuedAs` still holds its 8-hex background id. */
 export const isPendingCopy = (continuedAs: string | undefined): continuedAs is string => !!continuedAs && /^[0-9a-f]{8}$/.test(continuedAs);
@@ -38,20 +38,6 @@ export async function carryOver(from: string, to: string): Promise<void> {
     await setPinned(to, true);
     await setPinned(from, false);
   }
-}
-
-/**
- * The skills and the agent of `from` also go to `to`: a copy's transcript starts at the last compaction, so it may
- * not hold the skill that defines the conversation. One light pass over the old transcript, once per copy; when it
- * cannot be read, what the app kept of it.
- */
-export async function carrySkillsOver(from: Registration, to: string): Promise<void> {
-  const kept = await storedSkills(from.sessionId);
-  const own = await readSkills(from.transcriptPath).then((r) => r.state(), () => null);
-  // Kept wins when the transcript alone is less: `from` may be a copy itself.
-  const read = own && !(kept && own.incomplete) ? summarize(own) : null;
-  const skills = read ?? kept;
-  if (skills && (skills.agent || skills.uses.length > 0)) await carrySkills(to, skills);
 }
 
 let chain: Promise<unknown> = Promise.resolve();
@@ -84,7 +70,8 @@ async function link(regs: Registration[], log?: (msg: string) => void): Promise<
         continue;
       }
       await carryOver(old.sessionId, copy.sessionId);
-      await carrySkillsOver(cur, copy.sessionId).catch(() => {});
+      // Also when there are none: the copy's beginning is then known, and its first skill is the first one.
+      await inheritedSkills(cur).then((s) => (s ? carrySkills(copy.sessionId, s) : undefined)).catch(() => {});
       const next = await updateRegistration(old.sessionId, { continuedAs: copy.sessionId });
       if (!next) continue;
       endResume(old.sessionId);

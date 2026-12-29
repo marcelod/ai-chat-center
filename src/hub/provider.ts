@@ -29,6 +29,7 @@ import { SessionDisconnectedError, assertSameProtocol, type Provider } from './p
 import { createClaudeProcessCheck } from '../hooks/parentClaude.js';
 import { resumeView } from './resumeState.js';
 import { isPendingCopy, linkContinuations } from './continuations.js';
+import { SkillRecovery } from './skillRecovery.js';
 import { currentSuggestion } from './nextSuggestion.js';
 
 export type { LiveSession, SessionView, ProviderChange };
@@ -87,6 +88,7 @@ export class ClaudeCodeProvider implements Provider {
   private snapshot: { at: number; value: SessionsResponse } | null = null;
   /** Bumped by invalidateSessions: a list whose build started before is not kept as the snapshot. */
   private snapshotGen = 0;
+  private readonly skillRecovery = new SkillRecovery();
   private readonly now: () => number;
   private readonly alive: (pid: number) => boolean;
   private readonly log?: (msg: string) => void;
@@ -202,7 +204,7 @@ export class ClaudeCodeProvider implements Provider {
       return await this.build(regs, located, gen);
     } finally {
       this.files.sweep();
-      this.transcripts.scanSkills();
+      this.transcripts.scanSkills(this.skillRecovery.next(regs, (sid) => this.transcripts.reader(sid)?.skills()));
     }
   }
 

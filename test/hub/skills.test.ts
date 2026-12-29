@@ -23,6 +23,9 @@ const FIXTURES = fileURLToPath(new URL('../fixtures/claude-code/', import.meta.u
 const T0 = Date.parse('2026-01-01T00:00:00Z');
 const ts = (min: number) => new Date(T0 + min * 60_000).toISOString();
 
+// Passes through, so that a test can count the readings.
+vi.mock('../../src/hub/transcript/skills.js', { spy: true });
+
 let n = 0;
 type Row = Record<string, unknown>;
 const user = (min: number, content: unknown, o: Row = {}): Row => ({ type: 'user', uuid: `u${++n}`, timestamp: ts(min), origin: { kind: 'human' }, message: { role: 'user', content }, ...o });
@@ -153,9 +156,14 @@ describe('/clear, compaction and names', () => {
     expect(roleOf(s)?.name).toBe('x');
     expect(s.uses).toMatchObject([{ name: 'x', you: 1 }, { name: 'y', you: 1 }]);
   });
-  it('a copy that starts at a compaction with no skill but /cc is complete, also after its next compaction', async () => {
-    const s = await of([...compact(1, 'ai-chat-center:cc'), ...typed(2, 'x'), ...compact(3, 'x')]);
-    expect(roleOf(s)?.name).toBe('x');
+  it('a transcript that begins at a compaction: no main skill, whatever was restored there; the list and the agent stay', async () => {
+    for (const restored of [['ai-chat-center:cc'], [], ['y']]) {
+      const rows = [...compact(1, ...restored), ...typed(2, 'x'), ...compact(3, 'x')];
+      const s = await of(rows);
+      expect(roleOf(s)).toBeUndefined();
+      expect(names(s)).toEqual(['x']);
+      expect(roleOf(await of([{ type: 'agent-setting', agentSetting: 'reviewer' }, ...rows]))).toEqual({ kind: 'agent', name: 'reviewer' });
+    }
   });
   it('invalid names are left out', async () => {
     const bad = ['', '../../etc', '/home/me/x', 'a b', '<b>', 'x'.repeat(101), 'a\nb'];
@@ -274,7 +282,8 @@ describe('the session list', () => {
     const good = { name: 'ok', origin: 'user', firstAt: ts(1), you: 1, claude: 0 };
     const kept = async (v: unknown) => {
       fs.mkdirSync(path.dirname(paths().skillsFile(SID)), { recursive: true });
-      fs.writeFileSync(paths().skillsFile(SID), JSON.stringify(v));
+      // Current rules: nothing is looked at again while the test writes the next one.
+      fs.writeFileSync(paths().skillsFile(SID), JSON.stringify(v && typeof v === 'object' ? { rules: 2, ...v } : v));
       return (await provider().listSessions()).connected[0];
     };
     for (const v of [null, 5, [], {}, { summary: [] }, { summary: { uses: 'x' } }, { summary: { uses: [null, 3, {}] } }]) {
@@ -317,6 +326,119 @@ describe('the session list', () => {
     // The transcript says it again on every list: still the same.
     await currentSkills(COPY, { loads: [], incomplete: true });
     expect((await storedSkills(COPY))?.main).toBe('coordinator');
+  });
+
+  describe('links made before 0.11.19', () => {
+    const COPY2 = '33333333-0000-4000-8000-000000000003';
+    const cc = 'ai-chat-center:cc';
+    const oldStyle = (min: number, name: string) => [command(min, name), reply(min, { attributionSkill: name })];
+    const orig = [...typed(0, cc), ...oldStyle(1, 'coordinator'), ...compact(2, cc)];
+    const middle = [...orig.slice(-4), ...typed(3, 'plan'), ...compact(4, cc)];
+    const last = [...middle.slice(-4), ...typed(5, 'plan'), ...typed(6, 'later')];
+    const ended = async (sid: string, rows: Row[] | null, patch: Parameters<typeof updateRegistration>[1] = {}) => {
+      await reg(sid, rows ? write(rows, `${sid}.jsonl`) : path.join(dir, 'gone.jsonl'));
+      await markDisconnected(sid, 'exited');
+      await updateRegistration(sid, patch);
+    };
+    /** What 0.11.18 kept: no `rules`. */
+    const keep018 = (sid: string, v: unknown) => {
+      fs.mkdirSync(path.dirname(paths().skillsFile(sid)), { recursive: true });
+      fs.writeFileSync(paths().skillsFile(sid), JSON.stringify(v));
+    };
+    const of2 = (l: Awaited<ReturnType<ClaudeCodeProvider['listSessions']>>, sid: string) => l.connected.find((s) => s.sessionId === sid)!;
+    const used = (s: { skills?: { name: string; you: number }[] }) => s.skills?.map((u) => [u.name, u.you]);
+    /** The list after the background readings of the first one. */
+    const settled = async (p: ClaudeCodeProvider) => {
+      await p.listSessions();
+      await (p as unknown as { transcripts: { skillScans: Promise<unknown> } }).transcripts.skillScans;
+      return p.listSessions();
+    };
+    const opened = async (fn: () => Promise<unknown>) => {
+      const before = vi.mocked(readSkills).mock.calls.length;
+      await fn();
+      return vi.mocked(readSkills).mock.calls.length - before;
+    };
+
+    it('a chain of two copies, its originals removed from the app: the first skill, its first time, nothing counted twice', async () => {
+      await ended(SID, orig, { continuedAs: COPY, removedAt: ts(9) });
+      await ended(COPY, middle, { continuedAs: COPY2, removedAt: ts(9) });
+      await reg(COPY2, write(last, 'last.jsonl'));
+      const p = provider(COPY2);
+      expect((await p.listSessions()).connected[0].role).toBeUndefined(); // not on the first list's path
+      const s = of2(await until(p, (l) => !!l.connected[0].role), COPY2);
+      expect(s.role).toEqual({ kind: 'skill', name: 'coordinator' });
+      expect(s.skills?.[0]).toEqual({ name: 'coordinator', firstAt: ts(1), you: 1, claude: 0 });
+      expect(used(s)).toEqual([['coordinator', 1], ['plan', 2], ['later', 1]]);
+      expect((await storedSkills(COPY))?.uses.map((u) => [u.name, u.you])).toEqual([['coordinator', 1], ['plan', 1]]);
+    });
+
+    it('once: neither later lists nor a new hub read the chain again', async () => {
+      await ended(SID, orig, { continuedAs: COPY });
+      await ended(COPY, middle);
+      const p = provider();
+      expect(await opened(() => settled(p))).toBe(2);
+      expect(of2(await p.listSessions(), COPY).role?.name).toBe('coordinator');
+      expect(await opened(async () => [await settled(p), await settled(provider())])).toBe(0);
+      // Also when the original had no skill: that is an answer too.
+      await ended(SID, [reply(0), ...compact(2)], { continuedAs: COPY2 });
+      await ended(COPY2, [...compact(2), ...typed(5, 'mine')]);
+      expect(of2(await settled(provider()), COPY2).role?.name).toBe('mine');
+      expect(await opened(() => settled(provider()))).toBe(0);
+    });
+
+    it('a copy that already counted its own, ended and long: it takes the original\'s and keeps its counts', async () => {
+      const talk = longChat().slice(3, -4);
+      await ended(SID, orig, { continuedAs: COPY });
+      await ended(COPY, [...middle, ...talk]);
+      keep018(COPY, { summary: { main: 'plan', uses: [{ name: 'plan', origin: 'user', firstAt: ts(3), you: 1, claude: 0 }], until: ts(3) } });
+      const s = of2(await settled(provider()), COPY);
+      expect(s.role?.name).toBe('coordinator');
+      expect(used(s)).toEqual([['coordinator', 1], ['plan', 1]]);
+    });
+
+    it('the original went on after the copy was made: the copy keeps what it counted, and does not take the rest', async () => {
+      await ended(SID, [...orig, ...typed(20, 'elsewhere')], { continuedAs: COPY });
+      await ended(COPY, middle);
+      expect(used(of2(await settled(provider()), COPY))).toEqual([['coordinator', 1], ['plan', 1]]);
+    });
+
+    it('a missing original: no tag, the list stays, and it is tried once per hub run', async () => {
+      await ended(SID, null, { continuedAs: COPY });
+      await ended(COPY, middle);
+      const p = provider();
+      expect(await opened(async () => [await settled(p), await settled(p), await settled(p)])).toBe(1);
+      const s = of2(await p.listSessions(), COPY);
+      expect(s.role).toBeUndefined();
+      expect(used(s)).toEqual([['plan', 1]]);
+    });
+
+    it('links in a circle end', async () => {
+      await ended(SID, middle, { continuedAs: COPY });
+      await ended(COPY, middle, { continuedAs: SID });
+      expect(of2(await settled(provider()), COPY).role).toBeUndefined();
+    });
+
+    it('a wrong tag kept by 0.11.18 for an ended long copy goes away; a right one stays', async () => {
+      const talk = longChat().slice(3, -4);
+      const uses = [{ name: 'plan', origin: 'user', firstAt: ts(3), you: 1, claude: 0 }];
+      await ended(COPY, [...middle, ...talk]);
+      await ended(COPY2, [...typed(3, 'plan'), ...compact(4, 'plan'), ...talk]);
+      for (const sid of [COPY, COPY2]) keep018(sid, { summary: { main: 'plan', uses, until: ts(3) } });
+      const l = await settled(provider());
+      expect([of2(l, COPY).role, used(of2(l, COPY))]).toEqual([undefined, [['plan', 1]]]);
+      expect(of2(l, COPY2).role?.name).toBe('plan');
+      expect(await opened(() => settled(provider()))).toBe(0);
+    });
+  });
+
+  it('a copy of a conversation without skills: its beginning is known, so its first skill is the main one', async () => {
+    await reg(SID, write([reply(0), ...compact(1)], 'old.jsonl'));
+    await markDisconnected(SID, 'exited');
+    await updateRegistration(SID, { continuedAs: COPY.slice(0, 8) });
+    await reg(COPY, write([...compact(1), ...typed(5, 'mine')], 'copy.jsonl'));
+    await linkContinuations(await listRegistrations());
+    const s = (await provider(COPY).listSessions()).connected.find((x) => x.sessionId === COPY)!;
+    expect(s.role?.name).toBe('mine');
   });
 
   it('is deleted with the data of the session', async () => {

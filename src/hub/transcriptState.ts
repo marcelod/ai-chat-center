@@ -119,11 +119,15 @@ export class TranscriptState {
     return known;
   }
 
-  /** Starts the readings skills() asked for, in the background: called once a list is built, so none delays it. */
-  scanSkills(): void {
+  /**
+   * Starts the readings skills() asked for, in the background: called once a list is built, so none delays it. `then`
+   * runs after them, in the same queue (see SkillRecovery).
+   */
+  scanSkills(then?: () => Promise<void>): void {
     for (const { sid, reader } of this.toScan.splice(0)) {
       this.skillScans = this.skillScans.then(() => (this.readers.get(sid)?.reader === reader ? reader.readHeadSkills() : undefined)).catch(() => {});
     }
+    if (then) this.skillScans = this.skillScans.then(then).catch(() => {});
   }
 
   /** Whether an ended session's transcript has lines the hub cannot read. */

@@ -18,8 +18,13 @@ export type SkillSummary = {
   incomplete?: true;
 };
 
-/** `base`: what the conversation this one is a copy of had. */
-type SkillFile = { summary: SkillSummary; base?: SkillSummary };
+/**
+ * `base`: what the conversation this one is a copy of had. `current`: written under the rules of now; 0.11.18 took a
+ * transcript that begins at a compaction for complete when only /cc was restored there (hub/skillRecovery.ts).
+ */
+type SkillFile = { summary: SkillSummary; base?: SkillSummary; current: boolean };
+/** The rules a file was written under, its `rules` (none: 0.11.18). */
+const RULES = 2;
 
 /** What the transcript says (hub/transcript/skills.ts). */
 export type SkillFacts = { loads: readonly { name: string; origin?: SkillOrigin; by: 'you' | 'claude'; at: string }[]; agent?: string; incomplete: boolean };
@@ -92,8 +97,11 @@ async function read(sid: string, reader: StateReader): Promise<SkillFile | null>
   const summary = isRecord(d) ? checked(d.summary) : null;
   if (!summary) return null;
   const base = checked(d!.base);
-  return { summary, ...(base ? { base } : {}) };
+  return { summary, ...(base ? { base } : {}), current: d!.rules === RULES };
 }
+
+/** All that is kept of a session, read from the disk now. */
+export const keptSkills = (sid: string): Promise<SkillFile | null> => read(sid, plainReader);
 
 export const storedSkills = async (sid: string, reader: StateReader = plainReader): Promise<SkillSummary | null> => (await read(sid, reader))?.summary ?? null;
 
@@ -102,7 +110,9 @@ const chains = new Map<string, Promise<unknown>>();
 function change(sid: string, fn: (cur: SkillFile | null) => SkillFile | null): Promise<void> {
   const run = (chains.get(sid) ?? Promise.resolve()).then(async () => {
     const next = fn(await read(sid, plainReader));
-    if (next) await writeJsonAtomic(paths().skillsFile(sid), next);
+    if (!next) return;
+    const { current, ...kept } = next;
+    await writeJsonAtomic(paths().skillsFile(sid), { ...(current ? { rules: RULES } : {}), ...kept });
   });
   const tail = run.catch(() => {}).finally(() => {
     if (chains.get(sid) === tail) chains.delete(sid);
@@ -110,6 +120,14 @@ function change(sid: string, fn: (cur: SkillFile | null) => SkillFile | null): P
   chains.set(sid, tail);
   return run;
 }
+
+/** A base from older rules stays one until it is taken again. */
+const rebuilt = (facts: SkillFacts, cur: SkillFile | null): SkillFile => ({
+  ...(cur?.base ? { base: cur.base } : {}), summary: summarize(facts, cur?.base), current: !cur?.base || cur.current,
+});
+
+/** Writes the session's summary again, from its whole transcript. */
+export const rebuildSkills = (sid: string, facts: SkillFacts): Promise<void> => change(sid, (cur) => rebuilt(facts, cur));
 
 /**
  * The session's skills now, from what its transcript says (undefined: not read yet) and what is kept; what is kept
@@ -121,10 +139,11 @@ export async function currentSkills(sid: string, facts: SkillFacts | undefined, 
   const summary = summarize(facts, kept?.base);
   const same = (a: SkillSummary | undefined) => JSON.stringify(a) === JSON.stringify(summary);
   if (kept ? !same(kept.summary) : summary.agent || summary.uses.length > 0) {
-    await change(sid, (cur) => ({ ...(cur?.base ? { base: cur.base } : {}), summary: summarize(facts, cur?.base) })).catch(() => {});
+    await change(sid, (cur) => rebuilt(facts, cur)).catch(() => {});
   }
   return summary;
 }
 
-/** `to` continues the conversation whose skills are `from` (a Resume that became a copy). */
-export const carrySkills = (to: string, from: SkillSummary): Promise<void> => change(to, () => ({ base: from, summary: from }));
+/** `to` continues the conversation whose skills are `from` (a Resume that became a copy); `own`: what its transcript says. */
+export const carrySkills = (to: string, from: SkillSummary, own?: SkillFacts): Promise<void> =>
+  change(to, () => ({ base: from, summary: own ? summarize(own, from) : from, current: true }));

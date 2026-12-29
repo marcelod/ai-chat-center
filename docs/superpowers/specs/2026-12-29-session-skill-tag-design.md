@@ -1,6 +1,6 @@
 # Session role tag: the skill or the agent that defines a session
 
-Round of 2026-12-29, version 0.11.18. Observed on Claude Code 2.1.299 to 2.1.358 (live tests on 2.1.358).
+Round of 2026-12-29, version 0.11.18; copies corrected in 0.11.19. Observed on Claude Code 2.1.299 to 2.1.358 (live tests on 2.1.358).
 
 ## Goal
 
@@ -11,7 +11,7 @@ A discreet tag that says what a session is for: the agent it was started with, o
 | Question | Finding | Seen in |
 | --- | --- | --- |
 | Who called a skill | Typed: a command row (`<command-name>/x</command-name>`, `origin.kind: "human"`), then its child, an `isMeta` row with `invokedSkill: { name, path }`. Called by Claude (Skill tool): the same `isMeta` row with `sourceToolUseID`. | 2.1.346 to 2.1.358: 104 rows, no exception |
-| Compaction | No new `invokedSkill` row. One `invoked_skills` attachment: names only, without who called or the order. | 2.1.358 |
+| Compaction | No new `invokedSkill` row. One `invoked_skills` attachment: without who called or the order, and it may leave out a skill called before (a real copy lists only `/cc`, after a typed `/coordinator`). So it is not used. | 2.1.353, 2.1.358 |
 | `/clear` | A new session id and a new file. | 2.1.299 to 2.1.358 |
 | Resume that becomes a copy, fork | A new file that repeats rows with their ids and times, but starts at the last compaction: earlier skill rows are not in it. | 2.1.358 |
 | Starting agent | `agent-setting` rows (`agentSetting`), repeated on every turn, also after `/clear` and in a fork. So nothing has to be stored when the app creates the session. | 2.1.358 |
@@ -29,7 +29,7 @@ Also:
 - Main tag: the agent; else the first skill the person called. It never changes later in the conversation. `/cc` never counts, nor do built-in commands (they load no skill).
 - Claude Code's catch-all agent, `claude`, is ignored: it says nothing about the role.
 - Only skills Claude called: no main tag; the header shows "N skills".
-- In doubt, no tag. A copy that starts at a compaction which restored skills, and that the app did not link to its original, is such a case: which skill came first is not in the file. Its list of skills still shows.
+- In doubt, no tag. A transcript that begins at a compaction, and whose original the app does not know, is such a case, whatever that compaction restored: what was called before is not in the file. Its list of skills still shows, and so does the agent. A conversation compacted in its own file keeps its tag.
 - A skill named in an app message to a terminal session arrives as text. If Claude then loads it, it counts as Claude's.
 
 ## Reading
@@ -37,8 +37,12 @@ Also:
 - The transcript parser takes the signals as it reads (`src/hub/transcript/skills.ts`); nothing is read twice.
 - The hub reads only the last 64 KB of a long transcript until the conversation is opened. The part before it gets one light pass: chunks of 1 MB, and only the lines with a marker are parsed. It runs once per reader, one transcript at a time, after the list is built, so the tag of a long conversation comes with a later list.
 - `~/.ai-chat-center/skills/<sid>.json` keeps the summary: names, origins, times and counts, never a skill's text or path. It serves ended sessions, the first list after a hub start, and copies made by Resume: the copy starts from the original's summary, and rows it repeats are not counted again. It is deleted with the session's other data, and read back with the same checks as the transcript (a damaged entry is left out).
+- Copies linked before 0.11.18 have nothing from their original. After a list is built, in the same queue as the light passes, the hub looks once per run at each listed session (`src/hub/skillRecovery.ts`): it goes up the `continuedAs` links, also through sessions removed from the app, and rebuilds each copy from the oldest on, from the transcripts. Each transcript is read at most once, and not again when its reader already has the facts. The result is kept (also "the original had none"), so the next hub run reads nothing. When the original cannot be read, that is one failed open per hub run.
+- A copy's own counts come from its transcript again, on top of the original's. If the original went on after the copy was made, what it loaded since the copy's first own load is left out.
+- The file has `rules: 2`. One without it (0.11.18) is rebuilt once from the transcript, as it may hold a main skill that is not the first.
+- Cost on a real chain (16.7 MB, 2.6 MB and a live 7.7 MB): 44 to 60 ms in the background, once; under 1 ms on the next hub run.
 - Limits: 30 different skills (the main one always kept), 500 loads, names up to 100 characters in a closed set of characters.
-- Not connected sessions have no tag: the hub does not read their transcripts for the list. Sessions that ended before this version have one only when the transcript fits in the 64 KB already read.
+- Not connected sessions have no tag: the hub does not read their transcripts for the list. Sessions that ended before 0.11.18, other than those copies, have one only when the transcript fits in the 64 KB already read.
 
 Cold start, on real transcripts, all as connected sessions (before → after):
 

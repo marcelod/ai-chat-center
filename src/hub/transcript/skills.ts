@@ -3,7 +3,8 @@
 //  - a skill the person typed: a user row with `<command-name>/x</command-name>` and `origin.kind: "human"`, then
 //    its child, an `isMeta` row with `invokedSkill: { name, path }`;
 //  - a skill Claude loaded (the Skill tool): the same `isMeta` row, with `sourceToolUseID`;
-//  - a compaction loads nothing again: it writes one `invoked_skills` attachment;
+//  - a compaction loads nothing again. Its `invoked_skills` attachment is not used: it may leave out a skill called
+//    before (2.1.353 and 2.1.358: only /cc, after a typed /coordinator);
 //  - the main agent (`--agent`): `agent-setting` rows, without uuid or time, repeated on every turn.
 // Before 2.1.346 only the replies say it (`attributionSkill`): used just for a command the person typed.
 // Only names, origins, times and counts leave this module: never a skill's content or path.
@@ -19,8 +20,8 @@ export type SkillState = {
   loads: readonly SkillLoad[];
   agent?: string;
   /**
-   * The transcript is a copy that starts at a compaction which restored skills: who called them, and which came
-   * first, is not in it.
+   * The transcript begins at a compaction (a copy): what was called before, and so which skill came first, is not in
+   * it.
    */
   incomplete: boolean;
 };
@@ -47,8 +48,7 @@ export type SkillSignal =
   | { t: 'talk' }
   | { t: 'agent'; name: string }
   | { t: 'clear' }
-  | { t: 'compact' }
-  | { t: 'restored' };
+  | { t: 'compact' };
 
 /** The command row Claude Code writes starts with its tags; a prompt that only quotes them does not. */
 const COMMAND = /^\s*(?:<command-message>[^<]*<\/command-message>\s*)?<command-name>\s*\/([^<\s]+)\s*<\/command-name>/;
@@ -67,11 +67,6 @@ export function skillSignal(entry: unknown): SkillSignal | null {
   const { uuid, timestamp: at } = entry;
   if (typeof uuid !== 'string' || typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null;
   if (entry.type === 'system') return entry.subtype === 'compact_boundary' ? { t: 'compact' } : null;
-  if (entry.type === 'attachment') {
-    const a = entry.attachment;
-    if (!isRecord(a) || a.type !== 'invoked_skills' || !Array.isArray(a.skills)) return null;
-    return a.skills.some((s) => isRecord(s) && typeof s.name === 'string' && !isCc(s.name)) ? { t: 'restored' } : null;
-  }
   if (!isRecord(entry.message)) return null;
   if (entry.type === 'assistant') {
     const c = entry.message.content;
@@ -114,12 +109,12 @@ export class SkillTracker {
   private typed: Extract<SkillSignal, { t: 'command' }> | null = null;
   /** Rows already counted: a repeated one counts once. */
   private seen = new Set<string>();
-  /** Nothing of the conversation was seen yet / it began with a compaction (a copy). */
-  private began: 'no' | 'compact' | 'yes' = 'no';
+  /** Something of the conversation was seen. */
+  private began = false;
 
   /** While true every entry matters; otherwise only those that may hold a skill (see readSkills). */
   get needsAll(): boolean {
-    return this.typed !== null || this.began === 'no';
+    return this.typed !== null || !this.began;
   }
 
   state(): SkillState {
@@ -136,20 +131,16 @@ export class SkillTracker {
       this.loads = [];
       this.typed = null;
       this.incomplete = false;
-      this.began = 'yes';
-      return;
-    }
-    if (s.t === 'restored') {
-      if (this.began === 'compact') this.incomplete = true;
+      this.began = true;
       return;
     }
     if (s.t === 'compact') {
-      this.began = this.began === 'no' ? 'compact' : 'yes';
+      if (!this.began) this.incomplete = true;
+      this.began = true;
       this.typed = null;
       return;
     }
-    // Rows copied along with that compaction come before its attachment, but never a command or a skill.
-    if (this.began === 'no' || s.t === 'command' || s.t === 'loaded') this.began = 'yes';
+    this.began = true;
     const typed = this.typed;
     if (s.t === 'command') {
       this.typed = s;
@@ -214,7 +205,7 @@ export class SkillLog {
 }
 
 /** A line without any of these says nothing about skills, unless the tracker needs every entry. */
-const MARKERS = ['"invokedSkill"', '<command-name>', '"attributionSkill"', '"agent-setting"', '"compact_boundary"', '"invoked_skills"'].map((s) => Buffer.from(s));
+const MARKERS = ['"invokedSkill"', '<command-name>', '"attributionSkill"', '"agent-setting"', '"compact_boundary"'].map((s) => Buffer.from(s));
 const CHUNK = 1024 * 1024;
 
 /**
