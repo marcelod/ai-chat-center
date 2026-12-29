@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.21
+
+- Closing "Favorites and hidden", or the new session dialog with that list open, no longer leaves the whole app blank in Chrome
+
 ## 0.11.20
 
 - "Start template", in the new session dialog, also lists the skills, commands and agents of the plugins enabled for the folder, with the plugin's name next to each (on Windows, only the agents)

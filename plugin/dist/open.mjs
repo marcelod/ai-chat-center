@@ -80,7 +80,7 @@ function isAlive(pid) {
 }
 
 // src/core/version.ts
-var VERSION = "0.11.20";
+var VERSION = "0.11.21";
 
 // src/shared/version.ts
 function compareVersions(a, b) {

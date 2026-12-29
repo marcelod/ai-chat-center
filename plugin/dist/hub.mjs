@@ -8271,7 +8271,7 @@ async function cleanupAttachments(alive, now = Date.now(), maxAgeMs = ATTACHMENT
 }
 
 // src/core/version.ts
-var VERSION = "0.11.20";
+var VERSION = "0.11.21";
 var PROTOCOL = 2;
 
 // src/core/registry.ts
