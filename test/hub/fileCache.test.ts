@@ -62,7 +62,10 @@ describe('FileCache', () => {
     const stat = vi.spyOn(fsp, 'stat');
     expect(await c.json(f)).toBeNull();
     expect(stat.mock.calls.map((a) => a[0])).not.toContain(f);
+    const before = fs.statSync(path.dirname(f));
     await writeJsonAtomic(f, { pinned: true });
+    // On Windows (NTFS) the folder time may not move after the write: set it, as in the dir test below.
+    fs.utimesSync(path.dirname(f), before.atime, new Date(before.mtimeMs + 2000));
     c.sweep();
     later();
     expect(await c.json(f)).toEqual({ pinned: true });
@@ -116,6 +119,21 @@ describe('FileCache', () => {
     later();
     await c.dir(d);
     expect(c.disabled).toBe(false);
+  });
+
+  it('Windows: a new file shows on the next build, whatever the folder stat says', async () => {
+    const d = path.join(home, 'pins');
+    fs.mkdirSync(d);
+    const f = path.join(d, 'a.json');
+    const c = cache(undefined, 'win32');
+    expect(await c.json(f)).toBeNull();
+    const old = fs.statSync(d);
+    await writeJsonAtomic(f, { pinned: true });
+    const real = fsp.stat;
+    vi.spyOn(fsp, 'stat').mockImplementation(async (p, o) => (p === d ? old : real(p, o as never)));
+    c.sweep();
+    later();
+    expect(await c.json(f)).toEqual({ pinned: true });
   });
 
   it('elsewhere a folder listing follows the folder stat (the Windows case above would stay stale)', async () => {
