@@ -1,6 +1,7 @@
 import { isPinned } from '../core/pins.js';
 import { getDisplayName } from '../core/names.js';
 import { sidePanelOpen, sideSummary } from '../core/sideQuestions.js';
+import { currentSkills, roleOf } from '../core/sessionSkills.js';
 import { getSessionMeta, shortModel } from '../core/meta.js';
 import { compactLimit, contextWindowSize } from '../shared/context.js';
 import { coldCacheTokens } from '../shared/promptCache.js';
@@ -201,6 +202,7 @@ export class ClaudeCodeProvider implements Provider {
       return await this.build(regs, located, gen);
     } finally {
       this.files.sweep();
+      this.transcripts.scanSkills();
     }
   }
 
@@ -322,6 +324,10 @@ export class ClaudeCodeProvider implements Provider {
       if (background) view.background = background;
       const sides = await sideSummary(sid, this.files);
       if (sides) view.sideQuestions = sides;
+      const skills = await currentSkills(sid, this.transcripts.skills(sid, disconnected), this.files);
+      const role = skills && roleOf(skills);
+      if (role) view.role = role;
+      if (skills?.uses.length) view.skills = skills.uses;
       if (!disconnected && reg.version) view.pluginVersion = reg.version;
       const claudeVersion = disconnected ? undefined : this.transcripts.reader(sid)?.claudeVersion();
       if (claudeVersion) view.claudeVersion = claudeVersion;

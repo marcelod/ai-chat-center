@@ -1,6 +1,7 @@
 import { open } from 'node:fs/promises';
 import type { ChatEvent } from '../../shared/types.js';
 import { cacheOf, QUEUED_DEDUP_MS, TranscriptParser } from './parse.js';
+import type { SkillState } from './skills.js';
 import type { TranscriptCache } from '../../shared/promptCache.js';
 
 /** How much of the end of a transcript is read first; four times more on each try that finds nothing usable. */
@@ -29,6 +30,8 @@ export type TranscriptTail = {
    * written only before it is not looked for (the default applies).
    */
   cache?: TranscriptCache;
+  /** The skills and the agent, only when the part read was the whole file. */
+  skills?: SkillState;
   /** Bytes read from the end of the file (for tests and measures). */
   bytes: number;
   /** The whole file gave nothing to show and has lines it cannot read (TranscriptReader.unrecognized). */
@@ -40,6 +43,7 @@ type Parsed = {
   model?: string;
   title?: string;
   cache?: TranscriptCache;
+  skills?: SkillState;
   settled: boolean;
   unrecognized?: boolean;
   /** Offset in the buffer of the first entry parsed (after the cut first line). */
@@ -97,7 +101,7 @@ export async function readTranscriptTail(file: string, keys?: string[], first = 
   if (!found) return { bytes: 0 };
   const { r, bytes } = found;
   const cache = r.cache && Object.keys(r.cache).length > 0 ? { cache: r.cache } : {};
-  return { ...(r.last ? { last: r.last } : {}), ...(r.model ? { model: r.model } : {}), ...(r.title ? { title: r.title } : {}), ...cache, bytes, ...(r.unrecognized ? { unrecognized: true as const } : {}) };
+  return { ...(r.last ? { last: r.last } : {}), ...(r.model ? { model: r.model } : {}), ...(r.title ? { title: r.title } : {}), ...cache, ...(r.skills ? { skills: r.skills } : {}), bytes, ...(r.unrecognized ? { unrecognized: true as const } : {}) };
 }
 
 /** Where a reader may start in a transcript so that what it gives from there is what a full read gives. */
@@ -175,7 +179,7 @@ function parseTail(buf: Buffer, whole: boolean, keys?: string[], everyEvent = fa
   const hidden = new Set([...createdAt].filter(([, at]) => sync === -1 || at < sync).map(([id]) => id));
   const base = { from, hidden, firstTs };
   const no = { ...base, settled: false };
-  if (whole) return { ...base, last, model, title, cache, settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
+  if (whole) return { ...base, last, model, title, cache, skills: parser.skills.state(), settled: true, unrecognized: events.size === 0 && skipped + parser.unrecognized > 0 };
   if (!last || model === undefined || sync === -1 || createdAt.get(last.id)! <= sync) return no;
   // A subagent's hand-back is named from an earlier Agent call's result.
   if (last.kind === 'agent' || parser.agentNameMisses > missesAtSync) return no;

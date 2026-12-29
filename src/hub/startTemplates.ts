@@ -8,7 +8,8 @@ import path from 'node:path';
 import type { LiveList } from './status.js';
 import type { LiveSession, StartTemplate, StartTemplateKind } from '../shared/types.js';
 import { isCcCommand } from '../core/ccCommand.js';
-import { isAgentName, isValidCommand } from './bgSessions.js';
+import { isAgentName } from '../shared/skills.js';
+import { isValidCommand } from './bgSessions.js';
 
 /** A template name: ASCII letters, digits and - _ : only, starting with a letter or digit, at most 64. */
 export const isTemplateName = isAgentName;

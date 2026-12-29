@@ -2,6 +2,7 @@
 // `claude --bg --resume <sid> "/ai-chat-center:cc"`, and typing a slash command into a background session
 // through `claude attach <id>` in a pseudo-terminal made by `script`. Every contact with those commands is
 // here: their output is not a stable API, so any surprise ends in an error, never in something stuck.
+import { isAgentName } from '../shared/skills.js';
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -276,9 +277,6 @@ export const isWorktreeName = (v: unknown): v is string =>
   !v.includes('..') &&
   !v.endsWith('.') &&
   !v.endsWith('.lock');
-
-/** An agent name for `claude --agent` (the start template rule, startTemplates.isTemplateName). */
-export const isAgentName = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_:-]{0,63}$/.test(v);
 
 export interface NewSession {
   cwd: string;

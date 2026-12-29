@@ -32,6 +32,8 @@ export interface Paths {
   suggestionFile: (sid: string) => string;
   /** The session's side questions, `/btw` (see sideQuestions.ts). */
   sideQuestionsFile: (sid: string) => string;
+  /** The skills and the agent of the session (see sessionSkills.ts). */
+  skillsFile: (sid: string) => string;
   /** Where the SubagentStop hook leaves the answer of a side question under way (see sideQuestions.ts). */
   sideAnswersDir: (sid: string) => string;
   /** Per-session background settings and uploaded background images (see background.ts). */
@@ -93,6 +95,7 @@ function build(home: string): Paths {
     metaFile: (sid) => (assertSessionId(sid), path.join(home, 'meta', `${sid}.json`)),
     suggestionFile: (sid) => (assertSessionId(sid), path.join(home, 'suggestions', `${sid}.json`)),
     sideQuestionsFile: (sid) => (assertSessionId(sid), path.join(home, 'side-questions', `${sid}.json`)),
+    skillsFile: (sid) => (assertSessionId(sid), path.join(home, 'skills', `${sid}.json`)),
     sideAnswersDir: (sid) => (assertSessionId(sid), path.join(home, 'side-answers', sid)),
     backgroundsDir: path.join(home, 'backgrounds'),
     backgroundFile: (sid) => (assertSessionId(sid), path.join(home, 'backgrounds', `${sid}.json`)),

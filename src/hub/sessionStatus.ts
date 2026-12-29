@@ -158,6 +158,8 @@ export function sessionsSignature({ connected, others, usage }: SessionsResponse
       s.scheduleId ?? null,
       s.rejectedCommand ?? null,
       s.sideQuestions ?? null,
+      s.role ?? null,
+      s.skills ?? null,
     ]),
   });
 }

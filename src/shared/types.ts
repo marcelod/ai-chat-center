@@ -2,6 +2,7 @@
 // Copied verbatim from the implementation plan (Tasks 5 and 7); change only together with both sides.
 
 import type { ChatBackground } from './background.js';
+import type { SessionRole, SkillUse } from './skills.js';
 import type { SideSummary } from './sideQuestions.js';
 import type { FolderBlock } from './updateCheck.js';
 
@@ -127,6 +128,13 @@ export type SessionView = {
   cwd: string;
   /** The side questions (`/btw`) asked from the app; absent when there are none. Never part of the conversation. */
   sideQuestions?: SideSummary;
+  /**
+   * What defines the session's role: the agent it was started with, else the first skill the person called in this
+   * conversation (spec 2026-12-29-session-skill-tag). Absent when neither is known for sure.
+   */
+  role?: SessionRole;
+  /** The skills loaded in this conversation, by first use; absent when there are none. */
+  skills?: SkillUse[];
   /** Git branch of the session folder (short hash when detached); absent outside a repository. */
   branch?: string;
   /**

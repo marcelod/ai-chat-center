@@ -2,6 +2,7 @@ import { open, stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import type { ChatEvent, RejectedCommand } from '../../shared/types.js';
 import { cacheOf, TranscriptParser, type ParserOptions } from './parse.js';
+import { readSkills, type SkillState } from './skills.js';
 import { findTailStart } from './tail.js';
 import type { TranscriptCache } from '../../shared/promptCache.js';
 
@@ -146,6 +147,20 @@ export class TranscriptReader {
     return cacheOf(this.parser);
   }
 
+  /** The skills loaded and the agent; undefined while the beginning is not read (see readSkills). */
+  skills(): SkillState | undefined {
+    return this.parser.skills.state();
+  }
+
+  /** Reads only the skills of the part left out by a tail start (one light pass, see transcript/skills.ts). */
+  async readHeadSkills(): Promise<void> {
+    if (this.skills()) return;
+    const { parser, headEnd } = this;
+    const head = await readSkills(this.path, headEnd);
+    // Not when the conversation was opened (readAll) or the file started over meanwhile: that parser read it all.
+    if (this.parser === parser && !parser.skills.state()) parser.skills.join(head);
+  }
+
   /** Tokens in the context now, and the last compaction (see TranscriptParser). */
   context(): { tokens?: number; lastCompactAt?: string } {
     const { contextTokens: tokens, lastCompact } = this.parser;
@@ -178,6 +193,7 @@ export class TranscriptReader {
     if (!t || t.start === 0) return;
     this.offset = t.start;
     this.headEnd = t.start;
+    this.parser.skills.hold();
     this.hidden = t.hidden;
     this.tailFirstTs = t.firstTs;
   }

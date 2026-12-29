@@ -5,6 +5,7 @@ import type { ChatEvent, RejectedCommand, ToolAction } from '../../shared/types.
 import { attachmentPaths, splitAttachments } from '../../shared/attachments.js';
 import { toolDiff } from '../../shared/diff.js';
 import { redactAppSecrets, stripAppBlocks } from '../../shared/redact.js';
+import { SkillLog } from './skills.js';
 import type { CacheTtl, TranscriptCache } from '../../shared/promptCache.js';
 
 type ActionsEvent = Extract<ChatEvent, { kind: 'actions' }>;
@@ -337,6 +338,8 @@ export class TranscriptParser {
   lastCompact: { at: string; trigger?: 'manual' | 'auto' } | undefined;
   /** The latest command Claude Code rejected as unknown (a `system` entry; see UNKNOWN_COMMAND). */
   rejectedCommand: RejectedCommand | undefined;
+  /** The skills loaded in the conversation and its agent (see skills.ts). */
+  readonly skills = new SkillLog();
   /**
    * User and assistant entries dropped for their shape (no uuid or timestamp, no message, content neither text
    * nor blocks): a sign that Claude Code changed its transcript format. Other entry types are not counted: Claude
@@ -363,6 +366,7 @@ export class TranscriptParser {
   /** Returns new or updated events (same id = replace). */
   push(entry: unknown): ChatEvent[] {
     if (!isRecord(entry)) return [];
+    if (!this.opts.sidechain) this.skills.push(entry);
     if (entry.type === 'custom-title') {
       const title = typeof entry.customTitle === 'string' ? entry.customTitle.trim() : '';
       if (title) this.customTitle = title;
