@@ -37,7 +37,9 @@ export function CallBar({ call, now = Date.now }: { call: VoiceCall; now?: () =>
   }, []);
   const endButton = useRef<HTMLButtonElement>(null);
   // The call's controls take the keyboard focus from the message box (Esc ends it from anywhere).
-  useEffect(() => endButton.current?.focus(), []);
+  useEffect(() => {
+    endButton.current?.focus();
+  }, []);
 
   const { phase, muted, heard, asking } = call;
   const listening = phase === 'listening' && !muted;

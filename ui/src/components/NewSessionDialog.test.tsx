@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -429,6 +430,50 @@ describe('NewSessionDialog start template (backlog idea 32)', () => {
       expect(document.activeElement).toBe(back);
     });
 
+    it('closing the list leaves the app on screen where scrollIntoView returns a promise (Chrome): by its link, Cancel and Start', async () => {
+      const proto = Element.prototype as unknown as { scrollIntoView: unknown };
+      const before = proto.scrollIntoView;
+      const intoView = vi.fn(() => Promise.resolve());
+      proto.scrollIntoView = intoView;
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      function App() {
+        const [open, setOpen] = useState(true);
+        return (
+          <LangProvider lang="en">
+            <p>The rest of the app</p>
+            <button onClick={() => setOpen(true)}>Open again</button>
+            {open && <NewSessionDialog loadFolders={async () => folders} browse={fakeBrowse} onStart={async () => {}} onClose={() => setOpen(false)} loadTemplates={async () => full} />}
+          </LangProvider>
+        );
+      }
+      try {
+        const user = userEvent.setup();
+        render(<App />);
+        const openList = async () => {
+          await ready();
+          await organize(user);
+          expect(screen.getByRole('searchbox', { name: 'Search skills and agents' })).toBeTruthy();
+        };
+        await openList();
+        await user.click(screen.getByRole('button', { name: 'Hide: coordinator' }));
+        await user.click(screen.getByRole('button', { name: 'Close favorites and hidden' }));
+        expect(screen.queryByRole('searchbox')).toBeNull();
+        expect(screen.getByRole('dialog')).toBeTruthy();
+        for (const name of ['Cancel', 'Start']) {
+          await openList();
+          await user.click(screen.getByRole('button', { name }));
+          await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+          expect(screen.getByText('The rest of the app')).toBeTruthy();
+          await user.click(screen.getByRole('button', { name: 'Open again' }));
+        }
+        expect(intoView).toHaveBeenCalledTimes(3);
+        expect(errors).not.toHaveBeenCalled();
+      } finally {
+        proto.scrollIntoView = before;
+        errors.mockRestore();
+      }
+    });
+
     it('one mark at a time: hiding a favorite takes the star off, and a star shows a hidden one again', async () => {
       openWith(async () => full);
       const user = userEvent.setup();
@@ -534,8 +579,10 @@ describe('NewSessionDialog start template (backlog idea 32)', () => {
       cleanup();
       localStorage.setItem('acc.lastTemplate', 'skill:coordinator:coordinator');
       let answer: (r: StartTemplatesResponse) => void = () => {};
-      openWith(() => new Promise((r) => (answer = r)));
-      await screen.findByRole('option', { name: '/home/me/billing' });
+      const load = vi.fn(() => new Promise<StartTemplatesResponse>((r) => (answer = r)));
+      openWith(load);
+      // Not only the folder on screen: the list must have been asked for, or the answer below goes nowhere.
+      await waitFor(() => expect(load).toHaveBeenCalled());
       expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
       answer(full);
       await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).not.toBeDisabled());

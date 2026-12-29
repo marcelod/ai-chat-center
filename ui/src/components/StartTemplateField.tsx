@@ -111,7 +111,11 @@ function Organizer({ templates, marks, disabled }: { templates: StartTemplate[];
   const [active, setActive] = useState('');
   const box = useRef<HTMLDivElement>(null);
   // It opens at the end of the dialog, mostly below what is seen.
-  useEffect(() => box.current?.scrollIntoView?.({ block: 'nearest' }), []);
+  // Braces, not an expression body: Chrome's scrollIntoView returns a promise, and an effect must return a cleanup
+  // function or nothing.
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
   const marksAtOpen = useRef(marks);
   marksAtOpen.current = marks;
   // Only a new listing regroups the rows (reopening mounts this again), not a mark made here.
